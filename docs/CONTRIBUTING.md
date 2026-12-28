@@ -110,8 +110,9 @@ and `focus-on-map` on a control that stands straight on a map's picture. A butto
 `focus-danger` itself, as `btn-danger` does. A control with a ring of its own takes
 `focus:outline-hidden` with `focus-visible:ring-2 focus-visible:ring-brand-ink`, or it would have two.
 
-What a key gives the focus is scrolled into view whole, with its ring and clear of a faded end
-(`src/utils/focusInView.ts`), so a row that scrolls needs nothing of its own for it.
+What a key gives the focus is scrolled into view whole, with its ring, clear of a faded end and of a
+`sticky` header or footer in the same box (`src/utils/focusInView.ts`), so a box that scrolls needs
+nothing of its own for it.
 
 A box that scrolls or clips needs 4 px of padding (`p-1`) around the controls in it, with `-m-1` where
 they should stay in line, or `focus-inside`. `src/test/ringRoom.ts` finds the boxes that cut a ring

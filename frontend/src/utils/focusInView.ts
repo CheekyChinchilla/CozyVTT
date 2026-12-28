@@ -5,8 +5,9 @@
 // a browser moves the box only for one out of sight. Its ring is then past the
 // edge, and in a row whose ends fade (ScrollCue.tsx) the control is faint. So
 // each box round what a key gave the focus is moved just far enough to show
-// the control with its ring, clear of the fade. A press moves nothing, which
-// would take the control from under the finger.
+// the control with its ring, clear of the fade and of a header that stays at
+// the box's top as it scrolls. A press moves nothing, which would take the
+// control from under the finger.
 // ============================================
 
 import { fadeRoom } from '@/components/ui/ScrollCue';
@@ -24,6 +25,34 @@ function towards(from: number, to: number, start: number, end: number, room: num
   return Math.max(0, to - end + kept);
 }
 
+/**
+ * How much of the top and the foot of `box` is covered, where `item` is, by
+ * what stays put as the box scrolls: a sticky header before the item, or a
+ * sticky footer after it. One can only cover what is in the element it is in,
+ * so it stands beside the item or beside something the item is in.
+ */
+function covered(box: HTMLElement, item: HTMLElement): { top: number; bottom: number } {
+  const across = item.getBoundingClientRect();
+  const room = { top: 0, bottom: 0 };
+  for (let at: HTMLElement = item; at !== box && at.parentElement; at = at.parentElement) {
+    let before = true;
+    for (const beside of at.parentElement.children) {
+      if (beside === at) {
+        before = false;
+        continue;
+      }
+      const { position, top, bottom } = getComputedStyle(beside);
+      const inset = Number.parseFloat(before ? top : bottom);
+      if (position !== 'sticky' || Number.isNaN(inset)) continue;
+      const { left, right, height } = beside.getBoundingClientRect();
+      if (right <= across.left || left >= across.right) continue;
+      const side = before ? 'top' : 'bottom';
+      room[side] = Math.max(room[side], inset + height);
+    }
+  }
+  return room;
+}
+
 /** Scrolls `box`, and nothing round it, just far enough to show `item` with its ring. */
 export function bringInto(box: HTMLElement, item: HTMLElement): void {
   const [view, shown] = [box.getBoundingClientRect(), item.getBoundingClientRect()];
@@ -32,7 +61,8 @@ export function bringInto(box: HTMLElement, item: HTMLElement): void {
   const right = view.right - Math.max(0, box.offsetWidth - box.clientWidth - box.clientLeft);
   const bottom = view.bottom - Math.max(0, box.offsetHeight - box.clientHeight - box.clientTop);
   const across = towards(shown.left, shown.right, left, right, Math.max(RING_ROOM, fadeRoom(box)));
-  const down = towards(shown.top, shown.bottom, top, bottom, RING_ROOM);
+  const under = covered(box, item);
+  const down = towards(shown.top, shown.bottom, top + under.top, bottom - under.bottom, RING_ROOM);
   if (across !== 0) box.scrollLeft += across;
   if (down !== 0) box.scrollTop += down;
 }

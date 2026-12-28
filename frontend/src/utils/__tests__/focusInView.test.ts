@@ -99,6 +99,67 @@ describe('bringIntoView', () => {
   });
 });
 
+/** A box that scrolls down at 0, 0, 300 px tall, with a header of 60 and a foot of 40 that stay put, round a list of buttons 44 px tall, 50 px apart. */
+function column({ header = 'sticky', headerRight = 200 } = {}) {
+  const box = document.createElement('div');
+  box.style.overflowY = 'auto';
+  let top = 0;
+  const give = (el: HTMLElement, name: string, value: number) => Object.defineProperty(el, name, { value, configurable: true });
+  give(box, 'scrollHeight', 60 + 20 * 50 + 40);
+  give(box, 'clientHeight', 300);
+  give(box, 'offsetHeight', 300);
+  Object.defineProperty(box, 'scrollTop', { get: () => top, set: (to: number) => { top = Math.max(0, to); }, configurable: true });
+  box.getBoundingClientRect = () => new DOMRect(0, 0, 200, 300);
+  const head = document.createElement('div');
+  Object.assign(head.style, { position: header, top: '0px' });
+  head.getBoundingClientRect = () => new DOMRect(0, 0, headerRight, 60);
+  const foot = document.createElement('div');
+  Object.assign(foot.style, { position: 'sticky', bottom: '0px' });
+  foot.getBoundingClientRect = () => new DOMRect(0, 260, 200, 40);
+  const list = document.createElement('div');
+  list.getBoundingClientRect = () => new DOMRect(0, 60 - top, 200, 1000);
+  const items = Array.from({ length: 20 }, (_, i) => {
+    const button = document.createElement('button');
+    button.getBoundingClientRect = () => new DOMRect(headerRight < 200 ? headerRight : 0, 60 + i * 50 - top, 100, 44);
+    list.append(button);
+    return button;
+  });
+  box.append(head, list, foot);
+  document.body.append(box);
+  return { box, items };
+}
+
+describe('bringIntoView, where a header stays put as the box scrolls', () => {
+  it('brings one under the header out from under it, with its ring', () => {
+    const { box, items } = column();
+    box.scrollTop = 200;
+    // The fourth stands at 10 to 54, behind the header's 60.
+    bringIntoView(items[3]);
+    expect(items[3].getBoundingClientRect().top).toBe(66);
+  });
+
+  it('brings one over a foot that stays put', () => {
+    const { items } = column();
+    bringIntoView(items[4]);
+    expect(items[4].getBoundingClientRect().bottom).toBe(254);
+  });
+
+  it('leaves one that nothing covers', () => {
+    const { box, items } = column();
+    box.scrollTop = 200;
+    bringIntoView(items[5]);
+    expect(box.scrollTop).toBe(200);
+  });
+
+  it('gives no room to a header that scrolls away, nor to a column beside the control', () => {
+    for (const { box, items } of [column({ header: 'static' }), column({ headerRight: 90 })]) {
+      box.scrollTop = 200;
+      bringIntoView(items[3]);
+      expect(box.scrollTop).toBe(200);
+    }
+  });
+});
+
 describe('keepFocusInView', () => {
   let stop: () => void;
   beforeEach(() => { stop = keepFocusInView(); });
