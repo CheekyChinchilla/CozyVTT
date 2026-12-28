@@ -34,6 +34,10 @@ const LEGACY_TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 /**
  * Issue a link for a user: a new token, stored hashed. Returns the token to
  * put in the email; it is never stored and cannot be read back.
+ *
+ * Both times come from one reading of the clock, so the row says exactly how
+ * long the link lasts. That is how a reset link is told from an invitation
+ * when it is used (POST /reset-password in routes/auth.ts).
  */
 export async function issueResetToken(
   userId: string,
@@ -41,8 +45,9 @@ export async function issueResetToken(
   db: Prisma.TransactionClient = prisma
 ): Promise<string> {
   const token = crypto.randomBytes(32).toString('hex');
+  const issuedAt = Date.now();
   await db.passwordResetToken.create({
-    data: { userId, token: hashResetToken(token), expiresAt: new Date(Date.now() + ttlMs) },
+    data: { userId, token: hashResetToken(token), createdAt: new Date(issuedAt), expiresAt: new Date(issuedAt + ttlMs) },
   });
   return token;
 }
