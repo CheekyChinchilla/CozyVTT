@@ -23,8 +23,8 @@ export const turnOf = (mapId: string): ToldApart => `turn:${mapId}`;
 /** Whom something was told: everyone it may concern, or these members alone, by their user ids. */
 export type ToldTo = 'everyone' | ReadonlySet<string>;
 
-/** A read under way: whether it is outdated, and the member it is made to answer, where it is for one alone. */
-interface Reader { outdated: boolean; asker?: string }
+/** A read under way: whether it is outdated, whether a page joined the campaign that it does not know of, and the member it is made to answer, where it is for one alone. */
+interface Reader { outdated: boolean; missesAPage: boolean; asker?: string }
 
 /** The reads under way, by what they hold. Only while they are. */
 const readers = new Map<ToldApart, Set<Reader>>();
@@ -41,9 +41,23 @@ export function toldApart(what: ToldApart, to: ToldTo = 'everyone'): void {
   }
 }
 
-/** A read of `holds` begins, to answer `asker` where it is for one member: whether any of them has been changed or told since, asked until it is `over`. */
-function readOf(holds: readonly ToldApart[], asker?: string): { isOutdated: () => boolean; over: () => void } {
-  const reader: Reader = { outdated: false, asker };
+/**
+ * A page of this member's has joined a campaign. What is being told of its map
+ * goes to the pages that were there as it was read, and this one may have
+ * loaded the map before that change: it is read again, with this page
+ * among them. So is what the member asked for before they joined, as what was
+ * told meanwhile went past the page.
+ */
+export function pageJoined(campaignId: string, userId: string): void {
+  for (const reader of readers.get(tableOf(campaignId)) ?? []) {
+    if (reader.asker === undefined) reader.missesAPage = true;
+    else if (reader.asker === userId) reader.outdated = true;
+  }
+}
+
+/** A read of `holds` begins, to answer `asker` where it is for one member: whether any of them has been changed or told since, or a page has joined that is to be told too, asked until it is `over`. */
+function readOf(holds: readonly ToldApart[], asker?: string): { isOutdated: () => boolean; missesAPage: () => boolean; over: () => void } {
+  const reader: Reader = { outdated: false, missesAPage: false, asker };
   for (const what of holds) {
     const others = readers.get(what);
     if (others) others.add(reader);
@@ -51,6 +65,7 @@ function readOf(holds: readonly ToldApart[], asker?: string): { isOutdated: () =
   }
   return {
     isOutdated: () => reader.outdated,
+    missesAPage: () => reader.missesAPage,
     over: () => {
       for (const what of holds) {
         const others = readers.get(what);
@@ -68,18 +83,20 @@ const MOST_READS = 5;
  * Read, and then `send` what was read in the same step, with nothing of
  * `holds` changed or told since the read began: it is read again where
  * something was. Fails where each read met a change, and what it was to send is
- * then kept for later (keepNews in shared.ts). What `read` works out it does with
- * the thread given back now and then (MapTurn's `workOut`), each time it reads.
- * It is told whether it is the first for what has to be sent though it changes
- * every second, as what players have explored does: that alone is worked out at
- * once where it is read again.
+ * then kept for later (keepNews in shared.ts). It is read again for a page that
+ * joined meanwhile too, but never fails for one: whoever joined again and
+ * again would keep the table from being told anything. What `read` works out it does
+ * with the thread given back now and then (MapTurn's `workOut`), each time it
+ * reads. It is told whether it is the first for what has to be sent though it
+ * changes every second, as what players have explored does: that alone is
+ * worked out at once where it is read again.
  */
 export async function sendAsRead<T>(holds: readonly ToldApart[], read: (first: boolean) => Promise<T>, send: (value: T) => void): Promise<void> {
   for (let reads = 0; reads < MOST_READS; reads += 1) {
     const made = readOf(holds);
     try {
       const value = await read(reads === 0);
-      if (!made.isOutdated()) {
+      if (!made.isOutdated() && (!made.missesAPage() || reads === MOST_READS - 1)) {
         send(value);
         return;
       }

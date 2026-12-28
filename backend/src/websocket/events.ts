@@ -19,6 +19,7 @@ import { registerTokenHandlers } from './handlers/tokens';
 import { registerDiceHandlers } from './handlers/dice';
 import { registerChatHandlers } from './handlers/chat';
 import { forgetLights } from './lightsHeld';
+import { pageJoined } from './readAgain';
 import { registerSpiritHandlers } from './handlers/spirit';
 import { registerVibeHandlers } from './handlers/vibe';
 import { registerMapHandlers } from './handlers/maps';
@@ -195,6 +196,7 @@ export function registerEventHandlers(io: Server): void {
         socket.join(data.campaignId);
         socket.campaignId = data.campaignId;
         socket.role = result.role;
+        if (!rejoined && socket.userId) pageJoined(data.campaignId, socket.userId);
         // A token carried in the campaign this socket has left goes back
         // where it stands there: its put-down would go to this campaign now.
         if (previous && previous !== data.campaignId) socket.releaseHeldTokens?.(previous);

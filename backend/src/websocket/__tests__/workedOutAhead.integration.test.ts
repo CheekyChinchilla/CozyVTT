@@ -461,3 +461,24 @@ describe('a page that asks for the lights', () => {
     expect(lastList()).toEqual([HEARTH]);
   });
 });
+
+describe('a page that joins while something is told', () => {
+  it('is told it too, as it may have loaded the map before', async () => {
+    await open();
+    let second: Listener | undefined;
+    const telling = whenPagesAreRead(async (read) => {
+      const answer = await read();
+      second = await table.connect('player');
+      return answer;
+    }, 1);
+    try {
+      await table.told(() => say('gm', 'light:update', { light: { ...HEARTH, x: 300 } }), { gm: 1, player: 2 });
+      expect(telling.calls).toBe(1);
+      expect(second?.events('light:updated', 'lights:replaced', 'map.changed').map((e) => e.event)).toEqual(['light:updated', 'map.changed']);
+    } finally {
+      jest.restoreAllMocks();
+      second?.client.disconnect();
+      await table.settled();
+    }
+  });
+});

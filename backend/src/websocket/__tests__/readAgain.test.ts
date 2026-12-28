@@ -5,7 +5,7 @@
  */
 
 import { THREAD_HELD, type InSteps } from '../../utils/inSteps';
-import { answerAsRead, exploredOf, sendAsRead, tableOf, toldApart, turnOf, type ToldTo } from '../readAgain';
+import { answerAsRead, exploredOf, pageJoined, sendAsRead, tableOf, toldApart, turnOf, type ToldTo } from '../readAgain';
 
 const TABLE = tableOf('campaign');
 afterEach(() => { jest.restoreAllMocks(); });
@@ -39,6 +39,38 @@ it('fails, having sent nothing, where five reads in a row met a change', async (
   await expect(sendAsRead([TABLE], read, send)).rejects.toThrow('changed each time it was read');
   expect(read).toHaveBeenCalledTimes(5);
   expect(send).not.toHaveBeenCalled();
+});
+
+describe('where a page joins the campaign during the read', () => {
+  /** A read that numbers its answers, with a page of `userId` joining during the first `times` of them. */
+  const readsJoined = (times: number, campaignId = 'campaign') => {
+    let reads = 0;
+    return jest.fn(async () => {
+      reads += 1;
+      const read = reads;
+      await Promise.resolve();
+      if (read <= times) pageJoined(campaignId, 'user-a');
+      return read;
+    });
+  };
+
+  it.each([
+    ['reads again what the pages are told, with that page among them', 1, 'campaign', 2],
+    ['goes on where it joined another campaign', 5, 'another campaign', 1],
+    ['still tells them where one joins again and again', 50, 'campaign', 5],
+  ])('%s', async (_what, times, campaignId, sent) => {
+    const [read, send] = [readsJoined(times, campaignId), jest.fn()];
+    await sendAsRead([TABLE], read, send);
+    expect(send.mock.calls).toEqual([[sent]]);
+  });
+
+  it.each([['the member who joined', 'user-a', 2], ['anybody else', 'user-b', 1]])('reads again the answer of %s', async (_who, userId, made) => {
+    const answer = jest.fn();
+    // eslint-disable-next-line require-yield -- all of it is one step
+    const work = function* (read: number): InSteps<number> { return read; };
+    await answerAsRead([TABLE], { userId, campaignId: 'campaign', isGone: () => false }, readsJoined(1), work, answer);
+    expect(answer.mock.calls).toEqual([[made]]);
+  });
 });
 
 it('goes on past a change of something it does not hold', async () => {
