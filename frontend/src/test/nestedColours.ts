@@ -184,13 +184,14 @@ interface Around {
 
 /**
  * Where an element stands, as far as its own file says: at the top of its
- * component, wherever that is used; in a box that leaves room for a ring; in
+ * component, wherever that is used; in a box that leaves room for a ring,
+ * `below` px of it under what is in the box; in
  * one that cuts a ring off; or in what is given to a component, which puts it
  * in one of its own boxes.
  */
 export type Place =
   | { kind: 'top' }
-  | { kind: 'room' }
+  | { kind: 'room'; below: number }
   | { kind: 'cut'; by: string }
   | { kind: 'given'; component: string; as: string; around: Place };
 
@@ -215,6 +216,9 @@ function leavesRoom(names: string[]): boolean {
   const has = (side: string) => names.some((name) => new RegExp(`^(?:[\\w-]+:)?p${side}-(?:[1-9]|\\[)`).test(name));
   return has('') || ((has('x') || (has('l') && has('r'))) && (has('y') || (has('t') && has('b'))));
 }
+
+/** The px a box keeps under what is in it, the least where it differs by the screen; one in other units is taken to be enough. */
+const roomBelow = (names: string[]): number => Math.min(...names.flatMap((name) => /^(?:[\w-]+:)?p[by]?-(\d+(?:\.\d+)?)$/.exec(name)?.[1] ?? []).map((step) => 4 * Number(step)));
 
 /** Whether what is drawn past a box's edge is cut off, or lies on whatever the box floats over, as past a menu's. */
 const endsAtItsEdge = (names: string[]): boolean =>
@@ -331,7 +335,7 @@ function walkDown(source: string, shared: string): Walked {
       follow(node.expression, around);
     }
     if (ts.isCallExpression(node) && node.expression.getText() === 'createPortal') {
-      const free: Around = { ...around, cutBy: null, place: { kind: 'room' } };
+      const free: Around = { ...around, cutBy: null, place: { kind: 'room', below: Infinity } };
       for (const one of node.arguments) {
         if (ts.isIdentifier(one)) all.shown.push({ name: one.text, node: one, around: free, line: file.getLineAndCharacterOfPosition(one.getStart()).line + 1 });
         else down(one, free);
@@ -364,7 +368,7 @@ function walkDown(source: string, shared: string): Walked {
         const isComponent = /^[A-Z]/.test(name);
         // What is fixed on the window is cut off by nothing but its own edge.
         const isFree = leavesRoom(names) || (names.includes('fixed') && !endsAtItsEdge(names));
-        const place: Place = isFree ? { kind: 'room' } : endsAtItsEdge(names) ? { kind: 'cut', by: names.join(' ') } : around.place;
+        const place: Place = isFree ? { kind: 'room', below: leavesRoom(names) && endsAtItsEdge(names) ? roomBelow(names) : Infinity } : endsAtItsEdge(names) ? { kind: 'cut', by: names.join(' ') } : around.place;
         const here: Around = {
           choices,
           place: isComponent ? { kind: 'given', component: name, as: 'children', around: around.place } : place,

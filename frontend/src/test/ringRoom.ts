@@ -13,6 +13,9 @@
 import ts from 'typescript';
 import { CONTROLS, RING_OF_ITS_OWN, attributeOf, parsed, walk, type Place } from './nestedColours';
 
+/** The row of resizable panels, whose package cuts off what is past its edge and has a divider the keyboard goes to. */
+const PANELS = 'react-resizable-panels#Group';
+
 /** A control, a component where it is used, or the spot where a component puts what it is given. */
 interface Spot {
   file: string;
@@ -61,13 +64,15 @@ function read(file: string, source: string, shared: string): Read {
     const spot: Spot = { file, line, name, within: componentAround(tag), place: around.place, inside: around.focus.inside || names.includes('focus-inside') };
     const stop = attributeOf(tag, 'tabIndex');
     const kind = attributeOf(tag, 'type');
-    const isStop = CONTROLS.test(name) || (/^[a-z]/.test(name) && stop !== undefined && stop.getText() !== '-1');
+    const isStop = CONTROLS.test(name) || name === 'Separator' || (/^[a-z]/.test(name) && stop !== undefined && stop.getText() !== '-1');
     const isSeen = !(kind && ts.isStringLiteralLike(kind) && kind.text === 'hidden') && !names.some((one) => one === 'sr-only' || one === 'hidden');
     const isTick = kind !== undefined && ts.isStringLiteralLike(kind) && /^(?:checkbox|radio|range)$/.test(kind.text);
     const drawsItsOwn = names.some((one) => RING_OF_ITS_OWN.test(one));
     if (isStop && isSeen) {
       const staysIn = drawsItsOwn ? names.includes('focus-visible:ring-inset') : spot.inside && !isTick;
-      if (!staysIn) found.controls.push({ ...spot, drawsItsOwn: drawsItsOwn || isTick });
+      // One that reaches 1 px into the room under it, as an open tab does over the line of its row, needs that much more.
+      const reaches = names.includes('-mb-px') && around.place.kind === 'room' && around.place.below < 5;
+      if (!staysIn) found.controls.push({ ...spot, ...(reaches ? { place: { kind: 'cut', by: 'its margin' } } : {}), drawsItsOwn: drawsItsOwn || isTick });
     }
     if (/^[A-Z]/.test(name)) found.uses.push(spot);
   }, shared, ({ name, around, node, line }) => {
@@ -136,6 +141,7 @@ export function ringsCut(sources: [string, string][], shared: string): string[] 
     const on = (next: Spot, frames = inFrom) => (next.inside && !ownRing ? [] : wayOut(next, next.place, ownRing, [...way, at], frames));
     if (place.kind === 'given') {
       const component = meant(spot.file, place.component);
+      if (component === PANELS) return [[...way, at].join(' in ')];
       const put = spots.get(`${component}/${place.as}`);
       // A component that does not show where it puts it, as one of another package, adds no box.
       if (!put) return wayOut(spot, place.around, ownRing, way, inFrom);

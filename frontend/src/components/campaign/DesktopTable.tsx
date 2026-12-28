@@ -273,7 +273,7 @@ export default function DesktopTable({
             <aside ref={partySlot.ref} className="h-full overflow-y-auto p-4 bg-parchment/30 border-r border-moss-green/20" />
           </Panel>
 
-          <Separator className="w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
+          <Separator className="focus-inside w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
 
           {/* Center Panel — map canvas */}
           {/* It keeps a share of the width, so a divider carried all the way
@@ -284,7 +284,7 @@ export default function DesktopTable({
             <section ref={mapSlot.ref} className="h-full min-w-0 p-4" />
           </Panel>
 
-          <Separator className="w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
+          <Separator className="focus-inside w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
 
           {/* Right Panel — tabbed session rail (Chat / Dice / Initiative / Session) */}
           <Panel
