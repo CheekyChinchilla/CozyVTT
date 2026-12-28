@@ -93,7 +93,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Players see nothing of a creature that stands under a Full Art picture.** Parts of its ring, hit point bar and badges showed past the edges of the picture. You still see it, and so does the player who controls it. To keep a creature secret, use **Hide from Players**: covering it does not. See [The Campaign Roster](docs/GM_GUIDE.md#the-campaign-roster).
 
-- **A token's condition badges are no wider than the token.** Zoomed out, a row of them ran over the tokens beside it, several squares to each side. Those with no room are now counted in the grey **+N** badge: zoom in to see up to four, or hover the token for them all.
+- **A token's condition badges stay inside the token.** They stood over the square above it, and zoomed out they ran several squares to each side. They are now in its lower half, with those that have no room counted in the grey **+N** badge. Zoomed far out there are none: zoom in, or hover the token.
 
 - **A turned Full Art token is hovered and picked up where you see it.** A click on the part of its picture that reached over the squares beside it missed it, and the card at the bottom left named a creature hidden under it. See [Turning a Token](docs/GM_GUIDE.md#turning-a-token).
 

@@ -94,7 +94,7 @@ describe("a token's bar and badges", () => {
     ['upside down', 180, [4, 5], [8, 5]],
   ])('stay under a long picture turned %s', (_how, rotation, [bx, by], [ax, ay]) => {
     const calls = draw([token('A', ax, ay, 1), long(rotation, bx, by)], { tokenImages: images, isGM: true });
-    expect(aAndB(calls)).toEqual(['A', 'bar', 'PO', 'picture']);
+    expect(aAndB(calls)).toEqual(['A', 'PO', 'bar', 'picture']);
   });
 
   it.each([
@@ -102,7 +102,7 @@ describe("a token's bar and badges", () => {
     ['aslant, past the end of the other slant', 45, [7.2, 6.2]],
   ])('lie over one beside a long picture turned %s', (_how, rotation, [ax, ay]) => {
     const calls = draw([token('A', ax, ay, 1), long(rotation, 4, 5)], { tokenImages: images });
-    expect(aAndB(calls)).toEqual(['A', 'picture', 'bar', 'PO']);
+    expect(aAndB(calls)).toEqual(['A', 'picture', 'PO', 'bar']);
   });
 
   // Asked of every token under every picture drawn after it, in every frame.
@@ -119,13 +119,13 @@ describe("a token's bar and badges", () => {
 
   it('lie over a long token with no picture, whose letter in a circle is all there is of it', () => {
     const calls = draw([token('A', 8, 5, 1), long(0, 4, 5)]);
-    expect(aAndB(calls)).toEqual(['A', 'B', 'bar', 'PO']);
+    expect(aAndB(calls)).toEqual(['A', 'B', 'PO', 'bar']);
   });
 
   it('stay under two pictures edge to edge over it, neither past its middle', () => {
     const half = (id: string, x: number) => token(id, x, 8, 1, { displayMode: 'full-art', imageUrl: '/b.png', hp: null, conditions: [] });
     const calls = draw([token('A', 5.5, 8, 1), half('B', 5), half('C', 6)], { tokenImages: new Map([['B', document.createElement('img')], ['C', document.createElement('img')]]), isGM: true });
-    expect(aAndB(calls)).toEqual(['A', 'bar', 'PO', 'picture', 'picture']);
+    expect(aAndB(calls)).toEqual(['A', 'PO', 'bar', 'picture', 'picture']);
   });
 
   it('leave a ring where its token is, under the pictures drawn later', () => {
@@ -134,6 +134,16 @@ describe("a token's bar and badges", () => {
     const rings = calls.flatMap(({ method, args }, i) => (method === 'arc' && args[0] === 300 && Number(args[2]) > 100 ? [i] : []));
     expect(rings).toHaveLength(5);
     expect(Math.max(...rings)).toBeLessThan(letterB);
+  });
+
+  // On hexes the bar of one reaches into the box of the one below, where its badges may be.
+  it('have every bar over the badges of the tokens beside it', () => {
+    const calls = draw([token('A', 4, 8), token('B', 4, 4.2)]);
+    const badges = calls.flatMap(({ method, args }, i) => (method === 'fillText' && args[0] === 'PO' ? [i] : []));
+    const bars = calls.flatMap(({ method, args }, i) => (method === 'roundRect' && args[3] === 5 && args[2] === 200 ? [i] : []));
+    expect(badges).toHaveLength(2);
+    expect(bars).toHaveLength(2);
+    expect(Math.min(...bars)).toBeGreaterThan(Math.max(...badges));
   });
 
   // The order alone: a player is shown the bars, badges and tokens there were.

@@ -117,7 +117,7 @@ describe('a token whose centre is on revealed ground', () => {
     expect(drawn.ids).toEqual(['wolf', 'banner']);
     const order = drawn.scratch.flatMap(({ method, args: [first, , , height] }) =>
       (method === 'drawImage' ? ['picture'] : method === 'fillText' ? [first] : method === 'roundRect' && height === 5 ? ['bar'] : []));
-    expect(order).toEqual(['W', 'bar', 'bar', 'PO', 'picture']);
+    expect(order).toEqual(['W', 'PO', 'bar', 'bar', 'picture']);
     // The hidden squares beside it, which its own square's box has none of.
     expect(keptTo(drawn.scratch)).toEqual(expect.arrayContaining([[0, 100, 50, 50], [100, 100, 50, 50]]));
   });
