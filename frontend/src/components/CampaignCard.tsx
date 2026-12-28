@@ -5,6 +5,7 @@
 // ============================================
 
 import { useNavigate } from 'react-router';
+import { formatDaysAgo } from '@/utils/format';
 import { CAMPAIGN_ROLE_LABEL, campaignGmName, campaignOwnerName, ownerDiffersFromGm } from '@/utils/campaignRoles';
 import { CampaignRole } from '@/types';
 import type { Campaign, CampaignStatus } from '@/types';
@@ -72,23 +73,6 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
     };
 
     return badges[role] || badges.PLAYER;
-  };
-
-  // Format date
-  const formatDate = (dateString: string | null) => {
-    if (!dateString) return 'Never';
-
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Yesterday';
-    if (diffDays < 7) return `${diffDays} days ago`;
-    if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`;
-    if (diffDays < 365) return `${Math.floor(diffDays / 30)} months ago`;
-    return `${Math.floor(diffDays / 365)} years ago`;
   };
 
   const statusBadge = getStatusBadge(campaign.status);
@@ -175,7 +159,7 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
         <div className="flex items-center gap-2 text-stone-gray">
           <Calendar className="w-4 h-4 text-accent-ink" />
           <span className="text-warm-gray">Last played:</span>
-          <span className="text-stone-gray font-medium">{formatDate(campaign.lastPlayedAt)}</span>
+          <span className="text-stone-gray font-medium">{campaign.lastPlayedAt ? formatDaysAgo(campaign.lastPlayedAt) : 'Never'}</span>
         </div>
       </div>
 

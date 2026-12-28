@@ -1,4 +1,5 @@
 import { MessageCircle, Dices, ListOrdered, PlayCircle, NotebookPen, type LucideIcon } from 'lucide-react';
+import { counted } from '@/utils/format';
 
 /**
  * The session panels (`SessionPanels.tsx`), in the order their tabs show
@@ -37,7 +38,7 @@ export const TAB_AT_REST = { icon: 'text-icon-rest', words: 'text-hint group-hov
  * both show it.
  */
 export function unreadBadge(count: number): { text: string; label: string } {
-  return { text: count > 9 ? '9+' : String(count), label: `${count} unread messages` };
+  return { text: count > 9 ? '9+' : String(count), label: counted(count, 'unread message') };
 }
 
 /** Whether a stored value names a session panel. */

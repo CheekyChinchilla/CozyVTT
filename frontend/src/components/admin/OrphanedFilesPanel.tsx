@@ -12,12 +12,10 @@ import { useState } from 'react';
 import { FileX, Loader2, Search } from 'lucide-react';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
-import { formatDateTime, formatFileSize } from '@/utils/format';
+import { counted as plural, formatDateTime, formatFileSize } from '@/utils/format';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import type { OrphanedFilesDeletion, OrphanedFilesReport } from '@/types';
-
-const plural = (count: number, one: string, many: string) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
 
 function deletionSummary(result: OrphanedFilesDeletion): string {
   const parts = [`Deleted ${plural(result.deleted.length, 'file', 'files')}.`];

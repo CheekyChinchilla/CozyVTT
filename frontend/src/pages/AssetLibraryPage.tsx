@@ -28,6 +28,7 @@ import Toast from '../components/Toast';
 import AssetCardSkeleton from '../components/skeletons/AssetCardSkeleton';
 import Button from '@/components/ui/Button';
 import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
+import { counted } from '@/utils/format';
 
 type ViewMode = 'grid' | 'list';
 type FolderScope = 'all' | 'global' | 'user' | 'campaign';
@@ -303,8 +304,8 @@ export default function AssetLibraryPage() {
               {filteredAssets.length === 0
                 ? 'No assets found'
                 : filteredAssets.length === totalCount
-                ? `Showing ${filteredAssets.length} asset${filteredAssets.length !== 1 ? 's' : ''}`
-                : `Showing ${filteredAssets.length} of ${totalCount} assets`}
+                ? `Showing ${counted(filteredAssets.length, 'asset')}`
+                : `Showing ${filteredAssets.length} of ${counted(totalCount, 'asset')}`}
             </p>
 
             {/* Tag chips */}

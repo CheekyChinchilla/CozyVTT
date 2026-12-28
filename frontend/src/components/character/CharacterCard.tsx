@@ -7,6 +7,7 @@ import { memo, useId, useRef, useState } from 'react';
 import type { CharacterSummary, Campaign } from '@/types';
 import { User, Calendar, Link2, MoreVertical, Edit, Copy, Trash2, FileDown, Link as LinkIcon } from 'lucide-react';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
+import { formatDaysAgo } from '@/utils/format';
 import { titleWhenCut } from '@/utils/titleWhenCut';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMotionExit } from '@/utils/motion';
@@ -43,21 +44,6 @@ function CharacterCardInner({
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   useSmallMenu({ open: showMenu, menuRef, openerRef: menuButtonRef, onClose: () => setShowMenu(false) });
   const menuExit = useMotionExit({ opacity: 0, scale: 0.95, y: -10 });
-
-  // Format date
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Yesterday';
-    if (diffDays < 7) return `${diffDays} days ago`;
-    if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`;
-    if (diffDays < 365) return `${Math.floor(diffDays / 30)} months ago`;
-    return `${Math.floor(diffDays / 365)} years ago`;
-  };
 
   // Handle card click — opens the sheet to read, not to edit. Editing is a
   // deliberate step from the Edit button on the sheet or in this card's menu.
@@ -254,7 +240,7 @@ function CharacterCardInner({
           <div className="flex items-center gap-2 text-stone-gray">
             <Calendar className="w-4 h-4 text-accent-ink" />
             <span className="text-warm-gray">Updated:</span>
-            <span className="text-stone-gray font-medium">{formatDate(character.updatedAt)}</span>
+            <span className="text-stone-gray font-medium">{formatDaysAgo(character.updatedAt)}</span>
           </div>
         </div>
 

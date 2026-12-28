@@ -24,9 +24,8 @@ import { leftCampaignFilename, leftCampaignMarkdown } from '@/utils/leftCampaign
 import { savedRollDetail } from '@/utils/savedRolls';
 import type { LeftCampaignDetail, LeftCampaignSummary, PersonalNoteSummary } from '@/types';
 import { CHOICE, CHOICE_ON } from '@/components/common/choice';
+import { counted as count } from '@/utils/format';
 import '@/styles/note-markdown.css';
-
-const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 /** The note being read, fetched when it is opened. */
 function NoteText({ campaignId, note }: { campaignId: string; note: PersonalNoteSummary }) {

@@ -4,6 +4,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import type { TextSection } from '../../../../../types/flexible-character-sheet';
+import { counted } from '@/utils/format';
 import { SHEET_LONG_TEXT_MAX } from '@/constants/sheetLimits';
 
 interface TextEditorProps {
@@ -39,7 +40,7 @@ export const TextEditor: React.FC<TextEditorProps> = ({ section, onUpdate }) => 
         placeholder="Enter text content..."
       />
       <div className="mt-2 text-sm text-stone-gray text-right">
-        {section.value.length} characters
+        {counted(section.value.length, 'character')}
       </div>
     </div>
   );

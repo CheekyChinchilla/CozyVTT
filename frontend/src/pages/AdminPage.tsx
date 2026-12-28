@@ -101,7 +101,7 @@ import OrphanedFilesPanel from '@/components/admin/OrphanedFilesPanel';
 import ApiKeysPanel from '@/components/admin/ApiKeysPanel';
 import SignInPanel from '@/components/admin/SignInPanel';
 import { LogActor, LogChanges } from '@/components/admin/AdminLogDetails';
-import { formatDuration, formatFileSize, formatRelativeTime, type FileSizeOptions } from '@/utils/format';
+import { counted, formatDuration, formatFileSize, formatRelativeTime, type FileSizeOptions } from '@/utils/format';
 import { tabKeyTarget } from '@/utils/tabKeys';
 import { CHOICE, CHOICE_FILLED, CHOICE_ON } from '@/components/common/choice';
 import { bringInto } from '@/utils/focusInView';
@@ -811,7 +811,7 @@ export default function AdminPage() {
       if (createUserMode === 'invite') {
         const { user: newUser, expiresInDays } = await adminService.inviteUser(payload);
         setCreateUserSuccess(
-          `Invitation sent to ${newUser.email}. The link expires in ${expiresInDays} days.`
+          `Invitation sent to ${newUser.email}. The link expires in ${counted(expiresInDays, 'day')}.`
         );
         setUsers(prev => [newUser, ...prev]);
       } else {
@@ -1850,7 +1850,7 @@ export default function AdminPage() {
                 </div>
                 {users.length > 0 && (
                   <div className="px-4 py-2 border-t border-warm-gray/10 text-xs text-warm-gray">
-                    {filteredUsers.length} of {users.length} users
+                    {filteredUsers.length} of {counted(users.length, 'user')}
                   </div>
                 )}
               </div>

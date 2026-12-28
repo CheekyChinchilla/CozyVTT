@@ -113,9 +113,8 @@ export default function MFASetupPage() {
     if (copied) setTimeout(() => setCodesCopy('idle'), 2000);
   };
 
-  const handleDone = () => {
-    navigate('/profile');
-  };
+  // In place of this page: Back from the profile goes to what was before it, and never to a set-up that is over.
+  const backToProfile = () => navigate('/profile', { replace: true });
 
   // ============================================
   // Render
@@ -189,7 +188,7 @@ export default function MFASetupPage() {
             <div className="flex gap-3">
               <Button
                 type="button"
-                onClick={() => navigate('/profile')}
+                onClick={backToProfile}
                 disabled={starting}
                 variant="secondary" className="flex-1"
               >
@@ -292,7 +291,7 @@ export default function MFASetupPage() {
               <div className="flex gap-3">
                 <Button
                   type="button"
-                  onClick={() => navigate('/profile')}
+                  onClick={backToProfile}
                   disabled={verifying}
                   variant="secondary" className="flex-1"
                 >
@@ -401,7 +400,7 @@ export default function MFASetupPage() {
             </label>
 
             <Button
-              onClick={handleDone}
+              onClick={backToProfile}
               disabled={!codesAcknowledged}
               className="w-full"
             >

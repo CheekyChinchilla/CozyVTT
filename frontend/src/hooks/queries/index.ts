@@ -27,7 +27,7 @@ import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { apiErrorStatus } from '@/utils/errors';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
 import { canNamePackage } from '@/constants/game-systems';
-import type { AssetScope, AssetType, Character, CharacterSummary, PersonalNoteSummary } from '@/types';
+import type { AssetScope, AssetType, Character, CharacterSummary, PersonalNoteSummary, User } from '@/types';
 
 export const queryKeys = {
   campaigns: ['campaigns'] as const,
@@ -46,6 +46,10 @@ export const queryKeys = {
   leftCampaignNote: (campaignId: string, noteId: string, updatedAt: string) =>
     ['left-campaign-note', campaignId, noteId, updatedAt] as const,
 };
+
+/** An administrator who must set up two-factor authentication before the server answers anything else. */
+const pastMfaDeadline = (user: User | null | undefined) =>
+  !!user && !user.mfaEnabled && !!user.adminMfaDeadline && Date.parse(user.adminMfaDeadline) <= Date.now();
 
 /**
  * Server-enforced upload limits. Changes only when the server restarts with new
@@ -71,11 +75,13 @@ export function useServerConfigQuery() {
  * keeps one of these mounted while signed in.
  */
 export function useGameSystemsQuery() {
-  const { authenticated } = useAuth();
+  const { authenticated, mustChangePassword, user } = useAuth();
   const query = useQuery({
     queryKey: queryKeys.gameSystems,
     queryFn: fetchListedSystems,
-    enabled: authenticated,
+    // The server refuses it until a password an administrator gave is changed,
+    // and to an administrator who has two-factor authentication still to set up.
+    enabled: authenticated && !mustChangePassword && !pastMfaDeadline(user),
     staleTime: 0,
     refetchOnWindowFocus: true,
   });

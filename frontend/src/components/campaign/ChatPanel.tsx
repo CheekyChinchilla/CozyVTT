@@ -31,6 +31,7 @@ import { DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 import { useOnlineUserIds } from '@/stores/gameStore';
 import { whisperTargets, readSlashWhisper, isSlashWhisper, slashWhisperRefusal, byLabel } from '@/utils/chatWhisper';
 import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
+import { counted } from '@/utils/format';
 
 /** Messages per page. The server caps this at MAX_CHAT_HISTORY_PAGE (constants/chatLimits.ts). */
 const PAGE_SIZE = 50;
@@ -845,7 +846,7 @@ export default function ChatPanel() {
       type="submit"
       className={`${compact ? 'px-3 min-h-11 shrink-0' : 'px-4'} py-2 flex items-center gap-2`}
       disabled={!messageInput.trim() || !canSend}
-      aria-label={!canSend ? `Rate limited - wait ${cooldownSeconds} seconds` : 'Send message'}
+      aria-label={!canSend ? `Rate limited - wait ${counted(cooldownSeconds, 'second')}` : 'Send message'}
     >
       {!canSend && cooldownSeconds > 0 ? (
         <span className="text-sm font-mono" aria-hidden="true">{cooldownSeconds}s</span>

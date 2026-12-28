@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import MFASetupPage from '../MFASetupPage';
 import type { AuthContextType } from '@/types/user.types';
 
@@ -153,5 +153,37 @@ describe('the code box of MFA setup', () => {
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 
     expect(await screen.findByRole('textbox', { name: 'Verification Code' })).toHaveValue('');
+  });
+});
+
+describe('going back to the profile', () => {
+  it.each(['Done', 'Cancel'])('takes the place of the set-up on %s, so Back does not return to it', async (name) => {
+    const setupMFA = vi.fn().mockResolvedValue({ message: 'ok', qrCodeUrl: 'data:image/png;base64,AA', secret: 'SECRETKEY' });
+    const completeMFASetup = vi.fn().mockResolvedValue({ message: 'ok', backupCodes: ['ABCD-EFGH'] });
+    mockUseAuth.mockReturnValue(authState({ setupMFA, completeMFASetup }));
+    function Profile() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(-1)}>Back</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/dashboard', '/mfa-setup']} initialIndex={1}>
+        <Routes>
+          <Route path="/dashboard" element={<p>Dashboard</p>} />
+          <Route path="/mfa-setup" element={<MFASetupPage />} />
+          <Route path="/profile" element={<Profile />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    if (name === 'Done') {
+      fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'MyPassword123!' } });
+      fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+      fireEvent.change(await screen.findByPlaceholderText('000000'), { target: { value: '123456' } });
+      fireEvent.click(screen.getByRole('button', { name: /verify & enable/i }));
+      await screen.findByText('ABCD-EFGH');
+      fireEvent.click(screen.getByRole('checkbox'));
+    }
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    expect(await screen.findByText('Dashboard')).toBeInTheDocument();
   });
 });
