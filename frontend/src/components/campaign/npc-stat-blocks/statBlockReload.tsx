@@ -211,7 +211,7 @@ export function StatBlockReloaded({ lines, onDismiss, redrawn = false, className
               type="button"
               onClick={onDismiss}
               aria-label="Dismiss the list of unsaved changes"
-              className="touch-target shrink-0 rounded-sm px-1.5 text-warning-ink hover:bg-warning/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+              className="touch-target shrink-0 rounded-sm px-1.5 text-warning-ink hover:bg-warning/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
             >
               Dismiss
             </button>

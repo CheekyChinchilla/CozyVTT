@@ -236,7 +236,7 @@ export default function LoginPage() {
                 type="checkbox"
                 checked={rememberMe}
                 onChange={(e) => setRememberMe(e.target.checked)}
-                className="h-4 w-4 text-accent-ink focus:ring-warm-amber border-warm-gray/30 rounded-sm"
+                className="h-4 w-4 text-accent-ink focus:ring-brand-ink border-warm-gray/30 rounded-sm"
                 disabled={loading}
               />
               <label

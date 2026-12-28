@@ -52,7 +52,7 @@ describe('nothing fades a label out of sight of the measuring', () => {
 
   // Each tile in the theme picker is painted in its own theme's page.
   it.each(PRESET_THEMES.map(({ name, colors }) => [name, colors] as const))('the picker\'s words about %s read on its page', (_name, theme) => {
-    expect(sources['/src/components/appearance/ThemePicker.tsx']).toContain("themeVariables(theme.colors)['--rgb-ink-secondary']");
+    expect(sources['/src/components/appearance/ThemePicker.tsx']).toMatch(/const own = themeVariables\(theme\.colors\);[\s\S]*color: `rgb\(\$\{own\['--rgb-ink-secondary'\]\}\)`/);
     expect(contrastRatioChannels(themeVariables(theme)['--rgb-ink-secondary'], theme.bgBase)).toBeGreaterThanOrEqual(AA_TEXT);
   });
 });

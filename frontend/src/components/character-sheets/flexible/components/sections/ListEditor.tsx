@@ -28,7 +28,7 @@ interface ListEditorProps {
 /** What an entry is called for a screen reader: its text, or its place while it is empty. */
 const entryName = (text: string, index: number) => text.trim() || `entry ${index + 1}`;
 
-const ROW_BUTTON = 'shrink-0 touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
+const ROW_BUTTON = 'shrink-0 touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink';
 
 export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, checkable = true, max = FLEXIBLE_MAX_ROWS }) => {
   // The server keeps at most `max` entries in the list, so Add Item turns
@@ -88,7 +88,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
                       }
                       aria-label={`${item.text.trim() || `Entry ${index + 1}`} done`}
                       aria-pressed={item.checked === true}
-                      className="shrink-0 touch-target inline-flex items-center justify-center rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+                      className="shrink-0 touch-target inline-flex items-center justify-center rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                     >
                       {item.checked ? (
                         <CheckSquare className="w-5 h-5 text-brand-ink" />
@@ -132,7 +132,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
                   <button
                     onClick={() => removeItem(item.id)}
                     aria-label={`Remove ${entryName(item.text, index)}`}
-                    className="shrink-0 touch-target inline-flex items-center justify-center p-1 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+                    className="shrink-0 touch-target inline-flex items-center justify-center p-1 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                     title="Remove item"
                   >
                     <Trash2 className="w-4 h-4" />

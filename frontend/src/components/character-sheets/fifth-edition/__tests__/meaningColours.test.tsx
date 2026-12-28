@@ -28,6 +28,6 @@ it('picks an exhaustion level in the danger colour', () => {
 it('ticks death saves in their own colours', () => {
   open();
   const boxes = screen.getAllByRole('checkbox', { name: /death save/i });
-  expect(boxes.some((box) => box.classList.contains('accent-success'))).toBe(true);
-  expect(boxes.some((box) => box.classList.contains('accent-danger'))).toBe(true);
+  expect(boxes.some((box) => box.classList.contains('accent-success-ink'))).toBe(true);
+  expect(boxes.some((box) => box.classList.contains('accent-danger-ink'))).toBe(true);
 });

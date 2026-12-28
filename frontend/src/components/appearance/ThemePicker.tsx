@@ -107,8 +107,8 @@ export default function ThemePicker({
             const [accentR, accentG, accentB] = theme.colors.accent.split(' ');
             const [bgR, bgG, bgB] = theme.colors.bgBase.split(' ');
             const [inkR, inkG, inkB] = theme.colors.ink.split(' ');
-            // The secondary text the theme itself will have, readable on its page.
-            const secondary = themeVariables(theme.colors)['--rgb-ink-secondary'];
+            // The shades the theme itself will have, which show on its page.
+            const own = themeVariables(theme.colors);
             return (
               <button
                 key={theme.id}
@@ -116,24 +116,24 @@ export default function ThemePicker({
                 onClick={() => handlePreset(theme.id)}
                 className={`relative p-3 rounded-cozy border-2 text-left transition-all ${
                   isSelected
-                    ? 'border-moss-green shadow-md ring-2 ring-moss-green/30'
-                    : 'border-warm-gray/20 hover:border-warm-gray/40'
+                    ? 'border-brand-ink shadow-md ring-2 ring-brand-ink'
+                    : 'border-field-edge hover:border-ink-secondary'
                 }`}
                 style={{ backgroundColor: `rgb(${bgR},${bgG},${bgB})` }}
                 aria-pressed={isSelected}
               >
                 <div className="flex gap-1.5 mb-2">
                   <span
-                    className="w-5 h-5 rounded-full border border-black/10"
-                    style={{ backgroundColor: `rgb(${brandR},${brandG},${brandB})` }}
+                    className="w-5 h-5 rounded-full border"
+                    style={{ backgroundColor: `rgb(${brandR},${brandG},${brandB})`, borderColor: `rgb(${own['--rgb-field-edge']})` }}
                   />
                   <span
-                    className="w-5 h-5 rounded-full border border-black/10"
-                    style={{ backgroundColor: `rgb(${accentR},${accentG},${accentB})` }}
+                    className="w-5 h-5 rounded-full border"
+                    style={{ backgroundColor: `rgb(${accentR},${accentG},${accentB})`, borderColor: `rgb(${own['--rgb-field-edge']})` }}
                   />
                   <span
-                    className="w-5 h-5 rounded-full border border-black/10"
-                    style={{ backgroundColor: `rgb(${inkR},${inkG},${inkB})` }}
+                    className="w-5 h-5 rounded-full border"
+                    style={{ backgroundColor: `rgb(${inkR},${inkG},${inkB})`, borderColor: `rgb(${own['--rgb-field-edge']})` }}
                   />
                 </div>
                 <p
@@ -144,7 +144,7 @@ export default function ThemePicker({
                 </p>
                 <p
                   className="text-[10px] mt-0.5 leading-tight"
-                  style={{ color: `rgb(${secondary})` }}
+                  style={{ color: `rgb(${own['--rgb-ink-secondary']})` }}
                 >
                   {theme.description}
                 </p>
@@ -163,22 +163,22 @@ export default function ThemePicker({
             onClick={handleCustom}
             className={`relative p-3 rounded-cozy border-2 border-dashed text-left transition-all ${
               themeId === 'custom'
-                ? 'border-moss-green shadow-md ring-2 ring-moss-green/30'
-                : 'border-warm-gray/30 hover:border-warm-gray/50'
+                ? 'border-brand-ink shadow-md ring-2 ring-brand-ink'
+                : 'border-field-edge hover:border-ink-secondary'
             }`}
             aria-pressed={themeId === 'custom'}
           >
             <div className="flex gap-1.5 mb-2">
               <span
-                className="w-5 h-5 rounded-full border border-black/10"
+                className="w-5 h-5 rounded-full border border-field-edge"
                 style={{ backgroundColor: customColors.primary }}
               />
               <span
-                className="w-5 h-5 rounded-full border border-black/10"
+                className="w-5 h-5 rounded-full border border-field-edge"
                 style={{ backgroundColor: customColors.accent }}
               />
               <span
-                className="w-5 h-5 rounded-full border border-black/10"
+                className="w-5 h-5 rounded-full border border-field-edge"
                 style={{ backgroundColor: customColors.text }}
               />
             </div>
@@ -210,7 +210,7 @@ export default function ThemePicker({
                     type="color"
                     value={customColors[key]}
                     onChange={e => handleCustomColor(key, e.target.value)}
-                    className="w-8 h-8 rounded-sm cursor-pointer border border-warm-gray/30"
+                    className="w-8 h-8 rounded-sm cursor-pointer border border-field-edge"
                     aria-label={`${label} color`}
                   />
                   <span className="text-xs text-warm-gray font-mono">
@@ -241,8 +241,8 @@ export default function ThemePicker({
                 onClick={() => handleFont(font)}
                 className={`p-3 rounded-cozy border-2 text-left transition-all ${
                   isSelected
-                    ? 'border-moss-green shadow-md ring-2 ring-moss-green/30'
-                    : 'border-warm-gray/20 hover:border-warm-gray/40'
+                    ? 'border-brand-ink shadow-md ring-2 ring-brand-ink'
+                    : 'border-field-edge hover:border-ink-secondary'
                 }`}
                 aria-pressed={isSelected}
               >

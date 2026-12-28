@@ -496,7 +496,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           type="checkbox"
                           checked={lightingEnabled}
                           onChange={(e) => edit({ lightingEnabled: e.target.checked })}
-                          className="w-4 h-4 accent-moss-green"
+                          className="w-4 h-4"
                           aria-label="Enable dynamic lighting"
                         />
                         <div>
@@ -515,7 +515,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           checked={globalIllumination}
                           disabled={!lightingEnabled}
                           onChange={(e) => edit({ globalIllumination: e.target.checked })}
-                          className="w-4 h-4 accent-moss-green"
+                          className="w-4 h-4"
                           aria-label="Global Illumination"
                         />
                         <div>
@@ -534,7 +534,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           checked={explorationEnabled}
                           disabled={!lightingEnabled}
                           onChange={(e) => edit({ explorationEnabled: e.target.checked })}
-                          className="w-4 h-4 accent-moss-green"
+                          className="w-4 h-4"
                           aria-label="Remember explored areas"
                         />
                         <div>
@@ -554,7 +554,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           type="checkbox"
                           checked={fogEnabled}
                           onChange={(e) => edit({ fogEnabled: e.target.checked })}
-                          className="w-4 h-4 accent-moss-green"
+                          className="w-4 h-4"
                           aria-label="Fog of war on this map"
                         />
                         <div>

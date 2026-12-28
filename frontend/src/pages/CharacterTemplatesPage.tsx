@@ -205,7 +205,6 @@ export default function CharacterTemplatesPage() {
                 type="checkbox"
                 checked={mineOnly}
                 onChange={(e) => setMineOnly(e.target.checked)}
-                className="accent-moss-green"
               />
               Only mine
             </label>

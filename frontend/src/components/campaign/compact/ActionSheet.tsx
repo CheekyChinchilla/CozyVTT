@@ -175,7 +175,7 @@ export default function ActionSheet({ open, title, items, onClose, subtitle, lea
           <button
             type="button"
             onClick={onClose}
-            className={cn('min-h-13 shrink-0 rounded-cozy-lg border border-brand/20 bg-surface-light text-base font-semibold text-ink shadow-2xl transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand', open && 'pointer-events-auto')}
+            className={cn('min-h-13 shrink-0 rounded-cozy-lg border border-brand/20 bg-surface-light text-base font-semibold text-ink shadow-2xl transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink', open && 'pointer-events-auto')}
           >
             Cancel
           </button>

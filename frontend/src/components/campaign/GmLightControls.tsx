@@ -387,7 +387,7 @@ export default function GmLightControls({
                       className={`w-5 h-5 rounded-full border-2 transition-transform ${
                         displayColor === c.value
                           ? 'border-white scale-110'
-                          : 'border-stone-600 hover:border-stone-400'
+                          : 'border-stone-400 hover:border-stone-200'
                       }`}
                       style={{ backgroundColor: c.value }}
                       title={c.label}
@@ -403,7 +403,7 @@ export default function GmLightControls({
                       if (isEditing) updateSelected({ color: e.target.value });
                       else updateDefaults({ color: e.target.value });
                     }}
-                    className="w-5 h-5 rounded-sm cursor-pointer border-0 bg-transparent"
+                    className="w-5 h-5 rounded-sm cursor-pointer border border-stone-400 bg-transparent"
                     title="Pick custom color"
                   />
                   <input

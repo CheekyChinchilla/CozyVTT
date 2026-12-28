@@ -332,6 +332,31 @@ export function drawnFields(source: string, shared = ''): DrawnField[] {
   return found;
 }
 
+/** A spot of a colour that is worked out, or the control that picks one, for each way its classes can come out. */
+export interface DrawnSwatch {
+  line: number;
+  classes: string[];
+  /** The colour of its edge, null for none. */
+  edge: string | null;
+  /** The fills round it, from the page up. Null where they are chosen elsewhere. */
+  outside: string[] | null;
+}
+
+/** Every element of `source` whose style gives it a fill, and every box that picks a colour. */
+export function drawnSwatches(source: string, shared = ''): DrawnSwatch[] {
+  const found: DrawnSwatch[] = [];
+  walk(source, ({ tag, names, around, line }) => {
+    const type = attributeOf(tag, 'type');
+    const style = attributeOf(tag, 'style');
+    const picks = type !== undefined && ts.isStringLiteralLike(type) && type.text === 'color';
+    if (!picks && !(style && /\bbackground(?:Color)?\s*:/.test(style.getText()))) return;
+    const hasLine = names.some((one) => /^border(?:-2)?$/.test(one));
+    const edge = lastColour(names, 'border-');
+    found.push({ line, classes: names, edge: hasLine && edge !== 'transparent' ? edge : null, outside: around.fills });
+  }, shared);
+  return found;
+}
+
 /** A fill, whole or in part, as it is drawn over `ground`; the glass is as clear as its theme says. */
 function laidOver(fill: string, ground: string, theme: ThemeColors): string {
   if (fill === BROWSERS_BOX) return relativeLuminance(parseRgb(theme.paper)) < 0.18 ? BROWSER_DARK_BOX : '255 255 255';

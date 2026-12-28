@@ -439,7 +439,7 @@ export default function GmWallControls({
                 type="color"
                 value={wallColor}
                 onChange={(e) => onWallColorChange(e.target.value)}
-                className="w-5 h-5 rounded-sm cursor-pointer border-0 bg-transparent p-0"
+                className="w-5 h-5 rounded-sm cursor-pointer border border-stone-400 bg-transparent p-0"
                 title="Custom wall color"
                 aria-label="Custom wall color picker"
               />
@@ -456,7 +456,7 @@ export default function GmWallControls({
                   onSnapToGridChange(e.target.checked);
                   if (e.target.checked) onSnapToEndpointChange(false);
                 }}
-                className="accent-warm-amber"
+                className="accent-amber-400"
                 aria-label="Snap wall points to grid"
               />
               <span className="text-xs text-stone-300">Snap to grid</span>
@@ -470,7 +470,7 @@ export default function GmWallControls({
               checked={snapToEndpoint}
               disabled={snapToGrid}
               onChange={(e) => onSnapToEndpointChange(e.target.checked)}
-              className="accent-warm-amber"
+              className="accent-amber-400"
               aria-label="Snap wall points to nearest existing endpoint"
             />
             <span className="text-xs text-stone-300">Snap to endpoint</span>

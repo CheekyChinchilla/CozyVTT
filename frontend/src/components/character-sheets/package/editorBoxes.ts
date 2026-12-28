@@ -12,4 +12,4 @@ export const BOX = 'w-full min-w-0 pointer-coarse:min-h-11 px-3 py-2 text-base b
 export const CELL_BOX = 'w-full pointer-coarse:min-h-11 px-2 py-1 text-base bg-paper text-ink field-edge rounded-md';
 
 /** A checkbox, at a size a finger hits on a touch screen. */
-export const CHECKBOX = 'touch-target w-5 h-5 shrink-0 accent-brand cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
+export const CHECKBOX = 'touch-target w-5 h-5 shrink-0 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink';

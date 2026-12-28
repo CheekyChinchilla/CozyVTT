@@ -77,7 +77,7 @@ export default function TokenTransferConfirmation({
               type="checkbox"
               checked={selected.has(token.id)}
               onChange={() => toggleToken(token.id)}
-              className="rounded-sm accent-moss-green"
+              className="rounded-sm"
             />
             <span className="text-sm text-stone-gray truncate">{token.name}</span>
             {token.layer === 'spirit' && (

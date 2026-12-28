@@ -189,7 +189,7 @@ export default function CampaignImportDialog({
               aria-label="Choose a campaign archive"
               className="border-2 border-dashed border-moss-green/30 rounded-xl p-8 text-center
                          hover:border-moss-green/50 hover:bg-moss-green/5 transition-colors cursor-pointer
-                         focus:outline-hidden focus:ring-2 focus:ring-brand"
+                         focus:outline-hidden focus:ring-2 focus:ring-brand-ink"
               onClick={() => fileInputRef.current?.click()}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {

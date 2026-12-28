@@ -1258,11 +1258,11 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   aria-pressed={!isCustomColor && selectedColor.name === color.name}
                   className={`px-2 py-2 rounded-lg text-sm font-medium transition-all ${
                     !isCustomColor && selectedColor.name === color.name
-                      ? 'ring-2 ring-brand bg-ink/10'
+                      ? 'ring-2 ring-brand-ink bg-ink/10'
                       : 'hover:bg-ink/5'
                   }`}
                 >
-                  <div className={`w-full h-6 rounded-sm mb-1 bg-linear-to-r/srgb ${color.from} ${color.to}`} />
+                  <div className={`w-full h-6 rounded-sm mb-1 border border-field-edge bg-linear-to-r/srgb ${color.from} ${color.to}`} />
                   <div className="text-xs">{color.name}</div>
                 </button>
               ))}
@@ -1278,7 +1278,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   type="color"
                   value={customColorHex || '#b91c1c'}
                   onChange={(e) => handleCustomColorChange(e.target.value)}
-                  className="w-12 h-12 rounded-sm cursor-pointer border-2 border-ink/20"
+                  className="w-12 h-12 rounded-sm cursor-pointer border-2 border-field-edge"
                   title="Pick a custom color"
                 />
 
@@ -1309,7 +1309,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               {isCustomColor && customColorHex && /^#[0-9A-Fa-f]{6}$/.test(customColorHex) && (
                 <div className="flex items-center space-x-2 p-2 bg-ink/5 rounded-sm">
                   <div
-                    className="w-8 h-8 rounded-sm"
+                    className="w-8 h-8 rounded-sm border border-field-edge"
                     style={{ background: headerGradient(customColorHex) }}
                   />
                   <span className="text-sm font-medium">Custom: {customColorHex}</span>
@@ -1501,7 +1501,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             id="inspiration"
             checked={formData.inspiration || false}
             onChange={(e) => updateField('inspiration', e.target.checked)}
-            className="w-5 h-5 accent-accent border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+            className="w-5 h-5 accent-accent-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
           />
           <label htmlFor="inspiration" className="text-sm font-semibold text-ink-secondary">
             Inspiration
@@ -1579,7 +1579,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     onChange={(e) =>
                       updateField(`savingThrows.${ability}.proficient`, e.target.checked)
                     }
-                    className="w-4 h-4 accent-accent border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                    className="w-4 h-4 accent-accent-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
                   />
                   <label htmlFor={`save-${ability}`} className="text-sm font-medium text-ink capitalize">
                     {ability}
@@ -1636,7 +1636,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                         updateField(`skills.${skill}.expertise`, false);
                       }
                     }}
-                    className="w-4 h-4 accent-accent border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                    className="w-4 h-4 accent-accent-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
                   />
                   {/* Expertise Checkbox (double circle) */}
                   <input
@@ -1645,7 +1645,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     checked={skillData.expertise}
                     disabled={!skillData.proficient}
                     onChange={(e) => updateField(`skills.${skill}.expertise`, e.target.checked)}
-                    className="w-4 h-4 accent-accent border-ink/20 rounded-full focus:ring-2 focus:ring-brand disabled:opacity-30"
+                    className="w-4 h-4 accent-accent-ink border-ink/20 rounded-full focus:ring-2 focus:ring-brand-ink disabled:opacity-30"
                     title="Expertise (double proficiency)"
                   />
                   <label
@@ -1761,7 +1761,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                         updateField(`customSkills.${index}.expertise`, false);
                       }
                     }}
-                    className="w-4 h-4 accent-accent border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                    className="w-4 h-4 accent-accent-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
                   />
                   Prof
                 </label>
@@ -1772,7 +1772,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     checked={!!custom.expertise}
                     disabled={!custom.proficient}
                     onChange={(e) => updateField(`customSkills.${index}.expertise`, e.target.checked)}
-                    className="w-4 h-4 accent-accent border-ink/20 rounded-full focus:ring-2 focus:ring-brand disabled:opacity-30"
+                    className="w-4 h-4 accent-accent-ink border-ink/20 rounded-full focus:ring-2 focus:ring-brand-ink disabled:opacity-30"
                     title="Expertise (double proficiency)"
                   />
                   Exp
@@ -1948,7 +1948,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               id="initiative-advantage"
               checked={formData.initiativeAdvantage === true}
               onChange={(e) => updateField('initiativeAdvantage', e.target.checked)}
-              className="w-5 h-5 accent-accent border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+              className="w-5 h-5 accent-accent-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
             />
             <label htmlFor="initiative-advantage" className="text-sm font-semibold text-ink-secondary">
               Advantage on initiative
@@ -2128,7 +2128,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       updateField('deathSaves.successes', i - 1);
                     }
                   }}
-                  className="w-6 h-6 accent-success border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                  className="w-6 h-6 accent-success-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
                 />
               ))}
             </div>
@@ -2149,7 +2149,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       updateField('deathSaves.failures', i - 1);
                     }
                   }}
-                  className="w-6 h-6 accent-danger border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                  className="w-6 h-6 accent-danger-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
                 />
               ))}
             </div>
@@ -2174,7 +2174,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     updateField('conditions', currentConditions.filter((c: string) => c !== condition.toLowerCase()));
                   }
                 }}
-                className="w-4 h-4 accent-accent border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                className="w-4 h-4 accent-accent-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
               />
               <span className="text-sm text-ink-secondary">{condition}</span>
             </label>
@@ -2198,7 +2198,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       : currentConditions.filter((c: string) => !isOldExhausted(c)),
                   );
                 }}
-                className="w-4 h-4 accent-accent border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                className="w-4 h-4 accent-accent-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
               />
               <span className="text-sm text-ink-secondary">Exhausted</span>
             </label>
@@ -2764,7 +2764,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   type="checkbox"
                   checked={spell.prepared || false}
                   onChange={(e) => updateField(`spellcasting.spells.${index}.prepared`, e.target.checked)}
-                  className="w-4 h-4 accent-accent border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                  className="w-4 h-4 accent-accent-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
                 />
                 <span className="text-xs text-ink-secondary">Prep</span>
               </label>
@@ -2773,7 +2773,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   type="checkbox"
                   checked={spell.ritual || false}
                   onChange={(e) => updateField(`spellcasting.spells.${index}.ritual`, e.target.checked)}
-                  className="w-4 h-4 accent-info border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                  className="w-4 h-4 accent-info-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
                 />
                 <span className="text-xs text-ink-secondary">Rit</span>
               </label>
@@ -2782,7 +2782,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   type="checkbox"
                   checked={spell.concentration || false}
                   onChange={(e) => updateField(`spellcasting.spells.${index}.concentration`, e.target.checked)}
-                  className="w-4 h-4 accent-spirit border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                  className="w-4 h-4 accent-spirit-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
                 />
                 <span className="text-xs text-ink-secondary">Con</span>
               </label>
@@ -2953,7 +2953,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     type="checkbox"
                     checked={item.equipped || false}
                     onChange={(e) => updateField(`inventory.${index}.equipped`, e.target.checked)}
-                    className="w-4 h-4 accent-accent border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                    className="w-4 h-4 accent-accent-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
                   />
                   <span className="text-ink-secondary">Equipped</span>
                 </label>
@@ -2967,7 +2967,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       // would otherwise go on taking one of the three slots.
                       if (!e.target.checked) updateField(`inventory.${index}.attuned`, false);
                     }}
-                    className="w-4 h-4 accent-spirit border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                    className="w-4 h-4 accent-spirit-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
                   />
                   <span className="text-ink-secondary">Requires Attunement</span>
                 </label>
@@ -2979,7 +2979,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       type="checkbox"
                       checked={item.attuned || false}
                       onChange={(e) => updateField(`inventory.${index}.attuned`, e.target.checked)}
-                      className="w-4 h-4 accent-spirit border-ink/20 rounded-sm focus:ring-2 focus:ring-brand"
+                      className="w-4 h-4 accent-spirit-ink border-ink/20 rounded-sm focus:ring-2 focus:ring-brand-ink"
                     />
                     <span className="text-ink-secondary">Attuned</span>
                   </label>

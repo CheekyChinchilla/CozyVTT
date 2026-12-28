@@ -102,6 +102,12 @@ that an entry is refused with `aria-invalid`; no class for it is needed.
 inside in every theme, and lists the few that have an edge of their own, with the reason. What an
 empty box says is slanted and in the softer `--rgb-hint` with no class at all.
 
+Any other control that draws its own focus takes `focus-visible:ring-2 focus-visible:ring-brand-ink`,
+`ring-danger-ink` where it deletes, and a spot of color to pick takes its edge from
+`components/common/swatch.ts`. Ticks and sliders get their color from `index.css`.
+`src/__tests__/controlMarks.test.ts` measures all three. A button that stays pressed needs a sign of
+it that remains under the pointer, as the ring of `components/campaign/map/toolOn.ts` does.
+
 Two areas are deliberately exempt from the first rule and listed in that test: the dark tool panels
 that float over the map, the GM's, the drawing tools and the Mapmaker's, and each character sheet's
 header colour presets (`colorPresets.ts`), which are the player's choice and not the theme's. Exempt

@@ -110,7 +110,7 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
       onClick={() => navigate(`/campaigns/${campaign.id}`)}
       className="group relative glass-panel p-6 text-left transition-all duration-300
                  hover:scale-105 hover:shadow-xl hover:shadow-moss-green/20
-                 focus:outline-hidden focus:ring-2 focus:ring-moss-green/50 focus:scale-105
+                 focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:scale-105
                  active:scale-100"
       style={{
         transformStyle: 'preserve-3d',

@@ -360,7 +360,7 @@ function CombatantRow({
                 onMove(entry.tokenId, e.key === 'ArrowUp' ? -1 : 1, 'grip');
               }
             }}
-            className="shrink-0 touch-target inline-flex items-center justify-center rounded-sm cursor-grab active:cursor-grabbing focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand/50"
+            className="shrink-0 touch-target inline-flex items-center justify-center rounded-sm cursor-grab active:cursor-grabbing focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
           >
             <GripVertical className="w-3.5 h-3.5 text-stone-gray hover:text-ink transition-colors" aria-hidden="true" />
           </button>
@@ -405,7 +405,7 @@ function CombatantRow({
               isFirst={isFirst}
               isLast={isLast}
               onMove={onMove}
-              className="flex-1 inline-flex items-center justify-center rounded-sm text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors disabled:opacity-40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/50"
+              className="flex-1 inline-flex items-center justify-center rounded-sm text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors disabled:opacity-40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-ink"
             />
           </div>
         )}
@@ -428,7 +428,7 @@ function CombatantRow({
               const rect = e.currentTarget.getBoundingClientRect();
               onOpenMenu(entry.tokenId, rect.left, rect.bottom, e.detail === 0);
             }}
-            className={`block max-w-full touch-target text-left text-sm font-medium truncate rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand/50 ${isActive ? 'text-accent-ink' : 'text-brand-ink'}`}
+            className={`block max-w-full touch-target text-left text-sm font-medium truncate rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink ${isActive ? 'text-accent-ink' : 'text-brand-ink'}`}
           >
             {name}
           </button>
@@ -471,7 +471,7 @@ function CombatantRow({
           <button
             ref={valueButtonRef}
             type="button"
-            className={`text-sm font-bold cursor-pointer rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand/50 ${isActive ? 'text-accent-ink' : 'text-stone-gray'}`}
+            className={`text-sm font-bold cursor-pointer rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink ${isActive ? 'text-accent-ink' : 'text-stone-gray'}`}
             onClick={() => setEditing(true)}
             aria-label={`Initiative for ${name}: ${entry.initiative !== null ? entry.initiative : 'none'}. Edit`}
             title="Click to edit initiative value"

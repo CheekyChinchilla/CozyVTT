@@ -246,7 +246,7 @@ function AvatarCropModal({ imageSrc, onConfirm, onClose }: AvatarCropModalProps)
             onKeyDown={handleKeyDown}
             className={cn(
               'relative aspect-square rounded-full overflow-hidden border-2 border-moss-green/30',
-              'touch-none cursor-grab active:cursor-grabbing focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand',
+              'touch-none cursor-grab active:cursor-grabbing focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink',
               sideways ? 'w-[min(300px,calc(90dvh-7.5rem))]' : 'w-[min(300px,100%,calc(90dvh-18rem))]'
             )}
           >
@@ -277,7 +277,7 @@ function AvatarCropModal({ imageSrc, onConfirm, onClose }: AvatarCropModalProps)
               step={0.05}
               value={zoom}
               onChange={(e) => handleZoomChange(Number(e.target.value))}
-              className="flex-1 min-w-0 accent-moss-green touch-target"
+              className="flex-1 min-w-0 touch-target"
             />
             <ZoomIn className="w-4 h-4 text-stone-gray shrink-0" aria-hidden="true" />
           </div>
@@ -758,7 +758,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 aria-label={avatarDisplayUrl ? 'Change avatar' : 'Choose avatar'}
-                className="relative group block cursor-pointer rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+                className="relative group block cursor-pointer rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                 onClick={() => fileInputRef.current?.click()}
               >
                 {avatarDisplayUrl ? (

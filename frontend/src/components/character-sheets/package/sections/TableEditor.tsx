@@ -35,7 +35,7 @@ import { movedRow, rowsOf, withKey, type SheetEditing } from '../sheetEdits';
 import { SectionFrame } from './SectionFrame';
 import { PACKAGE_TABLE, PACKAGE_TABLE_LABEL } from './tableClasses';
 
-const ROW_BUTTON = 'touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
+const ROW_BUTTON = 'touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink';
 
 /** A free row's cell: a block on a card below `sm`, a table cell from there up. */
 const CARD_CELL = 'block sm:table-cell pb-2 sm:px-2 sm:py-1 sm:pb-1';

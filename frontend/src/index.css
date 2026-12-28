@@ -196,19 +196,19 @@
   textarea {
     background-color: revert;
   }
+
   /* A dropdown is filled as the text boxes beside it are. A browser's own fill
      for one in a dark theme is a middle grey, on which light text is faint. */
   select {
     background-color: field;
   }
 
-
   /* Ticks, radios and sliders in the theme's colour; text colour classes on
      a checkbox draw nothing. */
   input[type='checkbox'],
   input[type='radio'],
   input[type='range'] {
-    accent-color: rgb(var(--rgb-brand));
+    accent-color: rgb(var(--rgb-brand-ink));
   }
 
   /* Dice notation is drawn as typed: a monospace font that joins >= into one
@@ -262,13 +262,13 @@
      is semantically wrong. */
   @apply bg-accent text-accent-text px-4 py-2 rounded-cozy font-medium
            hover:bg-accent-hover transition-colors duration-200
-           focus:outline-hidden focus:ring-2 focus:ring-accent focus:ring-offset-2;
+           focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2;
 }
 
 @utility btn-secondary {
   @apply bg-transparent border border-brand text-brand-ink px-4 py-2 rounded-cozy font-medium
            hover:bg-brand hover:text-brand-text transition-colors duration-200
-           focus:outline-hidden focus:ring-2 focus:ring-brand focus:ring-offset-2;
+           focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2;
 }
 
 @utility btn-danger {
@@ -276,7 +276,7 @@
      read on it (themes.ts, deriveReadableTokens). */
   @apply bg-danger-fill text-white px-4 py-2 rounded-cozy font-medium
            hover:bg-danger-hover transition-colors duration-200
-           focus:outline-hidden focus:ring-2 focus:ring-danger-fill focus:ring-offset-2;
+           focus:outline-hidden focus:ring-2 focus:ring-danger-ink focus:ring-offset-2;
 }
 
 @utility field-states {
@@ -452,8 +452,8 @@
     --rgb-ink-muted: 79 85 95;
 
     /* Utility */
-    --rgb-hint: 100 105 114; /* derived */
     --rgb-paper: 254 254 254;
+    --rgb-hint: 100 105 114; /* derived */
     --rgb-field-edge: 114 120 129; /* derived */
     --rgb-danger: 192 57 43;
 
@@ -592,7 +592,7 @@
 }
 
 [data-separator]:focus-visible {
-  outline: 2px solid rgb(var(--rgb-brand));
+  outline: 2px solid rgb(var(--rgb-brand-ink));
   outline-offset: 2px;
 }
 

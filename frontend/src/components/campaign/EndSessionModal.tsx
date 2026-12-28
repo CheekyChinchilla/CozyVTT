@@ -89,7 +89,7 @@ export default function EndSessionModal({
                 checked={saveState}
                 onChange={(e) => setSaveState(e.target.checked)}
                 disabled={isSubmitting}
-                className="w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink focus:ring-moss-green/50 cursor-pointer"
+                className="w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink focus:ring-brand-ink cursor-pointer"
               />
             </div>
             <div>

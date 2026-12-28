@@ -243,7 +243,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
                 slot === which ? 'border-amber-400/60 bg-amber-400/15 text-amber-100' : 'border-stone-600/50 text-stone-300'
               }`}
             >
-              <span className="block w-4 h-4 rounded-sm border border-stone-500" style={{ backgroundColor: settings[which] }} />
+              <span className="block w-4 h-4 rounded-sm border border-stone-400" style={{ backgroundColor: settings[which] }} />
               {label}
             </button>
           ))}
@@ -260,7 +260,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
               className="touch-target inline-flex items-center justify-center w-6 h-6"
             >
               <span
-                className={`block w-5 h-5 rounded-full border-2 ${chosen === colour.value ? 'border-amber-300 scale-110' : 'border-stone-500'}`}
+                className={`block w-5 h-5 rounded-full border-2 ${chosen === colour.value ? 'border-amber-300 scale-110' : 'border-stone-400'}`}
                 style={{ backgroundColor: colour.value }}
               />
             </button>
@@ -274,7 +274,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
                 const colour = pickedColour(e.target.value);
                 if (colour) onSettingsChange({ [slot]: colour });
               }}
-              className="w-5 h-5 cursor-pointer border-0 bg-transparent p-0"
+              className="w-5 h-5 cursor-pointer rounded-sm border border-stone-400 bg-transparent p-0"
             />
           </label>
         </div>

@@ -36,6 +36,7 @@ import MapScaleField from './MapScaleField';
 import MapDiagonalRuleField from './MapDiagonalRuleField';
 import { gridSizeHint, hexLinesLine, mapFormWords } from './mapFormWords';
 import { STARTING_CHOICE } from './mapScaleChoice';
+import { SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
 
 interface CreateMapModalProps {
   isOpen: boolean;
@@ -444,13 +445,13 @@ export default function CreateMapModal({
                             className="touch-target inline-flex items-center justify-center w-7 h-7"
                           >
                             <span
-                              className={`block w-6 h-6 rounded-full border-2 ${background === colour.value ? 'border-brand scale-110' : 'border-stone-gray/40'}`}
+                              className={`block w-6 h-6 rounded-full border-2 ${background === colour.value ? SWATCH_CHOSEN : SWATCH}`}
                               style={{ backgroundColor: colour.value }}
                             />
                           </button>
                         ))}
                         <label
-                          className={`touch-target inline-flex items-center justify-center w-7 h-7 rounded-full ${PAINT_COLOURS.some((c) => c.value === background) ? '' : 'ring-2 ring-brand'}`}
+                          className={`touch-target inline-flex items-center justify-center w-7 h-7 rounded-full ${PAINT_COLOURS.some((c) => c.value === background) ? '' : 'ring-2 ring-brand-ink'}`}
                           title="Another colour"
                         >
                           <input
@@ -461,7 +462,7 @@ export default function CreateMapModal({
                               const colour = pickedColour(e.target.value);
                               if (colour) setBackground(colour);
                             }}
-                            className="w-6 h-6 cursor-pointer border-0 bg-transparent p-0"
+                            className="w-6 h-6 cursor-pointer rounded-sm border border-field-edge bg-transparent p-0"
                           />
                         </label>
                       </div>

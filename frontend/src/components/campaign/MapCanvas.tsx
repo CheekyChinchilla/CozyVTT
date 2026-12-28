@@ -4602,7 +4602,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         role="application"
         aria-label="Map"
         aria-describedby={mapHintId}
-        className="absolute inset-0 select-none [-webkit-touch-callout:none] outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+        className="absolute inset-0 select-none [-webkit-touch-callout:none] outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-ink"
         style={{
           // Re-checked here as well as on the server: a filter is CSS.
           filter: activeVibeEffect && isSafeVibeFilter(activeVibeEffect.filter) ? activeVibeEffect.filter : undefined,
@@ -5275,7 +5275,6 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 type="checkbox"
                 checked={aoeSnap}
                 onChange={(e) => setAoESnap(e.target.checked)}
-                className="accent-moss-green"
               />
               <span className="text-xs font-medium text-stone-gray">Snap to grid</span>
             </label>

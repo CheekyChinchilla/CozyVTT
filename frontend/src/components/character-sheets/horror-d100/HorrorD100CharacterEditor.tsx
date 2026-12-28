@@ -429,11 +429,11 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                   aria-pressed={!isCustomColor && themeColor.name === color.name}
                   className={`px-2 py-2 rounded-lg text-sm font-medium transition-all ${
                     !isCustomColor && themeColor.name === color.name
-                      ? 'ring-2 ring-brand bg-ink/10'
+                      ? 'ring-2 ring-brand-ink bg-ink/10'
                       : 'hover:bg-ink/5'
                   }`}
                 >
-                  <div className={`w-full h-6 rounded-sm mb-1 bg-linear-to-r/srgb ${color.from} ${color.to}`} />
+                  <div className={`w-full h-6 rounded-sm mb-1 border border-field-edge bg-linear-to-r/srgb ${color.from} ${color.to}`} />
                   <div className="text-xs">{color.name}</div>
                 </button>
               ))}
@@ -449,7 +449,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                   type="color"
                   value={customColorHex || '#14532d'}
                   onChange={(e) => handleCustomColorChange(e.target.value)}
-                  className="w-12 h-12 rounded-sm cursor-pointer border-2 border-ink/20"
+                  className="w-12 h-12 rounded-sm cursor-pointer border-2 border-field-edge"
                   title="Pick a custom color"
                 />
 
@@ -480,7 +480,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               {isCustomColor && customColorHex && /^#[0-9A-Fa-f]{6}$/.test(customColorHex) && (
                 <div className="flex items-center space-x-2 p-2 bg-ink/5 rounded-sm">
                   <div
-                    className="w-8 h-8 rounded-sm"
+                    className="w-8 h-8 rounded-sm border border-field-edge"
                     style={{ background: headerGradient(customColorHex) }}
                   />
                   <span className="text-sm font-medium">Custom: {customColorHex}</span>
@@ -678,7 +678,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               const edu = droppedEduRef.current;
               setFormData((prev) => withHorrorD100Edu(prev, e.target.checked, edu));
             }}
-            className="rounded-sm border-ink/20 accent-brand focus:ring-brand"
+            className="rounded-sm border-ink/20 focus:ring-brand-ink"
           />
           Use EDU, the optional characteristic for education
         </label>
@@ -815,7 +815,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 type="checkbox"
                 checked={formData.conditions?.[key] ?? false}
                 onChange={(e) => setFormData((prev) => ({ ...prev, conditions: { ...prev.conditions, [key]: e.target.checked } }))}
-                className="rounded-sm border-ink/20 accent-danger focus:ring-brand"
+                className="rounded-sm border-ink/20 accent-danger-ink focus:ring-brand-ink"
               />
               {label}
             </label>

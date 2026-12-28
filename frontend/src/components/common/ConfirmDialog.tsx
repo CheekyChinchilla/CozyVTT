@@ -40,17 +40,17 @@ const VARIANT_CONFIG: Record<ConfirmVariant, {
   danger: {
     icon: <AlertTriangle className="w-6 h-6 text-danger-ink" aria-hidden="true" />,
     iconBg: 'bg-danger/10',
-    confirmClass: 'bg-danger-fill hover:bg-danger-hover focus:ring-danger text-white',
+    confirmClass: 'bg-danger-fill hover:bg-danger-hover focus:ring-danger-ink text-white',
   },
   warning: {
     icon: <AlertCircle className="w-6 h-6 text-accent-ink" aria-hidden="true" />,
     iconBg: 'bg-warm-amber/10',
-    confirmClass: 'bg-accent hover:bg-accent-hover focus:ring-accent text-accent-text',
+    confirmClass: 'bg-accent hover:bg-accent-hover focus:ring-brand-ink text-accent-text',
   },
   info: {
     icon: <HelpCircle className="w-6 h-6 text-brand-ink" aria-hidden="true" />,
     iconBg: 'bg-brand/10',
-    confirmClass: 'bg-brand hover:bg-brand-hover focus:ring-brand text-brand-text',
+    confirmClass: 'bg-brand hover:bg-brand-hover focus:ring-brand-ink text-brand-text',
   },
 };
 

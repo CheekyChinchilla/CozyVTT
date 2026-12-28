@@ -34,9 +34,10 @@ import { PAINT_STAMPS, STAMP_SIZE } from './map/paint/paintStamps';
 import { PAINT_TEXTURES } from './map/paint/paintTextures';
 import { labelFontSize } from './map/drawingGeometry';
 import { HINTS, nameOf, nextTurn, SELECTION_BUTTONS, squaresLabel, TEXTURED_TOOLS, textureOf, turnLabel, WIDTHLESS_TOOLS, SLOTS, STYLES, TOOLS, type PaintControlsProps, type Slot } from './PaintControls';
+import { SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
 
 /** A slider a finger can take. */
-const SLIDER = 'h-11 w-full accent-brand';
+const SLIDER = 'h-11 w-full';
 
 /** What the pop-over's button says: the colour and the width, the eraser's width alone, a stamp's size, or the colour alone. */
 function overLabel(tool: PaintTool, colour: string, width: number, stampSize: number): { aria: string; shown: string } {
@@ -154,7 +155,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
                 slot === which ? 'border-brand bg-brand/15 text-brand-ink' : 'border-ink/15 bg-paper text-ink'
               )}
             >
-              <span aria-hidden="true" className="block size-5 rounded-sm border border-ink/30" style={{ backgroundColor: settings[which] }} />
+              <span aria-hidden="true" className="block size-5 rounded-sm border border-field-edge" style={{ backgroundColor: settings[which] }} />
               {label}
             </button>
           ))}
@@ -207,11 +208,11 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
               onSettingsChange({ [slot]: colour.value });
               closeOver();
             }}
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
           >
             <span
               aria-hidden="true"
-              className={cn('block size-7 rounded-full border-2', chosen === colour.value ? 'border-brand scale-110' : 'border-ink/30')}
+              className={cn('block size-7 rounded-full border-2', chosen === colour.value ? SWATCH_CHOSEN : SWATCH)}
               style={{ backgroundColor: colour.value }}
             />
           </button>
@@ -219,8 +220,8 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
         <label
           title="Another colour"
           className={cn(
-            'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand',
-            custom && 'ring-2 ring-brand'
+            'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-ink',
+            custom && 'ring-2 ring-brand-ink'
           )}
         >
           <input
@@ -231,7 +232,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
               const colour = pickedColour(e.target.value);
               if (colour) onSettingsChange({ [slot]: colour });
             }}
-            className="size-7 cursor-pointer border-0 bg-transparent p-0"
+            className="size-7 cursor-pointer rounded-sm border border-field-edge bg-transparent p-0"
           />
         </label>
       </div>}
@@ -255,11 +256,11 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
           aria-expanded={overOpen}
           aria-controls={overOpen ? overId : undefined}
           aria-label={overLabel(tool, nameOf(settings.colour), settings.width, settings.stampSize).aria}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-ink/15 bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-ink/15 bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
         >
           <span aria-hidden="true" className="relative block size-7">
-            <span className="absolute right-0 bottom-0 block size-5 rounded-sm border border-ink/30" style={{ backgroundColor: settings.second }} />
-            <span className="absolute top-0 left-0 block size-5 rounded-sm border border-ink/30" style={{ backgroundColor: settings.colour }} />
+            <span className="absolute right-0 bottom-0 block size-5 rounded-sm border border-field-edge" style={{ backgroundColor: settings.second }} />
+            <span className="absolute top-0 left-0 block size-5 rounded-sm border border-field-edge" style={{ backgroundColor: settings.colour }} />
           </span>
           {overLabel(tool, nameOf(settings.colour), settings.width, settings.stampSize).shown}
         </button>
@@ -286,7 +287,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
             {turnLabel(settings.turn)}
           </button>
           <label className={CHIP}>
-            <input type="checkbox" checked={settings.stampSnap} onChange={(e) => onSettingsChange({ stampSnap: e.target.checked })} className="accent-brand" />
+            <input type="checkbox" checked={settings.stampSnap} onChange={(e) => onSettingsChange({ stampSnap: e.target.checked })} />
             Snap to grid
           </label>
         </div>
@@ -311,7 +312,6 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
                 name="paint-strip-shape-style"
                 checked={settings.style === style}
                 onChange={() => onSettingsChange({ style })}
-                className="accent-brand"
               />
               {label}
             </label>
@@ -323,12 +323,12 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
         <div className="flex flex-wrap gap-2 pr-2">
           {tool === 'line' && (
             <label className={CHIP}>
-              <input type="checkbox" checked={settings.straight} onChange={(e) => onSettingsChange({ straight: e.target.checked })} className="accent-brand" />
+              <input type="checkbox" checked={settings.straight} onChange={(e) => onSettingsChange({ straight: e.target.checked })} />
               15 degree steps
             </label>
           )}
           <label className={CHIP}>
-            <input type="checkbox" checked={settings.snap} onChange={(e) => onSettingsChange({ snap: e.target.checked })} className="accent-brand" />
+            <input type="checkbox" checked={settings.snap} onChange={(e) => onSettingsChange({ snap: e.target.checked })} />
             Snap to grid
           </label>
         </div>

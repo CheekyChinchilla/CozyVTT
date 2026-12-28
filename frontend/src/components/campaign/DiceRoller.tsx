@@ -715,7 +715,7 @@ export default function DiceRoller() {
       checked={isSecret}
       onChange={(e) => setIsSecret(e.target.checked)}
       disabled={isRolling}
-      className="w-3 h-3 rounded-sm border-ink-muted/30 text-brand-ink focus:ring-brand/50 disabled:opacity-50 disabled:cursor-not-allowed"
+      className="w-3 h-3 rounded-sm border-ink-muted/30 text-brand-ink focus:ring-brand-ink disabled:opacity-50 disabled:cursor-not-allowed"
     />
   );
   // Not "only you": the server sends every secret roll to the GM as well,
@@ -751,7 +751,7 @@ export default function DiceRoller() {
         bg-success/15 hover:bg-success/25 border border-success/30 text-success-ink font-semibold text-xs shadow-xs
         disabled:opacity-50 disabled:cursor-not-allowed
         transition-all duration-200
-        focus:outline-hidden focus:ring-2 focus:ring-success/50
+        focus:outline-hidden focus:ring-2 focus:ring-brand-ink
       `)}
     >
       {isRolling ? (
@@ -784,7 +784,7 @@ export default function DiceRoller() {
         text-ink
         disabled:opacity-50 disabled:cursor-not-allowed
         transition-all duration-200
-        focus:outline-hidden focus:ring-2 focus:ring-brand/50
+        focus:outline-hidden focus:ring-2 focus:ring-brand-ink
       `, compact && 'touch-target inline-flex items-center justify-center')}
       title="Clear all fields"
       aria-label="Clear all fields"

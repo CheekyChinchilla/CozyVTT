@@ -349,7 +349,7 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
                   ref={volumeSlider}
                   value={isMuted ? 0 : volume}
                   onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                  className="flex-1 accent-moss-green"
+                  className="flex-1"
                   title="Volume"
                   aria-label="Volume"
                 />

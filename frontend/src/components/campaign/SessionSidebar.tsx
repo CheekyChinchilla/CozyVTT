@@ -64,7 +64,7 @@ export default function SessionSidebar() {
               className={cn(
                 'group flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-t-lg',
                 'text-xs font-medium transition-colors duration-150',
-                'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand',
+                'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink',
                 active
                   ? 'text-brand-ink bg-surface-light/70 border-b-2 border-brand -mb-px'
                   : `${TAB_AT_REST.icon} hover:text-ink hover:bg-surface/60`

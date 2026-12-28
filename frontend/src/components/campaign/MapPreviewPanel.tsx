@@ -119,7 +119,7 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
             step="0.1"
             value={Math.log2(shown)}
             onChange={(e) => setZoom(2 ** parseFloat(e.target.value))}
-            className="flex-1 min-w-0 accent-moss-green cursor-pointer"
+            className="flex-1 min-w-0 cursor-pointer"
             aria-label="Preview zoom level"
             aria-valuetext={`${shown.toFixed(2)}×`}
           />

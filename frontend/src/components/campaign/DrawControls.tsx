@@ -224,7 +224,7 @@ export default function DrawControls({
                   className="touch-target inline-flex items-center justify-center w-6 h-6"
                 >
                   <span
-                    className={`block w-5 h-5 rounded-full border-2 ${settings.color === colour ? 'border-amber-300 scale-110' : 'border-stone-500'}`}
+                    className={`block w-5 h-5 rounded-full border-2 ${settings.color === colour ? 'border-amber-300 scale-110' : 'border-stone-400'}`}
                     style={{ backgroundColor: colour }}
                   />
                 </button>
@@ -238,7 +238,7 @@ export default function DrawControls({
                     const colour = e.target.value.toLowerCase();
                     if (/^#[0-9a-f]{6}$/.test(colour)) onSettingsChange({ color: colour });
                   }}
-                  className="w-5 h-5 cursor-pointer border-0 bg-transparent p-0"
+                  className="w-5 h-5 cursor-pointer rounded-sm border border-stone-400 bg-transparent p-0"
                 />
               </label>
             </div>

@@ -95,7 +95,7 @@ function CharacterCardInner({
         onClick={handleCardClick}
         className={`group relative glass-panel p-6 text-left transition-all duration-300
                    hover:scale-105 hover:shadow-xl hover:shadow-moss-green/20
-                   focus:outline-hidden focus:ring-2 focus:ring-moss-green/50 focus:scale-105
+                   focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:scale-105
                    active:scale-100 w-full cursor-pointer ${showMenu ? 'z-50' : 'z-0'}`}
         role="button"
         tabIndex={0}
@@ -114,7 +114,7 @@ function CharacterCardInner({
           <button
             onClick={handleMenuToggle}
             className="p-2 rounded-lg hover:bg-warm-gray/20 transition-colors
-                     focus:outline-hidden focus:ring-2 focus:ring-moss-green/50"
+                     focus:outline-hidden focus:ring-2 focus:ring-brand-ink"
             aria-label="Character actions"
             aria-expanded={showMenu}
             aria-controls={menuId}

@@ -167,7 +167,7 @@ export const RetiredNotice: React.FC<{ sheet: unknown; readerIsGm?: boolean; tar
       <button
         type="button"
         onClick={() => scrollToAnchor(targetId)}
-        className="touch-target text-left font-medium text-brand-ink underline wrap-anywhere focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand rounded-sm"
+        className="touch-target text-left font-medium text-brand-ink underline wrap-anywhere focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink rounded-sm"
       >
         See Values no longer on the sheet
       </button>

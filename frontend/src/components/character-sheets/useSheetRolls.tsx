@@ -90,7 +90,7 @@ export function notARoll(problem: string) {
  * The classes that show which control that rolls has the keyboard's focus:
  * the ring the sheet's other controls show, in the theme's brand colour.
  */
-export const ROLL_FOCUS_RING = 'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
+export const ROLL_FOCUS_RING = 'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink';
 
 /**
  * Enter or Space on a control that rolls clicks it, so the key reaches the

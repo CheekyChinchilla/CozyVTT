@@ -126,7 +126,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             type="color"
             value={period.hue}
             onChange={(e) => onChange(index, { ...period, hue: e.target.value })}
-            className="w-10 h-10 rounded-lg border border-moss-green/20 cursor-pointer bg-transparent"
+            className="w-10 h-10 rounded-lg border border-field-edge cursor-pointer bg-transparent"
           />
           <input
             aria-label="Hex code"
@@ -144,7 +144,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             placeholder="#FF9966"
           />
           {/* Preview swatch */}
-          <div className="flex-1 h-8 rounded-lg ring-1 ring-black/10" style={{ backgroundColor: period.hue }} />
+          <div className="flex-1 h-8 rounded-lg border border-field-edge" style={{ backgroundColor: period.hue }} />
         </div>
       </div>
 
@@ -165,7 +165,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
               min={0.3} max={1.5} step={0.05}
               value={filterVals.brightness}
               onChange={(e) => updateFilterVal('brightness', parseFloat(e.target.value))}
-              className="w-full accent-moss-green"
+              className="w-full"
             />
           </div>
 
@@ -181,7 +181,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
               min={0} max={2} step={0.05}
               value={filterVals.saturate}
               onChange={(e) => updateFilterVal('saturate', parseFloat(e.target.value))}
-              className="w-full accent-moss-green"
+              className="w-full"
             />
           </div>
 
@@ -197,7 +197,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
               min={0.5} max={1.5} step={0.05}
               value={filterVals.contrast}
               onChange={(e) => updateFilterVal('contrast', parseFloat(e.target.value))}
-              className="w-full accent-moss-green"
+              className="w-full"
             />
           </div>
 
@@ -213,7 +213,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
               min={-90} max={90} step={5}
               value={filterVals.hueRotate}
               onChange={(e) => updateFilterVal('hueRotate', parseFloat(e.target.value))}
-              className="w-full accent-moss-green"
+              className="w-full"
             />
           </div>
         </div>

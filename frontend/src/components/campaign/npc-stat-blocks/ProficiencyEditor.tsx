@@ -114,7 +114,7 @@ function ProficiencyRowItem({ row, kind, onSetLevel, onSetOverride, onRemoveCust
               type="checkbox"
               checked={isProficient}
               onChange={(e) => onSetLevel(kind, row.key, e.target.checked ? 'proficient' : 'none')}
-              className="h-3 w-3 accent-moss-green"
+              className="h-3 w-3"
             />
             P
           </label>
@@ -138,7 +138,7 @@ function ProficiencyRowItem({ row, kind, onSetLevel, onSetOverride, onRemoveCust
               onChange={(e) =>
                 onSetLevel(kind, row.key, e.target.checked ? 'expertise' : 'proficient')
               }
-              className="h-3 w-3 accent-moss-green disabled:opacity-40"
+              className="h-3 w-3 disabled:opacity-40"
             />
             E
           </label>

@@ -37,6 +37,7 @@ import {
   ClearDrawingsDialogs, COLOUR_NAMES, drawingsOf, FILLABLE, HINTS, isNamedColour, SHAPES, TOOLS,
   type ClearAsking, type DrawControlsProps,
 } from './DrawControls';
+import { SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
 
 export default function DrawStrip({
   kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = false, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
@@ -142,9 +143,9 @@ export default function DrawStrip({
               aria-expanded={coloursOpen}
               aria-controls={coloursId}
               aria-label={`Colour: ${colourName}`}
-              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-ink/15 bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-ink/15 bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
             >
-              <span aria-hidden="true" className="block size-6 rounded-full border-2 border-ink/30" style={{ backgroundColor: settings.color }} />
+              <span aria-hidden="true" className="block size-6 rounded-full border-2 border-field-edge" style={{ backgroundColor: settings.color }} />
               {colourName}
             </button>
             {kind !== 'laser' && (
@@ -161,7 +162,7 @@ export default function DrawStrip({
                   step={1}
                   value={settings.width}
                   onChange={(e) => onSettingsChange({ width: Number(e.target.value) })}
-                  className="h-11 w-full accent-brand"
+                  className="h-11 w-full"
                 />
               </label>
             )}
@@ -180,11 +181,11 @@ export default function DrawStrip({
                     onSettingsChange({ color: colour });
                     setColoursOpen(false);
                   }}
-                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                 >
                   <span
                     aria-hidden="true"
-                    className={cn('block size-7 rounded-full border-2', settings.color === colour ? 'border-brand scale-110' : 'border-ink/30')}
+                    className={cn('block size-7 rounded-full border-2', settings.color === colour ? SWATCH_CHOSEN : SWATCH)}
                     style={{ backgroundColor: colour }}
                   />
                 </button>
@@ -192,8 +193,8 @@ export default function DrawStrip({
               <label
                 title="Another colour"
                 className={cn(
-                  'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand',
-                  !isNamedColour(settings.color) && 'ring-2 ring-brand'
+                  'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-ink',
+                  !isNamedColour(settings.color) && 'ring-2 ring-brand-ink'
                 )}
               >
                 <input
@@ -204,7 +205,7 @@ export default function DrawStrip({
                     const colour = e.target.value.toLowerCase();
                     if (/^#[0-9a-f]{6}$/.test(colour)) onSettingsChange({ color: colour });
                   }}
-                  className="size-7 cursor-pointer border-0 bg-transparent p-0"
+                  className="size-7 cursor-pointer rounded-sm border border-field-edge bg-transparent p-0"
                 />
               </label>
             </div>
@@ -216,20 +217,20 @@ export default function DrawStrip({
         <div className="flex flex-wrap items-center gap-2 pr-2">
           {FILLABLE.has(kind) && (
             <label className={CHIP}>
-              <input type="checkbox" checked={settings.fill} onChange={(e) => onSettingsChange({ fill: e.target.checked })} className="accent-brand" />
+              <input type="checkbox" checked={settings.fill} onChange={(e) => onSettingsChange({ fill: e.target.checked })} />
               Fill shapes
             </label>
           )}
           {canSnap && SHAPES.has(kind) && (
             <label className={CHIP}>
-              <input type="checkbox" checked={settings.snap} onChange={(e) => onSettingsChange({ snap: e.target.checked })} className="accent-brand" />
+              <input type="checkbox" checked={settings.snap} onChange={(e) => onSettingsChange({ snap: e.target.checked })} />
               Snap to grid
             </label>
           )}
           {/* The laser pointer goes to everyone, so the box is not offered with it. */}
           {isGM && kind !== 'eraser' && kind !== 'laser' && (
             <label className={CHIP}>
-              <input type="checkbox" checked={settings.gmOnly} onChange={(e) => onSettingsChange({ gmOnly: e.target.checked })} className="accent-brand" />
+              <input type="checkbox" checked={settings.gmOnly} onChange={(e) => onSettingsChange({ gmOnly: e.target.checked })} />
               Only I can see this
             </label>
           )}

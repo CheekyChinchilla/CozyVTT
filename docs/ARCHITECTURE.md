@@ -512,7 +512,10 @@ in every theme, and the words in the dark tool panels over a white map and a bla
 elements around it, with the pointer on them and off, down to the page's far corner.
 `src/__tests__/fieldEdges.test.ts` does the same for the edge of every box to type or choose in (3:1,
 from outside and inside), which is drawn in one derived color, `--rgb-field-edge`, by the
-`field-edge`, `field-line` and `input-cozy` classes. A gray chip
+`field-edge`, `field-line` and `input-cozy` classes. `src/__tests__/controlMarks.test.ts` holds the
+other marks of a control to 3:1: the ring of the focus, which is `ring-brand-ink` (`ring-danger-ink`
+on a button that deletes), ticks and sliders, whose color is set once in index.css, and the edge of
+each spot of color to pick (`components/common/swatch.ts`). A gray chip
 is 10% of its text's color at most. A panel in the theme's colors over the map is solid.
 
 ### Data Flow (Campaign Page)

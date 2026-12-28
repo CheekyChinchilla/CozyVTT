@@ -29,7 +29,7 @@ export default function NoticeText({ text, className }: NoticeTextProps) {
             href={part}
             target="_blank"
             rel="noopener noreferrer"
-            className="underline underline-offset-2 hover:text-brand-ink focus:outline-hidden focus:ring-2 focus:ring-brand rounded-xs"
+            className="underline underline-offset-2 hover:text-brand-ink focus:outline-hidden focus:ring-2 focus:ring-brand-ink rounded-xs"
           >
             {part}
           </a>

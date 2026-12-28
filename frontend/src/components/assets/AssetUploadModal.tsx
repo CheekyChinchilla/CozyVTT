@@ -557,7 +557,7 @@ export default function AssetUploadModal({
                   type="button"
                   disabled={uploading}
                   aria-describedby={selectedFile ? `${fieldId}-chosen` : undefined}
-                  className="pointer-events-none absolute inset-0 rounded-lg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+                  className="pointer-events-none absolute inset-0 rounded-lg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                 >
                   <span className="sr-only">Choose a file</span>
                 </button>

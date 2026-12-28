@@ -209,7 +209,7 @@ export default function InvitePlayerModal({
                   checked={selectedUserId === user.id}
                   onChange={() => { setSelectedUserId(user.id); setError(''); }}
                   disabled={sending}
-                  className="w-4 h-4 text-brand-ink focus:ring-moss-green/50"
+                  className="w-4 h-4 text-brand-ink focus:ring-brand-ink"
                 />
                 {/* The picture is how two people with the same name are told apart. */}
                 {user.avatarUrl ? (
@@ -259,7 +259,7 @@ export default function InvitePlayerModal({
               checked={sendEmail && emailAvailable}
               onChange={(e) => setSendEmail(e.target.checked)}
               disabled={sending || !emailAvailable}
-              className="w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink focus:ring-moss-green/50"
+              className="w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink focus:ring-brand-ink"
             />
           </div>
           <div>
