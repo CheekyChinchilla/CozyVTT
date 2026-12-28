@@ -25,36 +25,47 @@ interface Seg {
   bx: number; by: number;
 }
 
+/** How far along a ray a segment is met that it misses. */
+const NEVER = Infinity;
+
 /**
  * Parametric ray-segment intersection.
  * Ray: P(t) = (ox + dx*t, oy + dy*t)
  * Segment: Q(u) = (ax + (bx-ax)*u, ay + (by-ay)*u), u in [0,1]
  *
- * Returns t, how far along the ray the segment is met, or Infinity when the
- * ray misses it.
+ * Returns t, how far along the ray the segment is met, or NEVER when the ray
+ * misses it.
  */
 function raySegmentHit(ox: number, oy: number, dx: number, dy: number, seg: Seg): number {
   const { ax, ay, bx, by } = seg;
   const denom = dx * (by - ay) - dy * (bx - ax);
-  if (Math.abs(denom) < 1e-10) return Infinity; // parallel
+  if (denom < 1e-10 && denom > -1e-10) return NEVER; // parallel
 
   const t = ((ax - ox) * (by - ay) - (ay - oy) * (bx - ax)) / denom;
   const u = ((ax - ox) * dy - (ay - oy) * dx) / denom;
 
-  if (t < 0 || u < 0 || u > 1) return Infinity;
+  if (t < 0 || u < 0 || u > 1) return NEVER;
   return t;
+}
+
+/** The rays cast from one point, and what they have cost so far. */
+interface Rays {
+  ox: number; oy: number;
+  /** Every segment that blocks. */
+  segments: Seg[];
+  /** The same by the cells they pass through, where there are many (RAY_GRID_FROM). */
+  grid: RayGrid | null;
+  maxDist: number;
+  /** How often a segment was filed in a cell, a ray looked in a cell, or a segment was tested against a ray. */
+  tests: number;
 }
 
 /**
  * Find the nearest blocking intersection along a ray, testing every segment.
  * Returns the intersection point (or point at maxDist if none found).
  */
-function castRay(
-  ox: number, oy: number,
-  angle: number,
-  segments: Seg[],
-  maxDist: number
-): Point {
+function castRay(rays: Rays, angle: number): Point {
+  const { ox, oy, segments, maxDist } = rays;
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
   let minT = maxDist;
@@ -63,6 +74,7 @@ function castRay(
     const t = raySegmentHit(ox, oy, dx, dy, seg);
     if (t < minT) minT = t;
   }
+  rays.tests += segments.length;
 
   return { x: ox + dx * minT, y: oy + dy * minT };
 }
@@ -86,8 +98,8 @@ interface RayGrid {
   rows: number;
   /** By column * rows + row; a cell no segment crosses holds nothing. */
   cells: Array<Seg[] | undefined>;
-  /** Every segment, for a ray that leaves the grid. */
-  segments: Seg[];
+  /** How often a segment was filed under a cell. */
+  filed: number;
 }
 
 /**
@@ -103,6 +115,7 @@ function buildRayGrid(segments: Seg[], mapWidth: number, mapHeight: number): Ray
   const rows = Math.max(1, Math.ceil(mapHeight / cellSize));
   const cells: Array<Seg[] | undefined> = new Array(cols * rows);
   const pad = cellSize * 1e-6;
+  let filed = 0;
   const col = (x: number) => Math.min(cols - 1, Math.max(0, Math.floor(x / cellSize)));
   const row = (y: number) => Math.min(rows - 1, Math.max(0, Math.floor(y / cellSize)));
 
@@ -129,10 +142,11 @@ function buildRayGrid(segments: Seg[], mapWidth: number, mapHeight: number): Ray
         const bucket = cells[key];
         if (bucket) bucket.push(seg);
         else cells[key] = [seg];
+        filed += 1;
       }
     }
   }
-  return { cellSize, cols, rows, cells, segments };
+  return { cellSize, cols, rows, cells, filed };
 }
 
 /**
@@ -144,12 +158,8 @@ function buildRayGrid(segments: Seg[], mapWidth: number, mapHeight: number): Ray
  * the map's edge, grazing it) tests every segment, as castRay does, because
  * what it meets lies off the map.
  */
-function castRayThroughGrid(
-  ox: number, oy: number,
-  angle: number,
-  grid: RayGrid,
-  maxDist: number
-): Point {
+function castRayThroughGrid(rays: Rays, grid: RayGrid, angle: number): Point {
+  const { ox, oy, maxDist } = rays;
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
   const { cellSize, cols, rows, cells } = grid;
@@ -167,7 +177,9 @@ function castRayThroughGrid(
 
   for (;;) {
     const bucket = cells[cx * rows + cy];
+    rays.tests += 1;
     if (bucket) {
+      rays.tests += bucket.length;
       for (const seg of bucket) {
         const t = raySegmentHit(ox, oy, dx, dy, seg);
         if (t < minT) minT = t;
@@ -176,12 +188,12 @@ function castRayThroughGrid(
     if (tMaxX < tMaxY) {
       if (minT <= tMaxX) break;
       cx += stepX;
-      if (cx < 0 || cx >= cols) return castRay(ox, oy, angle, grid.segments, maxDist);
+      if (cx < 0 || cx >= cols) return castRay(rays, angle);
       tMaxX += tDeltaX;
     } else {
       if (minT <= tMaxY) break;
       cy += stepY;
-      if (cy < 0 || cy >= rows) return castRay(ox, oy, angle, grid.segments, maxDist);
+      if (cy < 0 || cy >= rows) return castRay(rays, angle);
       tMaxY += tDeltaY;
     }
   }
@@ -189,8 +201,39 @@ function castRayThroughGrid(
   return { x: ox + dx * minT, y: oy + dy * minT };
 }
 
+/** What rays cast to all sides of a point come to. */
+export interface SightCast {
+  /** What is in sight of it: a polygon of no points where the cast was cut short, since part of one would show what no ray had been cast to. */
+  polygon: VisibilityPolygon;
+  /** What the rays cost (Rays), by which the cast is cut short: the same each time for the same walls. */
+  tests: number;
+  isCutShort: boolean;
+}
+
+/** About how much of a cast is done between two of its steps, counted as Rays counts it: a millisecond or two. */
+const TESTS_A_STEP = 250_000;
+
 /**
- * Compute the visibility polygon from `viewerPos` given `walls`.
+ * Compute the visibility polygon from `viewerPos` given `walls`
+ * (visibilityInSteps), all of it at once.
+ */
+export function computeVisibility(
+  viewerPos: Point,
+  walls: WallSegment[],
+  mapWidth: number,
+  mapHeight: number,
+  sightRadius = 0
+): VisibilityPolygon {
+  const cast = visibilityInSteps(viewerPos, walls, mapWidth, mapHeight, sightRadius);
+  for (;;) {
+    const step = cast.next();
+    if (step.done) return step.value.polygon;
+  }
+}
+
+/**
+ * Compute the visibility polygon from `viewerPos` given `walls`, a few rays at
+ * a time: whoever has other things to see to may leave it at each `yield`.
  *
  * A viewer or a light whose position is no pair of numbers is nowhere, and
  * sees or reaches nothing: a polygon of no points. A wall with no place
@@ -203,17 +246,20 @@ function castRayThroughGrid(
  * @param mapWidth    Map image width in pixels (bounding box)
  * @param mapHeight   Map image height in pixels
  * @param sightRadius How far the viewer can see in pixels (0 = full map)
- * @returns VisibilityPolygon with sorted points, or polygon of whole map if no blockers
+ * @param testsAtMost The cast is given up once its rays have cost more than this. Thousands of walls
+ *                    heaped on one spot are tested against every ray that comes near it, however few points it comes to.
+ * @returns A polygon with sorted points, or polygon of whole map if no blockers
  */
-export function computeVisibility(
+export function* visibilityInSteps(
   viewerPos: Point,
   walls: WallSegment[],
   mapWidth: number,
   mapHeight: number,
-  sightRadius = 0
-): VisibilityPolygon {
+  sightRadius = 0,
+  testsAtMost = Infinity
+): Generator<void, SightCast, void> {
   const { x: ox, y: oy } = viewerPos;
-  if (!Number.isFinite(ox) || !Number.isFinite(oy)) return { points: [] };
+  if (!Number.isFinite(ox) || !Number.isFinite(oy)) return { polygon: { points: [] }, tests: 0, isCutShort: false };
   const maxDist = sightRadius > 0 ? sightRadius : Math.hypot(mapWidth, mapHeight) * 1.1;
 
   // Build blocking segment list
@@ -276,13 +322,14 @@ export function computeVisibility(
     && ox >= 0 && oy >= 0 && ox <= mapWidth && oy <= mapHeight
     ? buildRayGrid(blockingSegs, mapWidth, mapHeight)
     : null;
+  const rays: Rays = { ox, oy, segments: blockingSegs, grid, maxDist, tests: grid?.filed ?? 0 };
   const points: Array<{ angle: number; point: Point }> = [];
-  for (const angle of angles) {
-    const pt = grid
-      ? castRayThroughGrid(ox, oy, angle, grid, maxDist)
-      : castRay(ox, oy, angle, blockingSegs, maxDist);
-    points.push({ angle, point: pt });
+  while (points.length < angles.length) {
+    yield;
+    castSome(rays, angles, points);
+    if (rays.tests > testsAtMost) return { polygon: { points: [] }, tests: rays.tests, isCutShort: true };
   }
+  yield;
 
   // 5. Sort by angle
   points.sort((a, b) => a.angle - b.angle);
@@ -297,7 +344,17 @@ export function computeVisibility(
     deduped.push(point);
   }
 
-  return { points: deduped };
+  return { polygon: { points: deduped }, tests: rays.tests, isCutShort: false };
+}
+
+/** Cast the next of the rays at these angles, a step's worth (TESTS_A_STEP), and add the point each comes to. */
+function castSome(rays: Rays, angles: readonly number[], points: Array<{ angle: number; point: Point }>): void {
+  const { grid } = rays;
+  const until = rays.tests + TESTS_A_STEP;
+  while (points.length < angles.length && rays.tests < until) {
+    const angle = angles[points.length];
+    points.push({ angle, point: grid ? castRayThroughGrid(rays, grid, angle) : castRay(rays, angle) });
+  }
 }
 
 /**

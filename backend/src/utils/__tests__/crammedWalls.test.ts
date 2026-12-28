@@ -1,0 +1,115 @@
+/**
+ * What telling a player's tokens and lights may cost on a map whose walls are
+ * heaped on one spot. Every ray that goes near is tested against all of them,
+ * so one cast of thirty thousand rays past five thousand walls is a hundred
+ * and fifty million tests, however few corners it comes to. The tests are
+ * counted, so it is the same on any machine, and by the limits the server has.
+ */
+
+import type { LightSource, WallSegment } from '../../types/walls';
+import type { Token } from '../../websocket/shared';
+import { atOnce } from '../inSteps';
+import * as raycasting from '../raycasting';
+import { lightsSentTo, LOOKED_AT_MOST, tokensAndLightsSentTo, tokensSentTo } from '../spirit-layer';
+
+/** What each cast came to, in the order they were done. */
+const mockCasts: raycasting.SightCast[] = [];
+jest.mock('../raycasting', () => {
+  const real = jest.requireActual<typeof raycasting>('../raycasting');
+  return {
+    ...real,
+    *visibilityInSteps(...asked: Parameters<typeof real.visibilityInSteps>) {
+      const cast = yield* real.visibilityInSteps(...asked);
+      mockCasts.push(cast);
+      return cast;
+    },
+  };
+});
+beforeEach(() => { mockCasts.length = 0; });
+afterEach(() => { jest.restoreAllMocks(); });
+
+const [CELLS, CELL] = [80, 50];
+const SIDE = CELLS * CELL;
+const WALLS = 5000;
+/** The most one ray may be tested, past which a cast is given up at the next step: every wall in each cell it crosses. */
+const ONE_RAY = 128 * (WALLS + 5);
+const A_STEP = 250_000 + ONE_RAY;
+
+const wall = (id: number, x1: number, y1: number, x2: number, y2: number): WallSegment => ({ id: `w${id}`, x1, y1, x2, y2, type: 'wall' });
+const many = (at: (i: number) => [number, number, number, number]): WallSegment[] => Array.from({ length: WALLS }, (_, i) => wall(i, ...at(i)));
+/** Five thousand walls in a square of 60 pixels, the least a cell of the rays' grid is. */
+const crammed = many((i) => [1986 + (i % 71) * 0.8, 1986 + (i % 67) * 0.8, 1986 + (i % 61) * 0.8, 1986 + (i % 73) * 0.8]);
+const heaps: Record<string, WallSegment[]> = {
+  'in one spot': crammed,
+  'all in one place': many(() => [1990, 1990, 2030, 2040]),
+  'of no length': many(() => [2000, 2000, 2000, 2000]),
+  'side by side along the whole map': many((i) => [100, 1000 + i * 0.002, SIDE - 50 - i * 0.1, 1000 + i * 0.002]),
+};
+
+const token = (id: string, x: number, y: number, controlledBy: string | null = 'user-a'): Token => ({
+  id, name: id, imageUrl: '', position: { x, y }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy, rotation: 0, conditions: [], metadata: {},
+});
+const light = (id: string, x: number, y: number): LightSource => ({ id, x, y, brightRadius: 50, dimRadius: 100, color: '#ffcc66', enabled: true });
+/** The row a token stands in to look along the walls laid side by side. */
+const BESIDE = CELLS - 1 - Math.floor(1012 / CELL);
+const crowd = (count: number) => Array.from({ length: count }, (_, i) => token(`t${i}`, i % 30, BESIDE - Math.floor(i / 30)));
+const map = (tokens: Token[], lights: LightSource[], walls: WallSegment[]): Parameters<typeof lightsSentTo>[0] => ({
+  width: CELLS, height: CELLS, gridSize: CELL, fogEnabled: false, fogData: null, lightingEnabled: true, globalIllumination: false,
+  tokens: tokens.map((t) => ({ ...t })), wallSegments: walls.map((w) => ({ ...w })), lights: lights.map((l) => ({ ...l })),
+});
+
+describe.each(Object.entries(heaps))('five thousand walls %s', (_, walls) => {
+  it('cost a player with a hundred tokens and the lights no more than may be spent on them', () => {
+    const lights = [light('near', 60, 1012), light('far', 3900, 1012), light('below', 2500, 3500)];
+    const work = tokensAndLightsSentTo(map([...crowd(100), token('rat', 60, 20, null)], lights, walls), 'PLAYER', false, 'user-a');
+    let steps = 1;
+    let step = work.next();
+    for (; !step.done; step = work.next()) steps += 1;
+    atOnce(step.value.lights());
+
+    const costs = mockCasts.map(({ tests }) => tests);
+    const [ofTokens, ofLights] = [costs.slice(0, -lights.length), costs.slice(-lights.length)];
+    expect(ofTokens.length).toBeGreaterThanOrEqual(20);
+    expect(Math.max(...costs)).toBeLessThanOrEqual(LOOKED_AT_MOST.testsEach + A_STEP);
+    expect(ofTokens.reduce((sum, tests) => sum + tests, 0)).toBeLessThanOrEqual(LOOKED_AT_MOST.tests + LOOKED_AT_MOST.testsEach + A_STEP);
+    expect(ofLights).toHaveLength(lights.length);
+    // The thread may be had again within each cast.
+    expect(steps).toBeGreaterThanOrEqual(costs.reduce((sum, tests) => sum + tests, 0) / A_STEP);
+  });
+});
+
+describe('a cast that costs more than it may', () => {
+  const rat = token('rat', 6, 6, null);
+  /** Beside the rat, and not as far as the player's own token: a light that reaches one of those is sent whatever the token sees. */
+  const lamp = { ...light('lamp', 6 * CELL, SIDE - 6 * CELL), brightRadius: 2, dimRadius: 3 };
+
+  it('shows its token nothing and is not begun again', () => {
+    const table = map([token('mine', 3, 3), rat], [lamp], crammed);
+    expect(tokensSentTo(table, 'PLAYER', false, 'user-a').map(({ id }) => id)).toEqual(['mine']);
+    expect(mockCasts[0]).toMatchObject({ isCutShort: true, polygon: { points: [] } });
+    const made = mockCasts.length;
+    expect(atOnce(lightsSentTo(table, 'PLAYER', false, 'user-a'))).toEqual([]);
+    expect(tokensSentTo({ ...table, wallSegments: crammed.map((w) => ({ ...w })) }, 'PLAYER', false, 'user-a')).toHaveLength(1);
+    expect(mockCasts).toHaveLength(made);
+  });
+
+  it('leaves a player with less than they would be sent, and nothing they would not be', () => {
+    // Enough walls that a ray is tested by the cell, in the way of nothing.
+    const few = Array.from({ length: 300 }, (_, i) => wall(i, 3000 + i, 200, 3000 + i, 260));
+    const tokens = [token('mine', 3, 3), rat, token('mine too', 5, 70), token('bat', 5, 68, null)];
+    const lights = [lamp, { ...light('candle', 5 * CELL, 12 * CELL), brightRadius: 2, dimRadius: 4 }];
+    /** What they are sent, on a map of its own for each limit, so that nothing is kept from another. */
+    const sent = (limit: number, at: number) => {
+      jest.replaceProperty(LOOKED_AT_MOST, 'testsEach', limit);
+      const table = map(tokens, lights, [...few, wall(1000 + at, 3900, 3900 + at, 3950, 3900 + at)]);
+      return [...tokensSentTo(table, 'PLAYER', false, 'user-a'), ...atOnce(lightsSentTo(table, 'PLAYER', false, 'user-a'))].map(({ id }) => id);
+    };
+    const all = sent(Infinity, 0);
+    expect(all).toEqual(['mine', 'rat', 'mine too', 'bat', 'lamp', 'candle']);
+    const costs = mockCasts.map(({ tests }) => tests).sort((a, b) => a - b);
+    const cuts = [1, ...costs.map((cost) => cost - 1), Math.max(...costs)].map((limit, i) => sent(limit, i + 1));
+    expect(cuts[0]).toEqual(['mine', 'mine too']);
+    expect(cuts.at(-1)).toEqual(all);
+    for (const cut of cuts) expect(all).toEqual(expect.arrayContaining(cut));
+  });
+});

@@ -9,8 +9,10 @@
  * What each player's token looks out on is kept with it.
  */
 
+import { setFlagsFromString } from 'v8';
+import { runInNewContext } from 'vm';
 import * as raycasting from '../raycasting';
-import { filterTokensByLighting, LIGHT_REACH_POINTS_KEPT } from '../spirit-layer';
+import { filterTokensByLighting, playerSightOnLitMap, REACH_CORNERS_KEPT } from '../spirit-layer';
 import type { Token } from '../../websocket/shared';
 import type { WallSegment, LightSource } from '../../types/walls';
 
@@ -44,9 +46,9 @@ function sent(walls: WallSegment[], lights: LightSource[]): string[] {
   return filterTokensByLighting(tokens, 'p1', read.walls, SIZE, SIZE, GRID, true, read.lights, false).map((t) => t.id).sort();
 }
 
-let reaches: jest.SpyInstance;
+let reaches: jest.SpiedFunction<typeof raycasting.visibilityInSteps>;
 beforeEach(() => {
-  reaches = jest.spyOn(raycasting, 'computeVisibility');
+  reaches = jest.spyOn(raycasting, 'visibilityInSteps');
 });
 afterEach(() => {
   reaches.mockRestore();
@@ -135,31 +137,31 @@ describe('what a player\'s token looks out on, across reads of the map', () => {
 });
 
 describe('what is kept of the lights\' reach', () => {
-  // A light at an x listed in `sizes` reaches a polygon of that many points,
+  // A light at an x listed in `sizes` reaches a polygon of that many corners,
   // all at the light: it lights nothing, and only its size matters here.
-  const realVisibility = jest.requireActual<typeof raycasting>('../raycasting').computeVisibility;
+  const realVisibility = jest.requireActual<typeof raycasting>('../raycasting').visibilityInSteps;
   let sizes: Map<number, number>;
   beforeEach(() => {
     sizes = new Map();
-    reaches.mockImplementation((viewer, walls, width, height, radius) => {
+    reaches.mockImplementation(function* (viewer, walls, width, height, radius) {
       const points = sizes.get(viewer.x);
-      if (radius && points !== undefined) return { points: new Array(points).fill({ x: viewer.x, y: viewer.y }) };
-      return realVisibility(viewer, walls, width, height, radius);
+      if (radius && points !== undefined) return { polygon: { points: new Array(points).fill({ x: viewer.x, y: viewer.y }) }, tests: 0, isCutShort: false };
+      return yield* realVisibility(viewer, walls, width, height, radius);
     });
   });
 
   /** How often the light at x had its reach raycast. */
   const raycastAt = (x: number) => reaches.mock.calls.filter((call) => call[0].x === x && (call[4] ?? 0) > 0).length;
 
-  it('lets the oldest go once the points kept pass the bound', () => {
+  it('lets the oldest go once the corners kept pass the bound', () => {
     // Short of a half, which leaves room for what the player's token looks out on.
-    const half = LIGHT_REACH_POINTS_KEPT / 2 - 1000;
+    const half = REACH_CORNERS_KEPT / 2 - 1000;
     sizes.set(501, half).set(502, half).set(503, half);
     sent([], [light('a', 501)]);
     sent([], [light('b', 502)]);
     sent([], [light('a', 501)]);
     expect(raycastAt(501)).toBe(1);
-    // The third pushes the points kept past the bound, so the oldest used,
+    // The third pushes the corners kept past the bound, so the oldest used,
     // the second, is let go and the first stays.
     sent([], [light('c', 503)]);
     sent([], [light('a', 501)]);
@@ -170,8 +172,41 @@ describe('what is kept of the lights\' reach', () => {
     expect(raycastAt(502)).toBe(2);
   });
 
-  it('never keeps one reach of more points than the bound', () => {
-    sizes.set(601, 1000).set(602, LIGHT_REACH_POINTS_KEPT + 1);
+  describe('past the bound, for a read of the map that is held, as those are that wait for their turn', () => {
+    const half = REACH_CORNERS_KEPT / 2 - 1000;
+    const readHeld = (x: number) => JSON.parse(JSON.stringify({ walls: [wallAt(1600)], lights: [light('a', x)] })) as { walls: unknown; lights: unknown };
+    const sightOn = ({ walls, lights }: ReturnType<typeof readHeld>) => playerSightOnLitMap(tokens, 'p1', walls, SIZE, SIZE, GRID, lights, false);
+    /** Enough of other maps' lights for all of it to be let go, and then what nobody has a hold of. */
+    const letGo = async (...others: [number, number]) => {
+      for (const x of others) sent([], [light('b', x)]);
+      setFlagsFromString('--expose-gc');
+      await new Promise((resolve) => { setImmediate(resolve); });
+      runInNewContext('gc()');
+    };
+
+    it('lets it go with the last sight that was worked out from it', async () => {
+      sizes.set(701, half).set(702, half).set(703, half);
+      const held = readHeld(701);
+      sightOn(held);
+      sightOn(held);
+      expect(raycastAt(701)).toBe(1);
+      await letGo(702, 703);
+      sightOn(held);
+      expect(raycastAt(701)).toBe(2);
+    });
+
+    it('shares it with a player asked about while somebody\'s sight from that read is kept', async () => {
+      sizes.set(801, half).set(802, half).set(803, half);
+      const held = readHeld(801);
+      const first = sightOn(held);
+      await letGo(802, 803);
+      expect(sightOn(held).lits).toBe(first.lits);
+      expect(raycastAt(801)).toBe(1);
+    });
+  });
+
+  it('never keeps one reach of more corners than the bound', () => {
+    sizes.set(601, 1000).set(602, REACH_CORNERS_KEPT + 1);
     sent([], [light('small', 601)]);
     sent([], [light('huge', 602)]);
     sent([], [light('huge', 602)]);

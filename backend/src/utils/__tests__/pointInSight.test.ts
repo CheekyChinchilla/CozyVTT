@@ -3,8 +3,8 @@
  * whatever it knows of the polygon from the points before: it decides which
  * tokens and lights a player is sent, and their browser draws by the other.
  */
+import { outlineOf } from '../outline';
 import { isPointInSight } from '../pointInSight';
-import * as raycasting from '../raycasting';
 import { computeVisibility, isPointVisible, type Point, type VisibilityPolygon } from '../raycasting';
 
 /** The same numbers in every run. */
@@ -35,7 +35,8 @@ function pointsToAsk({ points }: VisibilityPolygon, random: () => number): Point
 }
 
 function expectTheSame(polygon: VisibilityPolygon, asked: Point[]) {
-  expect(asked.map((at) => isPointInSight(at, polygon))).toEqual(asked.map((at) => isPointVisible(at, polygon)));
+  const outline = outlineOf(polygon);
+  expect(asked.map((at) => isPointInSight(at, outline))).toEqual(asked.map((at) => isPointVisible(at, polygon)));
 }
 
 describe('a point asked of a polygon that is asked about many', () => {
@@ -77,25 +78,30 @@ describe('a point asked of a polygon that is asked about many', () => {
     const polygon = polygonOf(Array.from({ length: 400 }, (_, i) => ({
       x: 500 + Math.cos((i / 400) * 2 * Math.PI) * 400, y: 500 + Math.sin((i / 400) * 2 * Math.PI) * 400,
     })));
-    expect(isPointInSight({ x: 500, y: 500 }, polygon)).toBe(true);
+    const outline = outlineOf(polygon);
+    expect(isPointInSight({ x: 500, y: 500 }, outline)).toBe(true);
     const nowhere = [{ x: NaN, y: 500 }, { x: 500, y: NaN }, { x: Infinity, y: 500 }, { x: 500, y: -Infinity }];
-    expect(nowhere.map((at) => isPointInSight(at, polygon))).toEqual([false, false, false, false]);
+    expect(nowhere.map((at) => isPointInSight(at, outline))).toEqual([false, false, false, false]);
     expectTheSame(polygon, nowhere);
   });
 
   it('is asked of the few sides that pass its height, and not of every one', () => {
+    const { x, y } = outlineOf(polygonOf(Array.from({ length: 20_000 }, (_, i) => ({
+      x: 500 + Math.cos((i / 20_000) * 2 * Math.PI) * 400, y: 500 + Math.sin((i / 20_000) * 2 * Math.PI) * 400,
+    }))));
     let read = 0;
-    const points = Array.from({ length: 20_000 }, (_, i) => {
-      const [x, y] = [500 + Math.cos((i / 20_000) * 2 * Math.PI) * 400, 500 + Math.sin((i / 20_000) * 2 * Math.PI) * 400];
-      return Object.defineProperty({ x: 0, y }, 'x', { enumerable: true, get: () => { read += 1; return x; } });
+    const counted = new Proxy(y, {
+      get(ys, key) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) read += 1;
+        const value: unknown = Reflect.get(ys, key, ys);
+        return typeof value === 'function' ? value.bind(ys) : value;
+      },
     });
-    const polygon = polygonOf(points);
-    isPointInSight({ x: 500, y: 510 }, polygon);
+    const outline = { x, y: counted };
+    isPointInSight({ x: 500, y: 510 }, outline);
     read = 0;
-    const goneRound = jest.spyOn(raycasting, 'isPointVisible');
-    for (let i = 0; i < 100; i += 1) isPointInSight({ x: 300 + i, y: 450 + i }, polygon);
-    expect(goneRound).not.toHaveBeenCalled();
-    expect(read).toBeLessThan(100 * 2 * 200);
-    goneRound.mockRestore();
+    for (let i = 0; i < 100; i += 1) isPointInSight({ x: 300 + i, y: 450 + i }, outline);
+    expect(read).toBeGreaterThan(0);
+    expect(read).toBeLessThan(100 * 4 * 200);
   });
 });

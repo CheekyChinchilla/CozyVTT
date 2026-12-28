@@ -3,9 +3,10 @@ import { isDeepStrictEqual } from 'util';
 // Aliased: `Map` is also JavaScript's own, which this file uses.
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { computeVisibility, type Point, type VisibilityPolygon } from './raycasting';
+import { visibilityInSteps, type Point } from './raycasting';
+import { cornersOf, outlineOf, type Outline } from './outline';
 import { fileSides, isPointInSight } from './pointInSight';
-import { isSeen, type Viewer, type Lit } from './visibilityRule';
+import { isSeen, type Viewer as ViewerOf, type Lit as LitBy } from './visibilityRule';
 import { centreCell, ownReach, placeOf, sizeInCells, tokenCentre } from './tokenCentre';
 import { CROSSINGS_AT_MOST, crossingsOf, groundOf, groundOn, groundsMeet, linesAsked, squaresOf, type Ground, type GroundOf, type MapSize, type Squares } from './litGround';
 import type { FogState, LightSource, WallSegment } from '../types/walls';
@@ -28,6 +29,10 @@ import type { Token } from '../websocket/shared';
 // The token shape lives in websocket/shared.ts — this file used to keep a third
 // copy of it, looser than both others (`type` and `disposition` as bare
 // strings). See the note there.
+
+/** A place a player looks out from, and a light, with what each sees or reaches as this keeps it. */
+type Viewer = ViewerOf<Outline>;
+type Lit = LitBy<Outline>;
 
 /** The tokens on a map's spirit plane that are shown, out of its stored tokens JSON. */
 function shownSpiritTokens(tokens: unknown): Token[] {
@@ -386,14 +391,8 @@ export function filterTokensByLighting(
   return tokens.filter((t) => sight.seesToken(t));
 }
 
-/**
- * What each light reaches, by the map read it came from. A fan-out asks for
- * every player's sight from one read of the map, and the lights' reach does
- * not depend on the player, so it is raycast once per read and not once per
- * player. Keyed on the read's own wall and light arrays, so a later read, or
- * a change, never sees an old answer, and nothing is kept once they go.
- */
-const litCache = new WeakMap<object, WeakMap<object, { key: string; lits: Lit[] }>>();
+/** What is in line of sight of a point (reachFrom), and what casting its rays cost (SightCast): the same whether it was kept or cast again. */
+interface Reach { outline: Outline; tests: number }
 
 /**
  * What each light reaches and each player's token looks out on, kept from one
@@ -404,24 +403,21 @@ const litCache = new WeakMap<object, WeakMap<object, { key: string; lits: Lit[] 
  * everything the reach is worked out from: every wall's type and ends, in
  * order, the map's size in cells and pixels, and the point and radius it is taken from, so a
  * changed wall or a moved light or token is worked out again. The
- * LIGHT_REACHES_KEPT used most recently are kept, and fewer when together
- * they pass LIGHT_REACH_POINTS_KEPT points: a wide light on a map of
- * thousands of walls reaches tens of thousands of points, at about 80 bytes
- * a point and up to 16 more for its sides (fileSides), so the bound holds the
- * cache near 100 MB. A reach of more points than that alone is never kept.
+ * REACHES_KEPT used most recently are kept, and fewer when together they pass
+ * REACH_CORNERS_KEPT corners, at up to 24 bytes each (outline.ts, and
+ * pointInSight.ts for its sides): near 75 MB. That is room for two hundred
+ * lights that reach 100 cells each past thousands of walls, two million
+ * corners, with the tokens that look at them.
  */
-const LIGHT_REACHES_KEPT = 256;
-// TODO(play): what 200 lights that reach 100 cells each see past thousands of
-// walls comes to about 1.9 million points, so each is let go before it is asked
-// for again, and all of them are cast again at every change of the map, a token
-// put down included: about two seconds of the server's thread. The reach of
-// each light on the map a table is on should be cast once, and again only when
-// a wall or that light changes.
-export const LIGHT_REACH_POINTS_KEPT = 1_000_000;
-const lightReaches = new Map<string, VisibilityPolygon>();
-let lightReachPoints = 0;
+const REACHES_KEPT = 2_000;
+export const REACH_CORNERS_KEPT = 3_000_000;
+const reaches = new Map<string, Reach>();
+let reachCorners = 0;
 
-/** Each read's walls as wallsFingerprint gives them, by the read's own array, as litCache is. */
+/**
+ * Each read's walls as wallsFingerprint gives them, by the read's own array,
+ * so a later read never sees an old answer.
+ */
 const fingerprints = new WeakMap<object, string>();
 
 /** The walls as far as sight is concerned, in a few bytes. `stored` is the array they were read from. */
@@ -434,36 +430,56 @@ function wallsFingerprint(stored: unknown, walls: WallSegment[]): string {
   return fingerprint;
 }
 
-/** What is in line of sight of a point, as far as `radiusPx`, or without end for 0 (lightReaches). */
-function reachFrom(
+/**
+ * What is in line of sight of a point, as far as `radiusPx`, or without end
+ * for 0: kept (reaches), or cast a few rays at a time, and nothing where that
+ * takes more than it may (LOOKED_AT_MOST).
+ */
+function* reachFrom(
   from: { x: number; y: number },
   radiusPx: number,
   wallsKey: string,
   wallSegs: WallSegment[],
   { width, height, gridSize }: MapSize
-): VisibilityPolygon {
+): InSteps<Reach> {
   const key = JSON.stringify([wallsKey, width, height, gridSize, from.x, from.y, radiusPx]);
-  const kept = lightReaches.get(key);
+  const kept = reaches.get(key);
   if (kept) {
     // Most recently used goes last, so the first is the one to let go.
-    lightReaches.delete(key);
-    lightReaches.set(key, kept);
+    reaches.delete(key);
+    reaches.set(key, kept);
     return kept;
   }
-  const reach = computeVisibility({ x: from.x, y: from.y }, wallSegs, width * gridSize, height * gridSize, radiusPx);
-  if (reach.points.length > LIGHT_REACH_POINTS_KEPT) return reach;
-  lightReaches.set(key, reach);
-  lightReachPoints += reach.points.length;
-  while (lightReaches.size > LIGHT_REACHES_KEPT || lightReachPoints > LIGHT_REACH_POINTS_KEPT) {
-    const oldest = lightReaches.entries().next().value;
+  const { polygon, tests } = yield* visibilityInSteps({ x: from.x, y: from.y }, wallSegs, width * gridSize, height * gridSize, radiusPx, LOOKED_AT_MOST.testsEach);
+  // Somebody else's work may have come to it between two steps of this.
+  const meanwhile = reaches.get(key);
+  if (meanwhile) return meanwhile;
+  const reach = { outline: outlineOf(polygon), tests };
+  fileSides(reach.outline);
+  const corners = cornersOf(reach.outline);
+  if (corners > REACH_CORNERS_KEPT) return reach;
+  reaches.set(key, reach);
+  reachCorners += corners;
+  while (reaches.size > REACHES_KEPT || reachCorners > REACH_CORNERS_KEPT) {
+    const oldest = reaches.entries().next().value;
     if (oldest === undefined) break;
-    lightReaches.delete(oldest[0]);
-    lightReachPoints -= oldest[1].points.length;
+    reaches.delete(oldest[0]);
+    reachCorners -= cornersOf(oldest[1].outline);
   }
   return reach;
 }
 
-/** What each of these lights reaches, one light a step. */
+/**
+ * What each light of a read of a map reaches, by the read's own list of them,
+ * for as long as somebody's sight on it is kept (PlayerSight's `lits`). The
+ * players asked about from one read share it, or what 200 lights reach, more
+ * than `reaches` has room for on a map made for it, would be kept for each.
+ * The read alone keeps none of it: many are held at once, by those that wait
+ * for their turn.
+ */
+const litsOfRead = new WeakMap<object, { walls: unknown; key: string; lits: WeakRef<Lit[]> }>();
+
+/** What each of these lights reaches, a light or less a step: nothing for one that takes too much to tell (LOOKED_AT_MOST). `lights` is the list they were read from. */
 function* litsFor(
   walls: unknown,
   lights: unknown,
@@ -473,17 +489,16 @@ function* litsFor(
 ): InSteps<Lit[]> {
   const { width, height, gridSize } = map;
   const key = `${width}x${height}@${gridSize}`;
-  const byWalls = Array.isArray(lights) && Array.isArray(walls) ? litCache.get(lights) : undefined;
-  const hit = byWalls?.get(walls as object);
-  if (hit && hit.key === key) return hit.lits;
+  const ofRead = Array.isArray(lights) ? litsOfRead.get(lights) : undefined;
+  const known = ofRead && ofRead.walls === walls && ofRead.key === key ? ofRead.lits.deref() : undefined;
+  if (known) return known;
   // Light positions are already in map-space pixels (Y=0 at top), so no flip
   // is needed.
   const wallsKey = enabledLights.length > 0 ? wallsFingerprint(walls, wallSegs) : '';
   const lits: Lit[] = [];
   for (const light of enabledLights) {
     const dimRadiusPx = light.dimRadius * gridSize;
-    const reach = reachFrom(light, dimRadiusPx, wallsKey, wallSegs, map);
-    fileSides(reach);
+    const { outline: reach } = yield* reachFrom(light, dimRadiusPx, wallsKey, wallSegs, map);
     lits.push({
       cx: light.x,
       cy: light.y,
@@ -493,11 +508,7 @@ function* litsFor(
     });
     yield;
   }
-  if (Array.isArray(lights) && Array.isArray(walls)) {
-    const entry = litCache.get(lights) ?? new WeakMap<object, { key: string; lits: Lit[] }>();
-    entry.set(walls, { key, lits });
-    litCache.set(lights, entry);
-  }
+  if (Array.isArray(lights)) litsOfRead.set(lights, { walls, key, lits: new WeakRef(lits) });
   return lits;
 }
 
@@ -535,8 +546,17 @@ export interface PlayerSight {
  * has a say in which of the others they are.
  */
 export const LOOKED_AT_MOST = {
-  /** The corners of what all their tokens look out on, at about 80 bytes each: they are looked through in the order the map has them, until they come to this many. */
+  /** The corners of what all their tokens look out on, at up to 24 bytes each: they are looked through in the order the map has them, until they come to this many. */
   corners: 1_000_000,
+  /**
+   * What casting the rays from one place may cost, a token's or a light's, as
+   * SightCast counts it: one that costs more sees or lights nothing. Thousands
+   * of walls heaped on one spot, or laid beside each other the length of the
+   * map, are each tested against every ray that goes near.
+   */
+  testsEach: 10_000_000,
+  /** What casting all their tokens' may: they are looked through in the same order until it comes to this much. */
+  tests: 220_000_000,
   /** How often the outlines of that cross the lines each light is asked about along (linesAsked), and what is counted for each token on top, for the light's own. */
   crossings: 10_000_000,
   crossingsEach: 50_000,
@@ -569,6 +589,7 @@ function* viewersAmong(
   const wallsKey = wallsFingerprint(walls, wallSegs);
   const viewers = new Map<string, Viewer>();
   let corners = 0;
+  let cost = 0;
   for (const t of tokensLookedThrough(tokens, playerUserId)) {
     // Token grid coords use Y=0 at bottom (VTT standard); wall pixel coords use
     // Y=0 at top. tokenCentre puts both in the same pixel space, at the point
@@ -585,10 +606,10 @@ function* viewersAmong(
       viewers.set(spot, { ...there, darkvisionPx: Math.max(there.darkvisionPx, darkvisionPx), selfPx: Math.max(there.selfPx, selfPx) });
       continue;
     }
-    if (corners >= LOOKED_AT_MOST.corners) continue;
-    const sight = reachFrom(centre, 0, wallsKey, wallSegs, map);
-    fileSides(sight);
-    corners += sight.points.length;
+    if (corners >= LOOKED_AT_MOST.corners || cost >= LOOKED_AT_MOST.tests) continue;
+    const { outline: sight, tests } = yield* reachFrom(centre, 0, wallsKey, wallSegs, map);
+    corners += cornersOf(sight);
+    cost += tests;
     viewers.set(spot, { cx: centre.x, cy: centre.y, sight, darkvisionPx, selfPx });
     yield;
   }
@@ -606,8 +627,8 @@ export function playerSightOnLitMap(...asked: Parameters<typeof playerSightInSte
   return atOnce(playerSightInSteps(...asked));
 }
 
-/** playerSightOnLitMap, a cast of rays at a time. */
-function* playerSightInSteps(
+/** playerSightOnLitMap, a cast of rays or less at a time. */
+export function* playerSightInSteps(
   tokens: Token[],
   playerUserId: string | undefined,
   walls: unknown,
@@ -630,7 +651,7 @@ function* playerSightInSteps(
   const map: MapSize = { width: mapWidth, height: mapHeight, gridSize };
   const { value: viewers, heldMs: forTokens } = yield* timed(viewersAmong(tokens, playerUserId, walls, wallSegs, map));
   // What each light reaches, bounded by its own walls: the same for every
-  // player, so worked out once per map read (litsFor).
+  // player, so mostly there still from the one before (litsOfRead, reaches).
   const { value: lits, heldMs: forLights } = yield* timed(litsFor(walls, lights, wallSegs, enabledLights, map));
 
   const elapsed = Math.round(forTokens + forLights);
@@ -746,17 +767,17 @@ export function wallsReplacedSentTo(
 /**
  * The ground of what each light reaches and each token looks out on
  * (litGround.ts), and which of the lights' share any with a token's, for as
- * long as the polygon each is of is kept (lightReaches): a token put down
+ * long as the polygon each is of is kept (reaches): a token put down
  * changes what one player sees and what no light reaches. The ground of a
  * token's sight past thousands of walls is let go once it is asked of each
  * light.
  */
-const grounds = new WeakMap<VisibilityPolygon, Ground>();
-const groundsMet = new WeakMap<VisibilityPolygon, WeakMap<VisibilityPolygon, boolean>>();
+const grounds = new WeakMap<Outline, Ground>();
+const groundsMet = new WeakMap<Outline, WeakMap<Outline, boolean>>();
 
-function groundWithin(polygon: VisibilityPolygon, centre: Point, map: MapSize, of: GroundOf): Ground {
-  const ground = grounds.get(polygon) ?? groundOf(polygon, centre, map, of);
-  if (crossingsOf(ground) <= CROSSINGS_AT_MOST.light) grounds.set(polygon, ground);
+function groundWithin(outline: Outline, centre: Point, map: MapSize, of: GroundOf): Ground {
+  const ground = grounds.get(outline) ?? groundOf(outline, centre, map, of);
+  if (crossingsOf(ground) <= CROSSINGS_AT_MOST.light) grounds.set(outline, ground);
   return ground;
 }
 
@@ -775,7 +796,7 @@ function lookoutsAmong(viewers: readonly Viewer[], map: MapSize): Lookout[] {
   for (const { cx, cy, sight } of viewers) {
     if (crossings >= LOOKED_AT_MOST.crossings) break;
     crossings += linesAsked(sight, map, 'sight').times + LOOKED_AT_MOST.crossingsEach;
-    const answers = groundsMet.get(sight) ?? new WeakMap<VisibilityPolygon, boolean>();
+    const answers = groundsMet.get(sight) ?? new WeakMap<Outline, boolean>();
     groundsMet.set(sight, answers);
     let made: Ground | undefined;
     const ground = () => (made ??= groundWithin(sight, { x: cx, y: cy }, map, 'sight'));
@@ -852,7 +873,7 @@ function* lightsSeen(map: Omit<MapTokenSight, 'tokens'>, sightOf: SightOfMap, se
   // light's ground they see: a gap in a wall, thinner than ground is taken to be.
   const reachesAToken = ({ cx, cy, dimPx, reach }: Lit) => centres
     .filter((at) => Math.hypot(at.x - cx, at.y - cy) <= dimPx)
-    .slice(0, Math.ceil(LOOKED_AT_MOST.cornersOfLight / Math.max(1, reach.points.length)))
+    .slice(0, Math.ceil(LOOKED_AT_MOST.cornersOfLight / Math.max(1, cornersOf(reach))))
     .some((at) => isPointInSight(at, reach));
   const seen: LightSource[] = [];
   for (const [i, light] of lights.entries()) {

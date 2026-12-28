@@ -6,6 +6,7 @@
  * doors, gaps, and how far a light reaches.
  */
 
+import { outlineOf } from '../outline';
 import { computeVisibility } from '../raycasting';
 import { CROSSINGS_AT_MOST, crossingsOf, groundOf, groundOn, groundsMeet, squaresOf, type Ground } from '../litGround';
 import type { WallSegment, WallType } from '../../types/walls';
@@ -25,10 +26,10 @@ const room = (left: number, top: number, right: number, bottom: number): WallSeg
 
 /** What is seen from a point, as far as walls let it. */
 const sight = (x: number, y: number, walls: WallSegment[], map = MAP): Ground =>
-  groundOf(computeVisibility({ x, y }, walls, map.width * map.gridSize, map.height * map.gridSize, 0), { x, y }, map, 'sight');
+  groundOf(outlineOf(computeVisibility({ x, y }, walls, map.width * map.gridSize, map.height * map.gridSize, 0)), { x, y }, map, 'sight');
 /** What a light reaches, out to `cells`. */
 const reach = (x: number, y: number, cells: number, walls: WallSegment[], map = MAP): Ground =>
-  groundOf(computeVisibility({ x, y }, walls, map.width * map.gridSize, map.height * map.gridSize, cells * map.gridSize), { x, y }, map, 'light');
+  groundOf(outlineOf(computeVisibility({ x, y }, walls, map.width * map.gridSize, map.height * map.gridSize, cells * map.gridSize)), { x, y }, map, 'light');
 
 describe('lit ground in sight', () => {
   it('meets where a light stands in the open, near or across the map', () => {

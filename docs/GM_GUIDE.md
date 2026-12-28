@@ -1915,6 +1915,8 @@ the first of them. The server looks through at least 20 of one player's tokens,
 in the order they were put on the map, and through more than a hundred on most
 maps. The others stay on that player's screen and move as before, but a creature
 or a lamp that only they could see is missing there. You still see all of it.
+A token or a lamp right beside thousands of walls drawn on one spot is taken to
+see or light nothing.
 
 > Maps made before 1.5.0 have **Global Illumination** on, so a lit room is
 > visible to everyone with line of sight into it, as it always was. Untick it

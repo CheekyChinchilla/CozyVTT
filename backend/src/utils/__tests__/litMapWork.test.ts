@@ -10,6 +10,7 @@ import type { FogState, LightSource, WallSegment } from '../../types/walls';
 import type { Token } from '../../websocket/shared';
 import { atOnce, type InSteps } from '../inSteps';
 import * as litGround from '../litGround';
+import * as pointInSight from '../pointInSight';
 import * as raycasting from '../raycasting';
 import { lightsSentTo, LOOKED_AT_MOST, tokensSentTo } from '../spirit-layer';
 
@@ -19,17 +20,23 @@ jest.mock('../litGround', () => {
 });
 jest.mock('../raycasting', () => {
   const real = jest.requireActual<typeof raycasting>('../raycasting');
-  return { ...real, computeVisibility: jest.fn(real.computeVisibility), isPointVisible: jest.fn(real.isPointVisible) };
+  return { ...real, visibilityInSteps: jest.fn(real.visibilityInSteps) };
+});
+jest.mock('../pointInSight', () => {
+  const real = jest.requireActual<typeof pointInSight>('../pointInSight');
+  return { ...real, isPointInSight: jest.fn(real.isPointInSight) };
 });
 const [groundsMeet, groundOn] = [jest.mocked(litGround.groundsMeet), jest.mocked(litGround.groundOn)];
-const [computeVisibility, isPointVisible] = [jest.mocked(raycasting.computeVisibility), jest.mocked(raycasting.isPointVisible)];
-beforeEach(() => { for (const counted of [groundsMeet, groundOn, computeVisibility, isPointVisible]) counted.mockClear(); });
+const [visibilityInSteps, isPointInSight] = [jest.mocked(raycasting.visibilityInSteps), jest.mocked(pointInSight.isPointInSight)];
+beforeEach(() => { for (const counted of [groundsMeet, groundOn, visibilityInSteps, isPointInSight]) counted.mockClear(); });
 afterEach(() => { jest.restoreAllMocks(); });
 
 const [COLS, ROWS, CELL] = [80, 60, 50];
 /** A wall down the middle, the player's tokens left of it and the lights right of it. */
 const HALF = COLS / 2;
 const WALL: WallSegment = { id: 'wall', x1: HALF * CELL, y1: 0, x2: HALF * CELL, y2: ROWS * CELL, type: 'wall' };
+/** That wall, ending so many pixels short: on another map, of which nothing is kept from another test. */
+const wallsShort = (by: number): WallSegment[] => [{ ...WALL, y2: ROWS * CELL - by }];
 const token = (id: string, x: number, y: number, controlledBy: string | null = 'user-a'): Token => ({
   id, name: id, imageUrl: '', position: { x, y }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy, rotation: 0, conditions: [], metadata: {},
 });
@@ -39,12 +46,12 @@ const crowd = (count: number) => Array.from({ length: count }, (_, i) => token(`
 const vaults = (count: number) => Array.from({ length: count }, (_, i) => light(`vault${i}`, (HALF + 4 + (i % 32)) * CELL + 7, (3 + Math.floor(i / 32) * 7) * CELL + 7));
 
 interface Table { tokens: Token[]; lights: LightSource[]; walls?: WallSegment[]; revealed?: (square: number) => boolean }
-const map = ({ tokens, lights, walls = [WALL], revealed }: Table) => {
+const map = ({ tokens, lights, walls = [WALL], revealed }: Table): Parameters<typeof lightsSentTo>[0] => {
   const fog: FogState | null = revealed ? { fogCols: COLS, fogRows: ROWS, cellPx: CELL, revealed: Array.from({ length: COLS * ROWS }, (_, square) => revealed(square)) } : null;
   return {
     width: COLS, height: ROWS, gridSize: CELL, fogEnabled: fog !== null, fogData: fog && { ...fog }, lightingEnabled: true, globalIllumination: false,
     tokens: tokens.map((t) => ({ ...t })), wallSegments: walls.map((w) => ({ ...w })), lights: lights.map((l) => ({ ...l })),
-  } as unknown as Parameters<typeof lightsSentTo>[0];
+  };
 };
 const lightsOf = (table: Table) => atOnce(lightsSentTo(map(table), 'PLAYER', false, 'user-a')).map((l) => l.id);
 const tokensOf = (table: Table) => tokensSentTo(map(table), 'PLAYER', false, 'user-a').map((t) => t.id);
@@ -53,9 +60,9 @@ const tokensOf = (table: Table) => tokensSentTo(map(table), 'PLAYER', false, 'us
 function mostInAStep(work: InSteps<unknown>): { casts: number; compared: number; asked: number; steps: number } {
   const most = { casts: 0, compared: 0, asked: 0, steps: 0 };
   for (let done = false; !done;) {
-    const before = [computeVisibility, groundsMeet, isPointVisible].map((counted) => counted.mock.calls.length);
+    const before = [visibilityInSteps, groundsMeet, isPointInSight].map((counted) => counted.mock.calls.length);
     done = work.next().done === true;
-    const [casts, compared, asked] = [computeVisibility, groundsMeet, isPointVisible].map((counted, i) => counted.mock.calls.length - before[i]);
+    const [casts, compared, asked] = [visibilityInSteps, groundsMeet, isPointInSight].map((counted, i) => counted.mock.calls.length - before[i]);
     most.casts = Math.max(most.casts, casts);
     most.compared = Math.max(most.compared, compared);
     most.asked = Math.max(most.asked, asked);
@@ -76,7 +83,7 @@ describe('what a player with a thousand tokens is sent of two hundred lights the
   });
 
   it('is worked out a light and a token at a time, with the thread to be had in between', () => {
-    const most = mostInAStep(lightsSentTo(map({ tokens: crowd(1000), lights: vaults(200) }), 'PLAYER', false, 'user-a'));
+    const most = mostInAStep(lightsSentTo(map({ tokens: crowd(1000), lights: vaults(200), walls: wallsShort(3) }), 'PLAYER', false, 'user-a'));
     expect(most).toMatchObject({ casts: 1, compared: 1 });
     // Each of the player's own places, each light and each pair of them.
     expect(most.steps).toBeGreaterThan(1000);
@@ -96,13 +103,13 @@ describe('what a player with a thousand tokens is sent of two hundred lights the
   });
 
   it('is kept for the next time where no wall, light or token of theirs moved', () => {
-    const table = { tokens: crowd(20), lights: vaults(20) };
+    const table = { tokens: crowd(20), lights: vaults(20), walls: wallsShort(4) };
     expect(lightsOf(table)).toEqual([]);
     expect(groundsMeet).toHaveBeenCalledTimes(400);
-    for (const counted of [groundsMeet, computeVisibility]) counted.mockClear();
+    for (const counted of [groundsMeet, visibilityInSteps]) counted.mockClear();
     expect(lightsOf({ ...table, tokens: [...table.tokens, token('rat', 3, 40, null)] })).toEqual([]);
     expect(groundsMeet).not.toHaveBeenCalled();
-    expect(computeVisibility).not.toHaveBeenCalled();
+    expect(visibilityInSteps).not.toHaveBeenCalled();
   });
 });
 
@@ -135,10 +142,8 @@ describe('what a player is sent past the most that is looked at for them', () =>
 
   it('casts rays from no more of them than that', () => {
     jest.replaceProperty(LOOKED_AT_MOST, 'corners', 1);
-    // Walls of their own, so that nothing is kept from another test.
-    const walls = [{ ...WALL, y2: ROWS * CELL - 1 }];
-    tokensOf({ tokens, lights: [], walls });
-    expect(computeVisibility).toHaveBeenCalledTimes(1);
+    tokensOf({ tokens, lights: [], walls: wallsShort(1) });
+    expect(visibilityInSteps).toHaveBeenCalledTimes(1);
   });
 
   it('is asked about lights by the first of them alone', () => {
@@ -169,18 +174,17 @@ describe('what a player is sent past the most that is looked at for them', () =>
       .map(([x1, y1, x2, y2], i): WallSegment => ({ id: `box${i}`, x1: shaded.x + x1 / 5, y1: shaded.y + y1 / 5, x2: shaded.x + x2 / 5, y2: shaded.y + y2 / 5, type: 'wall' }));
     const table = { tokens: crowd(300), lights: [shaded], walls: [WALL, ...box] };
     expect(lightsOf(table)).toEqual([]);
-    const asked = isPointVisible.mock.calls.length;
+    const asked = isPointInSight.mock.calls.length;
     expect(asked).toBeGreaterThanOrEqual(300);
-    isPointVisible.mockClear();
+    isPointInSight.mockClear();
     jest.replaceProperty(LOOKED_AT_MOST, 'cornersOfLight', 1000);
     expect(lightsOf(table)).toEqual([]);
-    expect(isPointVisible.mock.calls.length).toBeLessThanOrEqual(1000 / 20);
+    expect(isPointInSight.mock.calls.length).toBeLessThanOrEqual(1000 / 20);
   });
 });
 
 it('looks out once from a spot that many of a player\'s tokens stand on, with the best sight in the dark of them all', () => {
   const stacked = [token('blind', 5, 5), { ...token('keen', 5, 5), sightRadius: 6 }, token('blind too', 5, 5)];
-  const walls = [{ ...WALL, y2: ROWS * CELL - 2 }];
-  expect(tokensOf({ tokens: [...stacked, token('rat', 10, 5, null), token('bat', 14, 5, null)], lights: [], walls })).toEqual(['blind', 'keen', 'blind too', 'rat']);
-  expect(computeVisibility).toHaveBeenCalledTimes(1);
+  expect(tokensOf({ tokens: [...stacked, token('rat', 10, 5, null), token('bat', 14, 5, null)], lights: [], walls: wallsShort(2) })).toEqual(['blind', 'keen', 'blind too', 'rat']);
+  expect(visibilityInSteps).toHaveBeenCalledTimes(1);
 });
