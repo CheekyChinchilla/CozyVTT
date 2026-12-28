@@ -7,10 +7,12 @@
 import { describe, it, expect } from 'vitest';
 import { lineAsItStands, type LinePoint } from '../lineInProgress';
 import { drawWallDrawOverlay } from '../layers/drawOverlays';
+import type { Viewport } from '../layers/types';
 
 const start = { x: 0, y: 0 };
 const to = (n: number): LinePoint => ({ x: n * 10, y: 0, wallId: `w${n}` });
 const bare = ({ x, y }: LinePoint): LinePoint => ({ x, y });
+const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 10, mapHeight: 10, gridType: 'square' };
 const walls = (...ns: number[]) => ns.map((n) => ({ id: `w${n}` }));
 
 describe('lineAsItStands', () => {
@@ -42,7 +44,7 @@ describe('drawWallDrawOverlay', () => {
     drawWallDrawOverlay(ctx, {
       wallInProgress: lineAsItStands([start, to(1), to(2), to(3)], walls(1, 3)),
       hoverMapPx: null, hoverCoords: null, wallType: 'wall', snapPoint: (at) => at, findWallAtPoint: () => null,
-    }, { zoom: 1 } as never);
+    }, viewport);
 
     expect(path).toEqual(['moveTo 0', 'lineTo 10', 'moveTo 20', 'lineTo 30']);
   });
