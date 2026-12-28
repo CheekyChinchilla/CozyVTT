@@ -118,7 +118,7 @@ async function answerWhile(agent: Agent, asked: Request, meanwhile: () => Promis
   }
 }
 
-const everything = async () => (await prisma.map.findMany({ where: { campaignId }, orderBy: { name: 'asc' } }))
+const everything = async () => (await prisma.map.findMany({ where: { campaignId }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }))
   .map(({ updatedAt: _updatedAt, ...map }) => map);
 
 const GM_REQUESTS: Request[] = [
@@ -250,7 +250,10 @@ describe('a change that waits for the campaign', () => {
   const stored = async () => {
     const { updatedAt: _updatedAt, ...campaign } = await prisma.campaign.findUniqueOrThrow({
       where: { id: campaignId },
-      include: { sessions: true, messages: true, assets: { select: { id: true } }, maps: { select: { id: true, name: true }, orderBy: { id: 'asc' } } },
+      include: {
+        sessions: { orderBy: { id: 'asc' } }, messages: { orderBy: { id: 'asc' } },
+        assets: { select: { id: true }, orderBy: { id: 'asc' } }, maps: { select: { id: true, name: true }, orderBy: { id: 'asc' } },
+      },
     });
     return campaign;
   };

@@ -102,8 +102,8 @@ const gaveUp = { status: 503, body: { error: 'Service Unavailable', message: NOT
 
 /** Everything of the campaigns and the accounts under test. */
 const stored = async () => ({
-  campaigns: await prisma.campaign.findMany({ where: { id: { in: [...campaignIds, tableId] } }, include: { maps: true, messages: true, memberships: { orderBy: { userId: 'asc' } } }, orderBy: { id: 'asc' } }),
-  users: await prisma.user.findMany({ where: { id: { in: userIds } }, include: { characters: true }, orderBy: { id: 'asc' } }),
+  campaigns: await prisma.campaign.findMany({ where: { id: { in: [...campaignIds, tableId] } }, include: { maps: { orderBy: { id: 'asc' } }, messages: { orderBy: { id: 'asc' } }, memberships: { orderBy: { userId: 'asc' } } }, orderBy: { id: 'asc' } }),
+  users: await prisma.user.findMany({ where: { id: { in: userIds } }, include: { characters: { orderBy: { id: 'asc' } } }, orderBy: { id: 'asc' } }),
   files: await prisma.asset.findMany({ where: { filePath: { startsWith: UPLOAD_DIR } }, orderBy: { id: 'asc' } }),
   onDisk: onDisk(),
 });

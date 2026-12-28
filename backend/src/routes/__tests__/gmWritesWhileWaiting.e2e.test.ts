@@ -88,30 +88,32 @@ afterAll(async () => {
 
 const seat = (id: string, role: 'GM' | 'PLAYER') => prisma.campaignMembership.update({ where: { userId_campaignId: { userId: gmId, campaignId: id } }, data: { role } });
 
-/** All that the requests here could change, in both campaigns. */
+/** All that the requests here could change, in both campaigns, every list in one order: a change to a row can move it in a list read without one. */
 const stored = async () => {
   const where = { campaignId: { in: [campaignId, otherId] } };
   return {
     creatures: await prisma.creatureTemplate.findMany({ where, orderBy: { id: 'asc' } }),
-    favourites: await prisma.creatureFavorite.findMany({ where }),
+    favourites: await prisma.creatureFavorite.findMany({ where, orderBy: { id: 'asc' } }),
     templates: await prisma.tokenTemplate.findMany({ where, orderBy: { id: 'asc' } }),
     documents: await prisma.campaignDocument.findMany({ where, orderBy: { id: 'asc' } }),
-    invitations: await prisma.campaignInvitation.findMany({ where }),
-    messages: await prisma.message.findMany({ where }),
+    invitations: await prisma.campaignInvitation.findMany({ where, orderBy: { id: 'asc' } }),
+    messages: await prisma.message.findMany({ where, orderBy: { id: 'asc' } }),
     assets: await prisma.asset.findMany({ where: { uploadedById: gmId }, orderBy: { id: 'asc' } }),
   };
 };
 
 /** What the requests waiting for something else could change. */
 const storedElsewhere = async () => ({
-  campaigns: await prisma.campaign.findMany({ where: { ownerId: gmId }, include: { maps: true, sessions: true, memberships: true }, orderBy: { id: 'asc' } }),
-  characters: await prisma.character.findMany({ where: { userId: gmId } }),
+  campaigns: await prisma.campaign.findMany({
+    where: { ownerId: gmId }, include: { maps: { orderBy: { id: 'asc' } }, sessions: { orderBy: { id: 'asc' } }, memberships: { orderBy: { id: 'asc' } } }, orderBy: { id: 'asc' },
+  }),
+  characters: await prisma.character.findMany({ where: { userId: gmId }, orderBy: { id: 'asc' } }),
 });
 
 /** The files a campaign's library folders hold. */
 const files = () => (['MAP', 'DOCUMENT'] as const).flatMap((type) => {
   const folder = getFilePath(type, 'CAMPAIGN', campaignId);
-  return fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+  return fs.existsSync(folder) ? fs.readdirSync(folder).sort() : [];
 });
 
 type Lock = (tx: Prisma.TransactionClient) => Promise<unknown>;

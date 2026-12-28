@@ -83,7 +83,7 @@ const stored = async () => ({
   notes: await prisma.personalNote.findMany({ where: { userId: playerId }, orderBy: { id: 'asc' } }),
   macros: await prisma.diceMacro.findMany({ where: { userId: playerId }, orderBy: { id: 'asc' } }),
   characters: await prisma.character.findMany({ where: { userId: playerId }, orderBy: { id: 'asc' } }),
-  invitations: await prisma.campaignInvitation.findMany({ where: { userId: playerId } }),
+  invitations: await prisma.campaignInvitation.findMany({ where: { userId: playerId }, orderBy: { id: 'asc' } }),
   memberships: await prisma.campaignMembership.findMany({ where: { userId: playerId }, orderBy: { campaignId: 'asc' } }),
 });
 

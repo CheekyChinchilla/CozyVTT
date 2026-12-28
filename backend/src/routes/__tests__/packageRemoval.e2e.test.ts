@@ -186,7 +186,7 @@ async function storedState(at: Scene) {
     creatures: await prisma.creatureTemplate.findMany({ where: { id: { in: [at.creatureId, at.borrowedCreatureId, at.labelledElsewhereId] } }, select: { id: true, gameSystem: true, statBlock: true }, orderBy: { id: 'asc' } }),
     tokenTemplate: await prisma.tokenTemplate.findUnique({ where: { id: at.tokenTemplateId }, select: { statBlock: true } }),
     maps: await prisma.map.findMany({ where: { id: { in: [at.mapId, at.elsewhereMapId] } }, select: { id: true, tokens: true }, orderBy: { id: 'asc' } }),
-    notes: await prisma.personalNote.findMany({ where: { campaignId: { in: [at.campaignId, at.elsewhereId] } }, select: { userId: true, title: true, content: true } }),
+    notes: await prisma.personalNote.findMany({ where: { campaignId: { in: [at.campaignId, at.elsewhereId] } }, select: { userId: true, title: true, content: true }, orderBy: { id: 'asc' } }),
   };
 }
 

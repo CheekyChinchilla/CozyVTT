@@ -138,7 +138,7 @@ async function answerWhile(socket: Socket, event: Event, meanwhile: () => Promis
 }
 
 const everything = async () => {
-  const { updatedAt: _updatedAt, ...map } = await prisma.map.findUniqueOrThrow({ where: { id: mapId }, include: { drawings: true } });
+  const { updatedAt: _updatedAt, ...map } = await prisma.map.findUniqueOrThrow({ where: { id: mapId }, include: { drawings: { orderBy: { id: 'asc' } } } });
   return map;
 };
 
@@ -253,7 +253,10 @@ it.each<[...Event, (tx: Prisma.TransactionClient) => Promise<unknown>]>([
   await prisma.campaign.update({ where: { id: campaignId }, data: { vibeSettings: toJson(VIBES), currentVibe: null, spiritLayerEnabled: false } });
   await prisma.mapExploration.create({ data: { mapId, userId: playerId, explored: toJson({ fogCols: 10, fogRows: 10, cellPx: 50, revealed: Array.from({ length: 100 }, () => true) }) } });
   const stored = async () => {
-    const { updatedAt: _updatedAt, ...campaign } = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, include: { messages: true, maps: { include: { explorations: true } } } });
+    const { updatedAt: _updatedAt, ...campaign } = await prisma.campaign.findUniqueOrThrow({
+      where: { id: campaignId },
+      include: { messages: { orderBy: { id: 'asc' } }, maps: { include: { explorations: { orderBy: { id: 'asc' } } }, orderBy: { id: 'asc' } } },
+    });
     return campaign;
   };
   const before = await stored();

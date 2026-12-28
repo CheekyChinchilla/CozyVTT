@@ -177,7 +177,7 @@ async function sendAndSwitch(sender: Socket, hold: () => Held, [event, data]: [s
 const heldOf = async (campaignId: string) => {
   const { updatedAt: _updatedAt, ...campaign } = await prisma.campaign.findUniqueOrThrow({
     where: { id: campaignId },
-    include: { messages: { select: { content: true } }, diceRolls: { select: { expression: true } } },
+    include: { messages: { select: { content: true }, orderBy: { id: 'asc' } }, diceRolls: { select: { expression: true }, orderBy: { id: 'asc' } } },
   });
   return { ...campaign, order: getState(campaignId).combatants.map(({ tokenId }) => tokenId) };
 };

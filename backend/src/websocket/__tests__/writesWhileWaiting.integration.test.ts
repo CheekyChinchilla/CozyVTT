@@ -82,8 +82,8 @@ const WRITES: [what: string, lock: Lock, asked: () => Promise<unknown>, failure:
 ];
 
 const stored = async () => ({
-  messages: await prisma.message.findMany({ where: { campaignId } }),
-  rolls: await prisma.diceRoll.findMany({ where: { campaignId } }),
+  messages: await prisma.message.findMany({ where: { campaignId }, orderBy: { id: 'asc' } }),
+  rolls: await prisma.diceRoll.findMany({ where: { campaignId }, orderBy: { id: 'asc' } }),
   character: await prisma.character.findUnique({ where: { id: characterId } }),
 });
 
