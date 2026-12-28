@@ -1376,7 +1376,8 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
 
   const uploadedZip = req.file.path;
   let tempDir: string | null = null;
-  let replaced = false;
+  /** Once the database is the backup's: what every answer from then on ends with. */
+  let restoredUndo: string | null = null;
 
   try {
     // The upload is a backup too, written by multer with the default mode;
@@ -1548,11 +1549,10 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // from the replaced database. The in-memory combat state belonged to the
     // old data.
     databaseWasReplaced();
-    replaced = true;
+    // The backup's API keys came with it, and what was there before is kept.
+    restoredUndo = `${API_KEYS_AFTER_RESTORE} ${undo}`;
     await endEveryLiveSocket('The instance was restored from a backup. Sign in again.');
     clearAllCombatState();
-    // The backup's API keys came with it: every answer from here on says so.
-    const restoredUndo = `${API_KEYS_AFTER_RESTORE} ${undo}`;
     // The restored database may be one that was never set up.
     forgetSetupComplete();
     // The registry holds the replaced database's game system packages. None
@@ -1698,8 +1698,8 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     });
   } catch (error) {
     logger.error('Restore error', { err: error });
-    return res.status(500).json(replaced
-      ? { error: 'Restore Incomplete', message: 'The database was replaced, but an unexpected error stopped the restore after that. Restart the backend (docker compose restart backend), then check the server logs.' }
+    return res.status(500).json(restoredUndo !== null
+      ? { error: 'Restore Incomplete', message: `The database was replaced, but an unexpected error stopped the restore after that. Restart the backend (docker compose restart backend), then check the server logs. ${restoredUndo}` }
       : { error: 'Restore Failed', message: 'An unexpected error stopped the restore, so nothing was restored. The reason is in the server log.' });
   } finally {
     // The restore is over once it has answered; its files are removed after,

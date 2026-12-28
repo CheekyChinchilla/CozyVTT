@@ -1186,6 +1186,9 @@ describe('while a restore runs', () => {
       expect(calls.map((c) => c.cmd)).toEqual(['pg_dump', 'psql']);
       expect(res.status).toBe(500);
       expect(res.body).toEqual({ error: 'Restore Incomplete', message: expect.stringMatching(/^The database was replaced, but .*docker compose restart backend/) });
+      const { message } = res.body as { message: string };
+      expect(message).toContain(API_KEYS_AFTER_RESTORE);
+      expect(message).toMatch(/The database as it was before is saved as backup-\S+\.zip in the backup list\.$/);
       expect([restoreRunning(), databaseBeingReplaced()]).toEqual([false, false]);
     } finally {
       forget.mockRestore();

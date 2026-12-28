@@ -16781,7 +16781,9 @@ paths:
             Incomplete (the database was
             restored but migrating it, converting its Horror d100 sheets,
             loading its game system packages or copying its files failed, or an
-            unexpected error stopped the restore after the load), a
+            unexpected error stopped the restore after the load; the message
+            says which, that the API keys are as the backup held them and which
+            backup holds the database as it was), a
             tool is not
             available in the image, or Internal Server Error for a body that is cut
             off or malformed (nothing changed)
