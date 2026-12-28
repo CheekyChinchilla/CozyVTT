@@ -105,3 +105,18 @@ it('says in a few words what its search looks through', () => {
   renderPage();
   expect(screen.getByRole('searchbox', { name: 'Search assets' })).toHaveAttribute('placeholder', 'Name or tag');
 });
+
+// Between 1024 and 1240 pixels the box had 2 pixels for words, its picture
+// fell below it and the lists beside it stood as tall as the scope buttons.
+it('keeps the width its hint needs, and has the filters under it where a row has no room for all', () => {
+  renderPage();
+  const box = screen.getByRole('searchbox').parentElement;
+  expect(box).toHaveClass('lg:grow', 'lg:basis-56');
+  expect(box?.parentElement).toHaveClass('lg:flex-row', 'lg:flex-wrap', 'lg:items-center');
+  // The two lists and the view go under it together.
+  const filters = screen.getByRole('combobox', { name: 'Type filter' }).parentElement;
+  expect(filters?.parentElement).toBe(box?.parentElement);
+  expect(filters).toContainElement(screen.getByRole('combobox', { name: 'Sort order' }));
+  expect(filters).toContainElement(screen.getByRole('group', { name: 'View mode' }));
+  expect(filters).toHaveClass('lg:items-center');
+});

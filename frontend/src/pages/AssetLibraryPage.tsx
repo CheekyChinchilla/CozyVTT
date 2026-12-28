@@ -194,9 +194,11 @@ export default function AssetLibraryPage() {
       <main id="main-content" className="max-w-7xl mx-auto px-6 py-8">
         {/* Toolbar */}
         <div className="bg-parchment/50 border border-moss-green/20 rounded-xl p-4 mb-4">
-          <div className="flex flex-col lg:flex-row gap-4">
+          {/* In a row, what does not fit beside the search box goes under it.
+              The box keeps the width its hint needs. */}
+          <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-4">
             {/* Search */}
-            <div className="flex-1 relative">
+            <div className="relative lg:grow lg:basis-56">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-gray" />
               <input
                 type="search"
@@ -232,58 +234,61 @@ export default function AssetLibraryPage() {
               ))}
             </div>
 
-            {/* Type Filter */}
-            <select
-              aria-label="Type filter"
-              value={selectedType}
-              onChange={(e) => setSelectedType(e.target.value as AssetType | 'all')}
-              className="px-4 py-2 bg-paper-white field-edge rounded-lg text-stone-gray"
-            >
-              <option value="all">All Types</option>
-              <option value={AssetType.MAP}>Maps</option>
-              <option value={AssetType.TOKEN}>Tokens</option>
-              <option value={AssetType.AUDIO}>Audio</option>
-              <option value={AssetType.AVATAR}>Avatars</option>
-            </select>
-
-            {/* Sort */}
-            <select
-              aria-label="Sort order"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'name' | 'date' | 'size')}
-              className="px-4 py-2 bg-paper-white field-edge rounded-lg text-stone-gray"
-            >
-              <option value="date">Sort by Date</option>
-              <option value="name">Sort by Name</option>
-              <option value="size">Sort by Size</option>
-            </select>
-
-            {/* View Mode Toggle */}
-            <div role="group" aria-label="View mode" className="flex gap-2">
-              <button
-                onClick={() => setViewMode('grid')}
-                className={`p-2 rounded-lg transition-colors ${
-                  viewMode === 'grid'
-                    ? 'bg-moss-green text-brand-text'
-                    : 'bg-paper-white text-stone-gray hover:bg-moss-green/10 border border-moss-green/20'
-                }`}
-                aria-label="Grid view"
-                aria-pressed={viewMode === 'grid'}
+            {/* These stay together when they go under it. */}
+            <div className="flex flex-col lg:flex-row lg:items-center gap-4">
+              {/* Type Filter */}
+              <select
+                aria-label="Type filter"
+                value={selectedType}
+                onChange={(e) => setSelectedType(e.target.value as AssetType | 'all')}
+                className="px-4 py-2 bg-paper-white field-edge rounded-lg text-stone-gray"
               >
-                <Grid3x3 className="w-5 h-5" aria-hidden="true" />
-              </button>
-              <button
-                onClick={() => setViewMode('list')}
-                className={`p-2 rounded-lg transition-colors ${
-                  viewMode === 'list'
-                    ? 'bg-moss-green text-brand-text'
-                    : 'bg-paper-white text-stone-gray hover:bg-moss-green/10 border border-moss-green/20'
-                }`}
-                aria-label="List view"
-                aria-pressed={viewMode === 'list'}
+                <option value="all">All Types</option>
+                <option value={AssetType.MAP}>Maps</option>
+                <option value={AssetType.TOKEN}>Tokens</option>
+                <option value={AssetType.AUDIO}>Audio</option>
+                <option value={AssetType.AVATAR}>Avatars</option>
+              </select>
+
+              {/* Sort */}
+              <select
+                aria-label="Sort order"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'name' | 'date' | 'size')}
+                className="px-4 py-2 bg-paper-white field-edge rounded-lg text-stone-gray"
               >
-                <List className="w-5 h-5" aria-hidden="true" />
-              </button>
+                <option value="date">Sort by Date</option>
+                <option value="name">Sort by Name</option>
+                <option value="size">Sort by Size</option>
+              </select>
+
+              {/* View Mode Toggle */}
+              <div role="group" aria-label="View mode" className="flex gap-2">
+                <button
+                  onClick={() => setViewMode('grid')}
+                  className={`p-2 rounded-lg transition-colors ${
+                    viewMode === 'grid'
+                      ? 'bg-moss-green text-brand-text'
+                      : 'bg-paper-white text-stone-gray hover:bg-moss-green/10 border border-moss-green/20'
+                  }`}
+                  aria-label="Grid view"
+                  aria-pressed={viewMode === 'grid'}
+                >
+                  <Grid3x3 className="w-5 h-5" aria-hidden="true" />
+                </button>
+                <button
+                  onClick={() => setViewMode('list')}
+                  className={`p-2 rounded-lg transition-colors ${
+                    viewMode === 'list'
+                      ? 'bg-moss-green text-brand-text'
+                      : 'bg-paper-white text-stone-gray hover:bg-moss-green/10 border border-moss-green/20'
+                  }`}
+                  aria-label="List view"
+                  aria-pressed={viewMode === 'list'}
+                >
+                  <List className="w-5 h-5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
