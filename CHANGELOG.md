@@ -73,6 +73,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Activity tab names a deleted account's files that were left behind.** The server goes on trying to delete each for five minutes, and when it starts it names any that no line has named yet. Such a file has no owner, so only an administrator can see it and delete it.
 
+- **The page names one more reason why a sign-in through your provider could not be finished.** Your account may have changed while you were at the provider, as when it is given a new password. See [When a sign-in fails](docs/OPENID_CONNECT.md#when-a-sign-in-fails).
+
 - **The library behind the backend's security headers moved to a new major version.** The headers sent are the same.
 
 - **The library that hashes passwords moved to its current version.** Passwords set before the upgrade still sign in, and one set after it still signs in on the version before.
