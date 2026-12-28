@@ -16,7 +16,7 @@
  */
 
 import { TOKEN_HUES } from './utils/tokenColours';
-import { ensureReadableChannels, ensureReadableOnAll, faintestOver, over, parseRgb, readableTextOn, relativeLuminance } from './utils/color';
+import { AA_TEXT, ensureReadableChannels, ensureReadableOnAll, faintestOver, over, parseRgb, readableTextOn, relativeLuminance } from './utils/color';
 
 export interface ThemeColors {
   brand: string;
@@ -576,18 +576,24 @@ export function deriveReadableTokens(colors: ThemeColors): Record<string, string
   ];
   const andInkWash = [...everywhere, ...cards].flatMap((bg) => [bg, washed(bg)]);
   const lightText = relativeLuminance(parseRgb(colors.ink)) > relativeLuminance(parseRgb(colors.paper));
+  // A box with no fill of its own has the browser's.
+  const muted = ensureReadableOnAll(colors.inkMuted, lightText ? [...andInkWash, BROWSER_DARK_BOX] : andInkWash);
   const brandText = ensureReadableChannels('255 255 255', colors.brand);
   const accentText = ensureReadableChannels(colors.accentText, colors.accent);
   const dangerFill = ensureReadableChannels(colors.danger, '255 255 255');
 
   return {
     '--rgb-ink-secondary': ensureReadableOnAll(colors.inkSecondary, andInkWash),
-    // Muted text is also what an empty box shows (index.css), and a box with
-    // no fill of its own has the browser's.
-    '--rgb-ink-muted': ensureReadableOnAll(colors.inkMuted, lightText ? [...andInkWash, BROWSER_DARK_BOX] : andInkWash),
+    '--rgb-ink-muted': muted,
     // Label on an accent-filled button. Authored values that already contrast
     // are kept; the rest are nudged until the label is legible.
     '--rgb-accent-text': accentText,
+    // What an empty box shows in place of a value (index.css): the muted text
+    // on the paper, as soft as reads in every box: on the page and its
+    // surfaces, on an inset row of a sheet's paper, and in the browser's box.
+    '--rgb-hint': faintestOver(muted, colors.paper, [
+      ...everywhere, washed(colors.paper), over(colors.brand, colors.paper, 0.1), lightText ? BROWSER_DARK_BOX : '255 255 255',
+    ], AA_TEXT),
     // The edge of a box to type in (field-edge in index.css): the ink on the
     // paper, as soft as shows on every ground a box stands on, a row marked in
     // the ink (`bg-ink/10`) or the accent (`bg-warm-amber/20`) among them, and
@@ -625,7 +631,8 @@ export function deriveReadableTokens(colors: ThemeColors): Record<string, string
     '--rgb-warning': STATE_HUES.warning,
     '--rgb-warning-ink': ensureReadableOnAll(STATE_HUES.warning, andItsTint(STATE_HUES.warning)),
     '--rgb-info': STATE_HUES.info,
-    '--rgb-info-ink': ensureReadableOnAll(STATE_HUES.info, andItsTint(STATE_HUES.info)),
+    // Temporary hit points are typed in it, in a box with no fill of its own.
+    '--rgb-info-ink': ensureReadableOnAll(STATE_HUES.info, lightText ? [...andItsTint(STATE_HUES.info), BROWSER_DARK_BOX] : andItsTint(STATE_HUES.info)),
     // The map's token colours (utils/tokenColours.ts), fixed in every theme,
     // each with a readable shade for text in the panels.
     ...Object.fromEntries((['player', 'hostile', 'friendly', 'neutral', 'object'] as const).flatMap((kind) => [

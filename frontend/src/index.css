@@ -46,6 +46,7 @@
   --color-danger: rgb(var(--rgb-danger));
   --color-spirit: rgb(var(--rgb-spirit));
   --color-field-edge: rgb(var(--rgb-field-edge));
+  --color-hint: rgb(var(--rgb-hint));
 
   /* ── Readable text variants ──
      The tokens above are fills; these are their text counterparts, derived
@@ -150,11 +151,12 @@
   Tailwind CSS 3's defaults that Tailwind CSS 4 changed, kept so the app looks
   and behaves as before: a bare `border` is gray-200 (4 uses currentcolor),
   buttons show the pointer cursor (4 uses the default arrow), and text boxes
-  and dropdowns keep the browser's own background (4 makes every form control
-  transparent). To drop one, give every element that relies on it an explicit
-  utility first. A placeholder is the theme's muted text (4 dims the text
-  color), which reads in a box on any of the theme's surfaces; a box with a
-  fill of another kind names a placeholder color of its own.
+  keep the browser's own background, which dropdowns have too (4 makes every
+  form control transparent). To drop one, give every element that relies on it an explicit
+  utility first. A placeholder is the theme's hint color (4 dims the text
+  color), the softest that reads in a box on any of the theme's surfaces, and
+  is written thin and slanted, so an empty box is not taken for a filled one;
+  a box with a fill of another kind names a placeholder color of its own.
 */
 @layer base {
   /* With viewport-fit=cover (index.html) a page runs under a notch, a
@@ -178,7 +180,9 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: var(--color-ink-muted);
+    color: var(--color-hint);
+    font-style: italic;
+    font-weight: 400;
   }
 
   button:not(:disabled),
@@ -187,10 +191,15 @@
   }
 
   input:where(:not([type='button'], [type='reset'], [type='submit'])),
-  select,
   textarea {
     background-color: revert;
   }
+  /* A dropdown is filled as the text boxes beside it are. A browser's own fill
+     for one in a dark theme is a middle grey, on which light text is faint. */
+  select {
+    background-color: field;
+  }
+
 
   /* Ticks, radios and sliders in the theme's colour; text colour classes on
      a checkbox draw nothing. */
@@ -296,7 +305,7 @@
 @utility input-cozy {
   /* Cozy Input */
   @apply w-full px-4 py-2 field-edge rounded-cozy
-           bg-paper/80 backdrop-blur-xs text-ink placeholder:text-ink-muted
+           bg-paper/80 backdrop-blur-xs text-ink
            transition-all duration-200;
 }
 
@@ -441,6 +450,7 @@
     --rgb-ink-muted: 79 85 95;
 
     /* Utility */
+    --rgb-hint: 100 105 114; /* derived */
     --rgb-paper: 254 254 254;
     --rgb-field-edge: 114 120 129; /* derived */
     --rgb-danger: 192 57 43;

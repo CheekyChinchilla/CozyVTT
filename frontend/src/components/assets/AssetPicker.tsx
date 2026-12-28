@@ -163,7 +163,7 @@ export default function AssetPicker({
                   aria-label={searchPlaceholder.replace(/\.+$/, '')}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 text-sm bg-paper-white field-edge rounded-sm text-ink placeholder-stone-gray"
+                  className="w-full pl-8 pr-3 py-1.5 text-sm bg-paper-white field-edge rounded-sm text-ink"
                 />
               </div>
 

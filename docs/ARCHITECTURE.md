@@ -476,8 +476,9 @@ read bare channels as a color and paint nothing.
    clears WCAG AA against that theme's surfaces, and against its own tint (a chip or alert at 15%).
    `ink-secondary` and `ink-muted` are derived the same way against a 10% wash of the ink, which
    inset panels and hovered rows use. Authored values that already pass are left alone.
-   `ink-muted` is also the placeholder of every text box, so a box with a fill of its own that is
-   not one of the theme's names a `placeholder-…` color. A few fills are derived too: the accent and
+   The placeholder of every text box is a softer shade, `--rgb-hint`, in italics, so that an empty
+   box does not read as a filled one; a box on a sheet's header has its own (`headerInk` in
+   [utils/themeColor.ts](../frontend/src/utils/themeColor.ts)). A few fills are derived too: the accent and
    brand buttons' hover, the danger button, and `glass`, which is a wash of white under dark text and
    the paper itself under light text, where a wash would bring the panel nearer to the words.
    Custom themes get the same treatment, so a user-picked palette cannot produce unreadable text.

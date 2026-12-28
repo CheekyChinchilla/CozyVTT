@@ -206,7 +206,7 @@ export default function AssetLibraryPage() {
                 placeholder="Name or tag"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-9 py-2 bg-paper-white field-edge rounded-lg text-ink placeholder-stone-gray"
+                className="w-full pl-10 pr-9 py-2 bg-paper-white field-edge rounded-lg text-ink"
               />
               {searchQuery && (
                 <button

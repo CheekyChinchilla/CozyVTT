@@ -99,7 +99,8 @@ brings the edge's color, which every theme works out to stand 3:1 from what a bo
 (`--rgb-field-edge`), with the ring of the focus and the look of a box that is off or refused. Say
 that an entry is refused with `aria-invalid`; no class for it is needed.
 `src/__tests__/fieldEdges.test.ts` finds every box in the app, measures its edge from outside and
-inside in every theme, and lists the few that have an edge of their own, with the reason.
+inside in every theme, and lists the few that have an edge of their own, with the reason. What an
+empty box says is slanted and in the softer `--rgb-hint` with no class at all.
 
 Two areas are deliberately exempt from the first rule and listed in that test: the dark tool panels
 that float over the map, the GM's, the drawing tools and the Mapmaker's, and each character sheet's

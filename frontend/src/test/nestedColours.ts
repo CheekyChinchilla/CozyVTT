@@ -297,6 +297,12 @@ export interface DrawnField {
   edge: string | null;
   /** The fills beside the edge, from the page up: outside the box, and in it. Null where they are chosen elsewhere. */
   beside: { outside: string[]; inside: string[] } | null;
+  /** The colour of what is typed or picked in it, its own or the one around it. */
+  colour: string;
+  /** Whether it is a dropdown, or the shared control that draws one. */
+  isDropdown: boolean;
+  /** Whether it says something while it is empty. */
+  hasHint: boolean;
 }
 
 /** Every box to type or pick in that `source` draws. */
@@ -313,6 +319,9 @@ export function drawnFields(source: string, shared = ''): DrawnField[] {
     found.push({
       line,
       classes,
+      colour: look.colour ?? lastColour(classes, 'text-') ?? around.colour ?? 'ink',
+      isDropdown: /^(?:select|Select|OptionSelect)$/.test(name),
+      hasHint: attributeOf(tag, 'placeholder') !== undefined,
       edge: hasLine && edge !== 'transparent' ? edge : null,
       beside: outside && {
         outside,
