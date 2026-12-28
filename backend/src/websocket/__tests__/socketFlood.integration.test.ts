@@ -493,9 +493,13 @@ describe('what a person has sent that is not done yet', () => {
     const client = await server.connectAndAuth(user.cookie, campaignId);
     serverEnd(client).on('probe-large', () => new Promise(() => { /* never done */ }));
     jest.replaceProperty(UNDER_WAY, 'ofOne', 200_000);
+    jest.replaceProperty(UNDER_WAY, 'little', 20_000);
     client.emit('probe-large', 'x'.repeat(30_000));
     const answer = await client.timeout(3000).emitWithAck('wall:add', { mapId, wall: { id: randomUUID(), x1: 0, y1: 0, x2: 50, y2: 50, type: 'wall' }, note: 'x'.repeat(30_000) }) as unknown;
     expect(answer).toEqual({ ok: false, error: TOO_MANY_WAITING.refused });
+    // One that there is never room for is told so.
+    const larger = await client.timeout(3000).emitWithAck('wall:add', { mapId, wall: { id: randomUUID(), x1: 0, y1: 0, x2: 50, y2: 50, type: 'wall' }, note: 'x'.repeat(60_000) }) as unknown;
+    expect(larger).toEqual({ ok: false, error: 'That is too large to send in one request.' });
     client.disconnect();
   });
 });

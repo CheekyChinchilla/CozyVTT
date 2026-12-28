@@ -2343,12 +2343,14 @@ one user that may wait for a map or for a change of a token (see
 [Map & Token Endpoints](#map--token-endpoints)), and so does any request but a
 `GET` that comes while too much of what its sender sent is not answered yet:
 "You have too many changes waiting already. This one was not made: try again in
-a moment." The server holds about 8 MB of one user's, which is some 2 MB of JSON
-for lists of walls, and 32 MB of everybody's. Changes sent one after another
+a moment." The server holds about 8 MB of one user's, which is some 1.5 MB of JSON
+for lists of walls, and 16 MB of everybody's, of which one user has at most half
+of what the others leave. Changes sent one after another
 never come to it. JSON is counted once it has arrived, before the server has
-looked at who sent it, so until then, and for anyone not signed in, the 8 MB is
+looked at who sent it, so until then the 8 MB is
 that of the address it comes from, and this refusal comes before the sign-in and
-the route's own checks. A `GET` sent with JSON counts as well, and is refused
+the route's own checks. Requests from somebody not signed in count apart, and
+take no room from anybody who is. A `GET` sent with JSON counts as well, and is refused
 with "You have too many requests waiting already. Try again in a moment." The WebSocket limits are not
 HTTP responses: an event past its limit is dropped, or answered with one `error`
 event, as the WebSocket guide lists.

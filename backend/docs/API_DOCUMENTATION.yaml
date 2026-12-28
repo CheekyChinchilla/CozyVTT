@@ -289,18 +289,19 @@ info:
       from any `/api` route that is no `GET`, with no `Retry-After`. The server
       keeps what each change was sent with until it is answered, one whose
       connection has closed included. What one user has under way, live events
-      included, may come to 8 MB as the server holds it: about four times the
-      length of the JSON for a list of walls, twice for text, and up to twenty
-      times for a list of empty objects. One larger than that is let in where
-      nothing else of theirs is under way. Everybody's together may come to
-      32 MB, with 8 MB besides for those who have no more than 256 KB under
-      way. Changes sent one after another never come to it. A JSON body is
-      counted once it has arrived, by what it takes once it is read. Until the
-      server has looked up who sent it, it counts towards the same 8 MB of its
-      address (of its network, for IPv6), and so do all from one who is not
-      signed in. This refusal therefore comes ahead of the sign-in, the global
-      API limit (and then without `RateLimit-*` headers) and the route's own
-      checks. A JSON body sent with a `GET` is counted too, and that `GET`
+      included, may come to 8 MB as the server holds it, with the checked copy
+      a change is made from: four to six times the length of the JSON for text,
+      a sheet or a list of walls, and up to fifty times for a list of empty
+      objects. Everybody's together may come to 16 MB, of which one user has at
+      most half of what the others leave, with 8 MB besides for those who have
+      no more than 256 KB under way. Changes sent one after another never come
+      to it. A JSON body is counted once it has arrived. Until the server has
+      looked up who sent it, it counts towards the 8 MB of its address (of its
+      network, for IPv6). This refusal can therefore come ahead of the sign-in,
+      the global API limit (and then without `RateLimit-*` headers) and the
+      route's own checks. Requests from somebody not signed in count apart, by
+      address: 2 MB together, and 1 MB besides for an address with no more than
+      40 KB. A JSON body sent with a `GET` is counted too, and that `GET`
       refused with `You have too many requests waiting already. Try again in a
       moment.`
     - **500** `{ error, message }` on an unexpected error, whatever a route

@@ -9,59 +9,82 @@
  * it comes, with nothing done.
  */
 
+/** How much room there is for some, in bytes. */
+interface Room {
+  /**
+   * Of one person's. The largest a page sends is a whole list of walls, some
+   * three million with its checked copy, and a megabyte of any sheet some
+   * five. One that takes more than this by itself has room nowhere.
+   */
+  readonly ofOne: number;
+  /** Of everybody's: one person has half of what the others leave of it, at most, so no few of them come to have it all. */
+  readonly inAll: number;
+  /**
+   * Besides, for those who have no more than `little` under way, so that those
+   * who fill the rest do not stop everybody else's dragging and rolling, or
+   * signing in.
+   */
+  readonly forLittle: number;
+  readonly little: number;
+}
+
 /**
- * How many bytes may be under way. The container has 512 MB, half of it for
- * the heap, which the work itself needs the most of.
+ * How many bytes may be under way, of those the server knows and of those it
+ * does not: who has not signed in is one by address, and has a room of their
+ * own, so that they take none from who has.
  *
- * `ofOne`: of one person's requests and messages, or of one address's while who
- * sent them is not known. The largest a page sends is a map's whole list of
- * walls, some two million. `inAll`: of everybody's.
- * `forLittle`: besides, for those who have no more than `little` under way,
- * so that a few who fill the rest do not stop everybody else's dragging and
- * rolling. `forUrgent`: what one person may have besides `ofOne`, for what
- * their page cannot do without. `eachAtLeast`: what one counts for, however
- * little it was sent with, for the work that waits. `atMostMs`: how long one
- * counts at most, should what was begun with it never end: longer than any
- * change takes.
+ * `forUrgent`: what one person may have besides `ofOne`, for what their page
+ * cannot do without, out of `forLittle` where the rest is full. `eachAtLeast`:
+ * what one counts for, however little it was sent with, for the work that
+ * waits. `atMostMs`: how long one counts at most, should what was begun with
+ * it never end: longer than any change takes.
  */
 export const UNDER_WAY = {
   ofOne: 8_000_000,
-  inAll: 32_000_000,
+  inAll: 16_000_000,
   forLittle: 8_000_000,
   little: 256_000,
   forUrgent: 2_000_000,
   eachAtLeast: 10_000,
   atMostMs: 10 * 60_000,
 };
+export const UNKNOWN_UNDER_WAY = { ofOne: 1_000_000, inAll: 2_000_000, forLittle: 1_000_000, little: 40_000 } satisfies Room;
 
-const takenBy = new Map<string, number>();
-let taken = 0;
+interface Taken { by: Map<string, number>; inAll: number }
+const nobodys = (): Taken => ({ by: new Map(), inAll: 0 });
+const taken = { known: nobodys(), unknown: nobodys() };
 
 /** What is under way now of everybody's, for the tests. */
-export const bytesUnderWay = (): number => taken;
+export const bytesUnderWay = (): number => taken.known.inAll + taken.unknown.inAll;
+
+/** Whether one thing is more than there is ever room for. */
+export const isTooLarge = (bytes: number): boolean => bytes > UNDER_WAY.ofOne;
 
 /**
  * Count one more thing as under way, with so many bytes: what ends it, or null
- * where there is no room for it. One larger than a person may have together is
- * let in where they have nothing else.
+ * where there is no room for it. `isKnown`: whether whose it is has been
+ * looked up, or is being, and not found to be nobody's.
  */
-export function beginUnderWay(who: string, bytes: number, { urgent = false } = {}): (() => void) | null {
+export function beginUnderWay(who: string, bytes: number, { urgent = false, isKnown = true } = {}): (() => void) | null {
+  const room: Room = isKnown ? UNDER_WAY : UNKNOWN_UNDER_WAY;
+  const of = isKnown ? taken.known : taken.unknown;
   const takes = Math.max(bytes, UNDER_WAY.eachAtLeast);
-  const theirs = takenBy.get(who) ?? 0;
-  if (theirs > 0 && theirs + takes > UNDER_WAY.ofOne + (urgent ? UNDER_WAY.forUrgent : 0)) return null;
-  const isLittle = theirs + takes <= UNDER_WAY.little;
-  if (taken + takes > UNDER_WAY.inAll + (isLittle ? UNDER_WAY.forLittle : 0)) return null;
-  takenBy.set(who, theirs + takes);
-  taken += takes;
+  const theirs = of.by.get(who) ?? 0;
+  const isLittle = theirs + takes <= room.little;
+  const most = Math.min(room.ofOne, (room.inAll - (of.inAll - theirs)) / 2) + (urgent ? UNDER_WAY.forUrgent : 0);
+  if (!isLittle && theirs + takes > most) return null;
+  if (of.inAll + takes > room.inAll + (isLittle || urgent ? room.forLittle : 0)) return null;
+  of.by.set(who, theirs + takes);
+  of.inAll += takes;
   let isOver = false;
   const end = () => {
     if (isOver) return;
     isOver = true;
     clearTimeout(overdue);
-    taken -= takes;
-    const left = (takenBy.get(who) ?? takes) - takes;
-    if (left > 0) takenBy.set(who, left);
-    else takenBy.delete(who);
+    of.inAll -= takes;
+    const left = (of.by.get(who) ?? takes) - takes;
+    if (left > 0) of.by.set(who, left);
+    else of.by.delete(who);
   };
   const overdue = setTimeout(end, UNDER_WAY.atMostMs).unref();
   return end;

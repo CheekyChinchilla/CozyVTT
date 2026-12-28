@@ -1,5 +1,6 @@
 import { bytesHeldByChange } from '../utils/bytesHeld';
-import { beginUnderWay } from '../utils/underWay';
+import { TOO_LARGE_MESSAGE } from '../middleware/errorHandler';
+import { beginUnderWay, isTooLarge } from '../utils/underWay';
 import { ackFrom } from './ack';
 import type { AuthenticatedSocket } from './auth';
 import { TOO_MANY_WAITING } from './mapAccess';
@@ -23,9 +24,10 @@ type Listener = (...args: unknown[]) => unknown;
 export function countMessagesUnderWay(socket: AuthenticatedSocket): void {
   const on = socket.on;
   const counted = (event: string, listener: Listener): Listener => (...args) => {
-    const isOver = beginUnderWay(socket.userId ?? socket.id, bytesHeldByChange(args), { urgent: URGENT.has(event) });
+    const bytes = bytesHeldByChange(args);
+    const isOver = beginUnderWay(socket.userId ?? socket.id, bytes, { urgent: URGENT.has(event), isKnown: socket.userId !== undefined });
     if (!isOver) {
-      refuseOncePerNotice(socket, ackFrom(args[args.length - 1]), 'under way', TOO_MANY_WAITING.refused);
+      refuseOncePerNotice(socket, ackFrom(args[args.length - 1]), 'under way', isTooLarge(bytes) ? TOO_LARGE_MESSAGE : TOO_MANY_WAITING.refused);
       return undefined;
     }
     let work: unknown;

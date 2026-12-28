@@ -148,12 +148,15 @@ async function together(count: number, one: () => Promise<Answer>): Promise<{ wa
   return { waiting, refused: refusedSoFar, rest: Promise.all(all) };
 }
 
+const from = (address: string) => ({ 'x-forwarded-for': address });
+
 /** One request of so many bytes that waits for its session to be looked up, as whoever's it is, while everybody else's are looked up as ever. */
 async function heldAtLookup(length: number, headers: Record<string, string> = {}): Promise<{ letGo: () => void }> {
   store.held = 'get';
   const one = send('POST', '/api/campaigns', { body: bodyOf(length), headers: { cookie: cookieOf(randomUUID()), ...headers } });
   await soon(() => store.waiting.length === 1);
   store.held = null;
+  expect(store.waiting).toHaveLength(1);
   return { letGo: () => { store.letGo(); void one; } };
 }
 
@@ -173,10 +176,29 @@ describe('bodies that come together, before anybody is looked up', () => {
 
   it('are counted by what they became once they are read', async () => {
     const cookie = cookieOf(randomUUID());
-    // Under 300 KB of text, and over 12 MB with its copy once it is read.
-    const body = `{"list":[${Array.from({ length: 95_000 }, () => '{}').join(',')}]}`;
-    const { waiting, refused } = await together(6, () => send('POST', '/api/campaigns', { body, headers: { cookie } }));
+    const listOf = (count: number) => `{"list":[${Array.from({ length: count }, () => '{}').join(',')}]}`;
+    // 135 KB of text, and near 6 MB with its copy once it is read.
+    const { waiting, refused, rest } = await together(6, () => send('POST', '/api/campaigns', { body: listOf(45_000), headers: { cookie } }));
     expect([waiting, refused.length]).toEqual([1, 5]);
+    await rest;
+    // Twice that is more than there is ever room for, and it is told so.
+    expect(await send('POST', '/api/campaigns', { body: listOf(95_000) })).toMatchObject({
+      status: 413, body: { error: 'Payload Too Large', message: 'That is too large to send in one request.' },
+    });
+  });
+
+  it('are let go of where their sender is not signed in and they are large, and answered as ever', async () => {
+    const cookie = await signedIn('ash');
+    store.held = 'destroy';
+    const first = send('POST', '/api/auth/logout', { body: bodyOf(900_000), headers: { cookie } });
+    await soon(() => store.waiting.length === 1);
+    const theirs = bytesUnderWay();
+    expect(theirs).toBeGreaterThan(3_600_000);
+    // Four megabytes each, of which their room would hold none.
+    const answers = await Promise.all(Array.from({ length: 3 }, (_, i) => send('POST', '/api/campaigns', { body: bodyOf(900_000), headers: from(`203.0.113.${i}`) })));
+    expect(answers.map(({ status }) => status)).toEqual([401, 401, 401]);
+    store.letGo();
+    expect((await first).status).toBe(200);
   });
 
   it.each([
@@ -252,7 +274,6 @@ const GIVEN_UP = {
   body: { error: 'Request Timeout', message: 'The request took too long to arrive, so nothing was done with it. Try again.' },
   closes: true,
 };
-const from = (address: string) => ({ 'x-forwarded-for': address });
 
 describe('a body that does not come', () => {
   it('is waited for so long and no longer, and its connection is closed', async () => {
@@ -372,10 +393,13 @@ describe('bodies that arrive', () => {
 });
 
 describe('what was refused before is refused as it was, whatever is under way', () => {
-  beforeEach(() => { jest.replaceProperty(UNDER_WAY, 'ofOne', 100_000); });
+  beforeEach(() => {
+    jest.replaceProperty(UNDER_WAY, 'ofOne', 100_000);
+    jest.replaceProperty(UNDER_WAY, 'little', 20_000);
+  });
 
   it('a body past the limit, which is not kept', async () => {
-    const { letGo } = await heldAtLookup(90_000);
+    const { letGo } = await heldAtLookup(23_000);
     expect(await send('POST', '/api/campaigns', { body: bodyOf(MAX_REQUEST_BODY_BYTES) })).toMatchObject({
       status: 413, body: { error: 'Payload Too Large', message: 'That is too large to send in one request.' },
     });
@@ -417,7 +441,8 @@ describe('the routes that take a body from somebody not signed in', () => {
     expect(answered[0].status).toBe(200);
     expect(answered[1]).toEqual(answered[0]);
     jest.replaceProperty(UNDER_WAY, 'ofOne', 100_000);
-    const { letGo } = await heldAtLookup(90_000);
+    jest.replaceProperty(UNDER_WAY, 'little', 20_000);
+    const { letGo } = await heldAtLookup(23_000);
     const refused = [await ask(EMAIL), await ask(NOBODY)];
     expect(refused[0]).toMatchObject(REFUSED);
     expect(refused[1]).toEqual(refused[0]);
@@ -425,10 +450,10 @@ describe('the routes that take a body from somebody not signed in', () => {
   });
 
   it('are open to small bodies while others’ large ones take all the room there is', async () => {
-    jest.replaceProperty(UNDER_WAY, 'inAll', 4_000_000);
+    jest.replaceProperty(UNDER_WAY, 'inAll', 8_000_000);
     const { letGo } = await heldAtLookup(900_000, { 'x-forwarded-for': '203.0.113.7' });
     expect(await send('POST', '/api/auth/login', { body: JSON.stringify({ email: NOBODY, password: 'Not-the-password1!' }) })).toMatchObject(WRONG_SIGN_IN);
-    expect(await send('POST', '/api/campaigns', { body: bodyOf(300_000) })).toMatchObject(REFUSED);
+    expect(await send('POST', '/api/campaigns', { body: bodyOf(600_000) })).toMatchObject(REFUSED);
     letGo();
   });
 });
