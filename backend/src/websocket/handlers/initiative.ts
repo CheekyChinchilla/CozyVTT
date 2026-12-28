@@ -18,7 +18,7 @@ import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../
 import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
-import { isRefused, JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, oneForMember, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
+import { isRefused, JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, oneForMember, refusalFor, roleNow, roleSince, sentOn, type MapMember } from '../mapAccess';
 import { getSpiritVisibilityBatch, listedInOrder, tokenNamed, tokensAndLightsSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
@@ -371,12 +371,13 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const { tokenId, mapId } = data;
       if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
 
-      const { campaignId, userId, role } = socket;
+      const { campaignId, role } = socket;
+      const sender = sentOn(socket, { campaignId, role });
       const token = await tokenToFight(campaignId, mapId, tokenId);
       if ('refused' in token) { socket.emit('error', { message: token.refused }); return; }
 
       // Asked again of a member whose role or campaign changed meanwhile.
-      const roleByNow = await roleSince(socket, { campaignId, userId, role });
+      const roleByNow = await roleSince(socket, sender);
       if (roleByNow !== 'GM') { socket.emit('error', { message: refusalFor(roleByNow, MODIFY_GM_ONLY) }); return; }
 
       const state = getCombatState(campaignId);
@@ -454,7 +455,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (!socket.campaignId) { socket.emit('error', { message: 'Not authenticated to a campaign' }); return; }
       if (!withinCeiling(socket, 'initiative.set')) return;
       if (socket.role !== 'GM') { socket.emit('error', { message: MODIFY_GM_ONLY }); return; }
-      const { campaignId, userId, role } = socket;
+      const { campaignId, role } = socket;
+      const sender = sentOn(socket, { campaignId, role });
 
       const { tokenId, mapId, value } = data;
       if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
@@ -464,7 +466,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { id: true } });
       if (!map) { socket.emit('error', { message: 'Map not found' }); return; }
 
-      const stored = await setTokenInitiative(mapId, tokenId, value, { campaignId, userId, role });
+      const stored = await setTokenInitiative(mapId, tokenId, value, sender);
       if (typeof stored === 'object') { socket.emit('error', { message: refusalFor(stored.nowA, MODIFY_GM_ONLY) }); return; }
 
       // Update in-memory combat state
@@ -510,10 +512,11 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
 
       // Asked again as what they are by then, where the sender may do less
       // once the roll is to be stored: a GM who gave up the seat meanwhile.
-      const { campaignId, userId } = socket;
-      let role = socket.role;
+      const { campaignId } = socket;
+      let { role } = socket;
+      const sender = sentOn(socket, { campaignId, role });
       for (let attempt = 0; attempt < JUDGED_AGAIN_AT_MOST; attempt += 1) {
-        const changed = await rollAs({ campaignId, userId, role }, data, unstored);
+        const changed = await rollAs({ ...sender, role }, data, unstored);
         if (!changed) return;
         role = changed.nowA;
       }

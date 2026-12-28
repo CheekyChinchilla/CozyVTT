@@ -9,6 +9,7 @@ import { findVibePeriod, normalizeVibeSettings } from '../../utils/vibe-presets'
 import { vibePeriodAudioAssetId } from '../../utils/vibeAudio';
 import { lastAmbientVolume, setCampaignAmbientAudio } from '../../services/atmosphereAudio';
 import { sendSystemMessage } from '../utils';
+import { sentOn } from '../mapAccess';
 import { withinCeiling } from '../shared';
 import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import logger from '../../utils/logger';
@@ -43,6 +44,7 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
       }
 
       const { campaignId, userId, role } = socket;
+      const sender = sentOn(socket, { campaignId, role });
 
       // Fetch campaign vibe settings
       const campaign = await prisma.campaign.findUnique({
@@ -76,7 +78,7 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
       }
 
       // Update campaign currentVibe
-      await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
+      await changeCampaignAsGm(sender, (tx) =>
         tx.campaign.update({ where: { id: campaignId }, data: { currentVibe: vibePeriod.name } }));
 
       // Broadcast to all campaign members (including sender for confirmation)

@@ -21,7 +21,7 @@ import { tellInMapTurn, withMapsLocked, positionOnMap, type MapTelling, type Map
 import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { asPage, bestEffort, campaignSockets, oncePerMemberInSteps, stillInCampaign, workOutAhead } from '../utils';
-import { isRefused, mayActOnMap, NOT_IN_CAMPAIGN, oneForMember, roleIn, roleNow, roleSince, type MapMember } from '../mapAccess';
+import { isRefused, mayActOnMap, NOT_IN_CAMPAIGN, oneForMember, roleIn, roleNow, roleSince, sentOn, type MapMember } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
 import { orderCrossedBy, tokenNews, tokensAsTold, withoutTheGms } from '../fogTokens';
 import { noteSightChange, noteTokensGiven, sightChangesOf, sightIsToTell, tokensGivenTo } from '../sightChanges';
@@ -781,7 +781,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       if (drag) return putBackAfterDrag(campaignId, tokenId, drag);
       // Another campaign's map is not waited for.
       const role = roleIn(socket, campaignId);
-      if (mapId === undefined || !(await mayActOnMap(mapId, { campaignId, userId: socket.userId, role }))) return;
+      if (mapId === undefined || !(await mayActOnMap(mapId, { campaignId, role }))) return;
       await tellInMapTurn(mapId, puttingBack(campaignId, mapId, tokenId, null));
     });
   }
@@ -857,6 +857,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // the frames.
       if (!withinCeiling(socket, 'token.move.start')) return;
       const { campaignId, userId, role: sentAs } = socket;
+      const sender = sentOn(socket, { campaignId, role: sentAs });
 
       const { tokenId, mapId } = data;
 
@@ -886,7 +887,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // the one decision instead of making one this then throws away.
       drags.delete(tokenId);
 
-      const named = await tokenOfMove({ campaignId, userId, role: sentAs }, mapId, tokenId, () => socket.connected === false);
+      const named = await tokenOfMove(sender, mapId, tokenId, () => socket.connected === false);
       if ('refused' in named) {
         socket.emit('error', { message: named.refused });
         return;
@@ -1074,6 +1075,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       /** The map it is put back on where it is not judged: the one it names, or the one it was picked up on. */
       const putBackOn = typeof mapId === 'string' && mapId ? mapId : carried?.mapId;
       const { campaignId, userId, role: sentAs } = socket;
+      const sender = sentOn(socket, { campaignId, role: sentAs });
 
       // Flood ceiling, before any work: each drop is a write under the
       // map's lock and, on a lit map, line of sight for every player. A drag
@@ -1098,7 +1100,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       done = await moveTurns.turnFor(tokenId);
       putBack = () => putBackUnjudged(campaignId, tokenId, mapId);
 
-      const named = await tokenOfMove({ campaignId, userId, role: sentAs }, mapId, tokenId);
+      const named = await tokenOfMove(sender, mapId, tokenId);
       if ('refused' in named) {
         socket.emit('error', { message: named.refused });
         await putBackUnjudged(campaignId, tokenId, mapId);
@@ -1175,7 +1177,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         // The rules above, asked again of the mover, the token and the session
         // as they are now: the token may have been given to someone else, or
         // be one they are not sent any more, which is said before anything of it.
-        const now = await roleNow(tx, { campaignId, userId, role: sentAs });
+        const now = await roleNow(tx, sender);
         const seesSpirits = planesOn(tokens, fresh.campaign)(userId);
         const refused = now === undefined ? NOT_IN_CAMPAIGN
           : !canReadMap(now, mapId, fresh.campaign.currentMapId) ? 'Map not found'

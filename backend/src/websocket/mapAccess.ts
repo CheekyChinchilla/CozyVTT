@@ -10,10 +10,23 @@ import { MAP_TURN_LIMITS, withMapsLocked, type MapChange } from '../utils/mapTok
 import { SERIALIZABLE_ATTEMPTS } from '../utils/serializable';
 import { createTurnQueue, TurnNotInTime, TURN_KEPT, WAITING_AT_MOST } from '../utils/turnQueue';
 import { within } from '../utils/within';
-import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
+import { askSignInOf, type AuthenticatedFields, type AuthenticatedSocket } from './auth';
 
 /** Who names a map: the campaign, the user and the role their connection has. */
-export type MapMember = { campaignId: string } & Pick<AuthenticatedFields, 'userId' | 'role'>;
+export type MapMember = { campaignId: string } & Pick<AuthenticatedFields, 'userId' | 'role'> & {
+  /** Whether they are signed in still, which roleNow asks. Null for a request, of which it is not asked here (signInRefusal in middleware/oneAfterAnother.ts asks those that wait for a map). */
+  isSignedIn: (() => Promise<boolean>) | null;
+};
+
+/**
+ * Who sent a live event, as the connection is when it comes: `campaignId` and
+ * `role` are read from it before the handler waits, and this is called there
+ * too, since how long the event has waited is counted from here
+ * (askedBeforeTheWait.test.ts).
+ */
+export const sentOn = (socket: AuthenticatedSocket, { campaignId, role }: { campaignId: string; role: string | undefined }): MapMember => ({
+  campaignId, userId: socket.userId, role, isSignedIn: askSignInOf(socket),
+});
 
 /** Why a member's event changed nothing. */
 export interface Refused { refused: string }
@@ -22,7 +35,7 @@ export interface Refused { refused: string }
 export const NOT_THEIR_MAP: Refused = { refused: 'Map not found' };
 
 /** Whether a map is one of this member's campaign that they may read now: the GM any, anyone else the one the table is on (canReadMap). */
-export async function mayActOnMap(mapId: string, { campaignId, role }: MapMember): Promise<boolean> {
+export async function mayActOnMap(mapId: string, { campaignId, role }: Pick<MapMember, 'campaignId' | 'role'>): Promise<boolean> {
   const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { campaign: { select: { currentMapId: true } } } });
   return map !== null && canReadMap(role, mapId, map.campaign.currentMapId);
 }
@@ -35,16 +48,17 @@ const ROLES_BY_REACH: readonly (string | undefined)[] = ['SPECTATOR', 'PLAYER', 
  * changes: `role`, the one it was sent with, or the one their membership says
  * now where that may do less. The seat may have been handed over, or the
  * member taken out (undefined), while the event waited. One who may do more by
- * now is judged as they were when they sent it.
+ * now is judged as they were when they sent it. One who has signed out
+ * meanwhile (undefined too) may do nothing.
  */
-export async function roleNow(tx: Prisma.TransactionClient, { campaignId, userId, role }: MapMember): Promise<string | undefined> {
-  if (userId === undefined) return undefined;
+export async function roleNow(tx: Prisma.TransactionClient, { campaignId, userId, role, isSignedIn }: MapMember): Promise<string | undefined> {
+  if (userId === undefined || (isSignedIn !== null && !(await isSignedIn()))) return undefined;
   const membership = await tx.campaignMembership.findUnique({ where: { userId_campaignId: { userId, campaignId } }, select: { role: true } });
   if (!membership) return undefined;
   return ROLES_BY_REACH.indexOf(membership.role) < ROLES_BY_REACH.indexOf(role) ? membership.role : role;
 }
 
-/** What an event is answered on a connection that is in no campaign, and what one is whose sender has left it, or been taken out, while it waited. */
+/** What an event is answered on a connection that is in no campaign, and what one is whose sender has left it, been taken out or signed out while it waited. */
 export const NOT_IN_CAMPAIGN = 'Not authenticated to a campaign';
 
 /** The refusal of a sender whose role is `role` by now: `refusal`, or that they are not in the campaign any more. */
@@ -74,6 +88,7 @@ export const JUDGED_AGAIN_AT_MOST = SERIALIZABLE_ATTEMPTS;
  * something has changed.
  */
 export async function roleSince(socket: AuthenticatedSocket, sent: MapMember): Promise<string | undefined> {
+  if (sent.isSignedIn !== null && !(await sent.isSignedIn())) return undefined;
   return roleIn(socket, sent.campaignId) === sent.role ? sent.role : roleNow(prisma, sent);
 }
 

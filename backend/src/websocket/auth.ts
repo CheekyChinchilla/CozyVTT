@@ -4,7 +4,8 @@ import type { SessionData, Store } from 'express-session';
 import type { CampaignRole } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
-import { sessionIsSignedIn, sessionHasAgedOut, storedSession } from '../services/signedIn';
+import { within } from '../utils/within';
+import { sessionIsSignedIn, sessionHasAgedOut, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
 import { pastAdminMfaDeadline } from '../services/adminMfaPolicy';
 import { NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 
@@ -73,6 +74,40 @@ async function mustSetUpMfaFirst(user: Parameters<typeof pastAdminMfaDeadline>[0
 export type SocketSignIn = 'live' | 'aged-out' | 'ended' | 'unreadable';
 
 /**
+ * Whether the session this socket was opened under is still stored and still
+ * this user's, and within the sign-in limit. A sign-in time found there is
+ * cached on the socket, which is how one from before the field existed gets
+ * its limit. Fails where the store cannot be read.
+ */
+async function storedSignIn(socket: AuthenticatedSocket, now: number): Promise<Exclude<SocketSignIn, 'unreadable'>> {
+  const { sessionStore } = socket.request as { sessionStore?: Store };
+  const sessionId = socket.sessionId;
+  const userId = socket.userId;
+  if (!sessionStore || !sessionId || !userId) return 'ended';
+  const stored = await storedSession(sessionStore, sessionId);
+  if (!sessionIsSignedIn(stored) || stored.userId !== userId) return 'ended';
+  if (typeof stored.signedInAt === 'number') socket.signedInAt = stored.signedInAt;
+  return sessionHasAgedOut(stored, now) ? 'aged-out' : 'live';
+}
+
+/**
+ * Ask, of a live event that has just come, whether its sender is signed in
+ * still: answered without a read until SIGN_IN_ASKED.againAfterMs after they
+ * were last found to be. It is asked of their session, and not of the
+ * connection: the last move of someone who closed the page is made. Fails
+ * where the store cannot be read, or not in time, and the change with it.
+ */
+export function askSignInOf(socket: AuthenticatedSocket): () => Promise<boolean> {
+  let foundAt = performance.now();
+  return async () => {
+    if (performance.now() - foundAt < SIGN_IN_ASKED.againAfterMs) return true;
+    if ((await within(SIGN_IN_ASKED.atMostMs, 'Asking whether the sender of an event is signed in', storedSignIn(socket, Date.now()))) !== 'live') return false;
+    foundAt = performance.now();
+    return true;
+  };
+}
+
+/**
  * Whether the sign-in this socket was opened under still exists in the session
  * store and is still this user's. The handshake checks the session once; a
  * sign-in that ends later (signing out, expiry, a password change elsewhere)
@@ -81,9 +116,7 @@ export type SocketSignIn = 'live' | 'aged-out' | 'ended' | 'unreadable';
  * through the socket's own session store, the one the handshake used. A store
  * error is 'unreadable', handed to `onStoreError`: joining a campaign takes it
  * as ended, and the sweep leaves the socket alone, since a moment's trouble
- * with the store would otherwise sign every player out mid-game. A sign-in
- * time found in the store is cached on the socket, which is how one from
- * before the field existed gets its limit.
+ * with the store would otherwise sign every player out mid-game.
  *
  * The two-factor deadline passes with time, so a socket opened within an
  * administrator's 7 days is stopped here once they are over. A database
@@ -95,24 +128,18 @@ export async function socketSignIn(
   now = Date.now(),
   onStoreError?: (error: unknown) => void
 ): Promise<SocketSignIn> {
-  const { sessionStore } = socket.request as { sessionStore?: Store };
-  const sessionId = socket.sessionId;
-  const userId = socket.userId;
-  if (!sessionStore || !sessionId || !userId) return 'ended';
-  let stored: Partial<SessionData> | null;
+  let signIn: SocketSignIn;
   try {
-    stored = await storedSession(sessionStore, sessionId);
+    signIn = await storedSignIn(socket, now);
   } catch (error) {
     onStoreError?.(error);
     return 'unreadable';
   }
-  if (!sessionIsSignedIn(stored) || stored.userId !== userId) return 'ended';
-  if (typeof stored.signedInAt === 'number') socket.signedInAt = stored.signedInAt;
-  if (sessionHasAgedOut(stored, now)) return 'aged-out';
+  if (signIn !== 'live') return signIn;
 
   try {
     const user = await prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: socket.userId },
       select: { id: true, platformRole: true, mfaEnabled: true, createdAt: true },
     });
     return user && (await mustSetUpMfaFirst(user)) ? 'ended' : 'live';

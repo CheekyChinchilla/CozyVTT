@@ -415,7 +415,7 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
         campaignId: targetCampaignId,
       } });
       // Their role in the target campaign, asked again as writeHolding asks it of this one.
-      if ((await roleNow(db, { campaignId: targetCampaignId, userId, role: targetMembership.role })) !== 'GM') throw new NotTheTargetsGmNow();
+      if ((await roleNow(db, { campaignId: targetCampaignId, userId, role: targetMembership.role, isSignedIn: null })) !== 'GM') throw new NotTheTargetsGmNow();
       return made;
     });
 

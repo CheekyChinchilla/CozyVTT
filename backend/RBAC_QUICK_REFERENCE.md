@@ -228,6 +228,13 @@ arrived is read again under the map's lock (`roleNow` in
 map gets this by going through `withMapLockedFor` (a socket event) or
 `withMapsLockedForGm` (a route in `routes/maps.ts`).
 
+After a wait of more than a second both ask whether the sender is signed in
+still, and refuse the change otherwise. A socket event's sender is made by
+`sentOn` before the handler's first `await`, and `roleNow` and `roleSince` read
+their session. The connection is not asked, since the last move of a player who
+closed the tab is made. Where the session store cannot be read, the change is
+refused.
+
 The spectator clause matters: `controlledBy` is set once and is not cleared when
 someone is demoted, so a spectator can still hold a token from their time as a player.
 Such a token is nobody's for what the spectator is sent, too: the
@@ -1269,7 +1276,7 @@ written:
 | `POST /api/campaigns/:id/leave` | The same, with reason `left` |
 | `DELETE /api/campaigns/:id` | `clearDeletedCampaignFromLiveSockets(campaignId)` for every socket in the room, then the combat state is cleared |
 
-The routes below end a sign-in's live sockets along with it, through `endLiveSockets(userId, reason, { exceptSessionId?, onlySessionId? })` (`websocket/utils.ts`), beside `destroyUserLoginSessions`; a restore ends every socket on the instance through `endEveryLiveSocket`. Two other things end them. A guarded request or `GET /api/auth/me` that finds a sign-in past `REMEMBER_ME_MAX_AGE` ends that sign-in's sockets with it (`withinSignInLimitOr401` in `middleware/auth.ts`). And a sweep (`websocket/signInSweep.ts`) runs every minute: it ends each socket whose sign-in is past the limit, and every fifth minute it also reads each socket's session from the store and ends those whose session is gone, leaving a socket connected when the store cannot be read. A socket's sign-in is also checked against the session store when it connects and again on every `authenticate` (`socketSessionIsLive` in `websocket/auth.ts`), which refuses with `Unauthorized` and closes the connection once the sign-in has ended or its administrator is past the two-factor deadline. So a session that expires from inactivity keeps its open socket until the next store check, at most about five minutes.
+The routes below end a sign-in's live sockets along with it, through `endLiveSockets(userId, reason, { exceptSessionId?, onlySessionId? })` (`websocket/utils.ts`), beside `destroyUserLoginSessions`; a restore ends every socket on the instance through `endEveryLiveSocket`. Two other things end them. A guarded request or `GET /api/auth/me` that finds a sign-in past `REMEMBER_ME_MAX_AGE` ends that sign-in's sockets with it (`withinSignInLimitOr401` in `middleware/auth.ts`). And a sweep (`websocket/signInSweep.ts`) runs every minute: it ends each socket whose sign-in is past the limit, and every fifth minute it also reads each socket's session from the store and ends those whose session is gone, leaving a socket connected when the store cannot be read. A socket's sign-in is also checked against the session store when it connects and again on every `authenticate` (`socketSessionIsLive` in `websocket/auth.ts`), which refuses with `Unauthorized` and closes the connection once the sign-in has ended or its administrator is past the two-factor deadline. An event that has waited more than a second to be made asks it too (`sentOn` in `websocket/mapAccess.ts`). So a session that expires from inactivity keeps its open socket until the next store check, at most about five minutes.
 
 | Route | Which sockets end |
 |---|---|

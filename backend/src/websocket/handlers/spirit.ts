@@ -13,7 +13,7 @@ import { isValidSpiritStyle } from '../../utils/styleAllowlists';
 import { Token, broadcastMapData, keepNews, tellMap, withinCeiling, type TokenNews } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { asItStood, type TokenAsItStood } from '../../utils/spirit-layer';
-import { withMapLockedFor, type Refused } from '../mapAccess';
+import { sentOn, withMapLockedFor, type Refused } from '../mapAccess';
 import { getState as getCombatState } from '../initiativeState';
 import { orderFollows, resendInitiativeSoon, resendInitiativeState } from './initiative';
 import { tokenNews } from '../fogTokens';
@@ -78,7 +78,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       const { campaignId, userId, role } = socket;
 
-      const { currentMapId } = await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
+      const { currentMapId } = await changeCampaignAsGm(sentOn(socket, { campaignId, role }), (tx) =>
         tx.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: visible }, select: { currentMapId: true } }));
       await tellOfSpiritLayer(io, campaignId, { visible, by: userId, currentMapId });
 
@@ -143,7 +143,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
       // lock, like every other write to a map's tokens: a move or an add
       // landing meanwhile used to be written away.
       const campaignId = socket.campaignId;
-      const updated = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ changed: TokenAsItStood[]; lightingEnabled: boolean; news: TokenNews } | Refused> => {
+      const updated = await withMapLockedFor(mapId, sentOn(socket, { campaignId, role: socket.role }), async (tx): Promise<{ changed: TokenAsItStood[]; lightingEnabled: boolean; news: TokenNews } | Refused> => {
         const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
         const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
         if (!held) return { refused: 'Token not found' };

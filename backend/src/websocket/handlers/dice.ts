@@ -15,7 +15,7 @@ import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { DiceRollSchema } from '../../validators/dice';
 import { ackFrom, refuseRequest } from '../ack';
 import { playersToldOfRoll, storedForTold } from '../tokenRolls';
-import { isRefused, NOT_IN_CAMPAIGN, oneForMember, refusalFor, roleIn, roleSince } from '../mapAccess';
+import { isRefused, NOT_IN_CAMPAIGN, oneForMember, refusalFor, roleIn, roleSince, sentOn } from '../mapAccess';
 
 const CLEAR_GM_ONLY = 'Only the GM can clear roll history';
 
@@ -36,6 +36,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         refuse(NOT_IN_CAMPAIGN);
         return;
       }
+      const sender = sentOn(socket, { campaignId, role });
 
       // Counted before anything else is checked, so a flood of rolls that
       // would be refused (malformed, or from a spectator) is held to the
@@ -105,7 +106,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       const { secret } = visibility;
 
       // Asked again of a member whose role or campaign changed meanwhile.
-      const roleByNow = await roleSince(socket, { campaignId, userId, role });
+      const roleByNow = await roleSince(socket, sender);
       if (!canRollDice(roleByNow)) {
         refuse(refusalFor(roleByNow, 'Spectators cannot roll dice'));
         return;
@@ -229,7 +230,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       // A watermark, not a delete: secret rolls are stored deliberately for
       // audit, and clearing the panel should not destroy that record.
       const { campaignId, userId, role } = socket;
-      await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
+      await changeCampaignAsGm(sentOn(socket, { campaignId, role }), (tx) =>
         tx.campaign.update({ where: { id: campaignId }, data: { rollHistoryClearedAt: new Date() } }));
 
       // Broadcast to all campaign members (including GM)

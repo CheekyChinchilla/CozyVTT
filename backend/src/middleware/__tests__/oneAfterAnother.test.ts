@@ -12,7 +12,8 @@ import http from 'http';
 import type { AddressInfo } from 'net';
 import { rememberMeMaxAge } from '../../config/sessionDurations';
 import { TURN_KEPT, WAITING_AT_MOST } from '../../utils/turnQueue';
-import { oneAfterAnother, SIGN_IN_ASKED, type MayStill } from '../oneAfterAnother';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
+import { oneAfterAnother, type MayStill } from '../oneAfterAnother';
 
 /** The sign-ins the server has stored, by the session's id, which here is the member's. */
 const stored = new Map<string, Partial<SessionData>>();

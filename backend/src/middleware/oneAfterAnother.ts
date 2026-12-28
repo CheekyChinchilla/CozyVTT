@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { agedOutMessage, notSignedInMessage, sessionHasAgedOut, sessionIsSignedIn, storedSession } from '../services/signedIn';
+import { agedOutMessage, notSignedInMessage, sessionHasAgedOut, sessionIsSignedIn, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
 import { createTurnQueue, TurnNotInTime, TURN_KEPT, WAITED_AT_MOST_MS, WAITING_AT_MOST } from '../utils/turnQueue';
 import { keyMayStillUseRoute, keyRefusalNow, type KeyRefusal } from './apiKeys';
 import { SIGN_IN_EXPIRED, withinSignInLimitOr401 } from './auth';
@@ -53,9 +53,6 @@ async function isStillSignedIn(req: AuthenticatedRequest, res: Response): Promis
   }
   return withinSignInLimitOr401(req, res);
 }
-
-/** For how long whoever sent a request is taken to be signed in once that was found, in milliseconds. */
-export const SIGN_IN_ASKED = { againAfterMs: 1_000 };
 
 /** When each request's sender was last found to be signed in, once it has waited: by `performance.now()`. */
 const foundAt = new WeakMap<Request, number>();

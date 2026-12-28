@@ -11,7 +11,7 @@ import { foreignKeyConstraint } from '../../utils/errors';
 import { chatMessageLimiter, withinCeiling } from '../shared';
 import { campaignSockets } from '../utils';
 import { ackFrom, refuseRequest } from '../ack';
-import { NOT_IN_CAMPAIGN, roleSince } from '../mapAccess';
+import { NOT_IN_CAMPAIGN, roleSince, sentOn } from '../mapAccess';
 import { ChatMessageSchema, CHAT_CONTENT_REFUSAL, WHISPER_RECIPIENT_REFUSAL, WHISPER_SELF_REFUSAL } from '../../validators/chat';
 import { whisperRecipient } from '../../services/permissions';
 
@@ -74,11 +74,12 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
     const refuse = (message: string) => refuseRequest(socket, ack, message);
     let rememberedKey: string | null = null;
     try {
-      const { campaignId, userId, role: sentAs } = socket;
+      const { campaignId, role } = socket;
       if (!campaignId) {
         refuse(NOT_IN_CAMPAIGN);
         return;
       }
+      const sender = sentOn(socket, { campaignId, role });
 
       if (!withinCeiling(socket, 'chat.message', ack)) return;
 
@@ -146,7 +147,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         // they ask to speak as a player (out of character). A whisper is a
         // WHISPER whoever sends it. The role is asked last, as it is when the
         // message is stored.
-        const role = await roleSince(socket, { campaignId, userId, role: sentAs });
+        const role = await roleSince(socket, sender);
         if (role === undefined) throw new LeftCampaignError();
         const type: 'PLAYER' | 'GM' | 'WHISPER' = whisperTo ? 'WHISPER' : role === 'GM' ? (askedType ?? 'GM') : 'PLAYER';
         const message = await prisma.message.create({

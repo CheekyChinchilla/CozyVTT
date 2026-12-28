@@ -2024,7 +2024,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
       const current = readTokens(fresh.tokens).find((t) => t.id === tokenId);
       // The rules above, asked again of the sender, the token and the session
       // as they are now: the token may have been given to someone else.
-      const role = await roleNow(tx, { campaignId, userId, role: membership.role });
+      const role = await roleNow(tx, { campaignId, userId, role: membership.role, isSignedIn: null });
       if (role === undefined) return NOT_A_MEMBER;
       if (!canReadMap(role, mapId, fresh.campaign.currentMapId)) return MAP_GONE;
       if (!current) return NO_SUCH_TOKEN;
@@ -2105,7 +2105,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
     // map any more, or it could not be read in time, both are null. What a
     // player sees may wait its turn, so it is read for that, as it is by then.
     const map = await inRoom(campaignId, async (workOut) => {
-      const now = await roleNow(prisma, { campaignId, userId, role });
+      const now = await roleNow(prisma, { campaignId, userId, role, isSignedIn: null });
       const row = now === undefined ? null : await prisma.map.findUnique({ where: { id: mapId }, include: { campaign: { select: PLANES_SELECT } } });
       if (now === undefined || !row || !canReadMap(now, mapId, row.campaign.currentMapId)) return null;
       const { campaign: table, ...stored } = row;

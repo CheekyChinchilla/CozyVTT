@@ -18,7 +18,7 @@ import type { MapDrawing, Prisma } from '@prisma/client';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
-import { NOT_THEIR_MAP, roleIn, withMapLockedFor, type MapMember } from '../mapAccess';
+import { NOT_THEIR_MAP, roleIn, sentOn, withMapLockedFor, type MapMember } from '../mapAccess';
 import { ackFrom, refuseRequest } from '../ack';
 import { echoedOpId } from '../opId';
 import { campaignSockets } from '../utils';
@@ -120,7 +120,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       const campaignId = socket.campaignId;
       const userId = socket.userId!;
 
-      const outcome = await withMapLockedFor(mapId, { campaignId, userId, role: socket.role }, async (tx, role): Promise<Locked<MapDrawing>> => {
+      const outcome = await withMapLockedFor(mapId, sentOn(socket, { campaignId, role: socket.role }), async (tx, role): Promise<Locked<MapDrawing>> => {
         const map = await readableMap(tx, mapId, campaignId, role);
         if (!map) return { refused: MAP_NOT_FOUND };
         if (!canDraw(role, map.campaign)) return { refused: drawRefusal(role, map.campaign) };
@@ -200,7 +200,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       const campaignId = socket.campaignId;
       const userId = socket.userId;
 
-      const outcome = await withMapLockedFor(mapId, { campaignId, userId, role: socket.role }, async (tx, role): Promise<Locked<MapDrawing>> => {
+      const outcome = await withMapLockedFor(mapId, sentOn(socket, { campaignId, role: socket.role }), async (tx, role): Promise<Locked<MapDrawing>> => {
         if (!(await readableMap(tx, mapId, campaignId, role))) return { refused: MAP_NOT_FOUND };
         const drawing = await tx.mapDrawing.findUnique({ where: { id: drawingId } });
         if (!drawing || drawing.mapId !== mapId || !drawingSentTo(role, drawing)) return { refused: DRAWING_NOT_FOUND };
@@ -253,7 +253,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       const { mapId } = parsed.data;
       const campaignId = socket.campaignId;
 
-      const outcome = await withMapLockedFor(mapId, { campaignId, userId, role: socket.role }, async (tx, role): Promise<Locked<{ all: number; forEveryone: number }>> => {
+      const outcome = await withMapLockedFor(mapId, sentOn(socket, { campaignId, role: socket.role }), async (tx, role): Promise<Locked<{ all: number; forEveryone: number }>> => {
         if (!canEraseDrawing(role, userId, ownDrawing)) return { refused: eraseRefusal(role) };
         if (!(await readableMap(tx, mapId, campaignId, role))) return { refused: MAP_NOT_FOUND };
         return { done: await clearWhere(tx, { mapId, layer: 'MARKUP', authorId: userId, ...(role === 'GM' ? {} : { audience: 'ALL' as const }) }) };
@@ -310,7 +310,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         ? {}
         : { authorId, ...(authorId === socket.userId ? {} : { audience: 'ALL' as const }) };
 
-      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked<{ all: number; forEveryone: number }>> => {
+      const outcome = await withMapLockedFor(mapId, sentOn(socket, { campaignId, role: socket.role }), async (tx): Promise<Locked<{ all: number; forEveryone: number }>> => {
         if (!(await readableMap(tx, mapId, campaignId, 'GM'))) return { refused: MAP_NOT_FOUND };
         return { done: await clearWhere(tx, { mapId, layer, ...whose }) };
       }, {
@@ -346,7 +346,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
   const previewDecisions = new Map<string, {
     campaignId: string; mapId: string; role: string | undefined; switches: number; at: number; deciding: Promise<PreviewDecision>;
   }>();
-  function previewDecision(previewId: string, mapId: string, { campaignId, role }: MapMember): Promise<PreviewDecision> {
+  function previewDecision(previewId: string, mapId: string, { campaignId, role }: Pick<MapMember, 'campaignId' | 'role'>): Promise<PreviewDecision> {
     const now = Date.now();
     const switches = currentMapChanges.get(campaignId) ?? 0;
     const cached = previewDecisions.get(previewId);
@@ -374,14 +374,14 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
    */
   socket.on('drawing:preview', async (data: unknown) => {
     try {
-      const { campaignId, userId, role } = socket;
+      const { campaignId, role } = socket;
       if (!campaignId) return;
       if (!drawingPreviewLimiter.check(limiterKey(socket), DRAWING_PREVIEWS_PER_SECOND, 1000)) return;
       const parsed = DrawingPreviewEventSchema.safeParse(data);
       if (!parsed.success) return;
       const { mapId, preview } = parsed.data;
 
-      const { allowed, currentMapId } = await previewDecision(preview.previewId, mapId, { campaignId, userId, role });
+      const { allowed, currentMapId } = await previewDecision(preview.previewId, mapId, { campaignId, role });
       if (preview.end) previewDecisions.delete(preview.previewId);
       // One frame of many: dropped where its sender's role or campaign changed meanwhile, as the next is judged afresh.
       if (!allowed || roleIn(socket, campaignId) !== role) return;

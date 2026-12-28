@@ -59,7 +59,7 @@ async function holdToJudgement(tx: Prisma.TransactionClient, { id, campaignId }:
   const now = await tx.character.findUnique({ where: { id }, select: { campaignId: true } });
   if (now === null) return;
   if (now.campaignId !== campaignId) throw new JudgedByWhatWas();
-  if (campaignId !== null && (await roleNow(tx, { campaignId, userId, role })) !== role) throw new JudgedByWhatWas();
+  if (campaignId !== null && (await roleNow(tx, { campaignId, userId, role, isSignedIn: null })) !== role) throw new JudgedByWhatWas();
 }
 
 /**
@@ -404,7 +404,7 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
         await addToMemberCharacters(tx, userId, campaignId, created.id);
         // Their membership's row is held from here: one taken out while this waited has none, and one who is not the GM any more writes no GM's Notes.
         const { role } = membershipToJoin;
-        if ((await roleNow(tx, { campaignId, userId, role })) !== role) throw new JudgedByWhatWas();
+        if ((await roleNow(tx, { campaignId, userId, role, isSignedIn: null })) !== role) throw new JudgedByWhatWas();
       }
       // A package replaced while this was checked against it: nothing is created.
       await holdToLoadedPackage(tx, entry);
@@ -1282,7 +1282,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
       if (fromCampaignId && fromCampaignId !== campaignId) await removeFromMemberCharacters(tx, userId, fromCampaignId, id);
       await addToMemberCharacters(tx, userId, campaignId, id);
       // Listed on their membership, whose row is held from here: one taken out while this waited has none.
-      if ((await roleNow(tx, { campaignId, userId, role: membership.role })) !== membership.role) throw new JudgedByWhatWas();
+      if ((await roleNow(tx, { campaignId, userId, role: membership.role, isSignedIn: null })) !== membership.role) throw new JudgedByWhatWas();
       if (fromCampaignId !== campaignId) await clearGmNotes(tx, id);
       const updatedCharacter = await tx.character.update({
         where: { id },

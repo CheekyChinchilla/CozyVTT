@@ -45,6 +45,14 @@ export function notSignedInMessage(session: Partial<SessionData> | undefined | n
 }
 
 /**
+ * For how long whoever sent a request or a live event is taken to be signed in
+ * once that was found, and how long the question may take of a live event,
+ * which holds what it waited for meanwhile, in milliseconds. One that has
+ * waited longer than the first asks again.
+ */
+export const SIGN_IN_ASKED = { againAfterMs: 1_000, atMostMs: 5_000 };
+
+/**
  * A session as it is stored now, or null where it has ended: what a request
  * or a live connection was given of it is as it was when that came. Fails
  * where the store cannot be read.

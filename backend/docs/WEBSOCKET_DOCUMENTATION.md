@@ -352,7 +352,7 @@ Specific events also check role:
 - Player can only move tokens they control
 - Spectator can send chat messages, whispers among them, and map pings but cannot roll dice, roll initiative, move tokens, open or close doors, draw on the map or erase a drawing, or change a character's hit points or hit dice
 
-A change of a map waits for the changes of that map ahead of it, and one of the campaign (its vibe, its spirit layer, its dice history) for a change of the campaign being made. Its sender's role is read again when it is made. One who may do less by then (a GM who handed the role over, a player made a spectator or removed) is answered as that role is, and nothing is changed; one who may do more is held to the role they sent it with. One who has been removed is answered `Not authenticated to a campaign`. A player's drop of a token, and their initiative roll for it, are judged again by who controls the token and which map the table is on by then, and a drop by whether the session is paused.
+A change of a map waits for the changes of that map ahead of it, and one of the campaign (its vibe, its spirit layer, its dice history) for a change of the campaign being made. Its sender's role is read again when it is made. One who may do less by then (a GM who handed the role over, a player made a spectator or removed) is answered as that role is, and nothing is changed; one who may do more is held to the role they sent it with. One who has been removed is answered `Not authenticated to a campaign`, and so is one whose sign-in has ended by the time an event that waited for more than a second is made; one who only closed the page has their last change made. A player's drop of a token, and their initiative roll for it, are judged again by who controls the token and which map the table is on by then, and a drop by whether the session is paused.
 
 An event belongs to the campaign its connection was in when the server received it. Where the connection joins another campaign while the event waits, the change is still made in the first one, by the role its sender has there, and only that campaign is told of it. A connection that has left the campaign is sent nothing more of it but an `error` or an acknowledgement.
 
@@ -519,7 +519,7 @@ The web client relies on Socket.io's own heartbeat and does not send `ping`. A s
 
 **Common Errors:**
 - "Unauthorized" - The sign-in has ended or is older than 30 days, or the account is an administrator past the two-factor deadline; the server then closes the connection. A connection with no usable sign-in is refused before it opens, with `connect_error` (see [Prerequisites](#prerequisites))
-- "Not authenticated to a campaign" - Must call `authenticate` first
+- "Not authenticated to a campaign" - Must call `authenticate` first. Also said of an event whose sender left the campaign, was taken out of it or signed out while it waited, which changed nothing
 - "You do not have permission to move this token" - Permission denied
 - "Token not found" - No token of the map has this id, or it is one the map would not send you and you do not control (hidden, under the fog, out of your sight or on the other plane); `token.move.start`, `token.move.end` and `initiative.roll` answer both alike
 - "Token position out of bounds" - Invalid coordinates
@@ -1349,9 +1349,12 @@ import { canControlToken, canReadMap } from '../services/permissions';
 // when the socket authenticated. Take them before the first await: while a
 // handler waits, the connection may join another campaign or its role change.
 // Afterwards ask roleSince, roleIn or, under a lock, roleNow (websocket/mapAccess.ts).
+// sentOn is called there too: after a second of waiting, roleSince and roleNow
+// ask whether the sender is signed in still.
 const { campaignId, userId, role: sentAs } = socket;
+const sender = sentOn(socket, { campaignId, role: sentAs });
 const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: true } });
-const role = await roleSince(socket, { campaignId, userId, role: sentAs });
+const role = await roleSince(socket, sender);
 
 // A player may read only the campaign's current map, and a spectator
 // controls nothing, even a token still naming them.

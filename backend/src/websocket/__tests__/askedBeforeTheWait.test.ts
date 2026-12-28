@@ -12,7 +12,8 @@
  * before its first `await`, and not in a loop that waits. Anywhere else is after
  * a wait, or may be called after one, and asks through mapAccess.ts: roleIn
  * for a connection still in the campaign, roleSince for a member, roleNow
- * under a lock.
+ * under a lock. `sentOn`, from which how long an event has waited is counted,
+ * is called there alone too.
  */
 
 import { readdirSync, readFileSync } from 'fs';
@@ -140,7 +141,8 @@ function readsLate(file: string, text: string): { within: string; at: string }[]
       || (ts.isElementAccessExpression(node) && isConnection(node.expression) && !(ts.isStringLiteralLike(node.argumentExpression) && !CHANGES.includes(node.argumentExpression.text))));
     const unpacks = (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer !== undefined && isConnection(node.initializer))
       || (ts.isParameter(node) && ts.isObjectBindingPattern(node.name) && node.type !== undefined && CONNECTION.test(node.type.getText()));
-    if ((reads || unpacks) && inside && !(isHandler(inside, names) && node.getStart() < waited && !comesRoundAfterAWait(node, inside))) {
+    const namesSender = ts.isCallExpression(node) && node.expression.getText() === 'sentOn';
+    if ((reads || unpacks || namesSender) && inside && !(isHandler(inside, names) && node.getStart() < waited && !comesRoundAfterAWait(node, inside))) {
       found.push({ within: `${file} ${nameOf(inside)}`, at: `line ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.parent.getText().split('\n')[0]}` });
     }
     ts.forEachChild(node, (child) => visit(child, inside, waited));
@@ -164,6 +166,14 @@ it('finds a read after a wait, in a function a handler calls and in one it leave
   expect(handler('await wait(); const inIt = socket.rooms.has(id);')).toBe(1);
   expect(handler('await wait(); socket.role = role;')).toBe(0);
   expect(readsAfterAWait('x.ts', 'async function told() { send(socket.campaignId); }')).toHaveLength(1);
+});
+
+it('finds a sender named after a wait', () => {
+  const handler = (body: string) => readsAfterAWait('x.ts', `socket.on('x', async () => { const { campaignId, role } = socket; ${body} });`).length;
+  expect(handler('const sender = sentOn(socket, { campaignId, role }); await change(sender);')).toBe(0);
+  expect(handler('await change(sentOn(socket, { campaignId, role }));')).toBe(0);
+  expect(handler('await wait(); await change(sentOn(socket, { campaignId, role }));')).toBe(1);
+  expect(handler('await inTurn(() => change(sentOn(socket, { campaignId, role })));')).toBe(1);
 });
 
 it('finds one a loop comes round to again, though it stands above the wait', () => {

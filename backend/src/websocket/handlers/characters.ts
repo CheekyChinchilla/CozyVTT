@@ -20,7 +20,7 @@ import { sheetUnavailable } from '../../utils/gmNotes';
 import type { FifthEditionCharacterData } from '../../validators/game-systems/fifthEdition.schema';
 import { withinCeiling } from '../shared';
 import { emitCharacterUpdated } from '../utils';
-import { refusalFor, roleNow, type MapMember } from '../mapAccess';
+import { refusalFor, roleNow, sentOn, type MapMember } from '../mapAccess';
 import { characterInCampaign } from '../../utils/characterCampaign';
 import { applyHitPointChange, currentOrMaximum, grantTemporaryHitPoints } from '../../utils/rules/hitPoints';
 import type { SystemRules } from '../../utils/rules/systemRules';
@@ -219,8 +219,8 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       // Each change holds the character's row for a transaction, so a burst
       // of them would hold every database connection the instance has.
       if (!withinCeiling(socket, 'character.hp.update')) return;
-      const { campaignId, userId, role } = socket;
-      const member = { campaignId, userId, role };
+      const { campaignId, role } = socket;
+      const member = sentOn(socket, { campaignId, role });
 
       const { characterId, delta } = data;
 
@@ -294,8 +294,8 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       }
 
       if (!withinCeiling(socket, 'character.hp.temporary')) return;
-      const { campaignId, userId, role } = socket;
-      const member = { campaignId, userId, role };
+      const { campaignId, role } = socket;
+      const member = sentOn(socket, { campaignId, role });
 
       const parsed = CharacterTemporaryHpSchema.safeParse(data);
       if (!parsed.success) {
@@ -352,7 +352,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
 
       if (!withinCeiling(socket, 'character.hitdice.spend')) return;
       const { campaignId, userId, role } = socket;
-      const member = { campaignId, userId, role };
+      const member = sentOn(socket, { campaignId, role });
 
       const { characterId, index } = data ?? {};
 
