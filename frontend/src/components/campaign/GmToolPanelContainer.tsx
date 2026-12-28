@@ -126,9 +126,10 @@ export default function GmToolPanelContainer({ children, containerRef, band = nu
     };
   }, [moved, hidden, onTheMap, containerRef]);
 
-  // What a scrollbar takes from the stack's width while it scrolls, where the
-  // browser gives one room of its own: the stack is that much wider, so the
-  // panels keep their width. They were cut at the edge and scrolled sideways.
+  // The room a scrollbar has in the stack, where the browser gives one room of
+  // its own: the stack is that much wider, so the panels keep their width. They
+  // were cut at the edge and scrolled sideways. The room is kept while nothing
+  // scrolls (`scrollbar-gutter`), so opening a panel moves none of them.
   const [scrollbar, setScrollbar] = useState(0);
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -136,7 +137,7 @@ export default function GmToolPanelContainer({ children, containerRef, band = nu
     const measure = () => setScrollbar(panel.offsetWidth - panel.clientWidth);
     measure();
     if (typeof ResizeObserver === 'undefined') return undefined;
-    // The room inside the stack changes as its scrollbar comes and goes.
+    // The room changes with the window's zoom, or with a mouse plugged in.
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
     return () => observer.disconnect();
@@ -157,7 +158,7 @@ export default function GmToolPanelContainer({ children, containerRef, band = nu
   // One width for the stack, the one Walls and Lights take, so a section's
   // notes wrap instead of widening every panel when it is opened.
   return (
-    <div ref={panelRef} style={style} hidden={hidden || undefined} className="flex flex-col gap-1.5 overflow-y-auto *:shrink-0">
+    <div ref={panelRef} style={style} hidden={hidden || undefined} className="flex flex-col gap-1.5 overflow-y-auto [scrollbar-gutter:stable] *:shrink-0">
       {/* Drag handle, kept in view while the panels below it scroll. Taller
           for a finger on a touch screen, and it takes the touch itself:
           left to the browser, a finger's drag scrolled the stack and
