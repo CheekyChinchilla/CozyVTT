@@ -128,7 +128,7 @@ export default function NewDocumentDialog({
             className="flex-1"
             maxLength={MAX_DOCUMENT_NAME_LENGTH}
           />
-          <div className="focus-inside flex rounded-lg border border-field-edge overflow-hidden shrink-0" role="radiogroup" aria-label="Format">
+          <div className="flex gap-2 shrink-0" role="radiogroup" aria-label="Format">
             {(['md', 'txt'] as const).map((f) => (
               <button
                 key={f}
@@ -136,7 +136,7 @@ export default function NewDocumentDialog({
                 role="radio"
                 aria-checked={format === f}
                 onClick={() => setFormat(f)}
-                className={`px-3 py-2 text-sm ${format === f ? 'bg-moss-green/15 text-brand-ink font-medium' : 'text-ink-secondary hover:bg-surface'}`}
+                className={`px-3 py-2 rounded-lg border text-sm ${format === f ? `${CHOICE_ON} font-medium` : `${CHOICE} hover:bg-surface`}`}
               >
                 {f === 'md' ? 'Markdown' : 'Plain text'}
               </button>

@@ -151,7 +151,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The box you type a map's label in shows on any picture.** An empty one was a faint dashed line. It now has a black and a white ring, in the drawing tools and **Mapmaker**.
 
-- **Outlined buttons and those that offer a choice have an edge you can see.** In the **Token Manager**, **Create Map** and others, the ones not chosen were barely outlined. The chosen one now has a double line, and a screen reader says which it is in **Atmosphere**, the **Vibe Tracker**, **Campaign Settings**, the Asset Library and the picture lists too.
+- **Outlined buttons and those that offer a choice have an edge you can see.** The ones not chosen were barely outlined, and a sheet's **Roll mode**, a new document's format and a user's rights showed the chosen one by a pale tint. It now has a line inside its edge, and a screen reader says which it is in **Atmosphere**, the **Vibe Tracker**, **Campaign Settings**, the Asset Library and the picture lists too.
 
 - **The buttons in the dark tool panels over the map have an edge you can see.** In the GM's fog, light and wall panels, the drawing tools and **Mapmaker** they were hard to tell from the panel. The one you chose now has a double line, and in the GM's panels a screen reader says which it is.
 

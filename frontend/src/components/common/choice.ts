@@ -8,6 +8,8 @@
 
 export const CHOICE = 'border-field-edge text-stone-gray hover:border-brand-ink';
 export const CHOICE_ON = 'border-brand-ink inset-ring inset-ring-brand-ink bg-moss-green/10 text-brand-ink';
+/** Chosen, where the choice is one to notice while it is in force: Advantage left on. */
+export const CHOICE_WARNING = 'border-warning-ink inset-ring inset-ring-warning-ink bg-warning/15 text-warning-ink';
 export const CHOICE_FILLED = 'border-brand-ink bg-moss-green text-brand-text';
 
 /**

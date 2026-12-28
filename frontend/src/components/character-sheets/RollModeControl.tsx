@@ -8,6 +8,7 @@
  */
 
 import { useId } from 'react';
+import { CHOICE, CHOICE_ON, CHOICE_WARNING } from '@/components/common/choice';
 import { getModeLabels, ROLL_MODES, type RollMode } from '@/utils/rollModes';
 
 interface RollModeControlProps {
@@ -24,21 +25,19 @@ export function RollModeControl({ mode, onChange, gameSystem, className = '' }: 
   return (
     <div role="group" aria-labelledby={labelId} className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${className}`}>
       <span id={labelId} className="text-xs text-warm-gray">Roll mode</span>
-      <div className="focus-inside inline-flex rounded-lg border border-field-edge bg-paper/60 overflow-hidden">
+      <div className="flex flex-wrap gap-2">
         {ROLL_MODES.map((option) => {
           const pressed = option === mode;
           const look = !pressed
-            ? 'text-stone-gray hover:bg-moss-green/10'
-            : option === 'normal'
-              ? 'bg-moss-green/15 text-brand-ink font-semibold'
-              : 'bg-warning/15 text-warning-ink font-semibold';
+            ? `${CHOICE} bg-paper/60 hover:bg-moss-green/10`
+            : `${option === 'normal' ? CHOICE_ON : CHOICE_WARNING} font-semibold`;
           return (
             <button
               key={option}
               type="button"
               aria-pressed={pressed}
               onClick={() => onChange(option)}
-              className={`touch-target px-2.5 py-1.5 text-sm border-l border-field-edge first:border-l-0 transition-colors ${look}`}
+              className={`touch-target px-2.5 py-1.5 text-sm rounded-lg border transition-colors ${look}`}
             >
               {labels[option]}
             </button>

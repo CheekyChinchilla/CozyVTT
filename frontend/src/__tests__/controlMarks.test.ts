@@ -283,6 +283,17 @@ it.each(themes)('a chosen button known by its fill has an edge, or a fill that s
   expect([...new Set(faint)]).toEqual([]);
 });
 
+// A tint is about 1.1 to 1 with what is round it.
+it('a chosen button has more to show for it than a tint', () => {
+  const tinted = controls.filter(({ control: { isChoice, classes } }) => {
+    const fill = classes.filter((name) => /^bg-/.test(name)).pop();
+    const edged = classes.some((name) => /^(?:border-(?:2|4|b-2|\[3px\])|inset-ring(?:-2)?)$/.test(name) || (/^border-./.test(name) && !/^border-(?:[lrtb]|field-edge)$/.test(name)));
+    return isChoice && fill?.includes('/') && !edged;
+  });
+  // The bar's open button on a tablet: its words are bold and dark, and its sheet stands open under it.
+  expect([...new Set(tinted.map(({ place }) => place.replace(/:\d+$/, '')))]).toEqual(['components/campaign/compact/BottomBar.tsx']);
+});
+
 it('a button with the second line of a chosen one says that it is chosen', () => {
   const chosen = controls.filter(({ control }) => control.name === 'button' && control.classes.includes('inset-ring'));
   expect(new Set(chosen.map(({ place }) => place)).size).toBeGreaterThan(20);

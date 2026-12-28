@@ -23,6 +23,7 @@ import { downloadTextFile } from '@/utils/download';
 import { leftCampaignFilename, leftCampaignMarkdown } from '@/utils/leftCampaignNotes';
 import { savedRollDetail } from '@/utils/savedRolls';
 import type { LeftCampaignDetail, LeftCampaignSummary, PersonalNoteSummary } from '@/types';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
 import '@/styles/note-markdown.css';
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -166,8 +167,8 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
                       type="button"
                       onClick={() => setSelectedId(note.id)}
                       aria-pressed={note.id === selectedId}
-                      className={`w-full text-left text-sm px-3 py-2 rounded-lg wrap-break-word transition-colors ${
-                        note.id === selectedId ? 'bg-moss-green/15 text-brand-ink font-medium' : 'text-stone-gray hover:bg-moss-green/5'
+                      className={`w-full text-left text-sm px-3 py-2 rounded-lg border wrap-break-word transition-colors ${
+                        note.id === selectedId ? `${CHOICE_ON} font-medium` : `${CHOICE} hover:bg-moss-green/5`
                       }`}
                     >
                       {note.title}

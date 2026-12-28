@@ -1398,7 +1398,7 @@ export default function AdminPage() {
                                         aria-pressed={!!u.globalAssetManager}
                                         className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.globalAssetManager
-                                            ? 'bg-warm-amber/15 text-accent-ink hover:bg-warm-amber/20'
+                                            ? 'inset-ring inset-ring-accent-ink bg-warm-amber/15 text-accent-ink hover:bg-warm-amber/20'
                                             : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
                                         } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
                                       >
@@ -1419,7 +1419,7 @@ export default function AdminPage() {
                                         aria-pressed={!!u.templateEditor}
                                         className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.templateEditor
-                                            ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/20'
+                                            ? 'inset-ring inset-ring-spirit-ink bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/20'
                                             : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
                                         } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
                                       >
@@ -1440,7 +1440,7 @@ export default function AdminPage() {
                                         aria-pressed={!!u.apiKeysEnabled}
                                         className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.apiKeysEnabled
-                                            ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/20'
+                                            ? 'inset-ring inset-ring-brand-ink bg-moss-green/15 text-brand-ink hover:bg-moss-green/20'
                                             : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
                                         } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
                                       >
