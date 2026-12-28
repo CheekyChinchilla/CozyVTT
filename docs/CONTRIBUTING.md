@@ -109,6 +109,8 @@ fill that is dark in every theme, `focus-on-page` on a box of the theme's paper 
 and `focus-on-map` on a control that stands straight on a map's picture. A button that deletes takes
 `focus-danger` itself, as `btn-danger` does. A control with a ring of its own takes
 `focus:outline-hidden` with `focus-visible:ring-2 focus-visible:ring-brand-ink`, or it would have two.
+Never `focus:ring-2` on a button or a link: it stays after a click. Only boxes to type or choose in show
+their ring however they were reached.
 
 What a key gives the focus is scrolled into view whole, with its ring, clear of a faded end and of a
 `sticky` header or footer in the same box (`src/utils/focusInView.ts`), so a box that scrolls needs

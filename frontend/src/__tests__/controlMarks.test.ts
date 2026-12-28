@@ -172,6 +172,16 @@ describe('the ring round what has the keyboard', () => {
     expect(/@utility btn-danger \{[^}]*\}/.exec(indexCss)?.[0]).toMatch(/\bfocus-danger;/);
   });
 
+  // `focus:` is for a press as well: a ring stayed on the X of a window opened with the mouse.
+  it('is drawn for the keyboard alone, but round a box to type or choose in', () => {
+    const withAPress = [...sources, ['/src/index.css', indexCss] as const].flatMap(([file, source]) => source.split('\n')
+      .flatMap((line, i) => (/(?<![\w-])focus:(?:ring|scale)\b/.test(line) ? [{ file, place: `${file.replace('/src/', '')}:${i + 1}` }] : [])));
+    // The one look of every such box, and that of the ones on a sheet's header.
+    const BOXES = ['/src/index.css', '/src/utils/themeColor.ts'];
+    expect(withAPress.filter(({ file }) => !BOXES.includes(file)).map(({ place }) => place)).toEqual([]);
+    expect(new Set(withAPress.map(({ file }) => file))).toEqual(new Set(BOXES));
+  });
+
   it.each(themes)('shows on every surface in %s', (_name, theme) => {
     for (const name of ['brand-ink', 'danger-ink']) expect(lowestOf(colourNamed(name, theme), theme), name).toBeGreaterThanOrEqual(AA_LARGE);
   });

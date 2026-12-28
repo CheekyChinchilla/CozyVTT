@@ -140,8 +140,7 @@ export default function Modal({
                   onClick={handleClose}
                   disabled={closeDisabled}
                   className="p-2 rounded-lg hover:bg-ink/10 transition-colors touch-target pointer-coarse:[&>svg]:mx-auto
-                             disabled:opacity-50 disabled:cursor-not-allowed
-                             focus:outline-hidden focus:ring-2 focus:ring-brand-ink"
+                             disabled:opacity-50 disabled:cursor-not-allowed"
                   aria-label="Close dialog"
                 >
                   <X className="w-5 h-5 text-ink-muted" aria-hidden="true" />

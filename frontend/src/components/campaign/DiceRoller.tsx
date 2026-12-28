@@ -751,7 +751,6 @@ export default function DiceRoller() {
         bg-success/15 hover:bg-success/25 border border-success/30 text-success-ink font-semibold text-xs shadow-xs
         disabled:opacity-50 disabled:cursor-not-allowed
         transition-all duration-200
-        focus:outline-hidden focus:ring-2 focus:ring-brand-ink
       `)}
     >
       {isRolling ? (
@@ -784,7 +783,6 @@ export default function DiceRoller() {
         text-ink
         disabled:opacity-50 disabled:cursor-not-allowed
         transition-all duration-200
-        focus:outline-hidden focus:ring-2 focus:ring-brand-ink
       `, compact && 'touch-target inline-flex items-center justify-center')}
       title="Clear all fields"
       aria-label="Clear all fields"
