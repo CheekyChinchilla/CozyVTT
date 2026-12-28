@@ -107,7 +107,10 @@ info:
     restored one: it answers the 503 of a restore (see below), without
     `Retry-After`. So does a sign-in (`/api/auth/login`, its code step, a
     registration or the setup) that one overtook: it leaves no session, and
-    counts as no wrong password or code. A code it was given may be used up.
+    where that is the answer nothing is counted against its sender. One that
+    the restored database refuses, such as for a password that is another
+    there, is answered and counted as any other sign-in.
+    A code it was given may be used up.
     One account may have 20
     changes waiting at once, over REST and at the live table together; past
     that, a request that could wait answers 429 `You have too many changes

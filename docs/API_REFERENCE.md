@@ -194,7 +194,10 @@ sign-in is turned on while it is being made is answered `401`, as a wrong passwo
 is, and counts as one. So is its code step where the first two happen. One that a
 backup restore overtakes is answered `503` with "The instance is being restored
 from a backup. Try again in a minute; everyone signs in again once it has
-finished.": it counts as no wrong password. A code it was given may be used up.
+finished.", and where that is the answer it does not count as a wrong password.
+One that the restored database refuses, such as for a password that is another
+there, is answered and counted as any other.
+A code it was given may be used up.
 
 While an administrator has turned **Password sign-in** off, this route answers
 `403` with `"error": "Password Sign-In Off"` and the message `Signing in with a
