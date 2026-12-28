@@ -14,9 +14,11 @@ interface TemporaryPasswordProps {
   /** Copies it, and says when to show that it was copied. */
   onCopy: (setCopied: (copied: boolean) => void) => void;
   onClose: () => void;
+  /** The Copy button's id, for the page to put the keyboard on. */
+  copyId: string;
 }
 
-export default function TemporaryPassword({ name, password, onCopy, onClose }: TemporaryPasswordProps) {
+export default function TemporaryPassword({ name, password, onCopy, onClose, copyId }: TemporaryPasswordProps) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="max-w-md">
@@ -31,6 +33,7 @@ export default function TemporaryPassword({ name, password, onCopy, onClose }: T
           {password}
         </code>
         <Button
+          id={copyId}
           onClick={() => onCopy(setCopied)}
           aria-label={`${copied ? 'Copied' : 'Copy'}, temporary password: ${name}`}
           variant="secondary" className="group flex items-center gap-1 text-xs py-2 px-3"

@@ -23,6 +23,7 @@ import {
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import { useFocusNext } from '@/hooks/useFocusNext';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
@@ -189,7 +190,7 @@ function RegenerateForm({ submitting, error, onSubmit, onClose }: RegenerateForm
 }
 
 /** New backup codes, shown once. */
-function NewBackupCodes({ codes, onClose }: { codes: string[]; onClose: () => void }) {
+function NewBackupCodes({ codes, copyId, onClose }: { codes: string[]; copyId: string; onClose: () => void }) {
   /** What the last press of Copy all did; a failure stays until the next press. */
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
@@ -210,7 +211,7 @@ function NewBackupCodes({ codes, onClose }: { codes: string[]; onClose: () => vo
       <div>
         <div className="flex items-center justify-between mb-2">
           <p className="text-xs font-semibold text-stone-gray uppercase tracking-wide">New Backup Codes</p>
-          <button onClick={copyAll} className="flex items-center gap-1 text-xs text-brand-ink hover:text-ink">
+          <button id={copyId} onClick={copyAll} className="flex items-center gap-1 text-xs text-brand-ink hover:text-ink">
             {copyState === 'copied' ? <CheckCircle className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             {copyState === 'copied' ? 'Copied!' : 'Copy all'}
           </button>
@@ -257,6 +258,7 @@ export default function MFASection() {
   const [regenerateError, setRegenerateError] = useState('');
   const codesShown = newCodes.length > 0;
   const { before, question } = useShownOnce({ showing: codesShown, what: 'your backup codes' });
+  const focusNext = useFocusNext();
   const regenerateOpen = activeForm === 'regenerate' || codesShown;
 
   const regenerate = async (password: string) => {
@@ -269,6 +271,8 @@ export default function MFASection() {
     try {
       const { api } = await import('@/services/api');
       const result = await api.mfaRegenerateBackupCodes(password);
+      // The form with the keyboard in it goes as the codes come.
+      focusNext(`${formId}-copy`);
       setNewCodes(result.backupCodes);
       // The count of codes left, shown beside Enabled, starts again.
       void refreshUser();
@@ -279,12 +283,16 @@ export default function MFASection() {
     }
   };
 
-  const closeForm = () => setActiveForm(null);
+  const closeForm = () => {
+    focusNext(`${formId}-open-disable`);
+    setActiveForm(null);
+  };
   /** Folds away the codes and their form, and leaves the other form as it is. */
   const closeRegenerate = () => {
     setNewCodes([]);
     setRegenerateError('');
-    if (activeForm === 'regenerate') closeForm();
+    if (activeForm === 'regenerate') setActiveForm(null);
+    focusNext(`${formId}-open-regenerate`);
   };
   const toggleRegenerate = () => {
     if (regenerateOpen) closeRegenerate();
@@ -340,6 +348,7 @@ export default function MFASection() {
           {isEnabled && (
             <>
               <Button
+                id={`${formId}-open-regenerate`}
                 onClick={() => before(toggleRegenerate)}
                 variant="secondary" className="text-sm py-1.5 px-3 flex items-center gap-1.5"
                 aria-expanded={regenerateOpen}
@@ -351,6 +360,7 @@ export default function MFASection() {
               </Button>
               {!isAdmin && (
                 <button
+                  id={`${formId}-open-disable`}
                   onClick={() => before(toggleDisable)}
                   aria-expanded={activeForm === 'disable'}
                   aria-controls={`${formId}-disable`}
@@ -380,7 +390,7 @@ export default function MFASection() {
       {regenerateOpen && (
         <div id={`${formId}-regenerate`}>
           {codesShown
-            ? <NewBackupCodes codes={newCodes} onClose={closeRegenerate} />
+            ? <NewBackupCodes codes={newCodes} copyId={`${formId}-copy`} onClose={closeRegenerate} />
             : <RegenerateForm submitting={regenerating} error={regenerateError} onSubmit={regenerate} onClose={closeRegenerate} />}
         </div>
       )}

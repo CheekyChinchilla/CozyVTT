@@ -1,0 +1,215 @@
+/**
+ * Removing a row keeps the keyboard in its list. The button pressed goes with
+ * the row, and a browser, as jsdom, then has the focus on nothing.
+ */
+
+import { useState } from 'react';
+import { describe, it, expect, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import appSource from '@/App?raw';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
+import { FlexibleCharacterSheetEdit } from '@/components/character-sheets/flexible/FlexibleCharacterSheetEdit';
+import { PackageSheetEditor } from '@/components/character-sheets/package/PackageSheetEditor';
+import packageSheet from '@/components/character-sheets/__tests__/storedSheets/brine-and-bellows.json';
+import type { Character } from '@/types';
+import { clearInstalledSystems, holdDefinition, holdListedSystems, installedEntry } from '@/game-systems/installedSystems';
+import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
+import { useFocusAfterRemove } from '../useFocusAfterRemove';
+
+vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }) }));
+
+function AppShell({ children }: { children: React.ReactNode }) {
+  useFocusAfterRemove();
+  return <>{children}</>;
+}
+
+const button = (name: string) => screen.getByRole('button', { name });
+/** Once what was drawn has been answered. */
+const settled = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+/** Presses the button with the keyboard on it. */
+async function press(target: HTMLElement) {
+  target.focus();
+  fireEvent.click(target);
+  await settled();
+}
+
+/** Two lists, the way the sheets draw theirs: rows known by an id, an Add under each, and an Add of its own in every row. */
+function Lists({ max = 9 }: { max?: number }) {
+  const [rows, setRows] = useState(['rope', 'lamp', 'tent']);
+  return (
+    <AppShell>
+      <h2>Things</h2>
+      <div>
+        {rows.map((row) => (
+          <div key={row}>
+            <button type="button" className="row">{`Add a note to ${row}`}</button>
+            <button type="button" className="row" aria-label={`Remove ${row}`} onClick={() => setRows(rows.filter((one) => one !== row))}>x</button>
+          </div>
+        ))}
+      </div>
+      <button type="button" disabled={rows.length >= max}>+ Add thing</button>
+      <div>
+        <button type="button" className="row" aria-label="Remove sword">x</button>
+        <button type="button">+ Add weapon</button>
+      </div>
+    </AppShell>
+  );
+}
+
+describe('removing a row with the keyboard', () => {
+  it('goes to the next row, and from the last to the button that adds one', async () => {
+    render(<Lists />);
+    await press(button('Remove rope'));
+    expect(button('Remove lamp')).toHaveFocus();
+    await press(button('Remove tent'));
+    expect(button('+ Add thing')).toHaveFocus();
+    await press(button('Remove lamp'));
+    expect(button('+ Add thing')).toHaveFocus();
+  });
+
+  it('goes to an Add that was off while the list was full', async () => {
+    render(<Lists max={3} />);
+    expect(button('+ Add thing')).toBeDisabled();
+    await press(button('Remove tent'));
+    expect(button('+ Add thing')).toHaveFocus();
+  });
+
+  it('leaves the focus where the press or the user put it', async () => {
+    render(<Lists />);
+    // Pressed without the focus on it.
+    await act(async () => {
+      fireEvent.click(button('Remove rope'));
+      await new Promise((resolve) => { setTimeout(resolve, 5); });
+    });
+    expect(document.body).toHaveFocus();
+
+    button('Remove lamp').focus();
+    fireEvent.click(button('Remove lamp'));
+    button('+ Add weapon').focus();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+    expect(button('+ Add weapon')).toHaveFocus();
+  });
+
+  it('is on for the whole app', () => {
+    expect(appSource).toMatch(/function App\(\) \{[^}]*\n {2}useFocusAfterRemove\(\);/);
+  });
+});
+
+/** A list that asks before it deletes, and drops the row once the server has answered. */
+function Asked({ answer, menu = false }: { answer: Promise<void>; menu?: boolean }) {
+  const [rows, setRows] = useState(['Cellar', 'Tower']);
+  const [asked, setAsked] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const remove = async () => {
+    const row = asked;
+    setAsked(null);
+    await answer;
+    setRows((now) => now.filter((one) => one !== row));
+  };
+  return (
+    <AppShell>
+      <button type="button">New map</button>
+      <ul>
+        {rows.map((row) => (
+          <li key={row}>
+            {!menu && <button type="button" aria-label={`Delete ${row}`} title="Delete map" onClick={() => setAsked(row)}>x</button>}
+            {menu && <button type="button" aria-label={`Actions for ${row}`} aria-controls={`menu-${row}`} onClick={() => setOpen(row)}>...</button>}
+            {menu && open === row && (
+              <div id={`menu-${row}`}><button type="button" onClick={() => { setOpen(null); setAsked(row); }}>Delete map</button></div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog isOpen={asked !== null} title="Delete map" message="Sure?" confirmLabel="Delete" onConfirm={() => { void remove(); }} onCancel={() => setAsked(null)} />
+    </AppShell>
+  );
+}
+
+describe('removing a row that asks first', () => {
+  /** An answer the test gives, and the question answered with the keyboard on its button. */
+  function held() {
+    let give: () => void = () => {};
+    const answer = new Promise<void>((resolve) => { give = resolve; });
+    return { answer, give: async () => { await act(async () => { give(); await answer; }); await settled(); } };
+  }
+  const gone = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  it('goes to the next row once the server has answered, and from the last to the button that adds one', async () => {
+    const { answer, give } = held();
+    render(<Asked answer={answer} />);
+    await press(button('Delete Cellar'));
+    await press(button('Delete'));
+    await gone();
+    expect(button('Delete Cellar')).toHaveFocus();
+    await give();
+    expect(screen.queryByRole('button', { name: 'Delete Cellar' })).not.toBeInTheDocument();
+    expect(button('Delete Tower')).toHaveFocus();
+
+    await press(button('Delete Tower'));
+    await press(button('Delete'));
+    await gone();
+    await waitFor(() => expect(button('New map')).toHaveFocus());
+  });
+
+  it("goes to the next row's menu from a Delete in a row's menu", async () => {
+    const { answer, give } = held();
+    render(<Asked answer={answer} menu />);
+    await press(button('Actions for Cellar'));
+    await press(button('Delete map'));
+    await press(button('Delete'));
+    await gone();
+    await give();
+    expect(button('Actions for Tower')).toHaveFocus();
+  });
+
+  it('moves nothing once the keyboard has been used elsewhere, or the question is refused', async () => {
+    const { answer, give } = held();
+    render(<Asked answer={answer} />);
+    await press(button('Delete Cellar'));
+    await press(button('Cancel'));
+    await gone();
+    expect(button('Delete Cellar')).toHaveFocus();
+
+    await press(button('Delete Cellar'));
+    await press(button('Delete'));
+    await gone();
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    button('New map').focus();
+    await give();
+    expect(button('New map')).toHaveFocus();
+  });
+});
+
+describe('removing a part of a sheet', () => {
+  it('keeps the keyboard among the sections of a Flexible sheet', async () => {
+    const sections = ['Stats', 'More stats'].map((title, at) => ({
+      id: `s${at}`, type: 'stats', title, fields: [{ id: `f${at}`, name: 'Grit', value: 1 }],
+    }));
+    const character = { id: 'c', userId: 'u', name: 'Maren', gameSystem: null, campaignId: null, data: { sections } } as unknown as Character;
+    render(<AppShell><FlexibleCharacterSheetEdit character={character} onSave={vi.fn()} onCancel={vi.fn()} /></AppShell>);
+
+    await press(screen.getAllByTitle('Remove section')[0]);
+    expect(screen.getAllByTitle('Remove section')).toHaveLength(1);
+    expect(screen.getByTitle('Remove section')).toHaveFocus();
+    await press(screen.getByTitle('Remove section'));
+    expect(button('Add Section')).toHaveFocus();
+  });
+
+  it('keeps the keyboard in a table of an installed system', async () => {
+    clearInstalledSystems();
+    holdListedSystems([exampleRow()]);
+    holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());
+    const character = { id: 'c', userId: 'u', name: 'Maren', gameSystem: EXAMPLE_ID, campaignId: null, data: packageSheet } as unknown as Character;
+    render(<AppShell><PackageSheetEditor character={character} onSave={vi.fn()} onCancel={vi.fn()} entry={installedEntry(EXAMPLE_ID)!} readerIsGm /></AppShell>);
+
+    const add = screen.getAllByRole('button', { name: /^Add Row: / })[0];
+    const removes = () => [...add.parentElement!.querySelectorAll<HTMLElement>('tbody button[aria-label^="Remove "]')];
+    fireEvent.click(add);
+    const before = removes();
+    expect(before.length).toBeGreaterThan(1);
+    await press(before[0]);
+    expect(before[1]).toHaveFocus();
+    await press(before[before.length - 1]);
+    expect(add).toHaveFocus();
+  });
+});

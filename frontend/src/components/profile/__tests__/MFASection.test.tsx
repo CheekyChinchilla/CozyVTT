@@ -128,3 +128,31 @@ describe('the answer to Regenerate, once its form was folded away', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+describe('the keyboard, once a form or the codes go', () => {
+  /** Presses a button with the keyboard on it. */
+  const press = async (name: string) => {
+    const target = screen.getByRole('button', { name });
+    target.focus();
+    await act(async () => { fireEvent.click(target); });
+  };
+
+  it.each([['Backup Codes'], ['Disable']])('goes back to %s from its Cancel', async (name) => {
+    render(<MemoryRouter><MFASection /></MemoryRouter>);
+    await press(name);
+    await press('Cancel');
+    expect(screen.getByRole('button', { name })).toHaveFocus();
+  });
+
+  it('goes to the copy button as the codes come, and to Backup Codes from Done', async () => {
+    mfaRegenerateBackupCodes.mockReset();
+    mfaRegenerateBackupCodes.mockResolvedValueOnce({ message: 'ok', backupCodes: ['ABCD-EFGH'] });
+    render(<MemoryRouter><MFASection /></MemoryRouter>);
+    await press('Backup Codes');
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'MyPassword123!' } });
+    await press('Regenerate');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy all' })).toHaveFocus());
+    await press('Done');
+    expect(screen.getByRole('button', { name: 'Backup Codes' })).toHaveFocus();
+  });
+});

@@ -11,6 +11,7 @@ import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRe
 import { useDebounce } from '@/hooks/useDebounce';
 import { useAssetDelete } from '@/hooks/useAssetDelete';
 import { useLiveConnectionCheck } from '@/hooks/useLiveConnectionCheck';
+import { useFocusNext } from '@/hooks/useFocusNext';
 import { useLeavePage } from '@/hooks/useLeaveGuard';
 import {
   Users,
@@ -176,6 +177,11 @@ interface ReadyPassword {
   password: string;
 }
 
+/** The ids of the controls the keyboard goes to as a panel under a row closes. */
+const USER_SEARCH_ID = 'admin-user-search';
+const userControl = (userId: string, control: 'mfa' | 'reset' | 'delete' | 'copy' | 'cancel-reset') => `admin-user-${userId}-${control}`;
+const assetScopeId = (assetId: string) => `admin-asset-${assetId}-scope`;
+
 type Tab = 'dashboard' | 'users' | 'settings' | 'appearance' | 'activity' | 'backups' | 'assets' | 'gameSystems';
 
 // The Game Systems tab draws a package's sheet; it is loaded when opened.
@@ -280,6 +286,7 @@ export default function AdminPage() {
 
   // The panel on screen under a user's row, kept up to date once the list is worked out below.
   const openPanel = useRef('');
+  const focusNext = useFocusNext();
   /** Says a refusal in a message when the panel it belongs in is not on screen. */
   const tellIfClosed = (panel: string, message: string) => {
     if (openPanel.current !== panel) showToast(message, 'error');
@@ -653,6 +660,7 @@ export default function AdminPage() {
     setResetRefusal(null);
     try {
       const password = await adminService.resetUserPassword(target.id);
+      if (openPanel.current === `reset:${target.id}`) focusNext(userControl(target.id, 'copy'));
       setTempPasswords(prev => [
         ...prev.filter(p => p.userId !== target.id),
         { userId: target.id, name: target.displayName, password },
@@ -674,6 +682,7 @@ export default function AdminPage() {
     setLinkRefusal(null);
     try {
       await adminService.sendPasswordResetLink(target.id);
+      if (openPanel.current === `reset:${target.id}`) focusNext(userControl(target.id, 'cancel-reset'));
       setLinkSentId(target.id);
       if (openPanel.current !== `reset:${target.id}`) showToast(`Reset link sent to ${target.email}`, 'success');
     } catch (err: unknown) {
@@ -690,6 +699,10 @@ export default function AdminPage() {
     setDeleteRefusal(null);
     try {
       await adminService.deleteUser(target.id);
+      if (openPanel.current === `delete:${target.id}`) {
+        const next = filteredUsers[filteredUsers.findIndex(u => u.id === target.id) + 1];
+        focusNext(...(next && next.id !== user?.id ? [userControl(next.id, 'delete')] : []), USER_SEARCH_ID);
+      }
       setUsers(prev => prev.filter(u => u.id !== target.id));
       setTempPasswords(prev => prev.filter(p => p.userId !== target.id));
       setDeletingUser(prev => (prev?.id === target.id ? null : prev));
@@ -738,6 +751,7 @@ export default function AdminPage() {
   const closeTempPassword = (userId: string) => {
     setTempPasswords(prev => prev.filter(p => p.userId !== userId));
     if (resetTarget?.id === userId) closeResetModal();
+    focusNext(userControl(userId, 'reset'), USER_SEARCH_ID);
   };
 
   /** A button that opens or closes a panel under a row puts away the passwords showing when it was pressed, after asking. */
@@ -852,6 +866,7 @@ export default function AdminPage() {
     try {
       await adminService.resetMfa(target.id);
       setUsers(prev => prev.map(u => u.id === target.id ? { ...u, mfaEnabled: false } : u));
+      if (openPanel.current === `mfa:${target.id}`) focusNext(userControl(target.id, 'reset'));
       setResetMfaConfirmId(prev => (prev === target.id ? null : prev));
     } catch (err: unknown) {
       const message = apiErrorMessage(err) ?? 'Failed to reset MFA';
@@ -900,6 +915,8 @@ export default function AdminPage() {
     try {
       const result = await api.patchAssetScope(asset.id, newScope, campaignId);
       setAdminAssets(prev => prev.map(a => a.id === asset.id ? result.asset : a));
+      // The row it was picked in goes, with the keyboard in it.
+      if (campaignId) focusNext(assetScopeId(asset.id));
       setAssetScopePicker(prev => (prev?.assetId === asset.id ? null : prev));
       showToast('Asset scope updated', 'success');
     } catch (err: unknown) {
@@ -1058,6 +1075,7 @@ export default function AdminPage() {
       password={ready.password}
       onCopy={setCopied => handleCopyToClipboard(ready.password, setCopied)}
       onClose={() => closeTempPassword(ready.userId)}
+      copyId={userControl(ready.userId, 'copy')}
     />
   );
 
@@ -1376,6 +1394,7 @@ export default function AdminPage() {
             {/* Search */}
             <div className="relative mb-4">
               <input
+                id={USER_SEARCH_ID}
                 type="text"
                 placeholder="Search by name or email..."
                 value={userSearch}
@@ -1602,6 +1621,7 @@ export default function AdminPage() {
                                     {/* Reset MFA — only when MFA enabled */}
                                     {u.mfaEnabled && (
                                       <button
+                                        id={userControl(u.id, 'mfa')}
                                         onClick={() => beforeRowPanel(() => {
                                           closeResetModal();
                                           closeDeleteModal();
@@ -1623,6 +1643,7 @@ export default function AdminPage() {
                                     )}
                                     {/* Reset Password */}
                                     <Button
+                                      id={userControl(u.id, 'reset')}
                                       onClick={() => beforeRowPanel(() => {
                                         closeResetModal();
                                         closeDeleteModal();
@@ -1639,6 +1660,7 @@ export default function AdminPage() {
                                     </Button>
                                     {/* Delete */}
                                     <button
+                                      id={userControl(u.id, 'delete')}
                                       onClick={() => beforeRowPanel(() => {
                                         if (isDeleteExpanded) {
                                           closeDeleteModal();
@@ -1688,7 +1710,7 @@ export default function AdminPage() {
                                           Confirm Reset
                                         </button>
                                         <Button
-                                          onClick={closeMfaConfirm}
+                                          onClick={() => { closeMfaConfirm(); focusNext(userControl(u.id, 'mfa')); }}
                                           variant="secondary" className="text-sm py-1.5 px-4"
                                         >
                                           Cancel
@@ -1764,7 +1786,8 @@ export default function AdminPage() {
                                         </div>
 
                                         <button
-                                          onClick={closeResetModal}
+                                          id={userControl(u.id, 'cancel-reset')}
+                                          onClick={() => { closeResetModal(); focusNext(userControl(u.id, 'reset')); }}
                                           className="text-xs text-warm-gray hover:text-stone-gray"
                                         >
                                           Cancel
@@ -1823,7 +1846,7 @@ export default function AdminPage() {
                                           Delete
                                         </button>
                                         <Button
-                                          onClick={closeDeleteModal}
+                                          onClick={() => { closeDeleteModal(); focusNext(userControl(u.id, 'delete')); }}
                                           variant="secondary" className="text-sm py-2 px-4"
                                         >
                                           Cancel
@@ -2041,6 +2064,7 @@ export default function AdminPage() {
                                   {/* Scope change dropdown */}
                                   <div className="relative">
                                     <select
+                                      id={assetScopeId(asset.id)}
                                       value={asset.scope}
                                       disabled={isChangingScope || isDeleting}
                                       onChange={e => {
@@ -2113,7 +2137,7 @@ export default function AdminPage() {
                                       Move
                                     </Button>
                                     <Button
-                                      onClick={() => setAssetScopePicker(null)}
+                                      onClick={() => { setAssetScopePicker(null); focusNext(assetScopeId(asset.id)); }}
                                       variant="secondary" className="text-xs py-1 px-3"
                                     >
                                       Cancel

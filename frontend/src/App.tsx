@@ -6,6 +6,7 @@ import { Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
 import { hasSignedOut } from '@/services/signedOut';
 import { queryClient } from '@/lib/queryClient';
+import { useFocusAfterRemove } from '@/hooks/useFocusAfterRemove';
 import { useFocusKeptOverWork } from '@/hooks/useFocusKeptOverWork';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { ToastProvider } from '@/contexts/ToastContext';
@@ -60,6 +61,7 @@ function PageLoader() {
 
 function App() {
   useFocusKeptOverWork();
+  useFocusAfterRemove();
   return (
     <ErrorBoundary>
       {/* reducedMotion="user" makes every framer-motion animation (toasts, dice

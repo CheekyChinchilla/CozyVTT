@@ -262,3 +262,69 @@ describe('any other answer that comes after another row was opened', () => {
     expect(screen.getByText('Move to campaign:')).toBeInTheDocument();
   });
 });
+
+describe('the keyboard, once a panel under a row goes', () => {
+  /** Presses a button with the keyboard on it. */
+  const pressFocused = async (name: string) => {
+    const target = screen.getByRole('button', { name });
+    target.focus();
+    await act(async () => { fireEvent.click(target); });
+  };
+  const focused = (name: string) => expect(screen.getByRole('button', { name })).toHaveFocus();
+
+  it('goes to the copy button as a temporary password comes, and back to the row from its Close', async () => {
+    adminService.resetUserPassword.mockResolvedValueOnce('FOR-KIM');
+    await pressFocused('Pwd, reset password: Kim');
+    await pressFocused('Generate Temporary Password');
+    focused('Copy, temporary password: Kim');
+    await pressFocused('Close, temporary password: Kim');
+    focused('Pwd, reset password: Kim');
+  });
+
+  it('stays where it was put while the password was on its way', async () => {
+    const request = held<string>();
+    adminService.resetUserPassword.mockReturnValueOnce(request.promise);
+    await pressFocused('Pwd, reset password: Kim');
+    await pressFocused('Generate Temporary Password');
+    const search = screen.getByPlaceholderText('Search by name or email...');
+    search.focus();
+    await request.answer('FOR-KIM');
+    expect(search).toHaveFocus();
+  });
+
+  it.each(['Pwd, reset password: Kim', 'MFA, reset: Kim', 'Delete Kim'])('goes back to %s from its Cancel', async (name) => {
+    await pressFocused(name);
+    await pressFocused('Cancel');
+    focused(name);
+  });
+
+  it('goes to the next user once one is deleted, and to the search box after the last', async () => {
+    adminService.deleteUser.mockResolvedValue(undefined);
+    const deleted = async (name: string) => {
+      await pressFocused(`Delete ${name}`);
+      const email = `${name.toLowerCase()}@example.test`;
+      fireEvent.change(await screen.findByPlaceholderText(email), { target: { value: email } });
+      await pressFocused('Delete');
+    };
+    await deleted('Kim');
+    focused('Delete Ola');
+    await deleted('Ola');
+    expect(screen.getByPlaceholderText('Search by name or email...')).toHaveFocus();
+  });
+
+  it('goes back to a file\'s scope once its campaign was picked or Cancel pressed', async () => {
+    api.adminListAllCampaigns.mockResolvedValue({ campaigns: [{ id: 'c-1', name: 'The Long Road' }] });
+    fireEvent.click(screen.getByRole('tab', { name: 'Assets' }));
+    const scope = () => within(screen.getByText('gate.png').closest('tr')!).getByTitle('Change scope');
+    await screen.findByText('gate.png');
+    fireEvent.change(scope(), { target: { value: 'CAMPAIGN' } });
+    await pressFocused('Cancel');
+    expect(scope()).toHaveFocus();
+
+    api.patchAssetScope.mockResolvedValueOnce({ asset: { ...asset('a-1', 'gate.png'), scope: 'CAMPAIGN' } });
+    fireEvent.change(scope(), { target: { value: 'CAMPAIGN' } });
+    fireEvent.change(await screen.findByDisplayValue('- select campaign -'), { target: { value: 'c-1' } });
+    await pressFocused('Move');
+    expect(scope()).toHaveFocus();
+  });
+});
