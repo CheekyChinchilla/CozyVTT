@@ -267,14 +267,16 @@ export default function AdminPage() {
   const [createUserOpen, setCreateUserOpen] = useState(false);
   const [createUserForm, setCreateUserForm] = useState({ email: '', displayName: '', platformRole: 'USER' });
   const [creatingUser, setCreatingUser] = useState(false);
+  const [createUserMode, setCreateUserMode] = useState<'create' | 'invite'>('create');
   const [createUserError, setCreateUserError] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserPasswordCopied, setNewUserPasswordCopied] = useState(false);
   const { before: beforePasswordGoes, question: passwordQuestion } = useShownOnce({
-    showing: newUserPassword !== '' || tempPasswords.length > 0, what: 'the temporary password',
+    showing: newUserPassword !== '' || tempPasswords.length > 0,
+    making: resettingId !== null || (creatingUser && createUserMode === 'create'),
+    what: 'the temporary password',
   });
   // 'create' generates a temporary password; 'invite' emails a set-password link
-  const [createUserMode, setCreateUserMode] = useState<'create' | 'invite'>('create');
   // Success message shown after an invite or an emailed create
   const [createUserSuccess, setCreateUserSuccess] = useState('');
   const [resendingInviteId, setResendingInviteId] = useState<string | null>(null);

@@ -409,7 +409,7 @@ export default function MFASetupPage() {
           </div>
         )}
       </main>
-      <ShownOnceGuard showing={codesUnsaved} what="your backup codes" />
+      <ShownOnceGuard showing={codesUnsaved} making={verifying} what="your backup codes" />
     </div>
   );
 }

@@ -138,8 +138,9 @@ the button, and Tab past its end closes it. One drawn on the body with `Floating
 `useMenuOnBody` in the same file.
 
 A window or form that asks before typed work is lost asks on every way out of the page too, through
-`src/hooks/useLeaveQuestion.ts`. A secret shown once has `components/common/ShownOnceGuard.tsx` beside it, and
-a button that would close it goes through `useShownOnce` in the same file.
+`src/hooks/useLeaveQuestion.ts`. A secret shown once has `components/common/ShownOnceGuard.tsx` beside it, told
+from the moment the server is asked for one, and a button that would close it goes through `useShownOnce`
+in the same file.
 `src/__tests__/leaveQuestions.test.ts` finds one of either that does not.
 
 A question whose answers are buttons (`role="radio"`) takes its keys and its one tab stop from

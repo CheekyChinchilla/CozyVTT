@@ -2,8 +2,10 @@
  * Asks before something on the page that is shown once is lost: a new API
  * key, backup codes, a temporary password. The browser's Back, a reload and
  * the page's own way back would each lose it, and so would a button of the
- * page that closes what it is shown in, which goes through `before`. It is
- * told only whether the secret is showing, never the secret.
+ * page that closes what it is shown in, which goes through `before`. So would
+ * leaving while the server still makes it, which it does whether or not the
+ * page is there for the answer. It is told only whether the secret is being
+ * made or showing, never the secret.
  */
 
 import { useState, type ReactNode } from 'react';
@@ -13,6 +15,8 @@ import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 interface ShownOnceGuardProps {
   /** Whether the secret is on the page and not yet said to be saved. */
   showing: boolean;
+  /** Whether the server has been asked for one and has not answered. */
+  making?: boolean;
   /** What it is, as the question names it. */
   what: 'the API key' | 'your backup codes' | 'the temporary password';
 }
@@ -24,8 +28,8 @@ interface ShownOnce {
   question: ReactNode;
 }
 
-export function useShownOnce({ showing, what }: ShownOnceGuardProps): ShownOnce {
-  const leaving = useLeaveQuestion(showing);
+export function useShownOnce({ showing, making = false, what }: ShownOnceGuardProps): ShownOnce {
+  const leaving = useLeaveQuestion(showing || making);
   // The button's work, while the question it raised is up.
   const [pressed, setPressed] = useState<(() => void) | null>(null);
 
@@ -38,7 +42,9 @@ export function useShownOnce({ showing, what }: ShownOnceGuardProps): ShownOnce 
     <ConfirmDialog
       isOpen={leaving.asking || pressed !== null}
       title={`Leave without ${what}?`}
-      message={`If you go on, ${what} will not be shown again. Make sure you have saved a copy first.`}
+      message={showing
+        ? `If you go on, ${what} will not be shown again. Make sure you have saved a copy first.`
+        : `The server is still making ${what}. If you go on now, you will not see ${what === 'your backup codes' ? 'them' : 'it'}. Stay until it has answered, and save a copy.`}
       confirmLabel="Leave"
       cancelLabel="Stay"
       variant="warning"
