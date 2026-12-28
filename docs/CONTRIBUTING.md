@@ -99,7 +99,8 @@ header colour presets (`colorPresets.ts`), which are the player's choice and not
 from theming is not exempt from being readable: `src/__tests__/wordsOnFills.test.ts` measures the
 words in those panels over a white map and a black one, and `utils/__tests__/themeColor.test.ts` the
 text on every preset. The first of these also measures each text color in the app on the fill its own
-classes name, in every theme.
+classes name, in every theme, and `src/__tests__/nestedColours.test.ts` each word and icon on the
+fills of the elements around it, also with the pointer on them.
 
 See [ARCHITECTURE.md → Theming](ARCHITECTURE.md#theming) for the full token list.
 
