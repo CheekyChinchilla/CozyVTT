@@ -315,6 +315,27 @@ describe('who sees the tokens one carrier picks up', () => {
   });
 });
 
+it('a token put down past so many that wait goes back where it stands, on every page it was carried across', async () => {
+  await open();
+  say('gm', 'token.move.start', { tokenId: RAT });
+  await table.player.toldOf(RAT, 1);
+  say('gm', 'token.move', { tokenId: RAT, x: 4, y: 5 });
+  expect(await table.player.toldOf(RAT, 2)).toEqual(['start', 'moved 4,5']);
+  table.gm.clear();
+  let found = () => { /* set below */ };
+  const named = jest.spyOn(spiritLayer, 'tokenNamed').mockReturnValueOnce(new Promise((resolve) => { found = () => { resolve(undefined); }; }));
+  for (let i = 0; i <= WAITING_AT_MOST; i += 1) say('gm', 'token.move.start', { tokenId: `none-${i}` });
+  await soon(() => named.mock.calls.length > 0);
+  say('gm', 'token.move.end', { tokenId: RAT, x: 4, y: 4 });
+  expect(await table.player.toldOf(RAT, 3)).toEqual(['start', 'moved 4,5', 'moved 5,5']);
+  expect(table.gm.events('error', 'token.moved').map(({ event, data }) => [event, data])).toEqual([
+    ['error', { message: TOO_MANY_WAITING.refused }], ['token.moved', { tokenId: RAT, mapId: table.mapId, x: 5, y: 5, movedBy: null }],
+  ]);
+  found();
+  await table.gm.came(WAITING_AT_MOST + 2, 'error');
+  expect((await table.stored(RAT))?.position).toEqual({ x: 5, y: 5 });
+});
+
 describe('the frames of a drag', () => {
   const carry = async (...xs: number[]) => {
     for (const x of xs) {

@@ -646,21 +646,17 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
   }
 
   /**
-   * A drop past its ceiling is not judged and nothing is written, but its
-   * drag is over: the token goes back, after the pick-up that began the drag
-   * has been judged and before the next one is. Only the drop that ends a
-   * drag comes here, and a drag needs a pick-up inside its own ceiling, so
-   * drops alone, however many, cost nothing past the refusal.
+   * A drop past its ceiling, or past the 20 of its sender's events that may
+   * wait, is not judged and nothing is written, but its drag is over: the token
+   * goes back, after the pick-up that began the drag has been judged and before
+   * the next one is, so its caller has the token's turn. Only a recorded drag
+   * is put back, and one needs a pick-up inside both limits, so drops alone,
+   * however many, cost nothing past the refusal.
    */
   async function putBackUnjudged(campaignId: string, tokenId: string): Promise<void> {
-    const done = await moveTurns.turnFor(tokenId);
-    try {
-      const drag = drags.get(tokenId);
-      drags.delete(tokenId);
-      if (drag) await bestEffort('token put back after a drop past its ceiling', () => putBackAfterDrag(campaignId, tokenId, drag));
-    } finally {
-      done();
-    }
+    const drag = drags.get(tokenId);
+    drags.delete(tokenId);
+    if (drag) await bestEffort('token put back after a drop past its limits', () => putBackAfterDrag(campaignId, tokenId, drag));
   }
   // For the helpers that take the socket out of its campaign, each of which
   // calls it (clearCampaignFromLiveSockets, clearDeletedCampaignFromLiveSockets,
@@ -932,7 +928,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // ends with one, so the drops have a budget of their own; the frames
       // keep theirs.
       if (!withinCeiling(socket, 'token.move.end')) {
-        if (carried) await putBackUnjudged(campaignId, carried);
+        if (!carried) return;
+        done = await moveTurns.turnFor(carried);
+        await putBackUnjudged(campaignId, carried);
         return;
       }
 
@@ -951,6 +949,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       const named = await tokenOfMove({ campaignId, userId, role: sentAs }, mapId, tokenId);
       if ('refused' in named) {
         socket.emit('error', { message: named.refused });
+        await putBackUnjudged(campaignId, tokenId);
         return;
       }
       const { role, token, isThere, status } = named;
