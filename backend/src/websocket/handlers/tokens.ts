@@ -129,7 +129,7 @@ export const DRAG_DECISION_MS = 1000;
  */
 export const DRAG_LIMITS = { decideMs: 5_000, corners: 1_500_000 };
 
-/** The one such decision that takes long, of the whole process, and those waiting for it, by campaign: each keeps what all its players see. */
+/** The one such decision that takes long, of the whole process, and those waiting for it, by whose campaign they are of: each keeps what all its players see. */
 const longDecisions = campaignLine();
 
 /**

@@ -7,6 +7,8 @@
 import { campaignLine, placeIn } from '../campaignLine';
 import { atOnce, givingWay, LEFT_OFF, THREAD_HELD, timed, unlessGone, type InSteps } from '../inSteps';
 
+// Each campaign here is of somebody else, which takes no time to find out.
+jest.mock('../campaignOwner', () => ({ ownerOf: async (campaignId: string) => campaignId }));
 afterEach(() => { jest.restoreAllMocks(); });
 
 /** Work of so many steps, each written down in `done`. */

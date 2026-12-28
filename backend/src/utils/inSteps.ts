@@ -116,7 +116,7 @@ async function goOn<T>(work: InSteps<T>, forMs = Infinity): Promise<{ step: Iter
 
 /**
  * The one long piece of work in this process that is under way, and those
- * waiting for it, by campaign. A piece keeps in memory all it has worked out so
+ * waiting for it, by whose campaign they are of. A piece keeps in memory all it has worked out so
  * far, tens of megabytes on the largest map, so the next goes on once it is
  * done. One that waits keeps the map it was read from, and what the
  * `outOfLineMs` it was given came to.
@@ -128,9 +128,10 @@ const inLine = campaignLine();
  * held it for THREAD_HELD. What a map of ordinary size takes is done within
  * `outOfLineMs`, and waits for no other piece to be done: or whoever has a few
  * accounts and a map made for it could keep every other table waiting. More
- * than that goes on in the line, one piece after another and the campaigns by
- * turns; `campaignId` is whose piece it is. It waits for nothing but the
- * thread, as all behind it would wait for that too.
+ * than that goes on in the line, one piece after another and the owners of the
+ * campaigns by turns; `campaignId` is the campaign it is a piece of. In the
+ * line it waits for nothing but the thread, as all behind it would wait for
+ * that too.
  *
  * Whoever asks has one piece here at a time, or as many maps as they asked for
  * would be held at once: a map's pages are told in its turn, and a member's
