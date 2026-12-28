@@ -13,6 +13,7 @@ import {
   stateRequestAllowed, withinCeiling, refuseOncePerNotice, MAX_SOCKETS_PER_USER, TOO_MANY_SOCKETS,
   withinSocketBudget, TOO_MANY_SOCKET_EVENTS, REJOIN_EVENTS, type EventBudget,
 } from './shared';
+import { countMessagesUnderWay } from './messagesUnderWay';
 import { boundOutgoingQueue } from './outgoingQueue';
 import { roleIn } from './mapAccess';
 import { registerTokenHandlers } from './handlers/tokens';
@@ -116,6 +117,9 @@ export function registerEventHandlers(io: Server): void {
       refuseOncePerNotice(socket, ackFrom(args[args.length - 1]), 'nul', NUL_REFUSAL);
     });
 
+    // What each event was sent with is kept until it has been handled.
+    countMessagesUnderWay(socket);
+
     // Send connection acknowledgment
     socket.emit('connected', {
       userId: socket.userId,
@@ -133,9 +137,11 @@ export function registerEventHandlers(io: Server): void {
     // next.
     //
     // Counted before it is queued, so a flood cannot grow the chain.
-    socket.on('authenticate', (data: { campaignId: string }) => {
+    socket.on('authenticate', async (data: { campaignId: string }) => {
       if (!withinCeiling(socket, 'authenticate')) return;
-      socket.authenticating = (socket.authenticating ?? Promise.resolve()).then(() => authenticateInto(data));
+      const joined = (socket.authenticating ?? Promise.resolve()).then(() => authenticateInto(data));
+      socket.authenticating = joined;
+      await joined;
     });
 
     async function authenticateInto(data: { campaignId: string }): Promise<void> {

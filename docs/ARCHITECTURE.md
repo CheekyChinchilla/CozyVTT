@@ -114,6 +114,7 @@ src/
 │   ├── restoreGate.ts     Refuses API requests while a backup restore replaces the database
 │   ├── bodyParsers.ts     JSON body parsing and its 1 MB limit (a form-encoded body is not read), shared with the test app
 │   ├── oneAfterAnother.ts Runs a member's requests worked out from a whole map one after another
+│   ├── changesUnderWay.ts Refuses a change where its sender, or everybody, has too much under way
 │   ├── nulCharacter.ts    Refuses a request holding U+0000, which PostgreSQL cannot store, in its body or address,
 │   │                      and an upload's form once it is read (validators/nulCharacter.ts)
 │   ├── errorHandler.ts    The JSON error answer for anything a route did not catch
@@ -180,6 +181,7 @@ src/
 │   │                  socket's budget of events a second, the Token shape, fog helpers
 │   ├── outgoingQueue.ts  What waits to be sent to each connection and each
 │   │                  account, the bounds on it, and the newest whole state
+│   ├── messagesUnderWay.ts  Counts each live message until its handler is done with it
 │   ├── mapAccess.ts   Whether a member may act on the map an event names, asked before
 │   │                  the event waits for that map
 │   ├── ack.ts         The answer to an event sent with an acknowledgement:
@@ -219,6 +221,8 @@ src/
 │   ├── campaignLine.ts   The line those long pieces wait in, whoever has had least of it first
 │   ├── longWork.ts       How many of them may wait with what they have read, and the rest begun
 │   │                     again once there is room (over waitingByTurns.ts: people by turns)
+│   ├── underWay.ts       How much the server has been sent and is not done with, by person and in all
+│   │                     (over bytesHeld.ts: what a message takes in memory)
 │   ├── tokenCentre.ts    The point a token sees from and is seen at, and where it fits on a map (shared)
 │   ├── storedGeometry.ts Where a stored wall or light is, and how far a light or darkvision reaches (shared)
 │   ├── raycasting.ts     Line-of-sight polygons (shared, byte-identical with the client)

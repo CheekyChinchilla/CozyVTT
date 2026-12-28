@@ -2338,6 +2338,11 @@ import, preview or export while one of yours is running, and a second Universal
 VTT map import while one is running) also answer `429`, with no `Retry-After`:
 send the request again once the first has finished. So does a request past the 20 of
 one user that may wait for a map or for a change of a token (see
-[Map & Token Endpoints](#map--token-endpoints)). The WebSocket limits are not
+[Map & Token Endpoints](#map--token-endpoints)), and so does any request but a
+`GET` that comes while too much of what its sender sent is not answered yet:
+"You have too many changes waiting already. This one was not made: try again in
+a moment." The server holds about 8 MB of one user's, which is some 2 MB of JSON
+for lists of walls, and 32 MB of everybody's. Changes sent one after another
+never come to it. The WebSocket limits are not
 HTTP responses: an event past its limit is dropped, or answered with one `error`
 event, as the WebSocket guide lists.

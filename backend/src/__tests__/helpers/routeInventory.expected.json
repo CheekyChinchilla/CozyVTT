@@ -1886,6 +1886,11 @@
       "route": false
     },
     {
+      "name": "countChangesUnderWay",
+      "path": "/api",
+      "route": false
+    },
+    {
       "name": "router",
       "path": "/api/setup",
       "route": false

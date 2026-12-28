@@ -26,6 +26,8 @@ import {
   SOCKET_CEILINGS, SOCKET_EVENTS_PER_SECOND, MAP_EDITS_PER_SECOND, REJOIN_EVENTS, buildWsFogState, tellingFog,
 } from '../shared';
 import { tellInMapTurn } from '../../utils/mapTokens';
+import { bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
+import { TOO_MANY_WAITING } from '../mapAccess';
 import {
   MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER, outgoingQueueOf, queuedBytesOfUser,
 } from '../outgoingQueue';
@@ -262,6 +264,51 @@ describe('what one account holds over all its connections', () => {
     expect(queuedBytesOfUser(user.id)).toBe(0);
     expect(outgoingQueueOf(a.id)).toBeUndefined();
     expect(outgoingQueueOf(b.id)).toBeUndefined();
+  });
+});
+
+describe('what a person has sent that is not done yet', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('is counted until its handler is done, and refused past its limit but for what the page cannot do without', async () => {
+    const user = await newUser('GM');
+    const client = await server.connectAndAuth(user.cookie, campaignId);
+    const errors = errorsTo(client);
+    const socket = serverEnd(client);
+    let done = () => { /* set below */ };
+    const held = new Promise<void>((resolve) => { done = resolve; });
+    const had: string[] = [];
+    for (const event of ['probe-large', 'initiative.request_state']) socket.on(event, async () => { had.push(event); await held; });
+    const before = bytesUnderWay();
+    jest.replaceProperty(UNDER_WAY, 'ofOne', 2_000_000);
+    const large = { text: 'x'.repeat(450_000) };
+    for (let i = 0; i < 4; i += 1) client.emit('probe-large', large);
+    await settle(() => errors.length > 0);
+    expect(had).toEqual(['probe-large', 'probe-large']);
+    expect(errors).toEqual([TOO_MANY_WAITING.refused]);
+    expect(bytesUnderWay() - before).toBeGreaterThan(1_800_000);
+    client.emit('probe-large', { text: 'x'.repeat(200_000) });
+    client.emit('initiative.request_state', { text: 'x'.repeat(200_000) });
+    await settle(() => had.length > 2);
+    expect(had).toEqual(['probe-large', 'probe-large', 'initiative.request_state']);
+    done();
+    await settle(() => bytesUnderWay() === before);
+    expect(bytesUnderWay()).toBe(before);
+    client.emit('probe-large', large);
+    await settle(() => had.length > 3);
+    expect(had).toHaveLength(4);
+    client.disconnect();
+  });
+
+  it('is answered through its acknowledgement where it has one', async () => {
+    const user = await newUser('GM');
+    const client = await server.connectAndAuth(user.cookie, campaignId);
+    serverEnd(client).on('probe-large', () => new Promise(() => { /* never done */ }));
+    jest.replaceProperty(UNDER_WAY, 'ofOne', 100_000);
+    client.emit('probe-large', 'x'.repeat(30_000));
+    const answer = await client.timeout(3000).emitWithAck('wall:add', { mapId, wall: { id: randomUUID(), x1: 0, y1: 0, x2: 50, y2: 50, type: 'wall' }, note: 'x'.repeat(30_000) }) as unknown;
+    expect(answer).toEqual({ ok: false, error: TOO_MANY_WAITING.refused });
+    client.disconnect();
   });
 });
 

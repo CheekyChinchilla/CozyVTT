@@ -8,7 +8,8 @@ import type { AuthenticatedRequest } from './rbac';
 /** A member's requests in line, by their id and whether they read or change, so that a change of theirs is not kept waiting by a map they are loading. */
 const requests = createTurnQueue();
 
-const TOO_MANY = {
+/** What a member is answered who has too many waiting. */
+export const TOO_MANY = {
   read: 'You have too many requests waiting already. Try again in a moment.',
   change: 'You have too many changes waiting already. This one was not made: try again in a moment.',
 };

@@ -22,6 +22,7 @@ import { refuseNulCharacters } from './middleware/nulCharacter';
 import { originCheck } from './middleware/originCheck';
 import { errorHandler } from './middleware/errorHandler';
 import { refuseWhileDatabaseIsReplaced } from './middleware/restoreGate';
+import { countChangesUnderWay } from './middleware/changesUnderWay';
 import { authenticateApiKey, installApiKeyRouteGate, recordRouterMounts, registerApiKeyRoutes, skipSessionForApiKeys } from './middleware/apiKeys';
 import setupRoutes from './routes/setup';
 import authRoutes from './routes/auth';
@@ -195,6 +196,10 @@ export function createApp(options: AppOptions): express.Express {
   // Administrators must use two-factor authentication: past the deadline an
   // admin without it can do nothing but set it up (middleware/adminMfa.ts).
   app.use('/api', requireAdminMfa);
+
+  // What every change was sent with is kept until it is made, so it is
+  // counted, by whoever sent it (middleware/changesUnderWay.ts).
+  app.use('/api', countChangesUnderWay);
 
   // Setup wizard (accessible before setup is complete)
   app.use('/api/setup', setupRoutes);
