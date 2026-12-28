@@ -1004,7 +1004,7 @@ router.post('/mfa/verify', requireAuth, hashingPerAddress, mfaSetupLimiter, asyn
     if (!user.mfaSecret) {
       return res.status(400).json({
         error: 'Bad Request',
-        message: 'No MFA setup in progress. Call /mfa/setup first.',
+        message: 'This two-factor setup has ended. Start it again.',
       });
     }
 

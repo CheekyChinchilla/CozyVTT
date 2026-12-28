@@ -1500,7 +1500,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Bad Request
-                message: No MFA setup in progress. Call /mfa/setup first.
+                message: This two-factor setup has ended. Start it again.
         '401':
           description: >-
             Not authenticated, or the verification code is invalid or already
