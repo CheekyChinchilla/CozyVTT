@@ -37,7 +37,7 @@ import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets'
 import * as loadedGameSystems from '../services/loadedGameSystems';
 import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import { LIVE_CHANGE, changeThatWaits } from '../services/changeThatWaits';
-import { changeAsAdmin } from '../services/platformAdmins';
+import { beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
 import { buildDumpArgs, buildRestoreArgs, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
 import { sessionMaxAge, rememberMeMaxAge } from '../config/sessionDurations';
@@ -1454,7 +1454,16 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // ends a new connection and every API request are refused
     // (services/restoreState.ts). Each socket is told with campaign.access.revoked;
     // best-effort, since a socket layer that is not up has none to end.
-    startReplacingDatabase();
+    //
+    // The upload, the unpacking and the safety copy may have taken many
+    // minutes, so whoever asked is asked for their role once more: the
+    // database is replaced only for one who still is an administrator.
+    try {
+      await beginAsAdmin(req.session.userId!, startReplacingDatabase);
+    } catch (error) {
+      if (answeredBusy(res, error)) return;
+      throw error;
+    }
     await endEveryLiveSocket('The instance is being restored from a backup. Sign in again once it has finished.');
     try {
       await execFileAsync('psql', buildRestoreArgs(dbUrl, restorePath), { env: pgConnection(dbUrl).env });

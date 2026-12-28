@@ -2082,6 +2082,8 @@ Delete a backup file.
 Restore the instance from a backup archive. **Destructive: it replaces the whole database**
 (only the schema `DATABASE_URL` names, when it names one) and copies the archive's uploaded files over the existing ones. A backup of the database as
 it was is written to the backup list first, and the response names it as `safetyBackup`.
+Whoever asked is asked for their role again after that: one who is no administrator any more gets
+`403`, and nothing is replaced.
 
 One restore runs at a time: a second sent while the first takes its upload or writes that
 backup answers `409`. A refused file answers `400` (not named `.zip`, not a ZIP archive,

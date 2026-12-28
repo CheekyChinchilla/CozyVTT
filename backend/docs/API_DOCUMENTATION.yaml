@@ -16521,7 +16521,9 @@ paths:
         trust. A refused archive answers 400 with the reason and changes
         nothing. A database-only backup of the current
         database is then written to the backup list, named in the response as
-        safetyBackup, so the restore can be undone. The instance's schema
+        safetyBackup, so the restore can be undone. Whoever asked must still be
+        an administrator by then: anyone else is answered 403, with the database
+        and the uploaded files as they were and that backup left in the list. The instance's schema
         (`public`, or the one `?schema=` names) is dropped and recreated
         from the archive, every other schema left alone, in a single transaction that
         stops at the first failed statement, in psql's restricted mode, so an
@@ -16647,8 +16649,11 @@ paths:
             off or malformed (nothing changed)
         '503':
           description: >-
-            Another restore is replacing the database; every API request is
-            refused until it ends.
+            Another restore is replacing the database, and every API request is
+            refused until it ends; or something else had the administrator's own
+            account for 18 seconds, `Someone else is changing this, so your
+            change was not made. Try again in a moment.`, without `Retry-After`
+            and with nothing restored.
           headers:
             Retry-After:
               description: Seconds to wait before trying again (60).

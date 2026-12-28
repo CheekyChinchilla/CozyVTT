@@ -40,6 +40,15 @@ export function changeAsAdmin<T>(adminId: string, change: (tx: Prisma.Transactio
   }, time);
 }
 
+/**
+ * Begin what no transaction undoes, such as deleting files or replacing the
+ * whole database, if `adminId` who asked for it still is an administrator.
+ * `begin` runs while nobody can change that. Throws as changeAsAdmin does,
+ * with nothing begun.
+ */
+export const beginAsAdmin = (adminId: string, begin: () => void = () => undefined): Promise<void> =>
+  changeAsAdmin(adminId, () => Promise.resolve(begin()));
+
 /** Whether no other admin can sign in: one still waiting for approval cannot, and nobody would be left to approve them. */
 export async function isOnlyAdmin(userId: string, db: Prisma.TransactionClient = prisma): Promise<boolean> {
   const others = await db.user.count({

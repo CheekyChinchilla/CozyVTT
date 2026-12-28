@@ -1427,10 +1427,12 @@ deletion of a campaign asks for its owner and for `isAdminNow`
 (`services/permissions.ts`) once it has the row (`deleteCampaignAndFiles`).
 A change an administrator makes to someone's account, or to someone else's API
 key, goes through `changeAsAdmin` (`services/platformAdmins.ts`), and its
-deletion asks `holdToAdmin`; `answeredBusy` (`services/auth.ts`) answers one
-who is no administrator any more as `requireAdmin` does. A character
-template's change asks `canModifyTemplate` again (`holdToEditor` in
-`routes/characterTemplates.ts`).
+deletion asks `holdToAdmin`. What no transaction can undo begins with
+`beginAsAdmin`: the restore of a backup, which asks after the upload, the
+unpacking and the safety backup, just before the database is replaced.
+`answeredBusy` (`services/auth.ts`) answers one who is no administrator any
+more as `requireAdmin` does. A character template's change asks
+`canModifyTemplate` again (`holdToEditor` in `routes/characterTemplates.ts`).
 
 ```typescript
 // ✅ CORRECT - the role is asked once the campaign's row is held

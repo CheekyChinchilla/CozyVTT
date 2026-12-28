@@ -66,6 +66,9 @@ import { getFilePath } from '../../utils/fileUtils';
 import { installPackage, storePackageRow, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { systemEntry, systemIsHeld } from '../../game-systems/registry';
 import * as loadedSystems from '../../services/loadedGameSystems';
+import * as liveTable from '../../websocket/utils';
+import { databaseBeingReplaced } from '../../services/restoreState';
+import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
 
 /**
  * The migration run: the project's own Prisma, from the folder the backend
@@ -897,6 +900,32 @@ describe('while a restore runs', () => {
     expect((await restoring).status).toBe(200);
     expect(backup?.status).toBe(409);
     expect(backup?.body.message).toMatch(/restore/i);
+  });
+
+  it('replaces nothing for one who is no administrator once the backup is unpacked and the safety copy made', async () => {
+    const asker = await createTestUser({ displayName: 'Keeper', role: PlatformRole.ADMIN });
+    const ended = jest.spyOn(liveTable, 'endEveryLiveSocket');
+    try {
+      const agent = await login(asker.email);
+      const calls = stubTools();
+      const safetyCopy = holdTool('pg_dump');
+      const answer = restore(agent, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT })).then((res) => res);
+      await safetyCopy.reached;
+      await prisma.user.update({ where: { id: asker.id }, data: { platformRole: PlatformRole.USER } });
+      safetyCopy.release();
+
+      const { status, body } = await answer;
+      expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } });
+      expect(calls.map((c) => c.cmd)).toEqual(['pg_dump']);
+      expect(ended).not.toHaveBeenCalled();
+      expect(databaseBeingReplaced()).toBe(false);
+      // The next restore is an administrator's, and is not held off by this one.
+      stubTools();
+      expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(200);
+    } finally {
+      ended.mockRestore();
+      await cleanupUsers([asker.id]);
+    }
   });
 
   it('ends live connections before the database is replaced, and refuses new ones until it is done', async () => {
