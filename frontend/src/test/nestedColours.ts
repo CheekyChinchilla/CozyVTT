@@ -252,10 +252,38 @@ export interface Shown { name: string; node: ts.Node; around: Around; line: numb
 /** The words and icons `source` draws, each with the fills around it. */
 export const drawnColours = (source: string, shared = ''): DrawnColour[] => walk(source, () => undefined, shared);
 
-/** Goes down the elements of `source`, which may use the names `shared` gives, telling `met` of each. */
+const trees = new Map<string, ts.SourceFile>();
+
+/** The syntax tree of `source`, read once however many ask for it. */
+export function parsed(source: string): ts.SourceFile {
+  const tree = trees.get(source) ?? ts.createSourceFile('source.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  trees.set(source, tree);
+  return tree;
+}
+
+/** All there is to tell of a file. */
+interface Walked { met: Met[]; shown: Shown[]; drawn: DrawnColour[] }
+
+/** The files walked, by the names they were given and by their source. */
+const walks = new Map<string, Map<string, Walked>>();
+
+/**
+ * Tells `met` of each element of `source`, which may use the names `shared`
+ * gives, from the top down. A file is walked once, however many checks ask.
+ */
 export function walk(source: string, met: (element: Met) => void, shared = '', shows: (what: Shown) => void = () => undefined): DrawnColour[] {
-  const parsed = (text: string) => ts.createSourceFile('source.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const known = walks.get(shared) ?? new Map<string, Walked>();
+  walks.set(shared, known);
+  const walked = known.get(source) ?? walkDown(source, shared);
+  known.set(source, walked);
+  walked.met.forEach(met);
+  walked.shown.forEach(shows);
+  return walked.drawn;
+}
+
+function walkDown(source: string, shared: string): Walked {
   const file = parsed(source);
+  const all: Omit<Walked, 'drawn'> = { met: [], shown: [] };
   const named = new Map<string, ts.Expression>();
   const learn = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) named.set(node.name.text, node.initializer);
@@ -298,14 +326,14 @@ export function walk(source: string, met: (element: Met) => void, shared = '', s
     }
     if (ts.isJsxExpression(node) && node.expression && (ts.isIdentifier(node.expression) || ts.isPropertyAccessExpression(node.expression)) && !ts.isJsxAttribute(node.parent)) {
       const name = ts.isIdentifier(node.expression) ? node.expression.text : node.expression.name.text;
-      shows({ name, node, around, line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
+      all.shown.push({ name, node, around, line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
       // Elements kept under a name are drawn where the name stands.
       follow(node.expression, around);
     }
     if (ts.isCallExpression(node) && node.expression.getText() === 'createPortal') {
       const free: Around = { ...around, cutBy: null, place: { kind: 'room' } };
       for (const one of node.arguments) {
-        if (ts.isIdentifier(one)) shows({ name: one.text, node: one, around: free, line: file.getLineAndCharacterOfPosition(one.getStart()).line + 1 });
+        if (ts.isIdentifier(one)) all.shown.push({ name: one.text, node: one, around: free, line: file.getLineAndCharacterOfPosition(one.getStart()).line + 1 });
         else down(one, free);
       }
       return;
@@ -332,7 +360,7 @@ export function walk(source: string, met: (element: Met) => void, shared = '', s
         const isShown = !names.includes('opacity-0') || names.some((one) => (around.inGroup && one.startsWith('group-hover:opacity-')) || (pointer && one.startsWith('hover:opacity-')));
         if (!isShown) continue;
         const look = lookOf(names, pointer === true && changes, around.inGroup);
-        met({ tag, name, names, look, around, line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
+        all.met.push({ tag, name, names, look, around, line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
         const isComponent = /^[A-Z]/.test(name);
         // What is fixed on the window is cut off by nothing but its own edge.
         const isFree = leavesRoom(names) || (names.includes('fixed') && !endsAtItsEdge(names));
@@ -364,7 +392,7 @@ export function walk(source: string, met: (element: Met) => void, shared = '', s
     }
   };
   down(file, { colour: null, fills: [], choices: new Map(), pointer: undefined, inGroup: false, focus: { colour: 'brand-ink', inside: false }, cutBy: null, place: { kind: 'top' } });
-  return [...found.values()];
+  return { ...all, drawn: [...found.values()] };
 }
 
 /** The controls a person types or picks in: the browser's, the shared ones that draw it with the classes they are given, and those with a look of their own. */
@@ -503,7 +531,7 @@ export function drawnControls(source: string, shared = ''): DrawnControl[] {
 const STATES = ['aria-pressed', 'aria-checked', 'aria-selected', 'aria-current', 'aria-expanded'];
 
 /** The lines of the buttons and links that look otherwise when something is one of a few (`tab === open`), and say nothing of it. */
-export function choicesUnsaid(source: string): number[] {
+export function choicesUnsaid(source: string, shared = ''): number[] {
   const lines = new Set<number>();
   walk(source, ({ tag, name, line }) => {
     if (!/^(?:button|Button|a|Link)$/.test(name) || STATES.some((state) => attributeOf(tag, state) !== undefined)) return;
@@ -511,7 +539,7 @@ export function choicesUnsaid(source: string): number[] {
       (ts.isConditionalExpression(node) && /===|\.(?:has|includes)\(/.test(node.condition.getText())) || (ts.forEachChild(node, (child) => turns(child) || undefined) ?? false);
     const looks = ['className', 'variant', 'style'].map((kind) => attributeOf(tag, kind));
     if (looks.some((look) => look !== undefined && turns(look))) lines.add(line);
-  });
+  }, shared);
   return [...lines];
 }
 

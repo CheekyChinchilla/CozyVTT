@@ -257,7 +257,7 @@ const NO_CHOICE: Record<string, string> = {
 };
 
 it('a button that looks otherwise when it is the one chosen says so', () => {
-  const unsaid = sources.filter(([file]) => file.endsWith('.tsx')).flatMap(([file, source]) => choicesUnsaid(source).map((line) => ({ file: file.replace('/src/', ''), line })));
+  const unsaid = sources.filter(([file]) => file.endsWith('.tsx')).flatMap(([file, source]) => choicesUnsaid(source, shared).map((line) => ({ file: file.replace('/src/', ''), line })));
   expect(unsaid.filter(({ file }) => !(file in NO_CHOICE)).map(({ file, line }) => `${file}:${line}`)).toEqual([]);
   expect(unsaid.map(({ file }) => file).sort()).toEqual(Object.keys(NO_CHOICE).sort());
 });

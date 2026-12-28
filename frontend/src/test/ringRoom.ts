@@ -11,7 +11,7 @@
  */
 
 import ts from 'typescript';
-import { CONTROLS, RING_OF_ITS_OWN, attributeOf, walk, type Place } from './nestedColours';
+import { CONTROLS, RING_OF_ITS_OWN, attributeOf, parsed, walk, type Place } from './nestedColours';
 
 /** A control, a component where it is used, or the spot where a component puts what it is given. */
 interface Spot {
@@ -90,7 +90,7 @@ function read(file: string, source: string, shared: string): Read {
     if (ts.isFunctionDeclaration(node) && node.name && node.modifiers?.some((one) => one.kind === ts.SyntaxKind.DefaultKeyword)) found.names.set('default', node.name.text);
     ts.forEachChild(node, learn);
   };
-  learn(ts.createSourceFile('source.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
+  learn(parsed(source));
   return found;
 }
 
@@ -98,19 +98,30 @@ function read(file: string, source: string, shared: string): Read {
 export function ringsCut(sources: [string, string][], shared: string): string[] {
   const files = new Map(sources.map(([file, source]) => [file, read(file, source, shared)]));
 
+  // By the name at the end of its path, as an import gives it.
+  const ends = new Map<string, string[]>();
+  for (const file of files.keys()) {
+    const end = file.replace(/(?:\/index)?\.tsx$/, '').replace(/^.*\//, '');
+    ends.set(end, [...(ends.get(end) ?? []), file]);
+  }
+
   /** The component a name means in a file, as `file#Name`. */
   const meant = (file: string, name: string): string => {
     const here = files.get(file);
     const taken = here?.taken.get(name);
     if (!taken) return `${file}#${here?.names.get(name) ?? name}`;
     const path = taken.from.replace(/^@\//, '/src/').replace(/^(?:\.\.?\/)+/, '/');
-    const there = [...files.keys()].find((one) => one.replace(/\.tsx$/, '').endsWith(path) || one.endsWith(`${path}/index.tsx`));
+    const there = ends.get(path.replace(/^.*\//, ''))?.find((one) => one.replace(/\.tsx$/, '').endsWith(path) || one.endsWith(`${path}/index.tsx`));
     if (!there) return `${taken.from}#${taken.name}`;
     return `${there}#${files.get(there)?.names.get(taken.name) ?? taken.name}`;
   };
   const uses = new Map<string, Spot[]>();
   const spots = new Map<string, Spot[]>();
-  const add = (to: Map<string, Spot[]>, key: string, spot: Spot) => to.set(key, [...(to.get(key) ?? []), spot]);
+  const add = (to: Map<string, Spot[]>, key: string, spot: Spot) => {
+    const held = to.get(key);
+    if (held) held.push(spot);
+    else to.set(key, [spot]);
+  };
   for (const [file, { uses: used, spots: put }] of files) {
     for (const use of used) add(uses, meant(file, use.name), use);
     for (const spot of put) if (spot.within) add(spots, `${file}#${spot.within}/${spot.name}`, spot);
