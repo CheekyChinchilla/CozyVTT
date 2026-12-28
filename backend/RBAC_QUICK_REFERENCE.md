@@ -439,9 +439,9 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
 | 404 | Not Found | Resource doesn't exist, or the caller may not read it (see below) |
 | 400 | Bad Request | Invalid input data |
 | 409 | Conflict | The request conflicts with what is stored now: the last admin, a GM seat that stops an account deletion, the owner or the GM asking to leave their campaign, an asset still in use, a character changed since it was loaded, an email address already taken, a backup, restore or SRD import already running, a fog operation while fog is off, a game system package changed while a write on it was being saved (`code: 'GAME_SYSTEM_CHANGED'`), something on a game system "being saved right now", a package already installed, built in, or with no earlier version to restore, and a package update, restore, removal or their preview that ran past its time or was refused |
-| 429 | Too Many Requests | A rate limit: the general `/api` limiter or a route's own |
+| 429 | Too Many Requests | A rate limit: the general `/api` limiter or a route's own; or the sender has too many changes waiting already |
 | 500 | Internal Server Error | Unexpected error |
-| 503 | Service Unavailable | A restore is replacing the database (the restore gate), email is needed and SMTP is not set up, a Universal VTT import could not start or finish in time, or a sheet is on a game system package the server could not load ("This game system is not available on this server right now.") |
+| 503 | Service Unavailable | A restore is replacing the database (the restore gate), or has replaced the one a change was asked of; a change waited too long for what someone else has, or too many wait already; a restore could not ask again who sent it; more passwords are being checked than may wait; email is needed and SMTP is not set up, a Universal VTT import could not start or finish in time, or a sheet is on a game system package the server could not load ("This game system is not available on this server right now.") |
 
 ---
 
@@ -909,9 +909,11 @@ Two things to get right when adding a check of this kind:
 - **Restoring a backup.** `POST /api/admin/backups/restore` asks again just
   before it replaces the database, which may be long after the request came:
   the sender must still be an administrator (`403`) and the sign-in they sent
-  it with must still be in the session store (`401`), and one that cannot be
-  read is refused as well (`503`). No API key reaches it. The sign-in is
-  renewed while the restore is under way, so only what ends it does
+  it with must still be in the session store and within the 30 days it may
+  last from when it was made (`401`). Where either cannot be asked the restore
+  is refused as well (`503`, or `429` where the sender has too many changes
+  waiting). No API key reaches it. The sign-in is renewed while the restore is
+  under way, so it does not run out for want of another request
   (`services/signInOfRequest.ts`).
 - **Game system packages.** The nine routes under `/api/admin/game-systems`
   (list, `POST /preview`, import, `PUT /:id`, `GET /:id/restore`,
@@ -1356,6 +1358,7 @@ member routes, and deleting the campaign cascades them away.
 // 401 Unauthorized
 {
   "error": "Unauthorized",
+  "code": "NOT_SIGNED_IN",
   "message": "You must be logged in to access this resource"
 }
 
