@@ -313,6 +313,21 @@ info:
       checked before the session is read (see `POST /api/admin/backups/restore`).
       `/health` is not refused.
 
+    ## Whole sheets and libraries
+    A character sheet may be as large as a request may be, so the requests
+    that read one whole take turns: `GET`, `PUT`, `.../assign`, `.../copy`,
+    `.../validate` and `.../retired/{partId}` of a character, creating one, the
+    same of a character template, and a campaign's roster
+    (`GET /api/campaigns/{campaignId}/characters`). One user's are answered one
+    after another, their reads apart from their changes, and so are their
+    lists of creatures, favorites and token templates, apart from both. Up to
+    20 of each may wait, and the next answers 429 with nothing done. The server
+    reads a few of everybody's at a time. One that has waited 20 seconds in all
+    answers 503 with nothing done. Neither has a `Retry-After`. One whose
+    sign-in ended while it waited answers 401. The lists are sent as they are
+    read, with no `Content-Length` and no `ETag`; one that fails part way is cut
+    off.
+
     ## Changes of a map
     A change of a map, its tokens, walls, lights and fog waits for the changes
     of that map ahead of it, for 20 seconds at most, its sender's own requests
@@ -3356,8 +3371,12 @@ paths:
                                   temp: { type: number }
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
   /api/campaigns/{campaignId}/invitable-users:
     get:
@@ -6482,8 +6501,10 @@ paths:
                 error: Conflict
                 code: MEMBERSHIP_CHANGED
                 message: Your place in this campaign changed while the character was being created, so nothing was created. Try again.
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}:
     get:
@@ -6535,6 +6556,10 @@ paths:
               example:
                 error: Not Found
                 message: Character not found
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
     put:
       tags:
@@ -6765,8 +6790,10 @@ paths:
                     example: CHARACTER_CHANGED
                   message:
                     type: string
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
     delete:
       tags:
@@ -6906,6 +6933,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '500':
           description: Unexpected server error.
           content:
@@ -6916,7 +6945,7 @@ paths:
                 error: Internal Server Error
                 message: Failed to discard the value
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}/assign:
     post:
@@ -7030,8 +7059,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}/validate:
     get:
@@ -7108,10 +7139,12 @@ paths:
               example:
                 error: Not Found
                 message: Character not found
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}/copy:
     post:
@@ -7180,10 +7213,12 @@ paths:
               example:
                 error: Not Found
                 message: Character not found
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   # ============================================
   # ASSETS
@@ -11160,6 +11195,10 @@ paths:
                 message: CozyVTT does not support that game system.
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
     post:
       tags: [Creatures]
@@ -11617,6 +11656,10 @@ paths:
                       $ref: '#/components/schemas/CreatureTemplate'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
   /api/campaigns/{campaignId}/creatures/{creatureId}/favorite:
     post:
@@ -11870,6 +11913,10 @@ paths:
                     type: integer
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
     post:
       tags: [Token Templates]
       summary: Create token template
@@ -15604,8 +15651,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/character-templates/{id}/retired/{partId}:
     delete:
@@ -15657,6 +15706,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '500':
           description: Unexpected server error.
           content:
@@ -15664,7 +15715,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/character-templates/{id}:
     get:
@@ -15721,6 +15772,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
     put:
       tags: [Character Templates]
       summary: Update a shared character sheet
@@ -15866,8 +15921,10 @@ paths:
                   message:
                     type: string
                     example: This template was changed after you loaded it. Load it again and make your change on the new version.
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
     delete:
       tags: [Character Templates]
       summary: Delete a shared character sheet
@@ -19763,6 +19820,65 @@ components:
           example:
             error: Service Unavailable
             message: The server is busy, try again in a moment.
+
+    SheetRequestsWaiting:
+      description: >-
+        Too Many Requests - 20 of the caller's requests of this kind are
+        waiting already (see "Whole sheets and libraries"). There is no
+        `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Too Many Requests
+            message: You have too many requests waiting already. Try again in a moment.
+
+    SheetChangesWaiting:
+      description: >-
+        Too Many Requests - 20 of the caller's changes of sheets are waiting
+        already (see "Whole sheets and libraries"). Nothing was changed. There
+        is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Too Many Requests
+            message: 'You have too many changes waiting already. This one was not made: try again in a moment.'
+
+    SheetTurnNotInTime:
+      description: >-
+        Service Unavailable - The request waited 20 seconds, behind its
+        sender's own or for the server to have room for another sheet, and was
+        given up. Nothing was read or changed. There is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Service Unavailable
+            message: The server is busy with other requests, so nothing was done. Try again in a moment.
+
+    SheetNotAvailable:
+      description: >-
+        Service Unavailable - The sheet is of an installed game system the
+        server cannot read at the moment (as GameSystemNotAvailable), or the
+        request waited 20 seconds and was given up with nothing done (as
+        SheetTurnNotInTime).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            gameSystem:
+              value:
+                error: Service Unavailable
+                message: This game system is not available on this server right now.
+            waitedTooLong:
+              value:
+                error: Service Unavailable
+                message: The server is busy with other requests, so nothing was done. Try again in a moment.
 
     GameSystemNotAvailable:
       description: >-

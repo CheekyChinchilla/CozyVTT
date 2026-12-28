@@ -1,0 +1,31 @@
+import type { Response } from 'express';
+import { inPlaceToRead, isForWantOfPlace } from '../utils/longWork';
+import { answerNoTurn, oneAfterAnother, waitLeft } from './oneAfterAnother';
+import type { AuthenticatedRequest } from './rbac';
+
+/**
+ * A route's handler that has a whole character sheet in hand, or reads those of
+ * a campaign: it is run for each member one after another, and in one of the
+ * places maps are read in (inPlaceToRead).
+ *
+ * A sheet may be as large as a request may be, a megabyte of text and several
+ * once it is read, and a handler keeps it while it waits for the database. With
+ * nothing to stop them, some hundred requests for one filled the server's
+ * memory with it.
+ *
+ * It stands last on the route, behind its guards, as oneAfterAnother does.
+ */
+export function withSheetInHand(handler: (req: AuthenticatedRequest, res: Response) => Promise<unknown>): (req: AuthenticatedRequest, res: Response) => Promise<void> {
+  return oneAfterAnother(async (req, res, mayStill) => {
+    try {
+      await inPlaceToRead(req.session.userId!, async () => {
+        // Nobody is there to read it. A change was asked for all the same.
+        if (res.destroyed && req.method === 'GET') return;
+        if (await mayStill()) await handler(req, res);
+      }, waitLeft(req));
+    } catch (error) {
+      if (!isForWantOfPlace(error)) throw error;
+      answerNoTurn(res);
+    }
+  }, 'sheets');
+}

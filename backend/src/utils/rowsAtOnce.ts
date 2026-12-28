@@ -3,6 +3,8 @@
 // ============================================
 
 import { Prisma } from '@prisma/client';
+import { prisma } from '../config/database';
+import { inPlaceToRead } from './longWork';
 
 /** How many rows are read at once, where what is asked of each is small beside its column. */
 const ROWS_AT_ONCE = 5;
@@ -28,19 +30,44 @@ export interface SizedRow {
 /** SQL for the size of a JSON column, as SizedRow has it. */
 export const sizeOf = (column: Prisma.Sql): Prisma.Sql => Prisma.sql`COALESCE(octet_length(${column}::text), 0)`;
 
-/** The rows `read` gives for `sized`, in the order of those, so many at a time as their sizes allow. One deleted since is left out. */
-export async function* asSizesAllow<Row extends { id: string }>(sized: readonly SizedRow[], read: (batch: string[]) => Promise<Row[]>): AsyncGenerator<Row> {
+/** The rows of `table` that `ids` name, in that order, each with the size of all of it as text. */
+export const wholeRowsSized = (table: Prisma.Sql, ids: readonly string[]): Promise<SizedRow[]> => prisma.$queryRaw<SizedRow[]>`
+  SELECT t.id, octet_length(t::text) AS size
+  FROM unnest(${ids}::text[]) WITH ORDINALITY AS asked(id, place) JOIN ${table} AS t ON t.id = asked.id
+  ORDER BY asked.place`;
+
+/** The ids of `sized`, in their order, so many together as their sizes allow. */
+function* batchesAsSizesAllow(sized: readonly SizedRow[]): Generator<string[]> {
   let from = 0;
   while (from < sized.length) {
     let to = from + 1;
     let text = sized[from].size;
     while (to < sized.length && text + sized[to].size <= TEXT_AT_ONCE) text += sized[to++].size;
-    const batch = sized.slice(from, to).map(({ id }) => id);
-    const rows = new Map((await read(batch)).map((row) => [row.id, row]));
-    for (const id of batch) {
-      const row = rows.get(id);
-      if (row) yield row;
-    }
+    yield sized.slice(from, to).map(({ id }) => id);
     from = to;
+  }
+}
+
+/** What `read` gives for a batch, in the order of the batch, without those deleted since. */
+async function inOrder<Row extends { id: string }>(batch: string[], read: (batch: string[]) => Promise<Row[]>): Promise<Row[]> {
+  const rows = new Map((await read(batch)).map((row) => [row.id, row]));
+  return batch.flatMap((id) => rows.get(id) ?? []);
+}
+
+/** The rows `read` gives for `sized`, in the order of those, so many at a time as their sizes allow. One deleted since is left out. */
+export async function* asSizesAllow<Row extends { id: string }>(sized: readonly SizedRow[], read: (batch: string[]) => Promise<Row[]>): AsyncGenerator<Row> {
+  for (const batch of batchesAsSizesAllow(sized)) yield* await inOrder(batch, read);
+}
+
+/**
+ * The same rows as the pieces of a list (answerWithList). Each batch is read
+ * and made text in one of the places for large rows, asked for by `owner` and
+ * waited for `waitMs()`, and nothing but its text is kept while the reader takes it.
+ */
+export async function* asTextAsSizesAllow<Row extends { id: string }>(
+  owner: string, sized: readonly SizedRow[], read: (batch: string[]) => Promise<Row[]>, waitMs?: () => number,
+): AsyncGenerator<string> {
+  for (const batch of batchesAsSizesAllow(sized)) {
+    yield await inPlaceToRead(owner, async () => (await inOrder(batch, read)).map((row) => JSON.stringify(row)).join(','), waitMs?.());
   }
 }

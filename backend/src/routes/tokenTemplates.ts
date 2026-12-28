@@ -9,6 +9,7 @@ import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignGM } from '../middleware/compose';
+import { oneAfterAnother } from '../middleware/oneAfterAnother';
 import { prisma } from '../config/database';
 import {
   CreateTokenTemplateSchema,
@@ -25,6 +26,7 @@ import { jsonOrNull } from '../utils/prisma-json';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
 import { gmRefusal, senderOf, writeAsGm } from '../services/gmNow';
+import { answerWithLibrary } from '../services/libraryAnswer';
 import { roleNow } from '../websocket/mapAccess';
 import logger from '../utils/logger';
 import { escapeLikePattern } from '../utils/likePattern';
@@ -43,7 +45,7 @@ class NotTheTargetsGmNow extends Error {}
 // block and hit points the map keeps from players.
 // ============================================
 
-router.get('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/', campaignGM, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId } = req.params;
     const { search, type, limit = '50', offset = '0' } = req.query;
@@ -61,22 +63,30 @@ router.get('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => 
       where.type = type;
     }
 
-    const [templates, total] = await Promise.all([
+    const [listed, total] = await Promise.all([
       prisma.tokenTemplate.findMany({
         where,
         orderBy: { name: 'asc' },
         take,
         skip,
+        select: { id: true },
       }),
       prisma.tokenTemplate.count({ where }),
     ]);
 
-    return res.json({ templates, total, limit: take, offset: skip });
+    await answerWithLibrary(req, res, {
+      table: Prisma.sql`"TokenTemplate"`,
+      ids: listed.map(({ id }) => id),
+      read: (batch) => prisma.tokenTemplate.findMany({ where: { id: { in: batch } } }),
+      name: 'templates',
+      after: { total, limit: take, offset: skip },
+    });
+    return res;
   } catch (error) {
     logger.error('Error listing token templates:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to list token templates' });
   }
-});
+}, 'libraries'));
 
 // ============================================
 // GET ONE — GET /:id

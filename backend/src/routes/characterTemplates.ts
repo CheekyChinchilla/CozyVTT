@@ -17,6 +17,7 @@ import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
+import { withSheetInHand } from '../middleware/withSheetInHand';
 import { prisma } from '../config/database';
 import {
   GAME_SYSTEM_NOT_AVAILABLE, GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS,
@@ -308,7 +309,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
 // GET ONE — GET /:id
 // ============================================
 
-router.get('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id', authenticated, withSheetInHand(async (req, res) => {
   try {
     const template = await prisma.characterTemplate.findUnique({
       where: { id: req.params.id },
@@ -326,14 +327,14 @@ router.get('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       .status(500)
       .json({ error: 'Internal Server Error', message: 'Failed to get character template' });
   }
-});
+}));
 
 // ============================================
 // CREATE — POST /
 // Any authenticated user may publish a template.
 // ============================================
 
-router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/', authenticated, withSheetInHand(async (req, res) => {
   try {
     const userId = req.session.userId!;
 
@@ -419,14 +420,14 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       .status(500)
       .json({ error: 'Internal Server Error', message: 'Failed to create character template' });
   }
-});
+}));
 
 // ============================================
 // UPDATE — PUT /:id
 // Author, admin, or template editor.
 // ============================================
 
-router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.put('/:id', authenticated, withSheetInHand(async (req, res) => {
   try {
     const parsed = UpdateCharacterTemplateSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -555,7 +556,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       .status(500)
       .json({ error: 'Internal Server Error', message: 'Failed to update character template' });
   }
-});
+}));
 
 // ============================================
 // DISCARD — DELETE /:id/retired/:partId
@@ -566,7 +567,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
 // as one that is not there.
 // ============================================
 
-router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.delete('/:id/retired/:partId', authenticated, withSheetInHand(async (req, res) => {
   try {
     const { id, partId } = req.params;
     if (typeof partId !== 'string' || !PACKAGE_FIELD_ID_PATTERN.test(partId)) return res.status(400).json(RETIRED_PART_REFUSED);
@@ -593,7 +594,7 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
     logger.error('Error discarding a value no longer on a template', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
   }
-});
+}));
 
 // ============================================
 // DELETE — DELETE /:id
@@ -602,7 +603,7 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
 
 router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const existing = await prisma.characterTemplate.findUnique({ where: { id: req.params.id } });
+    const existing = await prisma.characterTemplate.findUnique({ where: { id: req.params.id }, select: { createdById: true } });
     if (!existing) {
       return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
     }
@@ -614,7 +615,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
       });
     }
 
-    await prisma.characterTemplate.delete({ where: { id: req.params.id } });
+    await prisma.characterTemplate.delete({ where: { id: req.params.id }, select: { id: true } });
     return res.json({ message: 'Character template deleted' });
   } catch (error) {
     logger.error('Error deleting character template', { err: error });

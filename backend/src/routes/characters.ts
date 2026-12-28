@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
+import { withSheetInHand } from '../middleware/withSheetInHand';
 import { prisma } from '../config/database';
 import { ownerStillIn, mayReadCharacter } from '../utils/characterCampaign';
 import { holdCharacter, addToMemberCharacters, removeFromMemberCharacters, removeFromEveryMemberCharacters } from '../utils/memberCharacters';
@@ -193,7 +194,7 @@ const CHARACTER_SUMMARY_SELECT = {
  * Create a new character
  * Requires: Authentication
  */
-router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
+router.post('/', authenticated, withSheetInHand(judgedAsItIsNow(async (req, res) => {
   try {
     const userId = req.session.userId!;
 
@@ -435,7 +436,7 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
       message: 'Failed to create character',
     });
   }
-}, placeChanged));
+}, placeChanged)));
 
 /**
  * GET /api/characters
@@ -553,7 +554,7 @@ router.get(
  * Requires: Authentication
  * Authorization: Character owner OR campaign GM (if character is in a campaign)
  */
-router.get('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id', authenticated, withSheetInHand(async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -626,7 +627,7 @@ router.get('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       message: 'Failed to fetch character',
     });
   }
-});
+}));
 
 /**
  * GET /api/characters/:id/validate
@@ -634,7 +635,7 @@ router.get('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
  * Requires: Authentication
  * Authorization: Character owner only
  */
-router.get('/:id/validate', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id/validate', authenticated, withSheetInHand(async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -704,7 +705,7 @@ router.get('/:id/validate', authenticated, async (req: AuthenticatedRequest, res
       message: 'Failed to validate character',
     });
   }
-});
+}));
 
 /**
  * PUT /api/characters/:id
@@ -712,7 +713,7 @@ router.get('/:id/validate', authenticated, async (req: AuthenticatedRequest, res
  * Requires: Authentication
  * Authorization: Character owner OR campaign GM (if character is in a campaign)
  */
-router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
+router.put('/:id', authenticated, withSheetInHand(judgedAsItIsNow(async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -727,9 +728,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     const { name, data, tokenImageUrl, gameSystem, systemChecksum, updatedAt: loadedAt } = parsed.data;
 
     // Find character first to check authorization
-    const character = await prisma.character.findUnique({
-      where: { id },
-    });
+    const character = await prisma.character.findUnique({ where: { id }, omit: { data: true } });
 
     if (!character) {
       return res.status(404).json({
@@ -781,7 +780,12 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     // such, for the page to carry its changes over or open the sheet again;
     // naming a system the character was never on is a change of system,
     // which no save makes. The version matters only to a sheet sent.
-    const drawn = drawnOn(character, gameSystem, data === undefined ? undefined : systemChecksum);
+    // What a sheet was converted from is written in it, so it is read here
+    // only where another system is named than the character's.
+    const convertedSheet = gameSystem === undefined || gameSystem === character.gameSystem
+      ? null
+      : await prisma.character.findUnique({ where: { id }, select: { data: true } });
+    const drawn = drawnOn({ gameSystem: character.gameSystem, data: convertedSheet?.data ?? null }, gameSystem, data === undefined ? undefined : systemChecksum);
     if (drawn === 'anotherSystem') {
       return res.status(400).json({
         error: 'Bad Request',
@@ -856,9 +860,15 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
       const withNotes = keepsGmNotes ? sheetKeepingGmNotes(character.gameSystem, withRecord, storedData) : withRecord;
       return isPackageSheet ? sheetKeepingRetired(withNotes, storedData) : withNotes;
     };
-    if (data !== undefined) {
-      updateData.data = toJson(sheetToStore(character.data));
-    }
+    // The stored sheet is read once it is known that something is saved, and let go of here.
+    const readStored = async () => {
+      const stored = await prisma.character.findUnique({ where: { id }, select: { data: true } });
+      if (stored === null) return null;
+      if (data !== undefined) updateData.data = toJson(sheetToStore(stored.data));
+      return { hp: extractCharacterHp(entry.rules, readJsonObject(stored.data)) };
+    };
+    const before = await readStored();
+    if (before === null) return characterChanged(res);
 
     // Keep the `name` column in step with the name typed on the sheet.
     //
@@ -957,9 +967,8 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         // Sent only when the value really moved: every roster card and token bar
         // re-renders on this, and most sheet saves do not touch hit points.
         const { rules } = systemEntry(updatedCharacter.gameSystem);
-        const previousHp = extractCharacterHp(rules, readJsonObject(character.data));
         const currentHp = extractCharacterHp(rules, readJsonObject(updatedCharacter.data));
-        if (currentHp && !sameCharacterHp(previousHp, currentHp)) {
+        if (currentHp && !sameCharacterHp(before.hp, currentHp)) {
           broadcastToCampaign(tableId, 'character.hp.updated', {
             characterId: updatedCharacter.id,
             hp: currentHp,
@@ -990,7 +999,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
       message: 'Failed to update character',
     });
   }
-}, characterChanged));
+}, characterChanged)));
 
 /** What a discard answers for an entry that is not kept, and for one the caller may not discard: alike, so nothing tells that it is there. */
 export const RETIRED_NOT_KEPT = { error: 'Not Found', message: 'No such value is kept on this sheet.' } as const;
@@ -1008,13 +1017,13 @@ export const RETIRED_PART_REFUSED = { error: 'Validation Error', message: 'That 
  * under the row's lock; the answer is the sheet as the reader reads it,
  * with its new version, and the campaign is told as for a save.
  */
-router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req, res) => {
+router.delete('/:id/retired/:partId', authenticated, withSheetInHand(judgedAsItIsNow(async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id, partId } = req.params;
     if (typeof partId !== 'string' || !PACKAGE_FIELD_ID_PATTERN.test(partId)) return res.status(400).json(RETIRED_PART_REFUSED);
 
-    const character = await prisma.character.findUnique({ where: { id } });
+    const character = await prisma.character.findUnique({ where: { id }, omit: { data: true } });
     if (!character || !(await mayReadCharacter(character, userId))) {
       return res.status(404).json({ error: 'Not Found', message: 'Character not found' });
     }
@@ -1059,7 +1068,7 @@ router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req,
     logger.error('Error discarding a value no longer on the sheet', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
   }
-}, characterChanged));
+}, characterChanged)));
 
 /**
  * DELETE /api/characters/:id
@@ -1072,9 +1081,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
     const userId = req.session.userId!;
     const { id } = req.params;
 
-    const character = await prisma.character.findUnique({
-      where: { id },
-    });
+    const character = await prisma.character.findUnique({ where: { id }, select: { userId: true, campaignId: true } });
 
     if (!character) {
       return res.status(404).json({
@@ -1104,7 +1111,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
       const campaignId = (await holdCharacter(tx, id))?.campaignId;
       const onRoster = campaignId && (await ownerStillIn(userId, campaignId, tx));
       await removeFromEveryMemberCharacters(tx, id);
-      await tx.character.delete({ where: { id } });
+      await tx.character.delete({ where: { id }, select: { id: true } });
       return onRoster ? campaignId : null;
     });
     if (deletedFrom) announceCharacter(deletedFrom, 'character.deleted', id, userId);
@@ -1128,7 +1135,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
  * Authorization: Character owner only
  * Validation: User must be a member of the target campaign (if assigning)
  */
-router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
+router.post('/:id/assign', authenticated, withSheetInHand(judgedAsItIsNow(async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -1142,9 +1149,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
       });
     }
 
-    const character = await prisma.character.findUnique({
-      where: { id },
-    });
+    const character = await prisma.character.findUnique({ where: { id }, omit: { data: true } });
 
     if (!character) {
       return res.status(404).json({
@@ -1316,7 +1321,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
       message: 'Failed to assign character to campaign',
     });
   }
-}, characterChanged));
+}, characterChanged)));
 
 /**
  * POST /api/characters/:id/copy
@@ -1324,7 +1329,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
  * Requires: Authentication
  * Authorization: Character owner only
  */
-router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/copy', authenticated, withSheetInHand(async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -1407,6 +1412,6 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
       message: 'Failed to copy character',
     });
   }
-});
+}));
 
 export default router;

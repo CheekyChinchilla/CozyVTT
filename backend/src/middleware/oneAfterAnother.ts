@@ -21,6 +21,12 @@ export const NO_TURN = {
   message: 'The server is busy with other requests, so nothing was done. Try again in a moment.',
 } as const;
 
+/** Answer a request whose turn did not come, or its place, with nothing done. */
+export function answerNoTurn(res: Response): void {
+  const { status, ...answer } = NO_TURN;
+  res.status(status).json(answer);
+}
+
 /**
  * How long a request waits before its work is begun, in milliseconds, all its
  * waits together: for its sender's requests before it, for a place to read a
@@ -104,9 +110,16 @@ export interface MayStill {
 type Handler = (req: AuthenticatedRequest, res: Response, mayStill: MayStill) => Promise<unknown>;
 
 /**
- * A route's handler, run for each member's requests one after another: one
- * that reads waits for the one before that reads, and one that changes for the
- * one before that changes.
+ * What the requests of a line ask for, so that a sheet somebody opens does not
+ * wait for the map they are loading: `maps`, `sheets` for what has a whole
+ * sheet in hand, and `libraries` for the lists of creatures and templates.
+ */
+type Line = 'maps' | 'sheets' | 'libraries';
+
+/**
+ * A route's handler, run for each member's requests of one line one after
+ * another: one that reads waits for the one before that reads, and one that
+ * changes for the one before that changes.
  *
  * For routes whose answer is worked out from a whole map and may wait for
  * the work of other tables (givingWay in utils/inSteps.ts): each keeps the map
@@ -119,10 +132,10 @@ type Handler = (req: AuthenticatedRequest, res: Response, mayStill: MayStill) =>
  * here, and by the handler after each long wait of its own (MayStill), and the
  * handler reads the member's role itself.
  */
-export function oneAfterAnother(handler: Handler): (req: AuthenticatedRequest, res: Response) => Promise<void> {
+export function oneAfterAnother(handler: Handler, of: Line = 'maps'): (req: AuthenticatedRequest, res: Response) => Promise<void> {
   return async function inTheirTurn(req, res) {
     const isRead = req.method === 'GET' || req.method === 'HEAD';
-    const line = `${isRead ? 'read' : req.method} ${req.session.userId}`;
+    const line = `${of} ${isRead ? 'read' : req.method} ${req.session.userId}`;
     if (requests.waitingFor(line) >= WAITING_AT_MOST) {
       res.status(429).json({ error: 'Too Many Requests', message: isRead ? TOO_MANY.read : TOO_MANY.change });
       return;
@@ -143,8 +156,7 @@ export function oneAfterAnother(handler: Handler): (req: AuthenticatedRequest, r
       release = await requests.turnFor(line, waitLeft(req));
     } catch (error) {
       if (!(error instanceof TurnNotInTime)) throw error;
-      const { status, ...answer } = NO_TURN;
-      res.status(status).json(answer);
+      answerNoTurn(res);
       return;
     }
     // Counted until the answer is taken: whoever reads theirs slowly holds up their own next for so long and no longer.

@@ -54,6 +54,7 @@ import { standingInvitation, isStanding } from '../utils/invitationState';
 import { CAMPAIGN_LIMITS } from '../validators/campaignLimits';
 import { MAX_CHAT_HISTORY_PAGE } from '../validators/chatLimits';
 import { downloadOnly } from '../middleware/downloadOnly';
+import { withSheetInHand } from '../middleware/withSheetInHand';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import {
   campaignPreviewLimiter,
@@ -392,7 +393,7 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
  * Requires: Campaign membership (any role)
  */
 
-router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:campaignId/characters', campaignMember, withSheetInHand(async (req, res) => {
   try {
     const { campaignId } = req.params;
 
@@ -442,7 +443,7 @@ router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedR
       message: 'Failed to fetch campaign characters',
     });
   }
-});
+}));
 
 /**
  * `campaign.settings.updated`: the Campaign Settings every member's page

@@ -902,6 +902,8 @@ The counts are of what was created. Everything is held to what the app's own rou
 
 ## Character Endpoints
 
+A sheet may be as large as a request may be, so the requests that read one whole take turns: `GET` and `PUT /api/characters/:id`, `.../validate`, `.../assign`, `.../copy` and `.../retired/:partId`, `POST /api/characters`, the same of [character templates](#character-template-endpoints), and `GET /api/campaigns/:id/characters`. One user's are answered one after another, their reads apart from their changes. So are their lists of [creatures](#creature-endpoints), favorites and [token templates](#token-template-endpoints), apart from both. Up to 20 of each may wait. The next answers `429`, a `GET` with "You have too many requests waiting already. Try again in a moment." and a change, which was not made, with "You have too many changes waiting already. This one was not made: try again in a moment." The server reads a few of everybody's at a time, and one that has waited 20 seconds in all answers `503` "The server is busy with other requests, so nothing was done. Try again in a moment." One whose sign-in ended while it waited answers `401`.
+
 ### `GET /api/characters`
 
 List all characters owned by the authenticated user, newest first, each with
@@ -2342,7 +2344,8 @@ import, preview or export while one of yours is running, and a second Universal
 VTT map import while one is running) also answer `429`, with no `Retry-After`:
 send the request again once the first has finished. So does a request past the 20 of
 one user that may wait for a map or for a change of a token (see
-[Map & Token Endpoints](#map--token-endpoints)), and so does any request but a
+[Map & Token Endpoints](#map--token-endpoints)), or for a character sheet or a
+list of creatures (see [Character Endpoints](#character-endpoints)), and so does any request but a
 `GET` that comes while too much of what its sender sent is not answered yet:
 "You have too many changes waiting already. This one was not made: try again in
 a moment." The server holds about 8 MB of one user's, which is some 1.5 MB of JSON

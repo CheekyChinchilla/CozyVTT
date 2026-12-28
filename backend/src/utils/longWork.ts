@@ -201,5 +201,24 @@ export function longWork({ beforeLong, isOver: isGivenUp = () => false, waitMs =
 /** Work of one purpose alone (LongWork's `inRoom`). */
 export const inRoom = <T>(campaignId: string, attempt: (workOut: WorkOut) => Promise<T>, waitMs?: number): Promise<T> => longWork({ waitMs }).inRoom(campaignId, attempt);
 
+/**
+ * Do `work`, which has a character's sheet in hand, or another row that may be
+ * as large as a map, in one of the places maps are read in: `owner` is who
+ * asked for it. It is done with it in a moment, so it needs no room to wait in.
+ * It reads nothing as large before, and does not ask for another place in the
+ * middle of it. One whose reads never come back has no place any more after
+ * TURN_KEPT. Fails with NoPlaceInTime, with nothing begun, where none came free.
+ */
+export async function inPlaceToRead<T>(owner: string, work: () => Promise<T>, waitMs = LONG_WORK_LIMITS.waitMs): Promise<T> {
+  const giveBack = await reading.wait(owner, waitMs);
+  const overdue = setTimeout(giveBack, TURN_KEPT.atMostMs);
+  try {
+    return await work();
+  } finally {
+    clearTimeout(overdue);
+    giveBack();
+  }
+}
+
 /** Whether work failed for want of a place, with nothing done: whoever asked is to ask again. */
 export const isForWantOfPlace = (error: unknown): boolean => error instanceof NoPlaceInTime;

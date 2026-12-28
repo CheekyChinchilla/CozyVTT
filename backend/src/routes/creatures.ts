@@ -8,9 +8,10 @@ import { Router, Response, NextFunction } from 'express';
 import { randomUUID } from 'crypto';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
+import { oneAfterAnother } from '../middleware/oneAfterAnother';
 import { requireAuth } from '../middleware/auth';
 import { prisma } from '../config/database';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { seedSrdCreatures, getSrdSeedStatus, SeedSourceError } from '../services/creatureSeed';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
@@ -25,6 +26,7 @@ import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
 import { gmRefusal, senderOf, writeAsGm } from '../services/gmNow';
+import { answerWithLibrary } from '../services/libraryAnswer';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { heldPackage } from '../game-systems/registry';
@@ -121,7 +123,11 @@ router.post('/seed', requireAuth, adminToSeed, async (_req: AuthenticatedRequest
 // GM only: a template carries the GM's notes, stat block and hit points.
 // ============================================
 
-router.get('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
+/** Creatures whole, as each list of them has them. */
+const readCreatures = (ids: string[]) => prisma.creatureTemplate.findMany({ where: { id: { in: ids } } });
+const CREATURES = Prisma.sql`"CreatureTemplate"`;
+
+router.get('/', campaignGM, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId } = req.params;
     const text = readStringQueries(req.query, ['search', 'source', 'cr', 'limit', 'offset'] as const);
@@ -169,27 +175,26 @@ router.get('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => 
       where.challengeRating = cr;
     }
 
-    const [templates, total] = await Promise.all([
+    const [listed, total] = await Promise.all([
       prisma.creatureTemplate.findMany({
         where,
         orderBy: { name: 'asc' },
         take,
         skip,
+        select: { id: true },
       }),
       prisma.creatureTemplate.count({ where }),
     ]);
 
-    return res.json({
-      creatures: templates,
-      total,
-      limit: take,
-      offset: skip,
+    await answerWithLibrary(req, res, {
+      table: CREATURES, ids: listed.map(({ id }) => id), read: readCreatures, name: 'creatures', after: { total, limit: take, offset: skip },
     });
+    return res;
   } catch (error) {
     logger.error('Error listing creature templates:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to list creature templates' });
   }
-});
+}, 'libraries'));
 
 /**
  * Whether a template may be used from this campaign.
@@ -520,7 +525,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
 // Returns creature IDs that the current user has favorited in this campaign.
 // ============================================
 
-router.get('/favorites/list', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/favorites/list', campaignGM, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId } = req.params;
     const userId = req.session.userId!;
@@ -529,19 +534,18 @@ router.get('/favorites/list', campaignGM, async (req: AuthenticatedRequest, res:
       // The creature filter covers rows stored before the campaign was checked
       // when they were favourited.
       where: { campaignId, userId, creature: { OR: [{ campaignId: null }, { campaignId }] } },
-      include: { creature: true },
+      select: { creatureId: true },
       orderBy: { creature: { name: 'asc' } },
     });
+    const ids = favorites.map(({ creatureId }) => creatureId);
 
-    return res.json({
-      favoriteIds: favorites.map((f) => f.creatureId),
-      creatures: favorites.map((f) => f.creature),
-    });
+    await answerWithLibrary(req, res, { table: CREATURES, ids, read: readCreatures, before: { favoriteIds: ids }, name: 'creatures' });
+    return res;
   } catch (error) {
     logger.error('Error listing creature favorites:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to list favorites' });
   }
-});
+}, 'libraries'));
 
 // ============================================
 // FAVORITE — POST /:creatureId/favorite
