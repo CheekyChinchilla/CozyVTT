@@ -20,10 +20,10 @@ import { canReadMap } from '../services/permissions';
 import { readTokens } from '../utils/prisma-json';
 import { prisma } from '../config/database';
 import type { MapTelling } from '../utils/mapTokens';
-import { fogFits, keepNews, loadFogState, sendFogTo, tellingFog, tellingOr, type Token, type TokenNews } from './shared';
-import { asPage, campaignSockets, oncePerMemberInSteps, stillInCampaign, workOutAhead } from './utils';
+import { fogFits, keepNews, loadFogState, pagesOf, sendFogTo, tellingFog, tellingOr, type MapNews, type Token, type TokenNews } from './shared';
+import { asPage, oncePerMemberInSteps, stillInCampaign, workOutAhead } from './utils';
 import { lightsHeldBy, lightsOf, tellLights } from './lightsHeld';
-import { sendAsRead, tableOf } from './readAgain';
+import { sendAsRead, tableOf, tellAsRead } from './readAgain';
 import { noteSightChange, noteTokensGiven, sightIsToTell } from './sightChanges';
 import { getState as getCombatState } from './initiativeState';
 
@@ -94,6 +94,9 @@ export function fogCrossings(map: FoggedMap, after: FogState): FogCrossings {
   return { uncovered, covered, on: map.fogEnabled, was: map };
 }
 
+/** The fog of a map, and then the map with the tokens and lights players are sent under it. */
+const FOG_AND_MAP: MapNews = { fog: 'shown', map: 'players' };
+
 /**
  * How those who may read a map are told that its fog is now `fog`, and players
  * which tokens and lights that uncovers and covers. Asked for as soon as the
@@ -117,8 +120,7 @@ export function tellingFogChange(io: Server, campaignId: string, mapId: string, 
   const { uncovered, covered, on, was } = crossings;
   const lit = on && fogChangesLights(was, fog, readTokens(was.tokens).filter(({ id }) => uncovered.has(id) || covered.has(id)));
   if (!on || (!lit && uncovered.size + covered.size === 0)) return tellingFog(io, campaignId, mapId, fog);
-  return tellingOr(io, campaignId, mapId, { fog: 'shown', map: 'players' }, (turn) => sendAsRead([tableOf(campaignId)], async () => {
-    const members = await campaignSockets(io, campaignId);
+  return tellingOr(io, campaignId, mapId, FOG_AND_MAP, (turn) => tellAsRead(pagesOf(io, campaignId, mapId, FOG_AND_MAP), async (members) => {
     const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
     if (!map) return null;
     const seesSpirits = planesOn(map.tokens, map.campaign);
@@ -173,7 +175,7 @@ export function tellingFogAsked(io: Server, campaignId: string, mapId: string, a
       if (asker.userId) noteTokensGiven(asker.userId);
       return told;
     })),
-    missed: () => keepNews(io, campaignId, mapId, { fog: 'shown', map: 'players' }),
+    missed: () => keepNews(io, campaignId, mapId, FOG_AND_MAP),
   };
 }
 

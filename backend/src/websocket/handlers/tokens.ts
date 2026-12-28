@@ -13,7 +13,7 @@ import {
 } from '../../utils/spirit-layer';
 import { givingWay } from '../../utils/inSteps';
 import logger from '../../utils/logger';
-import { broadcastMapData, tellingOr, type TokenNews, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
+import { broadcastMapData, pagesOf, tellingOr, type MapNews, type TokenNews, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { tellInMapTurn, timedWork, within, withMapsLocked, positionOnMap, type MapTurn, type TimedWork } from '../../utils/mapTokens';
 import { placeOf } from '../../utils/tokenCentre';
@@ -27,7 +27,7 @@ import { noteCarriedPicture } from '../../utils/carriedPictures';
 import { getState as getCombatState } from '../initiativeState';
 import { orderFollows, resendInitiativeSoon } from './initiative';
 import { lightsHeldBy, lightsOf, tellLights } from '../lightsHeld';
-import { sendAsRead, tableOf } from '../readAgain';
+import { tellAsRead } from '../readAgain';
 import { campaignLine, placeIn } from '../../utils/campaignLine';
 import { createTurnQueue } from '../../utils/turnQueue';
 
@@ -343,7 +343,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * token itself in case they did not have it. The token and the map are as
    * they were when it was stored, which nothing has changed in this turn
    * since. Who is on which map and plane is read here, and again where that
-   * changes before it is told (sendAsRead): a map switch or a new role takes no
+   * changes before it is told (tellAsRead): a map switch or a new role takes no
    * turn. A map the GM is preparing reaches only GMs, as its
    * fetch does. Each recipient is told of the mover what they may know. It
    * takes the campaign the drop was made in, since the connection may have
@@ -360,12 +360,11 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * every other token it now sees, and told of each they had that it does not;
    * and ahead of those, of the lights it now sees and those it does not.
    */
-  async function tellOfDrop(turn: MapTurn, campaignId: string, mapId: string, { was, written, stored }: Dropped, sawTheDrag: DragLeft | null, changes: number): Promise<void> {
+  async function tellOfDrop(turn: MapTurn, campaignId: string, mapId: string, { was, written, stored }: Dropped, sawTheDrag: DragLeft | null, changes: number, orElse: MapNews): Promise<void> {
     const tokenId = written.id;
     const taken = sawTheDrag?.changes === changes ? sawTheDrag.taken : undefined;
     const { x, y } = written.position;
-    await sendAsRead([tableOf(campaignId)], async () => {
-      const members = await campaignSockets(io, campaignId);
+    await tellAsRead(pagesOf(io, campaignId, mapId, orElse), async (members) => {
       const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: PLANES_SELECT });
       if (!campaign) return null;
       const seesSpirits = planesOn(stored.tokens, campaign);
@@ -1068,9 +1067,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           const changes = sightChangesOf(mapId);
           // What its player sees goes with it, of a token somebody else is carrying too.
           if (result.stored.lightingEnabled && result.written.controlledBy) noteSightChange(mapId);
-          return tellingOr(io, campaignId, mapId, { map: toldLater(result.stored, [result.was]), tokens: [tokenId] }, (turn) => (
-            tellOfDrop(turn, campaignId, mapId, result, sawTheDrag, changes)
-          ));
+          const orElse: MapNews = { map: toldLater(result.stored, [result.was]), tokens: [tokenId] };
+          return tellingOr(io, campaignId, mapId, orElse, (turn) => tellOfDrop(turn, campaignId, mapId, result, sawTheDrag, changes, orElse));
         },
       });
       if ('refused' in dropped) {

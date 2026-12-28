@@ -129,7 +129,7 @@ it('is neither read, worked out nor gone on with for one who has gone', async ()
 
 it.each([['the member who joined', 'user-a', 2], ['anybody else', 'user-b', 1]])('reads again where a page joins the campaign meanwhile, for %s', async (_who, userId, made) => {
   const [read, answer] = [readsMeeting(0), jest.fn()];
-  const joins = () => { if (read.mock.calls.length === 1) pageJoined('campaign', 'user-a'); };
+  const joins = () => { if (read.mock.calls.length === 1) pageJoined('campaign', 'user-a', 'page'); };
   const work = function* (of: number): InSteps<number> { joins(); yield; return of; };
   await answerAsRead({ ...ASKER, userId }, read, work, answer);
   expect(answer.mock.calls).toEqual([[made]]);

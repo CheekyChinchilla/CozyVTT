@@ -19,11 +19,11 @@ import type { AuthenticatedSocket } from './auth';
 import { answerLights, lightsOf, lightsToldTo, sameLights, tellLights } from './lightsHeld';
 import { oneForMember, roleIn } from './mapAccess';
 import { emitNewestState } from './outgoingQueue';
-import { sendAsRead, tableOf } from './readAgain';
-import { keepNews, tellingOr } from './shared';
+import { tellAsRead } from './readAgain';
+import { keepNews, pagesOf, tellingOr, type MapNews } from './shared';
 import { noteSightChange } from './sightChanges';
 import { resendSightAfterChange } from './sightResend';
-import { asPage, campaignSockets, stillInCampaign, workOutAhead } from './utils';
+import { asPage, stillInCampaign, workOutAhead } from './utils';
 
 /**
  * How those who may read a map are told that the GM changed its lights, which
@@ -35,8 +35,8 @@ import { asPage, campaignSockets, stillInCampaign, workOutAhead } from './utils'
  */
 export function tellingLights(io: Server, campaignId: string, mapId: string, before: unknown, toGm: { event: string; data: Record<string, unknown> }, extra: Record<string, unknown> = {}): MapTelling {
   noteSightChange(mapId);
-  return tellingOr(io, campaignId, mapId, { lights: { before } }, (turn) => sendAsRead([tableOf(campaignId)], async () => {
-    const members = await campaignSockets(io, campaignId);
+  const orElse: MapNews = { lights: { before } };
+  return tellingOr(io, campaignId, mapId, orElse, (turn) => tellAsRead(pagesOf(io, campaignId, mapId, orElse), async (members) => {
     const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
     if (!map) return null;
     const seesSpirits = planesOn(map.tokens, map.campaign);

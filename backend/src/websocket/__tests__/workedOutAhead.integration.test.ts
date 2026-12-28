@@ -478,21 +478,26 @@ describe('a page that asks for the lights', () => {
 });
 
 describe('a page that joins while something is told', () => {
-  it('is told it too, as it may have loaded the map before', async () => {
+  it('is told it too, as it may have loaded the map before, and one that joins as it is read again for that is told by itself', async () => {
     await open();
-    let second: Listener | undefined;
+    const joined: Listener[] = [];
     const telling = whenPagesAreRead(async (read) => {
       const answer = await read();
-      second = await table.connect('player');
+      if (joined.length < 2) joined.push(await table.connect('player'));
       return answer;
-    }, 1);
+    });
     try {
       await table.told(() => say('gm', 'light:update', { light: { ...HEARTH, x: 300 } }), { gm: 1, player: 2 });
-      expect(telling.calls).toBe(1);
-      expect(second?.events('light:updated', 'lights:replaced', 'map.changed').map((e) => e.event)).toEqual(['light:updated', 'map.changed']);
+      await soon(() => (joined[1]?.events('map.changed').length ?? 0) > 0);
+      const news = joined.map((page) => page.events('light:added', 'light:updated', 'lights:replaced', 'map.changed').map((e) => e.event));
+      expect(news).toEqual([['light:updated', 'map.changed'], ['light:updated', 'map.changed']]);
+      // Twice for the change, once for the page told by itself, and once for the map sent after it. Nobody was told twice.
+      expect(telling.calls).toBe(4);
+      expect(table.player.events('light:updated', 'lights:replaced', 'map.changed')).toHaveLength(2);
+      expect(table.gm.events('light:updated', 'lights:replaced')).toHaveLength(1);
     } finally {
       jest.restoreAllMocks();
-      second?.client.disconnect();
+      for (const { client } of joined) client.disconnect();
       await table.settled();
     }
   });

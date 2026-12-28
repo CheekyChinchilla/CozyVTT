@@ -199,7 +199,7 @@ export function registerEventHandlers(io: Server): void {
         socket.join(data.campaignId);
         socket.campaignId = data.campaignId;
         socket.role = result.role;
-        if (!rejoined && socket.userId) pageJoined(data.campaignId, socket.userId);
+        if (!rejoined && socket.userId) pageJoined(data.campaignId, socket.userId, socket.id);
         // A token carried in the campaign this socket has left goes back
         // where it stands there: its put-down would go to this campaign now.
         if (previous && previous !== data.campaignId) socket.releaseHeldTokens?.(previous);

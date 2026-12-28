@@ -19,13 +19,13 @@ import { asPage, campaignSockets, getSocketInstance, oncePerMemberInSteps, sendT
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import logger from '../utils/logger';
-import { inBackgroundAfter, type WaitingWork } from '../utils/backgroundWork';
+import { inBackground, inBackgroundAfter, type WaitingWork } from '../utils/backgroundWork';
 import { MAP_LIMITS, MAX_FOG_CELLS } from '../validators/maps';
 import { emitNewestState } from './outgoingQueue';
 import type { InSteps } from '../utils/inSteps';
 import { tellInMapTurn, type MapTelling, type MapTurn } from '../utils/mapTokens';
 import { preparedMapSettings } from './mapNews';
-import { exploredOf, sendAsRead, tableOf, toldApart, type ToldTo } from './readAgain';
+import { exploredOf, tellAsRead, toldApart, type PagesTold, type ToldTo } from './readAgain';
 import { noteTokensGiven } from './sightChanges';
 import { forgetLights, lightsHeldBy, lightsOf, lightsToldTo, noteLights, sameLights, tellLights } from './lightsHeld';
 
@@ -607,6 +607,8 @@ export interface MapNews {
   explored?: true;
   /** It has been deleted: the GM's pages are told so, and nothing else of it is told to anyone. */
   deleted?: true;
+  /** The pages it is for, by their connections' ids, where it is not for all of them. */
+  only?: ReadonlySet<string>;
 }
 
 /**
@@ -666,6 +668,7 @@ function bothNews(older: MapNews | undefined, news: MapNews): MapNews {
     map: bothAudiences(older.map, news.map),
     tokensMoved: [...new Set([...(older.tokensMoved ?? []), ...(news.tokensMoved ?? [])])],
     tokens: [...new Set([...(older.tokens ?? []), ...(news.tokens ?? [])])],
+    only: older.only && news.only ? new Set([...older.only, ...news.only]) : undefined,
   };
 }
 
@@ -746,6 +749,23 @@ export async function tellNews(io: Server, campaignId: string, mapId: string, ne
 }
 
 /**
+ * Whom a change of a map is told, for tellAsRead: every page of the campaign,
+ * and one that joins as they are told `news` in a turn of its own, after what
+ * waits for the map's turn already.
+ */
+export function pagesOf(io: Server, campaignId: string, mapId: string, news: MapNews): PagesTold<CampaignSocket> {
+  const { only } = news;
+  return {
+    campaignId,
+    pages: async () => {
+      const members = await campaignSockets(io, campaignId);
+      return only ? members.filter(({ id }) => only.has(id)) : members;
+    },
+    later: only ? undefined : (pages) => inBackground('a page told that joined while a map’s pages were', () => tellNews(io, campaignId, mapId, { ...news, only: pages })),
+  };
+}
+
+/**
  * How those who may read a map are told of one change to it by the change's
  * own events, `sendFor` each reader's role (`_what` names the event they stand
  * for, which the list of events is read from). `orElse` is the news that says
@@ -754,8 +774,8 @@ export async function tellNews(io: Server, campaignId: string, mapId: string, ne
  * to change what a page holds, which is then not what it was.
  */
 export function tellingChange(io: Server, campaignId: string, mapId: string, _what: string, sendFor: SendForReader, orElse: MapNews): MapTelling {
-  return tellingOr(io, campaignId, mapId, orElse, (turn) => sendAsRead([tableOf(campaignId)], async () => ({
-    members: await campaignSockets(io, campaignId),
+  return tellingOr(io, campaignId, mapId, orElse, (turn) => tellAsRead(pagesOf(io, campaignId, mapId, orElse), async (members) => ({
+    members,
     campaign: await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),
   }), ({ members, campaign }) => {
     turn.send(() => sendToReadersAmong(stillInCampaign(members, campaignId), mapId, campaign?.currentMapId ?? null, sendFor));
@@ -781,7 +801,7 @@ export function tellingOr(io: Server, campaignId: string, mapId: string, orElse:
  * Everything is read first, the map last, and then sent in one step, so a
  * read that fails leaves the pages with all of it or none, and nothing else of
  * the map is told in between; it is all read again where the table went to
- * another map or a player explored more of it meanwhile (sendAsRead). What
+ * another map or a player explored more of it meanwhile (tellAsRead). What
  * each player is sent is worked out between the two, one after another, while
  * the server sees to everybody else (MapTurn's workOut). No connection is held
  * for it.
@@ -789,10 +809,10 @@ export function tellingOr(io: Server, campaignId: string, mapId: string, orElse:
 export async function tellMap(io: Server, campaignId: string, mapId: string, turn: MapTurn, asked: MapNews, own?: (members: readonly CampaignSocket[]) => ReadonlySet<string>): Promise<void> {
   const missed = untold.get(mapId)?.news;
   const news = bothNews(missed, asked);
-  const holds = news.explored ? [tableOf(campaignId), exploredOf(mapId)] : [tableOf(campaignId)];
-  await sendAsRead(holds, async (first) => {
-    const read = await readForPages(io, campaignId, mapId, news);
-    const { members, sent } = read;
+  const holds = news.explored ? [exploredOf(mapId)] : [];
+  await tellAsRead({ ...pagesOf(io, campaignId, mapId, news), holds }, async (members, first) => {
+    const read = await readForPages(members, campaignId, mapId, news);
+    const { sent } = read;
     // Read again for what a player explored, it is worked out as it is sent: they do every second, and it would never go.
     if (sent && (first || !news.explored)) await workOutAhead(turn, members, campaignId, mapId, sent.currentMapId, (page) => workedOutFor(page, mapId, news, sent));
     return read;
@@ -803,8 +823,7 @@ export async function tellMap(io: Server, campaignId: string, mapId: string, tur
 }
 
 /** What tellMap sends `news` from. */
-async function readForPages(io: Server, campaignId: string, mapId: string, news: MapNews) {
-  const members = await campaignSockets(io, campaignId);
+async function readForPages(members: CampaignSocket[], campaignId: string, mapId: string, news: MapNews) {
   const drawings = news.drawings ? await drawingsFor(mapId, 'GM') : [];
   const shown = new Set(members.map(asPage).map((page) => page.previewingMemoryOf ?? page.userId));
   const memories = !news.explored ? [] : await prisma.mapExploration.findMany({
