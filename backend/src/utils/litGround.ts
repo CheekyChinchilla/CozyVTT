@@ -179,6 +179,10 @@ const thinnestOn = ({ width, height, gridSize }: MapSize): number => Math.max(TH
 /** How many numbers a ground holds, along the net's lines both ways. */
 export const crossingsOf = ({ along }: Ground): number => along.x.ends.length + along.y.ends.length;
 
+/** How many bytes a ground takes besides its outline, with what has been worked out of it since it was made (furtherOn). */
+export const groundBytes = ({ along, further }: Ground): number => [along.x, along.y, further.x, further.y]
+  .reduce((sum, lines) => sum + (lines ? lines.starts.byteLength + lines.ends.byteLength : 0), 0);
+
 /** The net's lines on a map each way, or every second of them, or fourth, and so on. */
 function netOver({ width, height, gridSize }: MapSize, every: number): Record<Axis, Lines> {
   const step = gridSize / LINES_PER_CELL;

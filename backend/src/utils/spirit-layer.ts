@@ -4,11 +4,13 @@ import { isDeepStrictEqual } from 'util';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { SIGHT_LIMITS, visibilityInSteps, type Point } from './raycasting';
-import { cornersOf, outlineOf, type Outline } from './outline';
+import { CORNER_BYTES, cornersOf, outlineOf, type Outline } from './outline';
+import { bytesHeld } from './bytesHeld';
+import { keptInBytes } from './keptInBytes';
 import { fileSides, isPointInSight } from './pointInSight';
 import { isSeen, type Viewer as ViewerOf, type Lit as LitBy } from './visibilityRule';
 import { centreCell, ownReach, placeOf, sizeInCells, tokenCentre } from './tokenCentre';
-import { CROSSINGS_AT_MOST, crossingsOf, groundOf, groundOn, groundsMeet, linesAsked, squaresOf, type Ground, type GroundOf, type MapSize, type Squares } from './litGround';
+import { CROSSINGS_AT_MOST, crossingsOf, groundBytes, groundOf, groundOn, groundsMeet, linesAsked, squaresOf, type Ground, type GroundOf, type MapSize, type Squares } from './litGround';
 import type { FogState, LightSource, WallSegment } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { readFog, readLights, readTokens, readWalls, revealedSquares } from './prisma-json';
@@ -368,14 +370,16 @@ interface Reach { outline: Outline; tests: number }
  * from, and what it may cost, which is more for a token than for a light. So a
  * changed wall or a moved light or token is worked out again. The REACHES_KEPT
  * used most recently are kept, and fewer when together they pass
- * REACH_CORNERS_KEPT corners, at up to 24 bytes each (outline.ts, and
- * pointInSight.ts for its sides): near 75 MB. That is room for two hundred
+ * REACH_CORNERS_KEPT corners, at up to CORNER_BYTES each: near 50 MB, and
+ * GROUNDS_KEPT with it for the ground each is of. That is room for two hundred
  * lights that reach 100 cells each past thousands of walls, two million
  * corners, with the tokens that look at them.
  */
 const REACHES_KEPT = 2_000;
-export const REACH_CORNERS_KEPT = 3_000_000;
+export const REACH_CORNERS_KEPT = 2_200_000;
 const reaches = new Map<string, Reach>();
+/** The outlines among them. */
+const outlinesKept = new Set<Outline>();
 let reachCorners = 0;
 
 /**
@@ -414,9 +418,10 @@ function noteCutShort(key: string): void {
  * The tokens no more was looked through for, past all that one member's may cost
  * and come to (LOOKED_AT_MOST), as it was when their sight of a map was last
  * worked out: by the map and the member, with the walls it was worked out from.
+ * Those worked out longest ago are let go where all of them take too much.
  */
-const leftOut = new Map<string, { of: string; tokens: ReadonlySet<string> }>();
-const LEFT_OUT_KEPT = 200;
+const leftOut = new Map<string, { of: string; tokens: ReadonlySet<string>; forget: () => void }>();
+const leftOutKept = keptInBytes({ atMostBytes: 2_000_000 });
 const leftOutKey = (mapId: string, viewer: string): string => JSON.stringify([mapId, viewer]);
 /** What decides how much one token's look costs, besides where it stands. */
 const looksThrough = (map: Pick<MapTokenSight, 'width' | 'height' | 'gridSize' | 'wallSegments'>): string =>
@@ -425,12 +430,11 @@ const looksThrough = (map: Pick<MapTokenSight, 'width' | 'height' | 'gridSize' |
 function noteLeftOut(map: Omit<MapTokenSight, 'tokens'>, viewer: string | undefined, tokens: readonly string[]): void {
   if (viewer === undefined) return;
   const key = leftOutKey(map.id, viewer);
+  leftOut.get(key)?.forget();
   leftOut.delete(key);
   if (tokens.length === 0) return;
-  leftOut.set(key, { of: looksThrough(map), tokens: new Set(tokens) });
-  if (leftOut.size <= LEFT_OUT_KEPT) return;
-  const [oldest] = leftOut.keys();
-  leftOut.delete(oldest);
+  const those = { of: looksThrough(map), tokens: new Set(tokens) };
+  leftOut.set(key, { ...those, forget: leftOutKept.keep(bytesHeld(those) + key.length, () => { leftOut.delete(key); }) });
 }
 
 /** Whether a cast was given up on (SightCast): one that came to its end has a corner at least. */
@@ -469,12 +473,16 @@ function* reachFrom(
   const corners = cornersOf(reach.outline);
   if (corners > REACH_CORNERS_KEPT) return reach;
   reaches.set(key, reach);
+  outlinesKept.add(reach.outline);
   reachCorners += corners;
   while (reaches.size > REACHES_KEPT || reachCorners > REACH_CORNERS_KEPT) {
     const oldest = reaches.entries().next().value;
     if (oldest === undefined) break;
-    reaches.delete(oldest[0]);
-    reachCorners -= cornersOf(oldest[1].outline);
+    const [name, { outline }] = oldest;
+    reaches.delete(name);
+    outlinesKept.delete(outline);
+    letGroundGo(outline);
+    reachCorners -= cornersOf(outline);
   }
   return reach;
 }
@@ -779,16 +787,44 @@ export function wallsReplacedSentTo(
  * long as the polygon each is of is kept (reaches): a token put down
  * changes what one player sees and what no light reaches. The ground of a
  * token's sight past thousands of walls is let go once it is asked of each
- * light.
+ * light, and those asked about longest ago where together they take more than
+ * GROUNDS_KEPT: what one polygon's comes to is up to 400 KB, twice what it is
+ * made with, as more of it is worked out while it is compared (groundBytes).
  */
-const grounds = new WeakMap<Outline, Ground>();
+export const GROUNDS_KEPT = { atMostBytes: 24_000_000 };
+const groundsKept = keptInBytes(GROUNDS_KEPT);
+const grounds = new Map<Outline, { ground: Ground; forget: () => void }>();
 const groundsMet = new WeakMap<Outline, WeakMap<Outline, boolean>>();
 
 function groundWithin(outline: Outline, centre: Point, map: MapSize, of: GroundOf): Ground {
-  const ground = grounds.get(outline) ?? groundOf(outline, centre, map, of);
-  if (crossingsOf(ground) <= CROSSINGS_AT_MOST.light) grounds.set(outline, ground);
+  const ground = grounds.get(outline)?.ground ?? groundOf(outline, centre, map, of);
+  keepGround(ground);
   return ground;
 }
+
+/** Keep a ground that was asked about, with all that it has come to: one of a polygon that is kept itself. */
+function keepGround(ground: Ground): void {
+  const { outline } = ground;
+  grounds.get(outline)?.forget();
+  grounds.delete(outline);
+  if (!outlinesKept.has(outline) || crossingsOf(ground) > CROSSINGS_AT_MOST.light) return;
+  grounds.set(outline, { ground, forget: groundsKept.keep(groundBytes(ground), () => { grounds.delete(outline); }) });
+}
+
+function letGroundGo(outline: Outline): void {
+  grounds.get(outline)?.forget();
+  grounds.delete(outline);
+}
+
+/** Whether two grounds meet, and what was worked out of either for it counted (keepGround). `of` is the ground `part` is some of. */
+function meet(a: Ground, part: Ground, of: Ground): boolean {
+  const isShared = groundsMeet(a, part);
+  for (const ground of [a, of]) if (grounds.has(ground.outline)) keepGround(ground);
+  return isShared;
+}
+
+/** What the caches of this file hold, in bytes, but for their keys: for the tests, and for whoever sets how much each may. */
+export const sightsKept = (): { reaches: number; grounds: number } => ({ reaches: reachCorners * CORNER_BYTES, grounds: groundsKept.bytes() });
 
 /** One place a player looks out from, to be asked about one light after another. */
 interface Lookout {
@@ -812,9 +848,9 @@ function lookoutsAmong(viewers: readonly Viewer[], map: MapSize): Lookout[] {
     lookouts.push({
       known: (lit) => answers.get(lit.reach),
       looksOn: (lit, reached) => {
-        const meet = groundsMeet(ground(), reached);
-        answers.set(lit.reach, meet);
-        return meet;
+        const isShared = meet(ground(), reached, reached);
+        answers.set(lit.reach, isShared);
+        return isShared;
       },
       ground,
     });
@@ -843,7 +879,7 @@ function* isLookedOn(lit: Lit, lookouts: readonly Lookout[], map: MapSize, squar
     if (!known && !lookout.looksOn(lit, reached)) continue;
     if (!onSquares) return true;
     yield;
-    if (groundsMeet(lookout.ground(), onSquares)) return true;
+    if (meet(lookout.ground(), onSquares, reached)) return true;
   }
   return false;
 }

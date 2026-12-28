@@ -23,3 +23,6 @@ export function outlineOf({ points }: VisibilityPolygon): Outline {
 }
 
 export const cornersOf = ({ x }: Outline): number => x.length;
+
+/** The most bytes a corner takes: two numbers, and its sides as pointInSight.ts files them. */
+export const CORNER_BYTES = 24;
