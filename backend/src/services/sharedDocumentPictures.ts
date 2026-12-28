@@ -510,18 +510,22 @@ export async function picturesInSharedDocuments(
   if (gmsOf.size === 0) return result;
   const gmIds = [...new Set(seats.map((seat) => seat.userId))];
   const select = { id: true, scope: true, campaignId: true, uploadedById: true, picturesReadAt: true, filePath: true } as const;
+  // The newest first: of those not read yet, only the first few are read below.
+  const orderBy: Prisma.AssetOrderByWithRelationInput[] = [{ createdAt: 'desc' }, { id: 'asc' }];
 
   // The documents that count for each campaign, by document.
   const [written, links] = await Promise.all([
     prisma.asset.findMany({
       where: { type: 'DOCUMENT', scope: 'CAMPAIGN', campaignId: { in: [...gmsOf.keys()] }, uploadedById: { in: gmIds } },
       select,
+      orderBy,
     }),
     prisma.campaignDocument.findMany({ where: { campaignId: { in: [...gmsOf.keys()] } }, select: { campaignId: true, assetId: true } }),
   ]);
   const linkedDocs = links.length === 0 ? [] : await prisma.asset.findMany({
     where: { id: { in: [...new Set(links.map((link) => link.assetId))] }, type: 'DOCUMENT', uploadedById: { in: gmIds } },
     select,
+    orderBy,
   });
   const counts = new Map<string, Set<string>>();
   const count = (docId: string, campaignId: string) => counts.set(docId, (counts.get(docId) ?? new Set<string>()).add(campaignId));

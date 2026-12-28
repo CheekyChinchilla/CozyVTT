@@ -23,6 +23,7 @@ import { deleteFilesOf } from './filesOfDeletedRows';
 export async function removeAvatars(userId: string, keep?: { id: string; createdAt: Date }): Promise<number> {
   const avatars = await prisma.asset.findMany({
     where: { uploadedById: userId, type: 'AVATAR', createdAt: keep ? { lt: keep.createdAt } : { lte: new Date() } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { id: true, filePath: true, thumbnailPath: true },
   });
   let removed = 0;

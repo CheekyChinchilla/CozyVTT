@@ -1350,6 +1350,7 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
       // would recover it, so it is seated rather than the transfer refused.
       const sitting = await tx.campaignMembership.findMany({
         where: { campaignId, role: 'GM' },
+        orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
         select: { userId: true },
       });
       if (sitting.length > 0) {

@@ -24,6 +24,7 @@ import { changeTokens, toJson } from '../utils/prisma-json';
 export async function migrateTokenAssetUrls(where: Prisma.MapWhereInput = {}): Promise<number> {
   const mapsWithTokens = await prisma.map.findMany({
     where: { ...where, tokens: { not: [] } },
+    orderBy: { id: 'asc' },
     select: { id: true, name: true },
   });
 
@@ -59,7 +60,7 @@ async function migrateAssetUrls() {
     // 1. Migrate Maps
     // ============================================
     console.log('📍 Migrating map asset URLs...');
-    const maps = await prisma.map.findMany();
+    const maps = await prisma.map.findMany({ orderBy: { id: 'asc' } });
 
     let mapsUpdated = 0;
     for (const map of maps) {
@@ -107,7 +108,8 @@ async function migrateAssetUrls() {
         tokenImageUrl: {
           not: null
         }
-      }
+      },
+      orderBy: { id: 'asc' },
     });
 
     let charactersUpdated = 0;

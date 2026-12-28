@@ -197,9 +197,10 @@ export async function deleteAccount(userId: string, by: string = userId, confirm
     // Owned campaigns have just passed to their GM above.
     const shares = await tx.campaignDocument.findMany({
       where: { linkedById: userId },
+      orderBy: { id: 'asc' },
       select: {
         id: true,
-        campaign: { select: { ownerId: true, memberships: { where: { role: 'GM' }, select: { userId: true } } } },
+        campaign: { select: { ownerId: true, memberships: { where: { role: 'GM' }, orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }], select: { userId: true } } } },
       },
     });
     for (const share of shares) {
@@ -209,11 +210,12 @@ export async function deleteAccount(userId: string, by: string = userId, confirm
     }
 
     // The campaigns they were in, read before the cascade removes the rows.
-    const campaignIds = (await tx.campaignMembership.findMany({ where: { userId }, select: { campaignId: true } }))
+    const campaignIds = (await tx.campaignMembership.findMany({ where: { userId }, orderBy: { id: 'asc' }, select: { campaignId: true } }))
       .map((m) => m.campaignId);
     // Their personal uploads, read while the rows still name them.
     const uploads = await tx.asset.findMany({
       where: { uploadedById: userId, scope: 'USER' },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       select: { id: true, type: true, name: true },
     });
     // A file a campaign uses or has shared is kept. Its uses stop granting
@@ -330,7 +332,7 @@ export async function removePersonalFiles(personal: PersonalAsset[]): Promise<vo
   if (left.length === 0) return;
   logger.error('Account deleted, but its personal files could not all be removed', { left: left.map(({ id }) => id) });
   try {
-    const still = await prisma.asset.findMany({ where: { id: { in: left.map(({ id }) => id) }, uploadedById: null, scope: 'USER' }, select: { id: true, name: true } });
+    const still = await prisma.asset.findMany({ where: { id: { in: left.map(({ id }) => id) }, uploadedById: null, scope: 'USER' }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true } });
     for (const { id, name } of still) {
       await writeSystemLog({
         level: 'WARNING',

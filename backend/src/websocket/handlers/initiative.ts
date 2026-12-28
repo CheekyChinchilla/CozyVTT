@@ -137,6 +137,7 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
   const [maps, campaign] = await Promise.all([
     prisma.map.findMany({
       where: { campaignId, ...(playersOnly ? { activeCampaigns: { some: { id: campaignId } } } : { id: { in: mapIds } }) },
+      orderBy: { id: 'asc' },
       select: { id: true, tokens: true, lightingEnabled: true, globalIllumination: true, wallSegments: true, lights: true, width: true, height: true, gridSize: true, fogEnabled: true, fogData: true },
     }),
     prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),

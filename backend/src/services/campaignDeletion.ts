@@ -192,6 +192,7 @@ export async function deleteCampaignAndFiles(
       const usedByNow = await namedElsewhereSince(moment, campaignId, may, tx);
       doomed = await tx.asset.findMany({
         where: { id: { in: may.filter((id) => !usedByNow.has(id)) }, campaignId, scope: 'CAMPAIGN' },
+        orderBy: { id: 'asc' },
         select: { id: true, filePath: true, thumbnailPath: true },
       });
       await tx.asset.deleteMany({ where: { id: { in: doomed.map((f) => f.id) } } });

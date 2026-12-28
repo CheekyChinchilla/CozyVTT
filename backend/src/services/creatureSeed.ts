@@ -360,6 +360,7 @@ export async function seedSrdCreatures(prisma: PrismaClient, options: SeedOption
     // Which SRD creatures already exist (and whether they carry HP)
     const existing = await tx.creatureTemplate.findMany({
       where: { source: 'srd' },
+      orderBy: { id: 'asc' },
       select: { id: true, name: true, statBlock: true },
     });
     const existingByName = new Map(existing.map((e) => [e.name, e]));

@@ -150,6 +150,7 @@ export async function backfillCreatureProficiency(
   // The filter that keeps this off anyone's homebrew.
   const creatures = await prisma.creatureTemplate.findMany({
     where: { source: 'srd' },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
     select: { id: true, name: true, statBlock: true },
   });
 

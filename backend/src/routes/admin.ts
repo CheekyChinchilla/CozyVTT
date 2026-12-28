@@ -188,6 +188,7 @@ router.get('/stats', async (_req, res) => {
       prisma.map.count(),
       prisma.asset.groupBy({
         by: ['type'],
+        orderBy: { type: 'asc' },
         _count: { id: true },
         _sum: { fileSize: true },
       }),

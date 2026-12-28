@@ -221,6 +221,7 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
   // ── Campaigns ──
   const onPackage = await db.campaign.findMany({
     where: { gameSystem: id },
+    orderBy: { id: 'asc' },
     select: { id: true, name: true, description: true, chatCooldownEnabled: true, chatCooldownSeconds: true, playersMayDraw: true },
   });
   counts.campaigns = onPackage.length;

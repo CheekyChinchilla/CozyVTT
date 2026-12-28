@@ -130,6 +130,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
           id: { in: characterIds },
           userId,
         },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
       });
 
       if (characters.length !== characterIds.length) {
