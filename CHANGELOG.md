@@ -149,6 +149,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The open tab beside the map stands out in dark themes.** The icons of the other tabs were as light as its own. They are softer now, on the bar at the foot of a phone's screen too, and the line under the open tab is clearer.
 
+- **The line under a character sheet's open tab shows on every header colour.** It was drawn in the header's colour alone, which a white or an amber one hid. It is now in the theme's colour, with the header's over it.
+
 - **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes. A tool that is on now has a ring, so you can tell it from one that is off with the pointer on it. A screen reader says whether spirit tokens are shown.
 
 - **The label for your role on a campaign's card is filled with its colour.** On the dashboard the colour lay behind the word **GM** or **Player** alone, inside a grey outline.
