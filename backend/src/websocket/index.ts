@@ -5,6 +5,7 @@ import session from 'express-session';
 import { sessionConfig } from '../config/session';
 import { registerEventHandlers } from './events';
 import { setSocketInstance } from './utils';
+import { hearErrorsWhileOpening } from './handshake';
 import { startSignInSweep } from './signInSweep';
 import logger from '../utils/logger';
 import { socketAllowRequest } from '../middleware/originCheck';
@@ -69,6 +70,7 @@ export function initializeWebSocket(httpServer: HTTPServer): Server {
     allowRequest: socketAllowRequest,
   });
 
+  hearErrorsWhileOpening(httpServer);
   sendSecurityHeaders(httpServer, io);
 
   // Share Express session with Socket.io

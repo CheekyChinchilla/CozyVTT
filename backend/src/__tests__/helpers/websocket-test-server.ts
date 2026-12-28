@@ -25,6 +25,7 @@ import request from 'supertest';
 import { io as ioc, Socket as ClientSocket } from 'socket.io-client';
 import { registerEventHandlers } from '../../websocket/events';
 import { setSocketInstance } from '../../websocket/utils';
+import { hearErrorsWhileOpening } from '../../websocket/handshake';
 import { startSignInSweep } from '../../websocket/signInSweep';
 import { socketAllowRequest } from '../../middleware/originCheck';
 import { MAX_SOCKET_MESSAGE_BYTES } from '../../validators/mapLimits';
@@ -85,6 +86,7 @@ export async function createWsTestServer(options: { sweep?: boolean } = {}): Pro
     allowRequest: socketAllowRequest,
     maxHttpBufferSize: MAX_SOCKET_MESSAGE_BYTES,
   });
+  hearErrorsWhileOpening(httpServer);
 
   // Same session-sharing wiring as production (websocket/index.ts), casts
   // included: engine.io passes the raw Node request and response.
