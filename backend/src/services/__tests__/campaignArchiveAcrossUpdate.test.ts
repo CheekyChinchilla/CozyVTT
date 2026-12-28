@@ -38,6 +38,8 @@ const PACKAGE = 'pkg-archive-across-update';
 
 let userId: string;
 let sourceId: string;
+/** Who updates the packages. */
+let adminId: string;
 
 const statBlock = (): StatBlock => ({
   gameSystem: PACKAGE, ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, hpMax: 34,
@@ -56,6 +58,7 @@ beforeAll(async () => {
   await uninstallPackage(PACKAGE);
   await installPackage(PACKAGE, { change: withCreature() });
   userId = (await createTestUser({ displayName: 'Archive Across Update' })).id;
+  adminId = (await createTestUser({ displayName: 'Keeper', role: 'ADMIN' })).id;
   const source = await prisma.campaign.create({ data: { name: 'Tide Flats', ownerId: userId, gameSystem: PACKAGE, vibeSettings: {} } });
   sourceId = source.id;
   await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
@@ -77,7 +80,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.campaign.deleteMany({ where: { ownerId: userId } });
   await uninstallPackage(PACKAGE);
-  await cleanupUsers([userId]);
+  await cleanupUsers([userId, adminId]);
   await prisma.$disconnect();
   fs.rmSync(SCRATCH, { recursive: true, force: true });
 });
@@ -99,7 +102,7 @@ it('imports each creature as the update left the one it was exported from', asyn
   })(pkg);
   const file = readPackageFile(bytesOf(pkg));
   if (!file.ok) throw new Error(`refused: ${JSON.stringify(file.issues)}`);
-  expect(await updateGameSystem(PACKAGE, file.accepted)).toMatchObject({ kind: 'updated' });
+  expect(await updateGameSystem(PACKAGE, file.accepted, adminId)).toMatchObject({ kind: 'updated' });
   const updated = await statBlocksOf(sourceId);
   const lead = valuesMovedLine('1.0.0', '2.0.0', new Date().toISOString());
   expect(updated[0].notes).toBe(`Lurks under the pier.\n\n${lead}\nNerve: 283\nHabitat: Under the pier\nKnacks, Swim: Value 906`);
@@ -162,7 +165,7 @@ describe('a package whose creatures have a column worked out for each row', () =
     })(pkg);
     const file = readPackageFile(bytesOf(pkg));
     if (!file.ok) throw new Error(`refused: ${JSON.stringify(file.issues)}`);
-    expect(await updateGameSystem(WORKED, file.accepted)).toMatchObject({ kind: 'updated' });
+    expect(await updateGameSystem(WORKED, file.accepted, adminId)).toMatchObject({ kind: 'updated' });
     const updated = await statBlocksOf(source.id);
     const lead = valuesMovedLine('1.0.0', '2.0.0', new Date().toISOString());
     expect(updated[0].notes).toBe(`Lurks under the pier.\n\n${lead}\nKnacks, Climb rigging: Value 75\nKnacks, Swim: Value 906`);

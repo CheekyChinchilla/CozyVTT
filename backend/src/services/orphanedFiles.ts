@@ -26,6 +26,7 @@ import fs from 'fs/promises';
 import type { Dirent } from 'fs';
 import { prisma } from '../config/database';
 import { deleteFile, getUploadsDirectory } from '../utils/fileUtils';
+import { beginAsAdmin } from './platformAdmins';
 import logger from '../utils/logger';
 import { errorCode } from '../utils/errors';
 
@@ -146,10 +147,12 @@ export async function findOrphanedFiles(now: number = Date.now()): Promise<Orpha
 /**
  * Delete the named files that are leftover files now. The names are only
  * looked up in a fresh scan, so nothing outside the asset folders, and
- * nothing a row names, can be reached through them.
+ * nothing a row names, can be reached through them. `adminId`, who asked, is
+ * asked for their role once more after the scan, which reads the whole folder.
  */
-export async function deleteOrphanedFiles(paths: string[], now: number = Date.now()): Promise<OrphanDeletion> {
+export async function deleteOrphanedFiles(paths: string[], adminId: string, now: number = Date.now()): Promise<OrphanDeletion> {
   const { orphans } = await scan(now);
+  await beginAsAdmin(adminId);
   const byPath = new Map(orphans.map((f) => [f.relative, f]));
   const result: OrphanDeletion = { deleted: [], skipped: [], failed: [] };
   for (const requested of new Set(paths)) {

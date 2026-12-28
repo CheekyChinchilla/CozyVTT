@@ -279,7 +279,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A change, a message or a roll is made only if its sender may still make it.** One still waiting when its sender stopped being the GM, was removed from the campaign or lost the right to what it changed or deleted went through all the same. It is now refused, and nothing is changed.
 
-- **An administrator who loses the role can no longer finish what they had started.** Restoring a backup, importing a game system or changing someone's account went through all the same if it was still under way. So did a change to someone else's character template by a person who had just lost the right to edit those.
+- **An administrator who loses the role can no longer finish what they had started.** Restoring a backup, or a change to an account, a game system or how people sign in, went through all the same if it was still under way. So did a change to someone else's character template by a person who had just lost the right to edit those.
 
 - **The first answer to an invitation is the one that counts.** Accepting and declining one at the same moment, in two tabs, could leave you in the campaign with the invitation declined. The second answer is now refused.
 

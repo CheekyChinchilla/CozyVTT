@@ -10,6 +10,7 @@ import { Router } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { findOrphanedFiles, deleteOrphanedFiles, ORPHAN_MIN_AGE_MS } from '../services/orphanedFiles';
 import { DeleteOrphanedFilesSchema } from '../validators/orphanedFiles';
+import { answeredBusy } from '../services/auth';
 import { writeAdminLog } from '../services/systemLog';
 import logger from '../utils/logger';
 
@@ -48,7 +49,7 @@ router.delete('/orphaned-files', async (req, res) => {
     });
   }
   try {
-    const result = await deleteOrphanedFiles(parsed.data.paths);
+    const result = await deleteOrphanedFiles(parsed.data.paths, req.session.userId!);
     if (result.deleted.length > 0 || result.failed.length > 0) {
       await writeAdminLog(
         req.session.userId!,
@@ -59,6 +60,7 @@ router.delete('/orphaned-files', async (req, res) => {
     }
     return res.status(200).json(result);
   } catch (error) {
+    if (answeredBusy(res, error)) return;
     logger.error('Error deleting leftover uploads', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete the files' });
   }

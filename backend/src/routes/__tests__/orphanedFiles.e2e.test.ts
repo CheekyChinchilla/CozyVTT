@@ -16,6 +16,7 @@
  */
 
 import fs from 'fs';
+import fsPromises from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
@@ -28,6 +29,7 @@ process.env.UPLOAD_DIR = UPLOAD_DIR;
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import * as fileUtils from '../../utils/fileUtils';
+import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
 
 const app = createTestApp();
 const userIds: string[] = [];
@@ -151,6 +153,24 @@ describe('deleting leftover files', () => {
 
     expect(exists(orphan)).toBe(false);
     for (const file of [adopted, named, namedThumb, fresh, lateOrphan, 'README.txt']) expect(exists(file)).toBe(true);
+  });
+});
+
+describe('an administrator who is none once the folder has been read', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('is refused, and nothing is removed', async () => {
+    const asker = await signedIn('Keeper', PlatformRole.ADMIN);
+    const left = plant(`audio/global/${randomUUID()}.mp3`);
+    const read = fsPromises.readdir;
+    jest.spyOn(fsPromises, 'readdir').mockImplementationOnce(async (...args) => {
+      await prisma.user.update({ where: { id: asker.user.id }, data: { platformRole: 'USER' } });
+      return read(...args);
+    });
+    const { status, body } = await asker.agent.delete('/api/admin/orphaned-files').send({ paths: [left] });
+    expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } });
+    expect(exists(left)).toBe(true);
+    fs.unlinkSync(path.join(UPLOAD_DIR, left));
   });
 });
 

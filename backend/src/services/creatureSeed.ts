@@ -13,6 +13,7 @@ import { normalizeSkillKey } from '../utils/rules/fifthEdition';
 import { NpcStatBlockSchema } from '../validators/statBlock';
 import { toJson } from '../utils/prisma-json';
 import { waitAtMost } from './changeThatWaits';
+import { holdToAdmin } from './platformAdmins';
 import logger from '../utils/logger';
 
 // ─── Open5e API Types ───────────────────────────────────────────
@@ -190,6 +191,8 @@ export class SeedSourceError extends Error {
 export interface SeedOptions {
   /** The pause between pages; tests set 0. */
   pageDelayMs?: number;
+  /** Who asked for it as an administrator: the seed is kept only if they still are one once it is written (NotAnAdminNow). The command-line script has none. */
+  adminId?: string;
 }
 
 function isTimeout(error: unknown): boolean {
@@ -399,6 +402,7 @@ export async function seedSrdCreatures(prisma: PrismaClient, options: SeedOption
     }
 
     if (toCreate.length > 0) await tx.creatureTemplate.createMany({ data: toCreate });
+    if (options.adminId !== undefined) await holdToAdmin(tx, options.adminId);
 
     return {
       fetched: monsters.length,

@@ -130,7 +130,9 @@ it('an update that opens parts only the GM read goes through, and keeps what the
   const file = readPackageFile(opened('2.0.0'));
   if (!file.ok) throw new Error(`refused: ${JSON.stringify(file.issues)}`);
   expect(await compareWithInstalled(file.accepted)).toMatchObject({ updateRefused: false, refusal: null, retiredValues: { characters: { moved: 1, back: 0 } } });
-  expect(await updateGameSystem(SYSTEM, file.accepted)).toMatchObject({ kind: 'updated', retiredValues: { characters: { moved: 1, back: 0 } } });
+  const keeper = await createTestUser({ displayName: 'Keeper', role: 'ADMIN' });
+  userIds.push(keeper.id);
+  expect(await updateGameSystem(SYSTEM, file.accepted, keeper.id)).toMatchObject({ kind: 'updated', retiredValues: { characters: { moved: 1, back: 0 } } });
 
   // Stored: the opened parts empty, their values in the record as the GM's.
   const stored = await storedSheet(character.id);

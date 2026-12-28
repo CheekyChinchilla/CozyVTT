@@ -91,6 +91,9 @@ async function unbounded(work: (tx: Parameters<Parameters<typeof prisma.$transac
   return took;
 }
 
+/** Who changes the package. */
+let adminId = '';
+
 /** What a change that ran out of time must have left as it was. */
 async function fingerprint() {
   return {
@@ -104,7 +107,8 @@ async function fingerprint() {
 describeMeasured('one account of the largest sheets on a package', () => {
   beforeAll(async () => {
     const owner = await createTestUser({ displayName: 'Largest sheets owner' });
-    users.push(owner.id);
+    adminId = (await createTestUser({ displayName: 'Keeper', role: 'ADMIN' })).id;
+    users.push(owner.id, adminId);
     const definition = largestPackage(system);
     await prisma.installedGameSystem.create({
       data: {
@@ -173,9 +177,9 @@ describeMeasured('one account of the largest sheets on a package', () => {
         const counted = await previewRemoval(system);
         return { kind: counted === 'timedOut' ? 'timedOut' : 'counted' };
       }, 'counted'],
-      ['update', () => updateGameSystem(system, file.accepted), 'updated'],
-      ['restore', () => restoreGameSystem(system), 'updated'],
-      ['removal', () => removeGameSystem(system, true), 'converted'],
+      ['update', () => updateGameSystem(system, file.accepted, adminId), 'updated'],
+      ['restore', () => restoreGameSystem(system, adminId), 'updated'],
+      ['removal', () => removeGameSystem(system, true, adminId), 'converted'],
     ] as const) {
       const was = await fingerprint();
       const started = Date.now();

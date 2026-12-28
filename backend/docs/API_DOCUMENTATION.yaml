@@ -11669,6 +11669,10 @@ paths:
         with `Someone else is changing this, so your change was not made. Try
         again in a moment.` where another run or something else has had what it
         needs for a minute; nothing is written then.
+
+        Whether the caller still is an administrator is asked again once the
+        creatures are written: one who is none by then is answered 403, and
+        nothing is kept.
       operationId: seedSrdCreatures
       security:
         - cookieAuth: []
@@ -11706,7 +11710,7 @@ paths:
                     type: integer
                     description: Creatures left out because their stat block failed the Creature Library's check, or could not be read
         '403':
-          description: The caller is not a platform admin.
+          description: The caller is not a platform admin, or is none any more once the creatures are written.
           content:
             application/json:
               schema:
@@ -14151,8 +14155,10 @@ paths:
         Deletes each named file that is a leftover file at the moment of the
         request, as the list above would show it: in an asset folder, named by
         no asset row, and unchanged for an hour. Every other name is skipped,
-        including one outside the asset folders. Logged to SystemLog when
-        anything was deleted or failed.
+        including one outside the asset folders. Whether the caller still is
+        an administrator is asked again once the folders are read: one who is
+        none by then is answered 403, and nothing is deleted. Logged to
+        SystemLog when anything was deleted or failed.
       security:
         - cookieAuth: []
       requestBody:

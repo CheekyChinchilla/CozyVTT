@@ -22,6 +22,7 @@ import {
 import { toJson } from '../utils/prisma-json';
 import { lockWaitRanOut } from '../utils/errors';
 import { NOT_MADE } from '../services/changeThatWaits';
+import { NotAnAdminNow } from '../services/platformAdmins';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
@@ -113,7 +114,7 @@ router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest,
     return res.status(status).json({ error, message });
   };
   try {
-    const result = { message: 'SRD creature seeding complete', ...await seedSrdCreatures(prisma) };
+    const result = { message: 'SRD creature seeding complete', ...await seedSrdCreatures(prisma, { adminId: userId! }) };
     ended({ ok: true, ...result });
     return res.json(result);
   } catch (error) {
@@ -121,6 +122,7 @@ router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest,
       logger.warn('SRD creature import stopped', { reason: error.message });
       return failed(502, 'Bad Gateway', error.message);
     }
+    if (error instanceof NotAnAdminNow) return failed(403, 'Forbidden', SEED_ADMIN_ONLY);
     logger.error('Error seeding SRD creatures:', error);
     if (lockWaitRanOut(error)) return failed(503, 'Service Unavailable', NOT_MADE.tooLong);
     return failed(500, 'Internal Server Error', 'Failed to seed SRD creatures. Check that the server can reach api.open5e.com.');

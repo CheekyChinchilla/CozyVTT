@@ -17,6 +17,7 @@
 
 import multer from 'multer';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
+import { prisma } from '../config/database';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
@@ -40,6 +41,7 @@ import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import type { CreatureValueCounts } from '../services/storedCreatureValues';
 import { notMadeAnswer } from '../services/changeThatWaits';
 import { NOT_AN_ADMIN_MESSAGE, NotAnAdminNow } from '../services/platformAdmins';
+import { isAdminNow } from '../services/permissions';
 import { writeAdminLog } from '../services/systemLog';
 import { GAME_SYSTEM_BUSY } from '../services/gameSystemAccess';
 import { broadcastToCampaign } from '../websocket/utils';
@@ -50,6 +52,7 @@ const router = Router();
 
 router.use('/game-systems', requireAuth, requireAdmin);
 
+const NOT_AN_ADMIN = { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } as const;
 const NOT_FOUND = { error: 'Not Found', message: 'Game system not found' } as const;
 const BUILT_IN = { error: 'Conflict', message: 'This game system is part of CozyVTT and cannot be changed or removed.' } as const;
 const ALREADY_INSTALLED = { error: 'Conflict', message: 'A game system with this id is already installed. Update it instead.' } as const;
@@ -229,7 +232,7 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
     case 'busy':
       return res.status(409).json(BUSY);
     case 'timedOut':
-      return timedOut(res, id, TIMED_OUT);
+      return timedOut(req, res, id, TIMED_OUT);
     case 'noPrevious':
     case 'previousUnreadable':
       return res.status(409).json(RESTORE_REFUSED[outcome.kind]);
@@ -272,15 +275,18 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
 /**
  * A change or a preview that ran out of time, answered with who holds the
  * most on the package (heaviestAccountsOn), so the administrator knows whom
- * to ask; without them where that could not be counted in its time.
+ * to ask; without them where that could not be counted in its time. It names
+ * accounts, up to a minute after it was asked, so only to one who still is
+ * an administrator.
  */
-async function timedOut(res: Response, id: string, answer: { error: string; message: string }): Promise<Response> {
+async function timedOut(req: Request, res: Response, id: string, answer: { error: string; message: string }): Promise<Response> {
+  if (!(await isAdminNow(prisma, req.session.userId!, true))) return res.status(403).json(NOT_AN_ADMIN);
   const heaviestAccounts = await heaviestAccountsOn(id);
   return res.status(409).json(heaviestAccounts === null ? answer : { ...answer, heaviestAccounts });
 }
 
 function failed(res: Response, what: string, message: string, error: unknown): Response {
-  if (error instanceof NotAnAdminNow) return res.status(403).json({ error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE });
+  if (error instanceof NotAnAdminNow) return res.status(403).json(NOT_AN_ADMIN);
   const refused = notMadeAnswer(error);
   if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
   logger.error(what, { err: error });
@@ -317,7 +323,7 @@ router.post('/game-systems/preview', ...takesPackage, async (req, res) => {
     const installed = await compareWithInstalled(file.accepted);
     // The reader lets no file name a system CozyVTT ships; a row that says otherwise is not offered for update.
     if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
-    if (installed === 'timedOut') return await timedOut(res, file.accepted.definition.id, PREVIEW_TIMED_OUT);
+    if (installed === 'timedOut') return await timedOut(req, res, file.accepted.definition.id, PREVIEW_TIMED_OUT);
     return res.status(200).json({ ok: true, summary: { ...summaryOf(file.accepted), installed } });
   } catch (error) {
     return failed(res, 'Error previewing a game system package', 'Failed to read the package', error);
@@ -377,7 +383,7 @@ router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, r
       });
     }
 
-    return await answerReplacement(req, res, id, await updateGameSystem(id, file.accepted), false);
+    return await answerReplacement(req, res, id, await updateGameSystem(id, file.accepted, req.session.userId!), false);
   } catch (error) {
     return failed(res, 'Error updating a game system package', 'Failed to update the game system', error);
   }
@@ -398,7 +404,7 @@ router.get('/game-systems/:id/restore', installedPackage, async (req, res) => {
     const installed = await compareWithInstalled(previous);
     if (installed === null) return res.status(404).json(NOT_FOUND);
     if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
-    if (installed === 'timedOut') return await timedOut(res, id, PREVIEW_TIMED_OUT);
+    if (installed === 'timedOut') return await timedOut(req, res, id, PREVIEW_TIMED_OUT);
     return res.status(200).json({ summary: { ...summaryOf(previous), installed } });
   } catch (error) {
     return failed(res, 'Error previewing a game system restore', 'Failed to read the earlier version', error);
@@ -415,7 +421,7 @@ router.post('/game-systems/:id/restore', installedPackage, async (req, res) => {
   try {
     const id = systemIdOf(req);
     if (id === null) return res.status(404).json(NOT_FOUND);
-    return await answerReplacement(req, res, id, await restoreGameSystem(id), true);
+    return await answerReplacement(req, res, id, await restoreGameSystem(id, req.session.userId!), true);
   } catch (error) {
     return failed(res, 'Error restoring a game system package', 'Failed to restore the game system', error);
   }
@@ -436,7 +442,7 @@ router.patch('/game-systems/:id', installedPackage, async (req, res) => {
     const parsed = SetGameSystemEnabledSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Validation Error', message: SET_GAME_SYSTEM_ENABLED_MESSAGE });
 
-    const outcome = await setGameSystemEnabled(id, parsed.data.enabled);
+    const outcome = await setGameSystemEnabled(id, parsed.data.enabled, req.session.userId!);
     if (outcome.kind === 'notFound') return res.status(404).json(NOT_FOUND);
     if (outcome.kind === 'builtIn') return res.status(409).json(BUILT_IN);
     if (outcome.kind === 'busy') return res.status(409).json(BUSY);
@@ -543,7 +549,7 @@ router.get('/game-systems/:id/removal', installedPackage, async (req, res) => {
     if (id === null) return res.status(404).json(NOT_FOUND);
     const preview = await previewRemoval(id);
     if (preview === null) return res.status(404).json(NOT_FOUND);
-    if (preview === 'timedOut') return await timedOut(res, id, REMOVAL_PREVIEW_TIMED_OUT);
+    if (preview === 'timedOut') return await timedOut(req, res, id, REMOVAL_PREVIEW_TIMED_OUT);
     return res.status(200).json(preview);
   } catch (error) {
     return failed(res, 'Error counting what is on a game system', 'Failed to count what is on the game system', error);
@@ -568,7 +574,7 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
 
   let outcome: Awaited<ReturnType<typeof removeGameSystem>>;
   try {
-    outcome = await removeGameSystem(id, confirmId === id);
+    outcome = await removeGameSystem(id, confirmId === id, req.session.userId!);
   } catch (error) {
     // Everything is done in one transaction, which a failure undoes.
     return failed(res, 'Error removing a game system', 'Failed to remove the game system. Nothing was changed.', error);
@@ -583,7 +589,7 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
     case 'inUse':
       return res.status(409).json({ error: 'Conflict', message: IN_USE, counts: outcome.counts });
     case 'timedOut':
-      return timedOut(res, id, REMOVAL_TIMED_OUT);
+      return timedOut(req, res, id, REMOVAL_TIMED_OUT);
     case 'removed':
       await writeAdminLog(
         req.session.userId!,

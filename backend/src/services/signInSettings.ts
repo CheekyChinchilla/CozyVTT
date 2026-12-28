@@ -11,6 +11,7 @@ import { prisma } from '../config/database';
 import type { Prisma, SignInSettings as Row } from '@prisma/client';
 import { changeThatWaits } from './changeThatWaits';
 import { holdToPassword, type ConfirmedAccount } from './confirmIdentity';
+import { holdToAdmin } from './platformAdmins';
 import { signInFields } from '../validators/signInSettings';
 import { seal, unseal } from '../utils/sealed';
 import { publicUrl } from '../utils/publicUrl';
@@ -181,9 +182,9 @@ export async function previewSignInConfig(changes: SignInChanges): Promise<SignI
 
 /**
  * Store a change of them, if the administrator who confirmed it still has the
- * password they gave (holdToPassword); a save that changes nothing asks for
- * none. No limit on the wait for their own row: nothing else writes it, and
- * this does in a moment.
+ * password they gave (holdToPassword) and still is one (holdToAdmin); a save
+ * that changes nothing asks for neither. No limit on the wait for their own
+ * row: nothing else writes it, and this does in a moment.
  */
 export async function saveSignInSettings(changes: SignInChanges, confirmed?: ConfirmedAccount): Promise<SignInConfig> {
   await storedRow();
@@ -191,6 +192,7 @@ export async function saveSignInSettings(changes: SignInChanges, confirmed?: Con
   if (!confirmed) return configOf(await save(prisma));
   return configOf(await changeThatWaits(confirmed.id, async (tx) => {
     await holdToPassword(tx, confirmed);
+    await holdToAdmin(tx, confirmed.id);
     return save(tx);
   }));
 }

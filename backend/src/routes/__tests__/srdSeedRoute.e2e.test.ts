@@ -18,6 +18,7 @@
 import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
+import { SEED_ADMIN_ONLY } from '../creatures';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 
 const app = createTestApp();
@@ -87,6 +88,19 @@ describe('POST /api/campaigns/:campaignId/creatures/seed', () => {
     expect(res.status).toBe(200);
     expect(res.body.created).toBe(1);
     expect(await prisma.creatureTemplate.count({ where: { source: 'srd', name: `Wolf ${run}` } })).toBe(1);
+  });
+
+  it('stores nothing for one who is no administrator once they have been fetched', async () => {
+    const admin = await signedIn('ADMIN');
+    jest.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
+      await prisma.user.update({ where: { id: admin.id }, data: { platformRole: 'USER' } });
+      return page(['Elk']);
+    });
+
+    const { status, body } = await admin.agent.post(`/api/campaigns/${admin.campaignId}/creatures/seed`);
+
+    expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: SEED_ADMIN_ONLY } });
+    expect(await prisma.creatureTemplate.count({ where: { source: 'srd', name: `Elk ${run}` } })).toBe(0);
   });
 
   it('answers 502, saying why, when Open5e cannot be reached', async () => {

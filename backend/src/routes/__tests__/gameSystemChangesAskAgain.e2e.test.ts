@@ -1,0 +1,147 @@
+/**
+ * What an administrator changes of the installed game systems is made only if
+ * they still are one by then.
+ *
+ * An update, a restore, a switch and a removal can wait for the system's row
+ * and then go through everything on it. Each of these is asked for by an
+ * administrator, waits for the row while they lose the role, and must answer
+ * as the route answers anyone else, with nothing changed.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { randomUUID } from 'crypto';
+import request from 'supertest';
+import type { Prisma } from '@prisma/client';
+import { createTestApp } from '../../__tests__/helpers/test-app';
+import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { installPackage, packageOf, uninstallPackage, type PackageFile } from '../../__tests__/helpers/installedPackage';
+import { takeRows } from '../../__tests__/helpers/lockWaits';
+import * as gameSystems from '../../services/installedGameSystems';
+import * as platformAdmins from '../../services/platformAdmins';
+import { waitAtMost } from '../../services/changeThatWaits';
+import { toJson } from '../../utils/prisma-json';
+
+const app = createTestApp();
+const SYSTEM = `asked-again-${randomUUID().slice(0, 8)}`;
+const ROOT = '/api/admin/game-systems';
+const REFUSED = { status: 403, body: { error: 'Forbidden', message: platformAdmins.NOT_AN_ADMIN_MESSAGE } };
+
+let admin: request.Agent;
+const ids = { admin: '', owner: '', character: '' };
+
+/** The example package with no motto on its sheet, so that bringing a character to it writes the character. */
+const withoutMotto = (version: string) => (pkg: PackageFile): void => {
+  pkg.version = version;
+  const { sections } = pkg.sheet as { sections: { fields: { id: string }[] }[] };
+  sections[0].fields = sections[0].fields.filter(({ id }) => id !== 'motto');
+};
+const file = Buffer.from(JSON.stringify(packageOf(SYSTEM, withoutMotto('1.2.0')).definition));
+const role = (platformRole: 'ADMIN' | 'USER') => prisma.user.update({ where: { id: ids.admin }, data: { platformRole } });
+const stored = async () => ({
+  system: await prisma.installedGameSystem.findUnique({ where: { id: SYSTEM } }),
+  character: await prisma.character.findUnique({ where: { id: ids.character } }),
+});
+
+beforeAll(async () => {
+  const asker = await createTestUser({ displayName: 'Keeper', role: 'ADMIN' });
+  const owner = await createTestUser({ displayName: 'Ferrier' });
+  [ids.admin, ids.owner] = [asker.id, owner.id];
+  admin = request.agent(app);
+  expect((await admin.post('/api/auth/login').send({ email: asker.email, password: TEST_PASSWORD })).status).toBe(200);
+});
+
+beforeEach(async () => {
+  await role('ADMIN');
+  await installPackage(SYSTEM, { change: (pkg) => { pkg.version = '1.1.0'; } });
+  await prisma.installedGameSystem.update({
+    where: { id: SYSTEM },
+    data: { previousDefinition: toJson(packageOf(SYSTEM, withoutMotto('1.0.0')).definition) },
+  });
+  ids.character = (await prisma.character.create({
+    data: { userId: ids.owner, name: 'Tally', gameSystem: SYSTEM, data: { name: 'Tally', motto: 'Steady' } },
+  })).id;
+});
+
+afterEach(async () => {
+  jest.restoreAllMocks();
+  await uninstallPackage(SYSTEM);
+});
+
+afterAll(async () => {
+  await prisma.systemLog.deleteMany({ where: { userId: ids.admin } });
+  await cleanupUsers([ids.admin, ids.owner]);
+  await prisma.$disconnect();
+});
+
+const CHANGES = [
+  ['an update', 'updateGameSystem', () => admin.put(`${ROOT}/${SYSTEM}`).attach('file', file, 'package.json')],
+  ['a restore', 'restoreGameSystem', () => admin.post(`${ROOT}/${SYSTEM}/restore`)],
+  ['a switch', 'setGameSystemEnabled', () => admin.patch(`${ROOT}/${SYSTEM}`).send({ enabled: false })],
+  ['a removal', 'removeGameSystem', () => admin.delete(`${ROOT}/${SYSTEM}`).send({ confirmId: SYSTEM })],
+] as const;
+
+const theSystem = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "InstalledGameSystem" WHERE id = ${SYSTEM} FOR UPDATE`;
+
+it.each(CHANGES)('refuses %s of one who is no administrator once it has the system, and changes nothing', async (_what, change, ask) => {
+  const was = await stored();
+  const reached = jest.spyOn(gameSystems, change);
+  const hold = takeRows(prisma, theSystem);
+  await hold.taken();
+  try {
+    const asked = ask().then(({ status, body }) => ({ status, body: body as unknown }));
+    for (let tries = 0; reached.mock.calls.length === 0 && tries < 200; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    expect(reached).toHaveBeenCalled();
+    await role('USER');
+    await hold.letGo();
+    expect(await asked).toEqual(REFUSED);
+  } finally {
+    await hold.letGo();
+  }
+  expect(await stored()).toEqual(was);
+  expect(await prisma.systemLog.count({ where: { userId: ids.admin, message: { contains: SYSTEM } } })).toBe(0);
+});
+
+it.each(CHANGES)('answers %s that the system is in use where someone has the administrator\'s account for longer than it waits', async (_what, _change, ask) => {
+  const was = await stored();
+  const { holdToAdmin } = platformAdmins;
+  const waits: unknown[] = [];
+  jest.spyOn(platformAdmins, 'holdToAdmin').mockImplementationOnce(async (tx, adminId) => {
+    waits.push(...await tx.$queryRaw<{ lock_timeout: string }[]>`SHOW lock_timeout`);
+    await waitAtMost(tx, 20);
+    await holdToAdmin(tx, adminId);
+  });
+  const hold = takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${ids.admin} FOR UPDATE`);
+  await hold.taken();
+  try {
+    expect((await ask()).status).toBe(409);
+  } finally {
+    await hold.letGo();
+  }
+  expect(waits).toEqual([{ lock_timeout: '5s' }]);
+  expect(await stored()).toEqual(was);
+});
+
+/** Takes the administrator's role away, and answers `outcome`. */
+async function demotedMeanwhile<T>(outcome: T): Promise<T> {
+  await role('USER');
+  return outcome;
+}
+
+/** Each request that can run out of time, what does the work of it, and what that answers then. */
+const RUNS_OUT = [
+  ['an update', CHANGES[0][2], () => jest.spyOn(gameSystems, 'updateGameSystem').mockImplementationOnce(() => demotedMeanwhile({ kind: 'timedOut' }))],
+  ['a restore', CHANGES[1][2], () => jest.spyOn(gameSystems, 'restoreGameSystem').mockImplementationOnce(() => demotedMeanwhile({ kind: 'timedOut' }))],
+  ['a removal', CHANGES[3][2], () => jest.spyOn(gameSystems, 'removeGameSystem').mockImplementationOnce(() => demotedMeanwhile({ kind: 'timedOut' }))],
+  ['a preview of a restore', () => admin.get(`${ROOT}/${SYSTEM}/restore`), () => jest.spyOn(gameSystems, 'compareWithInstalled').mockImplementationOnce(() => demotedMeanwhile('timedOut'))],
+  ['a preview of a removal', () => admin.get(`${ROOT}/${SYSTEM}/removal`), () => jest.spyOn(gameSystems, 'previewRemoval').mockImplementationOnce(() => demotedMeanwhile('timedOut'))],
+] as const;
+
+it.each(RUNS_OUT)('names no account to one who is no administrator once %s has run out of time', async (_what, ask, runOut) => {
+  const named = jest.spyOn(gameSystems, 'heaviestAccountsOn');
+  const ranOut = runOut();
+  const { status, body } = await ask();
+  expect(ranOut).toHaveBeenCalled();
+  expect({ status, body: body as unknown }).toEqual(REFUSED);
+  expect(named).not.toHaveBeenCalled();
+});

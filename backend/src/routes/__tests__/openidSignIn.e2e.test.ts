@@ -839,6 +839,23 @@ describe('the client secret', () => {
   });
 });
 
+it('leaves how people sign in as it was where who changes it is no administrator by the time it would be stored', async () => {
+  const { NOT_AN_ADMIN_MESSAGE } = require('../../services/platformAdmins') as typeof import('../../services/platformAdmins');
+  const { askedWhileHeld } = require('../../__tests__/helpers/lockWaits') as typeof import('../../__tests__/helpers/lockWaits');
+  const { id } = await db.user.findUniqueOrThrow({ where: { email: 'admin@test.invalid' } });
+  try {
+    const { status, body } = await askedWhileHeld(db, {
+      lock: (tx) => tx.user.update({ where: { id }, data: { platformRole: 'USER' } }),
+      ask: () => admin.put('/api/admin/sign-in').send({ autoRegister: false, currentPassword: PASSWORD }),
+      meanwhile: () => Promise.resolve(),
+    });
+    expect([status, body]).toEqual([403, { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE }]);
+    expect((await db.signInSettings.findFirstOrThrow()).autoRegister).toBe(true);
+  } finally {
+    await db.user.update({ where: { id }, data: { platformRole: 'ADMIN' } });
+  }
+});
+
 describe('a password that is replaced while what it confirmed is under way', () => {
   /** What comes of `ask` where the account has another password once that has waited for its row, or for what `also` holds. */
   const askedAsReplaced = (id: string, ask: () => PromiseLike<request.Response>, also?: (tx: Prisma.TransactionClient) => Promise<unknown>) => {

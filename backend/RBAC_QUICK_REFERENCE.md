@@ -903,8 +903,8 @@ Two things to get right when adding a check of this kind:
   `requireAuth` and `requireAdmin`, as every `/api/admin` route is. A player
   gets `403`, someone signed out `401`. Files changed in the last hour are left
   out. The delete looks each name up in a fresh scan, so a name outside the
-  asset folders reaches nothing, and writes what it deleted to the activity
-  log.
+  asset folders reaches nothing, asks after it that the sender still is an
+  administrator (`403`), and writes what it deleted to the activity log.
 - **Game system packages.** The nine routes under `/api/admin/game-systems`
   (list, `POST /preview`, import, `PUT /:id`, `GET /:id/restore`,
   `POST /:id/restore`, `PATCH /:id`, `DELETE /:id`, `GET /:id/removal`) sit
@@ -926,8 +926,11 @@ Two things to get right when adding a check of this kind:
   personal note of that campaign's GM, which only that GM reads, and never
   to the Flexible sheet the owner reads (`services/gameSystemRemoval.ts`).
   Each decides holding the row's lock, so nothing comes to name the system
-  in between. A value of a part only the GM read that leaves a sheet stays
-  the GM's alone (`utils/gmNotes.ts`). Each import, update, restore, enable,
+  in between, and an import, update, restore, enable, disable or removal is
+  kept only if whoever sent it still is an administrator once it is done:
+  anyone else gets `403` and nothing is changed
+  (`services/platformAdmins.ts`). A value of a part only the GM read that
+  leaves a sheet stays the GM's alone (`utils/gmNotes.ts`). Each import, update, restore, enable,
   disable and removal is written to the activity log, and is loaded into the
   registry before the route answers (`services/loadedGameSystems.ts`).
   `POST /api/campaigns/import/game-system` (`routes/campaigns.ts`), where
@@ -1427,12 +1430,16 @@ deletion of a campaign asks for its owner and for `isAdminNow`
 (`services/permissions.ts`) once it has the row (`deleteCampaignAndFiles`).
 A change an administrator makes to someone's account, or to someone else's API
 key, goes through `changeAsAdmin` (`services/platformAdmins.ts`), and its
-deletion asks `holdToAdmin`. What no transaction can undo begins with
-`beginAsAdmin`: the restore of a backup, which asks after the upload, the
-unpacking and the safety backup, just before the database is replaced.
-`answeredBusy` (`services/auth.ts`) answers one who is no administrator any
-more as `requireAdmin` does. A character template's change asks
-`canModifyTemplate` again (`holdToEditor` in `routes/characterTemplates.ts`).
+deletion asks `holdToAdmin`. A change of how people sign in asks both that and
+`holdToPassword`. An update, a restore, a switch and a removal of a game
+system, and the import of the SRD creatures, ask it once their work is done,
+so the row of the administrator's account is held for a moment only. What no
+transaction can undo begins with `beginAsAdmin`: the restore of a backup,
+which asks after the upload, the unpacking and the safety backup, just before
+the database is replaced, and the deletion of leftover files, which asks once
+the folders are read. `answeredBusy` (`services/auth.ts`) answers one who is no
+administrator any more as `requireAdmin` does. A character template's change
+asks `canModifyTemplate` again (`holdToEditor` in `routes/characterTemplates.ts`).
 
 ```typescript
 // ✅ CORRECT - the role is asked once the campaign's row is held
