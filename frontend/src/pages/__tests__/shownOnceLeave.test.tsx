@@ -1,7 +1,8 @@
 /**
  * Leaving the page with a secret on it that is shown once: a new API key,
  * regenerated backup codes, a user's temporary password. The browser's Back,
- * a reload and the page's own way back lost each without a word.
+ * a reload and the page's own way back lost each without a word, and so did
+ * the page's buttons that close what it is shown in.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -11,9 +12,10 @@ import { goBack, historySettles, onAPageWithOneBefore, reloadAsks } from '@/test
 import AdminPage from '../AdminPage';
 import ProfilePage from '../ProfilePage';
 
+const account = vi.hoisted(() => ({ role: 'ADMIN' }));
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
-    user: { id: 'me', email: 'root@example.test', displayName: 'Root', platformRole: 'ADMIN', mfaEnabled: true, apiKeysAllowed: true, avatarUrl: null },
+    user: { id: 'me', email: 'root@example.test', displayName: 'Root', platformRole: account.role, mfaEnabled: true, apiKeysAllowed: true, avatarUrl: null },
     logout: vi.fn(), refreshUser: vi.fn(), changePassword: vi.fn(),
   }),
 }));
@@ -28,6 +30,7 @@ const KEY = {
 };
 vi.mock('@/services/api', () => {
   const api = {
+    listAssets: vi.fn(async () => ({ assets: [], pagination: { total: 0 } })),
     listApiKeys: vi.fn(async () => ({ apiKeys: [KEY] })),
     listApiKeyPermissions: vi.fn(async () => ({ permissions: [] })),
     regenerateApiKey: vi.fn(async () => ({ key: 'SHOWN-ONCE', apiKey: KEY })),
@@ -41,9 +44,13 @@ const adminService = vi.hoisted(() => ({
 vi.mock('@/services/admin.service', () => ({ adminService }));
 
 beforeEach(() => {
+  account.role = 'ADMIN';
   adminService.getStats.mockResolvedValue({ assetBreakdown: [], totalStorageBytes: 0 });
   adminService.getUsers.mockResolvedValue([{
-    id: 'u-2', email: 'kim@example.test', displayName: 'Kim', platformRole: 'USER', isApproved: true, mfaEnabled: false,
+    id: 'u-2', email: 'kim@example.test', displayName: 'Kim', platformRole: 'USER', isApproved: true, mfaEnabled: true,
+    createdAt: '2026-01-01T00:00:00.000Z', lastLoginAt: '2026-01-02T00:00:00.000Z', hasPassword: true,
+  }, {
+    id: 'u-3', email: 'ola@example.test', displayName: 'Ola', platformRole: 'USER', isApproved: true, mfaEnabled: true,
     createdAt: '2026-01-01T00:00:00.000Z', lastLoginAt: '2026-01-02T00:00:00.000Z', hasPassword: true,
   }]);
   adminService.getConfig.mockResolvedValue({ smtp: { configured: false } });
@@ -127,7 +134,7 @@ describe.each(SECRETS)('$what on screen, shown once (closed with $done)', ({ wha
     expect(`${JSON.stringify(window.history.state)}${window.location.href}${JSON.stringify({ ...localStorage, ...sessionStorage })}`).not.toContain('SHOWN-ONCE');
 
     await act(goBack);
-    expect(question()).toHaveTextContent(`Once you leave this page, ${what} will not be shown again.`);
+    expect(question()).toHaveTextContent(`If you go on, ${what} will not be shown again.`);
     answer('Stay');
     expect(shown()).toBeInTheDocument();
     expect(window.location.pathname).toBe('/here');
@@ -149,5 +156,37 @@ describe.each(SECRETS)('$what on screen, shown once (closed with $done)', ({ wha
     await act(historySettles);
     fireEvent.click(screen.getByRole('button', { name: back, hidden: true }));
     expect(await screen.findByText('Another page')).toBeInTheDocument();
+  });
+});
+
+describe.each([
+  { where: 'Profile', secret: SECRETS[1], buttons: ['Backup Codes', 'Disable'] },
+  { where: 'the Admin Panel', secret: SECRETS[2], buttons: ['Pwd, reset password: Kim', 'Pwd, reset password: Ola', 'MFA, reset: Kim', 'MFA, reset: Ola', 'Delete Kim', 'Delete Ola'] },
+])('a button on $where that closes what a secret is shown in', ({ secret: { what, Page, show }, buttons }) => {
+  const question = () => screen.queryByRole('dialog', { name: `Leave without ${what}?` });
+  const answer = (name: string) => fireEvent.click(within(screen.getByRole('dialog', { name: `Leave without ${what}?` })).getByRole('button', { name }));
+
+  it.each(buttons)('asks first on %s: Stay keeps it, and Leave goes on', async (name) => {
+    // Disable is for those who need not keep two-factor authentication.
+    account.role = 'USER';
+    render(<BrowserRouter><Page /></BrowserRouter>);
+    await show();
+    await waitFor(() => expect(reloadAsks()).toBe(true));
+
+    press(name);
+    expect(question()).toHaveTextContent(`If you go on, ${what} will not be shown again.`);
+    answer('Stay');
+    await waitFor(() => expect(question()).toBeNull());
+    expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
+
+    press(name);
+    answer('Leave');
+    await waitFor(() => expect(screen.queryByText('SHOWN-ONCE')).toBeNull());
+    expect(reloadAsks()).toBe(false);
+    expect(window.location.pathname).toBe('/here');
+    // Nothing is left to ask about, so the button now does its work at once.
+    await waitFor(() => expect(question()).toBeNull());
+    press(name);
+    expect(question()).toBeNull();
   });
 });

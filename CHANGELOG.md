@@ -229,7 +229,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The browser's Back and a reload ask before a document you are writing is lost.** Only closing its window did.
 
-- **Leaving the page asks before something shown once is lost.** A new API key, new backup codes on your Profile page and a user's temporary password in the Admin Panel were gone at once on the browser's Back, a reload or the page's own way back. The page that sets up two-factor authentication asked on a reload alone, and now on Back too.
+- **CozyVTT asks before something shown once is lost.** A new API key, new backup codes and a user's temporary password went at once when you left or reloaded the page, or pressed a button there that closes them, such as **Disable** or **Pwd**. The page that sets up two-factor authentication asked on a reload alone, and now on Back too.
 
 - **A character card's menu opens from the keyboard.** **Enter** or **Space** on its three dots opened the character's sheet instead of the menu. A screen reader now finds two buttons, the card's and its menu's, where it could read the whole card as one.
 

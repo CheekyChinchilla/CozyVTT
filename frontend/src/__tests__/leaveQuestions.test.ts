@@ -43,7 +43,7 @@ it('holds the page wherever a secret is shown once', () => {
   expect(copying).toEqual(expect.arrayContaining([
     '/src/components/profile/ApiKeyReveal.tsx', '/src/components/profile/MFASection.tsx', '/src/pages/AdminPage.tsx', '/src/pages/MFASetupPage.tsx',
   ]));
-  expect(copying.filter((file) => !(file in SHOWN_AGAIN) && !/<ShownOnceGuard\b/.test(code(sources[file])))).toEqual([]);
+  expect(copying.filter((file) => !(file in SHOWN_AGAIN) && !/<ShownOnceGuard\b|\buseShownOnce\(/.test(code(sources[file])))).toEqual([]);
 });
 
 it('asks before a reload in one place, and for notes, which save themselves', () => {

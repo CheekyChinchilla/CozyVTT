@@ -1,10 +1,12 @@
 /**
- * Asks before the page is left with something on it that is shown once: a new
- * API key, backup codes, a temporary password. The browser's Back, a reload
- * and the page's own way back would each lose it. It is told only whether the
- * secret is showing, never the secret.
+ * Asks before something on the page that is shown once is lost: a new API
+ * key, backup codes, a temporary password. The browser's Back, a reload and
+ * the page's own way back would each lose it, and so would a button of the
+ * page that closes what it is shown in, which goes through `before`. It is
+ * told only whether the secret is showing, never the secret.
  */
 
+import { useState, type ReactNode } from 'react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 
@@ -15,18 +17,47 @@ interface ShownOnceGuardProps {
   what: 'the API key' | 'your backup codes' | 'the temporary password';
 }
 
-export default function ShownOnceGuard({ showing, what }: ShownOnceGuardProps) {
+interface ShownOnce {
+  /** Does `then`, which takes the secret off the page: at once with none showing, otherwise after a yes. */
+  before: (then: () => void) => void;
+  /** The question. Render it always. */
+  question: ReactNode;
+}
+
+export function useShownOnce({ showing, what }: ShownOnceGuardProps): ShownOnce {
   const leaving = useLeaveQuestion(showing);
-  return (
+  // The button's work, while the question it raised is up.
+  const [pressed, setPressed] = useState<(() => void) | null>(null);
+
+  const before = (then: () => void) => {
+    if (showing) setPressed(() => then);
+    else then();
+  };
+
+  const question = (
     <ConfirmDialog
-      isOpen={leaving.asking}
+      isOpen={leaving.asking || pressed !== null}
       title={`Leave without ${what}?`}
-      message={`Once you leave this page, ${what} will not be shown again. Make sure you have saved a copy first.`}
+      message={`If you go on, ${what} will not be shown again. Make sure you have saved a copy first.`}
       confirmLabel="Leave"
       cancelLabel="Stay"
       variant="warning"
-      onConfirm={() => leaving.answer(true)}
-      onCancel={() => leaving.answer(false)}
+      onConfirm={() => {
+        setPressed(null);
+        if (leaving.asking) leaving.answer(true);
+        else pressed?.();
+      }}
+      onCancel={() => {
+        setPressed(null);
+        leaving.answer(false);
+      }}
     />
   );
+
+  return { before, question };
+}
+
+/** The question alone, where only leaving the page loses the secret. */
+export default function ShownOnceGuard(props: ShownOnceGuardProps) {
+  return useShownOnce(props).question;
 }

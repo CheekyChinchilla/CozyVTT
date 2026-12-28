@@ -5,7 +5,7 @@
 // Shows MFA status and provides enable/disable/regenerate actions.
 // ============================================
 
-import { useState, useId } from 'react';
+import { useEffect, useState, useId } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -23,7 +23,7 @@ import {
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
-import ShownOnceGuard from '@/components/common/ShownOnceGuard';
+import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
 import { BACKUP_CODE_COUNT } from '@/constants/accountLimits';
@@ -140,13 +140,19 @@ function DisableForm({ onClose }: { onClose: () => void }) {
 // Inline Regenerate Form
 // ============================================
 
-function RegenerateForm({ onClose }: { onClose: () => void }) {
+/** `onCodesShown` says whether new codes are on screen, and never which. */
+function RegenerateForm({ onClose, onCodesShown }: { onClose: () => void; onCodesShown: (shown: boolean) => void }) {
   const { refreshUser } = useAuth();
   const [password, setPassword] = useState('');
   const passwordId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [newCodes, setNewCodes] = useState<string[]>([]);
+  const codesShown = newCodes.length > 0;
+  useEffect(() => {
+    onCodesShown(codesShown);
+    return () => onCodesShown(false);
+  }, [codesShown, onCodesShown]);
   /** What the last press of Copy all did; a failure stays until the next press. */
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
@@ -178,7 +184,7 @@ function RegenerateForm({ onClose }: { onClose: () => void }) {
     if (copied) setTimeout(() => setCopyState('idle'), 2000);
   };
 
-  if (newCodes.length > 0) {
+  if (codesShown) {
     return (
       <div className="mt-4 space-y-4 border-t border-moss-green/10 pt-4">
         <div className="flex items-center gap-2 p-3 rounded-lg bg-warm-amber/10 border border-warm-amber/30">
@@ -212,7 +218,6 @@ function RegenerateForm({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <Button onClick={onClose} variant="secondary" className="w-full text-sm">Done</Button>
-        <ShownOnceGuard showing what="your backup codes" />
       </div>
     );
   }
@@ -265,6 +270,9 @@ export default function MFASection() {
   const isAdmin = user?.platformRole === 'ADMIN';
 
   const closeForm = () => setActiveForm(null);
+  // Folding the form away, or opening the other in its place, drops new codes.
+  const [codesShown, setCodesShown] = useState(false);
+  const { before, question } = useShownOnce({ showing: codesShown, what: 'your backup codes' });
 
   return (
     <div className="space-y-4">
@@ -311,7 +319,7 @@ export default function MFASection() {
           {isEnabled && (
             <>
               <Button
-                onClick={() => setActiveForm(activeForm === 'regenerate' ? null : 'regenerate')}
+                onClick={() => before(() => setActiveForm(activeForm === 'regenerate' ? null : 'regenerate'))}
                 variant="secondary" className="text-sm py-1.5 px-3 flex items-center gap-1.5"
                 aria-expanded={activeForm === 'regenerate'}
                 aria-controls={`${formId}-regenerate`}
@@ -322,7 +330,7 @@ export default function MFASection() {
               </Button>
               {!isAdmin && (
                 <button
-                  onClick={() => setActiveForm(activeForm === 'disable' ? null : 'disable')}
+                  onClick={() => before(() => setActiveForm(activeForm === 'disable' ? null : 'disable'))}
                   aria-expanded={activeForm === 'disable'}
                   aria-controls={`${formId}-disable`}
                   className="text-sm py-1.5 px-3 rounded-lg border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors font-medium flex items-center gap-1.5"
@@ -348,7 +356,8 @@ export default function MFASection() {
 
       {/* Expanded forms */}
       {activeForm === 'disable' && <div id={`${formId}-disable`}><DisableForm onClose={closeForm} /></div>}
-      {activeForm === 'regenerate' && <div id={`${formId}-regenerate`}><RegenerateForm onClose={closeForm} /></div>}
+      {activeForm === 'regenerate' && <div id={`${formId}-regenerate`}><RegenerateForm onClose={closeForm} onCodesShown={setCodesShown} /></div>}
+      {question}
     </div>
   );
 }

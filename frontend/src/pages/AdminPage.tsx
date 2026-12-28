@@ -84,7 +84,7 @@ import {
 import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import ShownOnceGuard from '@/components/common/ShownOnceGuard';
+import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
@@ -248,6 +248,9 @@ export default function AdminPage() {
   const [createUserError, setCreateUserError] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserPasswordCopied, setNewUserPasswordCopied] = useState(false);
+  const { before: beforePasswordGoes, question: passwordQuestion } = useShownOnce({
+    showing: newUserPassword !== '' || tempPassword !== '', what: 'the temporary password',
+  });
   // 'create' generates a temporary password; 'invite' emails a set-password link
   const [createUserMode, setCreateUserMode] = useState<'create' | 'invite'>('create');
   // Success message shown after an invite or an emailed create
@@ -1518,7 +1521,7 @@ export default function AdminPage() {
                                     {/* Reset MFA — only when MFA enabled */}
                                     {u.mfaEnabled && (
                                       <button
-                                        onClick={() => {
+                                        onClick={() => beforePasswordGoes(() => {
                                           if (isMfaConfirm) {
                                             setResetMfaConfirmId(null);
                                             setResetMfaError('');
@@ -1528,7 +1531,7 @@ export default function AdminPage() {
                                             setResetMfaConfirmId(u.id);
                                             setResetMfaError('');
                                           }
-                                        }}
+                                        })}
                                         disabled={isSelf}
                                         title={isSelf ? 'Cannot reset your own MFA here' : 'Reset MFA'}
                                         aria-label={`MFA, reset: ${u.displayName}`}
@@ -1544,7 +1547,7 @@ export default function AdminPage() {
                                     )}
                                     {/* Reset Password */}
                                     <Button
-                                      onClick={() => {
+                                      onClick={() => beforePasswordGoes(() => {
                                       if (isResetExpanded) {
                                       closeResetModal();
                                       } else {
@@ -1554,7 +1557,7 @@ export default function AdminPage() {
                                       setTempPassword('');
                                       setResetError('');
                                       }
-                                      }}
+                                      })}
                                       disabled={isSelf}
                                       title={isSelf ? 'Cannot reset your own password here' : 'Reset password'}
                                       aria-label={`Pwd, reset password: ${u.displayName}`}
@@ -1565,13 +1568,13 @@ export default function AdminPage() {
                                     </Button>
                                     {/* Delete */}
                                     <button
-                                      onClick={() => {
+                                      onClick={() => beforePasswordGoes(() => {
                                         if (isDeleteExpanded) {
                                           closeDeleteModal();
                                         } else {
                                           openDeleteModal(u);
                                         }
-                                      }}
+                                      })}
                                       disabled={isSelf || loadingDeleteWarning === u.id}
                                       title={isSelf ? 'Cannot delete your own account' : 'Delete user'}
                                       aria-label={`Delete ${u.displayName}`}
@@ -3085,7 +3088,7 @@ export default function AdminPage() {
       />
 
       {/* A user's new temporary password, in Create User or under their row */}
-      <ShownOnceGuard showing={newUserPassword !== '' || tempPassword !== ''} what="the temporary password" />
+      {passwordQuestion}
     </div>
   );
 }
