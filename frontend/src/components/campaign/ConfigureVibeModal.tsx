@@ -238,7 +238,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             className="absolute inset-0"
             style={{ backgroundColor: period.hue, opacity: 0.15, mixBlendMode: 'multiply' }}
           />
-          <span className="absolute bottom-1 right-2 text-xs text-white/80 drop-shadow-sm capitalize">
+          <span className="absolute bottom-1 right-2 text-xs rounded-sm bg-black/60 px-1.5 text-white capitalize">
             {period.name}
           </span>
         </div>

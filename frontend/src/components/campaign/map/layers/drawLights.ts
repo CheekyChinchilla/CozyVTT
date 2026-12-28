@@ -18,7 +18,7 @@ import type { LightToolMode } from '@/components/campaign/GmLightControls';
 import { fogColour } from './drawFog';
 import { mapSizePx, type Viewport } from './types';
 import type { VisionSource } from '../vision';
-import { applyViewport, wholePixelsIn, withinBackingLimit } from '../layerCanvas';
+import { applyViewport, pixelsUnder, wholePixelsIn, withinBackingLimit } from '../layerCanvas';
 import { BRIGHT, DIM } from '@/utils/visibilityRule';
 
 /** Mutable holder for a persistent offscreen canvas (a React ref works). */
@@ -277,11 +277,13 @@ export function drawDynamicLighting(
   ctx.drawImage(offscreen, 0, 0, mapWidthPx, mapHeightPx);
   ctx.restore();
 
-  // Cozy torch-glow: warm radial gradient around each controlled token
+  // Cozy torch-glow: warm radial gradient around each controlled token, out to
+  // the walls that stop its own sight, so none shows past a closed one.
   ctx.save();
-  for (const token of state.myTokens) {
+  for (const [i, token] of state.myTokens.entries()) {
     const centre = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
-    if (!centre) continue;
+    const sight = state.tokenSight[i]?.poly;
+    if (!centre || !sight || sight.points.length < 3) continue;
     const { x: cx, y: cy } = centre;
     const glowR = Math.max(
       gridSquaresToPx(2, viewport.gridSize),
@@ -290,30 +292,34 @@ export function drawDynamicLighting(
     const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR);
     glow.addColorStop(0, 'rgba(255, 200, 100, 0.10)');
     glow.addColorStop(1, 'rgba(255, 200, 100, 0)');
+    ctx.save();
+    withOutline(ctx, sight, 'clip');
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
   // Two-zone light glow: bright inner + dim outer. Additive compositing
   // lets overlapping dim zones read as bright.
   //
-  // Clipped to the viewer's line of sight for the same reason the coverage mask
-  // is. Subtracting the lit ground from the fog was only half of it: this pass
-  // paints the warm glow straight onto the canvas, so a lamp sealed in a room
-  // still showed as a bright bloom hanging over the wall — telling a player
-  // there was a light there, and roughly where, which is most of what the wall
-  // was hiding. All the sight polygons go into ONE path so the clip is their
-  // union rather than the last one.
+  // A glow is painted where the lit ground is: where the light falls, out to
+  // the walls and closed doors that stop it (its own polygon, which ends at its
+  // dim radius), and where the viewer sees that. It goes straight onto the
+  // canvas, over the darkness, so one held to sight alone came through a closed
+  // door and told a player that a light stood behind it, and where. All the
+  // sight polygons go into ONE path, so the clip is their union.
+  //
+  // This runs on every frame of a pan, and a light's outline has a corner for
+  // every wall end near it: a light that reaches no part of the screen is left
+  // out, and the others are drawn from an outline traced once.
   ctx.save();
   ctx.beginPath();
   let clipped = false;
   for (const { poly } of state.tokenSight) {
     if (poly.points.length < 3) continue;
-    ctx.moveTo(poly.points[0].x, poly.points[0].y);
-    for (let i = 1; i < poly.points.length; i++) ctx.lineTo(poly.points[i].x, poly.points[i].y);
-    ctx.closePath();
+    traceCorners(ctx, poly);
     clipped = true;
   }
   // No viewer tokens means no line of sight at all, so no light is seen either.
@@ -321,9 +327,12 @@ export function drawDynamicLighting(
   ctx.clip();
 
   ctx.globalCompositeOperation = 'lighter';
-  for (const light of state.enabledLights) {
+  for (const [i, light] of state.enabledLights.entries()) {
+    const reach = state.lightVision[i]?.poly;
+    if (!reach || reach.points.length < 3) continue;
     const brightPx = gridSquaresToPx(light.brightRadius, viewport.gridSize);
     const dimPx = gridSquaresToPx(light.dimRadius, viewport.gridSize);
+    if (!isOnScreen(ctx.canvas, light, Math.max(brightPx, dimPx), viewport, state.dpr)) continue;
     const color = /^#[0-9a-f]{6}$/i.test(light.color) ? light.color : UNREAD_LIGHT_COLOR;
     const r = parseInt(color.slice(1, 3), 16);
     const g = parseInt(color.slice(3, 5), 16);
@@ -337,9 +346,7 @@ export function drawDynamicLighting(
       brightGlow.addColorStop(0.7, `rgba(${r}, ${g}, ${b}, 0.06)`);
       brightGlow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
       ctx.fillStyle = brightGlow;
-      ctx.beginPath();
-      ctx.arc(light.x, light.y, brightPx, 0, Math.PI * 2);
-      ctx.fill();
+      withOutline(ctx, reach, 'fill');
     }
 
     if (dimPx > brightPx) {
@@ -349,14 +356,57 @@ export function drawDynamicLighting(
       dimGlow.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.05)`);
       dimGlow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
       ctx.fillStyle = dimGlow;
-      ctx.beginPath();
-      ctx.arc(light.x, light.y, dimPx, 0, Math.PI * 2);
-      ctx.fill();
+      withOutline(ctx, reach, 'fill');
     }
   }
   ctx.globalCompositeOperation = 'source-over';
   ctx.restore(); // the sight clip around the light glows
   ctx.restore(); // the token torch-glow save
+}
+
+/** Whether any of a circle on the map shows on a canvas the map is drawn on through `applyViewport`. */
+function isOnScreen(canvas: HTMLCanvasElement, centre: { x: number; y: number }, radius: number, viewport: Viewport, dpr: number): boolean {
+  const under = pixelsUnder({ x: centre.x - radius, y: centre.y - radius, w: 2 * radius, h: 2 * radius }, viewport, dpr);
+  return under.x < canvas.width && under.y < canvas.height && under.x + under.w > 0 && under.y + under.h > 0;
+}
+
+/**
+ * The outline of each visibility polygon drawn on the screen, traced once. By
+ * identity: the vision cache keeps a polygon until its source moves or the
+ * walls change, and one it lets go of takes its outline with it.
+ */
+const outlines = new WeakMap<VisionSource['poly'], Path2D>();
+
+/**
+ * Fills, or holds the drawing to, a visibility polygon of three points or
+ * more. Traced into the context each time where there is no Path2D, as in jsdom.
+ */
+function withOutline(ctx: CanvasRenderingContext2D, poly: VisionSource['poly'], use: 'fill' | 'clip'): void {
+  if (typeof Path2D === 'undefined') {
+    tracePoly(ctx, poly);
+    ctx[use]();
+    return;
+  }
+  let outline = outlines.get(poly);
+  if (!outline) {
+    outline = new Path2D();
+    traceCorners(outline, poly);
+    outlines.set(poly, outline);
+  }
+  ctx[use](outline);
+}
+
+/** Trace a visibility polygon, of three points or more, as a path on the given context. */
+function tracePoly(c: CanvasRenderingContext2D, poly: VisionSource['poly']): void {
+  c.beginPath();
+  traceCorners(c, poly);
+}
+
+/** Adds a visibility polygon, of three points or more, to a path. */
+function traceCorners(path: Pick<CanvasPath, 'moveTo' | 'lineTo' | 'closePath'>, poly: VisionSource['poly']): void {
+  path.moveTo(poly.points[0].x, poly.points[0].y);
+  for (let i = 1; i < poly.points.length; i++) path.lineTo(poly.points[i].x, poly.points[i].y);
+  path.closePath();
 }
 
 /**
@@ -390,14 +440,6 @@ function drawComposite(
   covCtx.clearRect(0, 0, mapWidthPx, mapHeightPx);
   covCtx.globalCompositeOperation = 'lighter';
   covCtx.fillStyle = 'rgba(255, 255, 255, 1)';
-
-  /** Trace a visibility polygon as a path on the given context. */
-  const tracePoly = (c: CanvasRenderingContext2D, poly: VisionSource['poly']) => {
-    c.beginPath();
-    c.moveTo(poly.points[0].x, poly.points[0].y);
-    for (let i = 1; i < poly.points.length; i++) c.lineTo(poly.points[i].x, poly.points[i].y);
-    c.closePath();
-  };
 
   // ── Light coverage, on its own canvas ───────────────────────────
   // Built separately so it can be intersected with the viewer's line of sight

@@ -152,13 +152,13 @@ export default function DrawControls({
       className="flex flex-col gap-2 p-2 bg-stone-800/90 rounded-lg border border-amber-400/20 w-full text-stone-300"
     >
       <div className="flex items-center justify-between">
-        <h2 className="text-xs text-amber-400/70 font-medium uppercase tracking-wide">Draw</h2>
+        <h2 className="text-xs text-amber-300 font-medium uppercase tracking-wide">Draw</h2>
         <button
           type="button"
           onClick={onClose}
           aria-label="Put the drawing tools away"
           title="Put the drawing tools away"
-          className="touch-target inline-flex items-center justify-center w-6 h-6 rounded-sm text-stone-400 hover:text-white hover:bg-stone-700"
+          className="touch-target inline-flex items-center justify-center w-6 h-6 rounded-sm text-stone-300 hover:text-white hover:bg-stone-700"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -182,7 +182,7 @@ export default function DrawControls({
           );
         })}
       </div>
-      <p className="text-[11px] leading-snug text-stone-400">
+      <p className="text-[11px] leading-snug text-stone-300">
         {onlyErase && 'Drawing is off for now. '}
         {HINTS[kind]}
         {kind === 'eraser' && !isGM && ' You can erase only your own.'}
@@ -211,7 +211,7 @@ export default function DrawControls({
       {kind !== 'eraser' && (
         <>
           <div>
-            <span className="text-[10px] text-stone-400 block mb-1">Colour</span>
+            <span className="text-[10px] text-stone-300 block mb-1">Colour</span>
             <div className="flex flex-wrap gap-1">
               {DRAWING_LIMITS.namedColors.map((colour, i) => (
                 <button
@@ -246,7 +246,7 @@ export default function DrawControls({
 
           {kind !== 'laser' && (
             <label className="flex flex-col gap-0.5">
-              <span className="flex justify-between text-[10px] text-stone-400">
+              <span className="flex justify-between text-[10px] text-stone-300">
                 <span>Width</span>
                 <span>{settings.width}{kind === 'text' ? ` (letters ${settings.width * 4} px tall)` : ''}</span>
               </span>
@@ -289,7 +289,7 @@ export default function DrawControls({
           Only I can see this
         </label>
       )}
-      {isGM && kind === 'laser' && <p className="text-[11px] text-stone-400">Everyone sees the laser pointer.</p>}
+      {isGM && kind === 'laser' && <p className="text-[11px] text-stone-300">Everyone sees the laser pointer.</p>}
 
       <button
         type="button"
@@ -301,7 +301,7 @@ export default function DrawControls({
       </button>
       {isGM && members.length > 0 && (
         <div className="flex flex-col gap-1">
-          <p className="text-[11px] text-stone-400">Or one member's:</p>
+          <p className="text-[11px] text-stone-300">Or one member's:</p>
           {members.map((member) => (
             <button
               key={member.authorId}

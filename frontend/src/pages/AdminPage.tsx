@@ -1396,9 +1396,9 @@ export default function AdminPage() {
                                       title={isSelf ? 'Cannot change your own role' : 'Change role (asks to confirm)'}
                                       className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                         u.platformRole === PlatformRole.ADMIN
-                                          ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/30'
-                                          : 'bg-warm-gray/20 text-warm-gray hover:bg-warm-gray/30'
-                                      } ${isSelf ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
+                                          ? 'bg-moss-green/15 text-brand-ink enabled:hover:bg-moss-green/20'
+                                          : 'bg-warm-gray/10 text-warm-gray enabled:hover:text-ink enabled:hover:bg-warm-gray/20'
+                                      } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
                                     >
                                       {isRoleChanging && <Loader2 className="w-3 h-3 animate-spin" />}
                                       {u.platformRole}
@@ -1413,9 +1413,9 @@ export default function AdminPage() {
                                         aria-pressed={!!u.globalAssetManager}
                                         className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.globalAssetManager
-                                            ? 'bg-warm-amber/15 text-accent-ink hover:bg-warm-amber/30'
-                                            : 'bg-warm-gray/10 text-warm-gray/60 hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
+                                            ? 'bg-warm-amber/15 text-accent-ink hover:bg-warm-amber/20'
+                                            : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
+                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
                                       >
                                         {togglingGlobalAssets === u.id
                                           ? <Loader2 className="w-3 h-3 animate-spin" />
@@ -1434,9 +1434,9 @@ export default function AdminPage() {
                                         aria-pressed={!!u.templateEditor}
                                         className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.templateEditor
-                                            ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/30'
-                                            : 'bg-warm-gray/10 text-warm-gray/60 hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
+                                            ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/20'
+                                            : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
+                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
                                       >
                                         {togglingTemplateEditor === u.id
                                           ? <Loader2 className="w-3 h-3 animate-spin" />
@@ -1455,9 +1455,9 @@ export default function AdminPage() {
                                         aria-pressed={!!u.apiKeysEnabled}
                                         className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.apiKeysEnabled
-                                            ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/30'
-                                            : 'bg-warm-gray/10 text-warm-gray/60 hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
+                                            ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/20'
+                                            : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
+                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
                                       >
                                         {togglingApiKeys === u.id
                                           ? <Loader2 className="w-3 h-3 animate-spin" />
@@ -1616,7 +1616,7 @@ export default function AdminPage() {
                                         <button
                                           onClick={() => handleResetMfa(u.id)}
                                           disabled={isResettingMfa}
-                                          className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning/15 border border-warning/30 text-warning-ink hover:bg-warning/25 disabled:opacity-50 transition-colors"
+                                          className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning/15 border border-warning/30 text-warning-ink hover:bg-warning/20 disabled:opacity-50 transition-colors"
                                         >
                                           {isResettingMfa && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                                           Confirm Reset
@@ -1660,9 +1660,9 @@ export default function AdminPage() {
                                             </code>
                                             <Button
                                               onClick={() => handleCopyToClipboard(tempPassword, setCopied)}
-                                              variant="secondary" className="flex items-center gap-1 text-xs py-2 px-3"
+                                              variant="secondary" className="group flex items-center gap-1 text-xs py-2 px-3"
                                             >
-                                              {copied ? <Check className="w-3.5 h-3.5 text-success-ink" /> : <Copy className="w-3.5 h-3.5" />}
+                                              {copied ? <Check className="w-3.5 h-3.5 text-success-ink group-hover:text-brand-text" /> : <Copy className="w-3.5 h-3.5" />}
                                               {copied ? 'Copied' : 'Copy'}
                                             </Button>
                                           </div>
@@ -2011,7 +2011,7 @@ export default function AdminPage() {
                                       <Loader2 className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 animate-spin text-brand-ink pointer-events-none" />
                                     )}
                                     {!isChangingScope && (
-                                      <ArrowRightLeft className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-warm-gray/60 pointer-events-none" />
+                                      <ArrowRightLeft className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-warm-gray pointer-events-none" />
                                     )}
                                   </div>
                                   {/* Delete */}
@@ -2293,14 +2293,14 @@ export default function AdminPage() {
                         <tr key={type} className="border-b border-warm-gray/10 last:border-0">
                           <td className="py-1.5 text-stone-gray font-medium w-24">{type}</td>
                           <td className="py-1.5 text-warm-gray">{formatFileSize(bytes, ADMIN_SIZES)}</td>
-                          <td className="py-1.5 text-right text-xs text-warm-gray/60">
+                          <td className="py-1.5 text-right text-xs text-warm-gray">
                             <code className="font-mono">MAX_{type}_SIZE_MB</code>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                  <p className="text-xs text-warm-gray/70 mt-3">
+                  <p className="text-xs text-warm-gray mt-3">
                     Your reverse proxy must allow request bodies of at least{' '}
                     <strong>{requiredProxyBodyMB(serverConfig.uploadLimits)} MB</strong>, or larger
                     uploads fail with HTTP 413 before reaching the API. For the bundled Nginx, set{' '}
@@ -2341,7 +2341,7 @@ export default function AdminPage() {
                       <td className="py-1.5 text-warm-gray">
                         {formatDuration(serverConfig.sessionTimeoutMs, 'largest')}
                       </td>
-                      <td className="py-1.5 text-right text-xs text-warm-gray/60">
+                      <td className="py-1.5 text-right text-xs text-warm-gray">
                         <code className="font-mono">SESSION_MAX_AGE</code>
                       </td>
                     </tr>
@@ -2350,7 +2350,7 @@ export default function AdminPage() {
                       <td className="py-1.5 text-warm-gray">
                         {formatDuration(serverConfig.rememberMeTimeoutMs, 'largest')}
                       </td>
-                      <td className="py-1.5 text-right text-xs text-warm-gray/60">
+                      <td className="py-1.5 text-right text-xs text-warm-gray">
                         <code className="font-mono">REMEMBER_ME_MAX_AGE</code>
                       </td>
                     </tr>
@@ -2723,7 +2723,7 @@ export default function AdminPage() {
                                 <span className={`text-xs px-1.5 py-0.5 rounded-full ${
                                   u.platformRole === PlatformRole.ADMIN
                                     ? 'bg-moss-green/15 text-brand-ink'
-                                    : 'bg-warm-gray/20 text-warm-gray'
+                                    : 'bg-warm-gray/10 text-warm-gray'
                                 }`}>
                                   {u.platformRole}
                                 </span>
@@ -2763,7 +2763,7 @@ export default function AdminPage() {
                             <tr key={log.id} className="border-b border-warm-gray/10 hover:bg-moss-green/5">
                               <td className="px-4 py-2 text-warm-gray text-xs whitespace-nowrap">{formatRelativeTime(log.createdAt)}</td>
                               <td className="px-4 py-2">
-                                <span className={`text-xs px-1.5 py-0.5 rounded-full ${LOG_LEVEL_COLORS[log.level] ?? 'bg-warm-gray/20 text-warm-gray'}`}>
+                                <span className={`text-xs px-1.5 py-0.5 rounded-full ${LOG_LEVEL_COLORS[log.level] ?? 'bg-warm-gray/10 text-warm-gray'}`}>
                                   {log.level}
                                 </span>
                               </td>
@@ -2813,7 +2813,7 @@ export default function AdminPage() {
                                 <span className={`text-xs px-1.5 py-0.5 rounded-full ${
                                   u.platformRole === PlatformRole.ADMIN
                                     ? 'bg-moss-green/15 text-brand-ink'
-                                    : 'bg-warm-gray/20 text-warm-gray'
+                                    : 'bg-warm-gray/10 text-warm-gray'
                                 }`}>
                                   {u.platformRole}
                                 </span>
@@ -2920,9 +2920,9 @@ export default function AdminPage() {
               </code>
               <Button
                 onClick={() => handleCopyToClipboard(newUserPassword, setNewUserPasswordCopied)}
-                variant="secondary" className="flex items-center gap-1 text-xs py-2 px-3"
+                variant="secondary" className="group flex items-center gap-1 text-xs py-2 px-3"
               >
-                {newUserPasswordCopied ? <Check className="w-3.5 h-3.5 text-success-ink" /> : <Copy className="w-3.5 h-3.5" />}
+                {newUserPasswordCopied ? <Check className="w-3.5 h-3.5 text-success-ink group-hover:text-brand-text" /> : <Copy className="w-3.5 h-3.5" />}
                 {newUserPasswordCopied ? 'Copied' : 'Copy'}
               </Button>
             </div>
@@ -2989,7 +2989,7 @@ export default function AdminPage() {
                       createUserForm.platformRole === role
                         ? role === 'ADMIN'
                           ? 'bg-moss-green text-brand-text border-moss-green'
-                          : 'bg-stone-gray/20 text-stone-gray border-stone-gray/40'
+                          : 'bg-stone-gray/20 text-ink border-stone-gray/40'
                         : 'border-warm-gray/30 text-warm-gray hover:border-warm-gray/60'
                     }`}
                   >

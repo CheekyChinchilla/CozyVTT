@@ -56,3 +56,12 @@ it('has a list of campaigns that does not load read out', () => {
   expect(screen.getByRole('alert')).toHaveTextContent(/Failed to load/);
   campaigns.error = null;
 });
+
+// The heading and its two buttons need more than the 288 px a phone 320 px
+// wide leaves them, and the page scrolled sideways.
+it('lets the buttons beside Your Campaigns go to a line of their own', () => {
+  render(<DashboardPage />);
+  const row = screen.getByRole('heading', { name: 'Your Campaigns' }).parentElement;
+  expect(row).toContainElement(screen.getByRole('button', { name: /Create Campaign/ }));
+  expect(row).toHaveClass('flex', 'flex-wrap');
+});

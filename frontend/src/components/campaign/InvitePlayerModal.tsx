@@ -250,7 +250,7 @@ export default function InvitePlayerModal({
             endpoint withholds addresses so a GM cannot harvest them. */}
         <label
           className={`flex items-start gap-3 ${
-            emailAvailable ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
+            emailAvailable ? 'cursor-pointer' : 'cursor-not-allowed'
           }`}
         >
           <div className="mt-0.5">

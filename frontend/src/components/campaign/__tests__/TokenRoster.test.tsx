@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TokenRoster from '../TokenRoster';
 import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
@@ -192,6 +192,30 @@ describe('duplicating a token with no place on the map', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(NO_PLACE_TO_COPY, 'warning'));
     expect(api.addToken).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Duplicate Goblin' })).toBeEnabled();
+  });
+});
+
+describe('duplicating a token beside another', () => {
+  it('puts the copy clear of both, from where the token stands now', async () => {
+    useGameStore.getState().setTokens([goblin], 'map-1');
+    render(<TokenRoster />);
+    // Moved since the row was drawn, which follows no movement.
+    act(() => { useGameStore.getState().setTokens([{ ...goblin, position: { x: 6, y: 6 } }, { ...goblin, id: 'wolf', name: 'Wolf', position: { x: 7, y: 7 } }], 'map-1'); });
+    api.addToken.mockResolvedValueOnce({ message: 'ok', token: { ...goblin, id: 'goblin-2' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Goblin' }));
+    await waitFor(() => expect(api.addToken).toHaveBeenCalled());
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ name: 'Goblin', position: { x: 7, y: 6 }, keepClear: true });
+  });
+});
+
+describe('duplicating a token larger than there may be now', () => {
+  it('makes the copy as large as may be, and says so', async () => {
+    useGameStore.getState().setTokens([{ ...goblin, size: { width: 14, height: 14 } }], 'map-1');
+    api.addToken.mockResolvedValueOnce({ message: 'ok', token: { ...goblin, id: 'goblin-2' } });
+    render(<TokenRoster />);
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Goblin' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('The copy is 10×10. Each side of a token is a whole number, 10 at most.', 'warning'));
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ size: { width: 10, height: 10 } });
   });
 });
 

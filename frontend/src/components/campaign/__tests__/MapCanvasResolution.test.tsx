@@ -14,6 +14,8 @@
  * the ratio, `matchMedia` and the resize observer are stood in for here.
  * Canvas drawing is off except in the groups that record each layer's calls.
  *
+ * One group draws a player's lit map, with a lamp behind a door.
+ *
  * The last two groups are about the map's picture arriving: a new map is
  * fitted to the view once, and a new picture for the map on screen takes
  * the old one's place only when it is ready.
@@ -22,6 +24,8 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import { render, screen, act, fireEvent } from '@testing-library/react';
 import type { CampaignMap, Token } from '@/types';
+import type { WallSegment } from '@/types/walls';
+import { glowAt } from '@/test/glowAt';
 import { mouse } from '@/test/pointer';
 import { recordDrawing, nextFrame, pictures, FakeImage } from '@/test/recordingCanvas';
 import { PICTURE_DECODE_WAIT_MS } from '../map/mapImageState';
@@ -458,6 +462,35 @@ describe('each layer at ratio 2', () => {
   });
 });
 
+// ── A player's lit map ───────────────────────────────────────────────────────
+
+describe('a lamp behind a door, on a player\'s map', () => {
+  const drawing = recordDrawing();
+
+  /** The map cut in two at x = 500 by a wall with a door in it, the player's token on the left and the lamp behind the door. */
+  const lampBehind = (door: WallSegment['type']) => mapWith({
+    lightingEnabled: true, globalIllumination: false,
+    wallSegments: [
+      { id: 'above', x1: 500, y1: 0, x2: 500, y2: 250, type: 'wall' },
+      { id: 'door', x1: 500, y1: 250, x2: 500, y2: 350, type: door },
+      { id: 'below', x1: 500, y1: 350, x2: 500, y2: 1000, type: 'wall' },
+    ],
+    lights: [{ id: 'lamp', x: 530, y: 300, brightRadius: 4, dimRadius: 8, color: '#ffcc66', enabled: true }],
+  });
+
+  it.each([['door-closed', false], ['door-open', true]] as const)('glows on their side of a %s: %s', async (door, comesThrough) => {
+    h.set({ userRole: 'PLAYER', currentMap: lampBehind(door) });
+    render(<MapCanvas />);
+    act(() => { useGameStore.getState().setTokens([{ ...token('tok-me', 'Me', 6, 13), controlledBy: 'me' } as Token]); });
+    pictures.find((p) => p.src === '/api/assets/maps/x')!.load();
+    await nextFrame();
+    const calls = layers().flatMap((layer) => drawing.take(layer));
+    // The token's own glow is drawn either way, about its centre.
+    expect(glowAt(calls, { x: 325, y: 325 }, { x: 330, y: 330 })).toBe(true);
+    expect(glowAt(calls, { x: 530, y: 300 }, { x: 480, y: 301 })).toBe(comesThrough);
+  });
+});
+
 // ── Fitting a new map to the view ────────────────────────────────────────────
 
 describe('fitting a new map to the view', () => {
@@ -593,6 +626,8 @@ describe('a new picture for the map on screen', () => {
     await nextFrame();
 
     expect(screen.getByRole('alert')).toHaveTextContent('Failed to load map image');
+    // The message is over the old picture, so it is solid.
+    expect(screen.getByRole('alert')).toHaveClass('bg-parchment');
     expect(picturesIn(drawing.take(terrain))).toEqual([old]);
     expect(tokenCircles(drawing.take(tokensLayer))).toBeGreaterThan(0);
   });

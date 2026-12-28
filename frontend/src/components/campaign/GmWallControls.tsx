@@ -8,6 +8,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import type { WallType } from '@/types/walls';
+import { ConfirmPulse } from './ConfirmPulse';
 
 export type WallToolMode = 'wall-draw' | 'wall-select' | 'wall-split' | 'wall-erase' | 'wall-polygon' | 'wall-brush' | null;
 
@@ -63,10 +64,10 @@ export interface GmWallControlsProps {
 }
 
 const WALL_TYPE_COLORS: Record<WallType, string> = {
-  'wall':        'bg-orange-500/20 text-orange-400 border-orange-500/50',
-  'door-closed': 'bg-violet-500/20 text-violet-400 border-violet-500/50',
+  'wall':        'bg-orange-500/20 text-orange-300 border-orange-500/50',
+  'door-closed': 'bg-violet-500/20 text-violet-300 border-violet-500/50',
   'door-open':   'bg-green-500/20 text-green-400 border-green-500/50',
-  'door-locked': 'bg-red-500/20 text-red-400 border-red-500/50',
+  'door-locked': 'bg-red-500/20 text-red-300 border-red-500/50',
   'window':      'bg-blue-400/20 text-blue-300 border-blue-400/50',
 };
 
@@ -160,10 +161,10 @@ export default function GmWallControls({
         <span className="text-xs text-amber-300 font-medium uppercase tracking-wide">
           Walls
           {wallCount > 0 && (
-            <>{' '}<span className="text-stone-400 normal-case">({wallCount})</span></>
+            <>{' '}<span className="text-stone-300 normal-case">({wallCount})</span></>
           )}
         </span>
-        <span className="text-stone-400 text-xs" aria-hidden="true">{collapsed ? '▶' : '▼'}</span>
+        <span className="text-stone-300 text-xs" aria-hidden="true">{collapsed ? '▶' : '▼'}</span>
       </button>
 
       {!collapsed && (
@@ -174,7 +175,7 @@ export default function GmWallControls({
               onClick={() => toggleMode('wall-draw')}
               className={`px-2 py-1.5 rounded text-xs font-medium transition-colors border ${
                 wallMode === 'wall-draw'
-                  ? 'bg-orange-600/30 text-orange-400 border-orange-500/50'
+                  ? 'bg-orange-600/30 text-orange-300 border-orange-500/50'
                   : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
               }`}
               title="Draw walls - click to place points, double-click to finish"
@@ -186,7 +187,7 @@ export default function GmWallControls({
               onClick={() => toggleMode('wall-select')}
               className={`px-2 py-1.5 rounded text-xs font-medium transition-colors border ${
                 wallMode === 'wall-select'
-                  ? 'bg-sky-600/30 text-sky-400 border-sky-500/50'
+                  ? 'bg-sky-600/30 text-sky-300 border-sky-500/50'
                   : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
               }`}
               title="Select a wall segment to change its type or delete it"
@@ -210,7 +211,7 @@ export default function GmWallControls({
               onClick={() => toggleMode('wall-erase')}
               className={`px-2 py-1.5 rounded text-xs font-medium transition-colors border ${
                 wallMode === 'wall-erase'
-                  ? 'bg-red-600/30 text-red-400 border-red-500/50'
+                  ? 'bg-red-600/30 text-red-300 border-red-500/50'
                   : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
               }`}
               title="Erase walls - drag to brush-erase multiple segments"
@@ -225,7 +226,7 @@ export default function GmWallControls({
               onClick={() => toggleMode('wall-polygon')}
               className={`px-2 py-1.5 rounded text-xs font-medium transition-colors border ${
                 wallMode === 'wall-polygon'
-                  ? 'bg-emerald-600/30 text-emerald-400 border-emerald-500/50'
+                  ? 'bg-emerald-600/30 text-emerald-300 border-emerald-500/50'
                   : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
               }`}
               title="Polygon mode - click corners to draw a closed room perimeter"
@@ -237,7 +238,7 @@ export default function GmWallControls({
               onClick={() => toggleMode('wall-brush')}
               className={`px-2 py-1.5 rounded text-xs font-medium transition-colors border ${
                 wallMode === 'wall-brush'
-                  ? 'bg-teal-600/30 text-teal-400 border-teal-500/50'
+                  ? 'bg-teal-600/30 text-teal-300 border-teal-500/50'
                   : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
               }`}
               title={`Brush mode - paint over walls to trace them.${canSnapToGrid ? ' Use snap-to-grid for straight walls.' : ''}`}
@@ -290,7 +291,7 @@ export default function GmWallControls({
           {/* Brush size slider (brush mode) */}
           {wallMode === 'wall-brush' && onBrushSizeChange && (
             <div className="flex flex-col gap-0.5">
-              <div className="flex justify-between text-xs text-stone-400 px-1">
+              <div className="flex justify-between text-xs text-stone-300 px-1">
                 <span>Brush size</span>
                 <span>{brushSize}px</span>
               </div>
@@ -322,7 +323,7 @@ export default function GmWallControls({
                         className={`px-2 py-1 rounded text-xs font-medium transition-colors border ${
                           selectedSegmentType === t
                             ? WALL_TYPE_COLORS[t]
-                            : 'bg-stone-700/50 text-stone-400 border-stone-600/50 hover:bg-stone-700'
+                            : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
                         }`}
                         aria-label={`Set type: ${WALL_TYPE_LABELS[t]}`}
                       >
@@ -334,7 +335,7 @@ export default function GmWallControls({
               )}
               <button
                 onClick={onDeleteSelected}
-                className="w-full touch-target px-2 py-1 mt-0.5 rounded-sm text-xs font-medium bg-red-700/30 text-red-400 border border-red-500/40 hover:bg-red-700/50 transition-colors"
+                className="w-full touch-target px-2 py-1 mt-0.5 rounded-sm text-xs font-medium bg-red-700/30 text-red-300 border border-red-500/40 hover:bg-red-700/50 transition-colors"
                 title={selectedCount === 1 ? 'Delete the selected wall segment' : `Delete the ${selectedCount} selected wall segments`}
               >
                 {selectedCount === 1 ? 'Delete segment' : `Delete ${selectedCount} segments`}
@@ -373,7 +374,7 @@ export default function GmWallControls({
           {/* Wall type selector (draw, polygon, brush modes) */}
           {(wallMode === 'wall-draw' || wallMode === 'wall-polygon' || wallMode === 'wall-brush') && (
             <div className="flex flex-col gap-1">
-              <span className="text-xs text-stone-400 px-1">Draw type</span>
+              <span className="text-xs text-stone-300 px-1">Draw type</span>
               <div className="grid grid-cols-2 gap-1">
                 {ALL_WALL_TYPES.map((t) => (
                   <button
@@ -382,7 +383,7 @@ export default function GmWallControls({
                     className={`px-2 py-1 rounded text-xs font-medium transition-colors border ${
                       wallType === t
                         ? WALL_TYPE_COLORS[t]
-                        : 'bg-stone-700/50 text-stone-400 border-stone-600/50 hover:bg-stone-700'
+                        : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
                     }`}
                     aria-label={`Wall type: ${WALL_TYPE_LABELS[t]}`}
                   >
@@ -419,7 +420,7 @@ export default function GmWallControls({
 
           {/* Wall color picker */}
           <div className="flex flex-col gap-1">
-            <span className="text-xs text-stone-400 px-1">Wall color</span>
+            <span className="text-xs text-stone-300 px-1">Wall color</span>
             <div className="flex gap-1 flex-wrap px-1">
               {WALL_PRESET_COLORS.map((c) => (
                 <button
@@ -480,15 +481,16 @@ export default function GmWallControls({
             <div className="pt-1 border-t border-stone-700/50">
               <button
                 onClick={handleClearAll}
-                className={`w-full px-2 py-1 rounded text-xs font-medium transition-colors ${
+                className={`relative w-full px-2 py-1 rounded text-xs font-medium transition-colors ${
                   confirmClear
-                    ? 'bg-red-500 text-white animate-pulse'
-                    : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-red-700/30 hover:text-red-400'
+                    ? 'bg-red-600 text-white'
+                    : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-red-700/30 hover:text-red-300'
                 }`}
                 title={confirmClear ? 'Click again to confirm: delete all walls' : 'Delete all wall segments'}
                 aria-label="Clear all wall segments"
                 onBlur={() => setConfirmClear(false)}
               >
+                {confirmClear && <ConfirmPulse ring="ring-red-300" />}
                 {confirmClear ? 'Confirm clear all?' : `Clear all (${wallCount})`}
               </button>
             </div>

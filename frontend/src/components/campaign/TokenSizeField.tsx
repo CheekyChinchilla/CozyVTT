@@ -65,7 +65,7 @@ export default function TokenSizeField({ value, onChange, labelledBy, describedB
             }`}
           >
             <span className="block">{name}</span>{' '}
-            <span className="block text-[10px] opacity-60">{size.width}×{size.height}</span>
+            <span className="block text-[10px]">{size.width}×{size.height}</span>
           </button>
         );
       })}

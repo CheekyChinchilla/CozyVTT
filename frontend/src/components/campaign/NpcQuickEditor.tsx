@@ -719,11 +719,11 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             // read as "favourite" and gave no hint that the avatar is a
             // button that opens the image picker.
             <div className="w-14 h-14 rounded-full bg-stone-gray/10 border border-dashed border-stone-gray/30 flex items-center justify-center">
-              <Upload className="w-5 h-5 text-stone-gray/50" />
+              <Upload className="w-5 h-5 text-stone-gray" />
             </div>
           )}
-          <div className="absolute inset-0 rounded-full bg-forest-shadow/0 group-hover:bg-forest-shadow/40 transition-colors flex items-center justify-center">
-            <ImageIcon className="w-5 h-5 text-paper-white opacity-0 group-hover:opacity-100 transition-opacity" />
+          <div className="absolute inset-0 rounded-full bg-black/0 group-hover:bg-black/50 transition-colors flex items-center justify-center">
+            <ImageIcon className="w-5 h-5 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
           </div>
         </button>
 
@@ -770,7 +770,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 <button
                   onClick={() => imageFileRef.current?.click()}
                   disabled={isUploadingImage}
-                  className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-brand-ink/80 disabled:opacity-40 transition-colors"
+                  className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-ink disabled:opacity-40 transition-colors"
                 >
                   {isUploadingImage ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -782,7 +782,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 <span className="text-ink-muted">·</span>
                 <button
                   onClick={() => setShowImagePicker(false)}
-                  className="text-[10px] text-stone-gray hover:text-stone-gray/80 transition-colors"
+                  className="text-[10px] text-stone-gray hover:text-ink transition-colors"
                 >
                   Cancel
                 </button>
@@ -815,8 +815,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   title="Use colored-letter placeholder"
                   className={`relative rounded-cozy overflow-hidden border-2 aspect-square transition-all flex items-center justify-center ${
                     !current.imageUrl
-                      ? 'border-moss-green ring-1 ring-moss-green/30 bg-ink-muted/25'
-                      : 'border-transparent hover:border-moss-green/40 bg-ink-muted/20'
+                      ? 'border-moss-green ring-1 ring-moss-green/30 bg-ink/10'
+                      : 'border-transparent hover:border-moss-green/40 bg-ink/5'
                   }`}
                 >
                   <span className="text-sm font-bold text-ink-secondary">?</span>
@@ -979,7 +979,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               </>
             ) : (
               <div className="glass-panel p-3">
-                <p className="text-sm text-stone-gray/70 italic mb-2 wrap-anywhere">No {hpWords.short} tracking</p>
+                <p className="text-sm text-ink italic mb-2 wrap-anywhere">No {hpWords.short} tracking</p>
                 {enableHpPrompt ? (
                   <div className="flex gap-2 items-center">
                     <input
@@ -1031,7 +1031,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       flushStatBlock();
                       setEditingStatBlock(!editingStatBlock);
                     }}
-                    className="text-[10px] text-brand-ink hover:text-brand-ink/80 transition-colors"
+                    className="text-[10px] text-brand-ink hover:text-ink transition-colors"
                   >
                     {editingStatBlock ? 'View' : 'Edit'}
                   </button>
@@ -1093,7 +1093,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   </div>
                 ) : (
                   <>
-                    <p className="text-sm text-stone-gray/70 italic mb-2">No stat block</p>
+                    <p className="text-sm text-ink italic mb-2">No stat block</p>
                     <Button
                       onClick={() => setShowCreateStatBlock(true)}
                       variant="secondary" className="text-xs"
@@ -1139,7 +1139,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── Initiative ── */}
         <section>
           <h3 id={initiativeHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
-            Initiative <span className="font-normal normal-case opacity-60">(optional)</span>
+            Initiative <span className="font-normal normal-case">(optional)</span>
           </h3>
           <input
             type="number"
@@ -1168,7 +1168,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── Size ── */}
         <section>
           <h3 id={sizeHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
-            Size <span className="font-normal normal-case opacity-60">(grid cells)</span>
+            Size <span className="font-normal normal-case">(grid cells)</span>
           </h3>
           {/* Keyed, so a size of one token's own is not offered to the next, as the boxes that keep what is typed are. */}
           <TokenSizeField
@@ -1179,7 +1179,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             describedBy={sizeHintId}
             savesAtOnce
           />
-          <p id={sizeHintId} className="text-[10px] text-stone-gray/60 mt-1">
+          <p id={sizeHintId} className="text-[10px] text-stone-gray mt-1">
             {onHexes
               ? 'The token stays where it stood as nearly as its new size allows, and is kept inside the map.'
               : 'The token grows up and to the right from its bottom left corner, and is kept inside the map.'}
@@ -1281,7 +1281,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── GM Notes ── */}
         <section>
           <h3 id={notesHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
-            GM Notes <span className="font-normal normal-case opacity-60">(not shown to players)</span>
+            GM Notes <span className="font-normal normal-case">(not shown to players)</span>
           </h3>
           <textarea
             aria-labelledby={notesHeadingId}
@@ -1322,7 +1322,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               ))}
           </select>
           {controller.kind === 'player' && (
-            <p className="text-[10px] text-stone-gray/60 mt-1">
+            <p className="text-[10px] text-stone-gray mt-1">
               This player can move the token on the map.
             </p>
           )}

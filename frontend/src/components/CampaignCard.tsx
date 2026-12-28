@@ -32,7 +32,7 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
       },
       PAUSED: {
         label: 'Paused',
-        class: 'bg-stone-gray/20 text-stone-gray border-stone-gray/30',
+        class: 'bg-stone-gray/10 text-stone-gray border-stone-gray/30',
       },
       COMPLETED: {
         label: 'Completed',
@@ -40,11 +40,11 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
       },
       ARCHIVED: {
         label: 'Archived',
-        class: 'bg-warm-gray/20 text-warm-gray border-warm-gray/30',
+        class: 'bg-warm-gray/10 text-warm-gray border-warm-gray/30',
       },
       INACTIVE: {
         label: 'Inactive',
-        class: 'bg-warm-gray/20 text-warm-gray border-warm-gray/30',
+        class: 'bg-warm-gray/10 text-warm-gray border-warm-gray/30',
       },
     };
 
@@ -117,11 +117,11 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
       }}
     >
       {/* Role Badge (Top Right) */}
-      <div className="absolute top-4 right-4 flex items-center gap-1.5 px-2.5 py-1
-                      rounded-full border text-xs font-medium"
+      <div className={`absolute top-4 right-4 flex items-center gap-1.5 px-2.5 py-1
+                      rounded-full border text-xs font-medium ${roleBadge.class}`}
            style={{ transform: 'translateZ(10px)' }}>
         <RoleIcon className="w-3.5 h-3.5" />
-        <span className={roleBadge.class}>{roleBadge.label}</span>
+        <span>{roleBadge.label}</span>
       </div>
 
       {/* Campaign Name */}

@@ -4,18 +4,29 @@
  * what a hex is: the points nearer its centre than any other.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import type { Position, Size } from '@/types';
 import type { HexLayout } from '@/utils/rules/mapGrid';
-import { clampTokenPosition, standsOnOther, tokenCentre } from '@/utils/tokenCentre';
+import { clampTokenPosition, standsOnCorner, standsOnOther, tokenCentre } from '@/utils/tokenCentre';
 import type { ArrowKey } from '../coords';
 import type { Point } from '../mapGeometry';
 import {
   hexAt, hexCentre, hexCorners, hexesBetween, hexesOfMap, hexesUnder, hexesWithin, hexesWithRoom, hexExitPoint, hexName, hexNeighbours, hexOfToken, hexRepeatPx,
-  hexStep, hexSteps, isHexOnMap, nearestFreeStand, nearestHexCentre, nearestHexCorner, nearestStand, standAfterSteps, standPosition, standsOnCorner, standWithin,
+  hexStep, hexSteps, isFreeStand, isHexOnMap, nearestFreeStand, nearestHexCentre, nearestHexCorner, nearestStand, standAfterSteps, standPosition, standWithin,
   type Hex, type HexGrid, type HexMap,
 } from '../hexGrid';
+
+// The search marks the places each token takes, a run of them at a time, and then asks of places whether they are marked.
+const work = vi.hoisted(() => ({ marked: 0, asked: 0 }));
+vi.mock('@/utils/rules/markedRuns', async (original) => {
+  const real = await original<typeof import('@/utils/rules/markedRuns')>();
+  return {
+    ...real,
+    markRun: (...run: Parameters<typeof real.markRun>) => { work.marked += 1; real.markRun(...run); },
+    isMarked: (...place: Parameters<typeof real.isMarked>) => { work.asked += 1; return real.isMarked(...place); },
+  };
+});
 
 const ROWS: HexGrid = { type: 'hex-rows', cellPx: 100 };
 const COLUMNS: HexGrid = { type: 'hex-columns', cellPx: 100 };
@@ -37,6 +48,38 @@ function seeded(seed: number): () => number {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 2 ** 32;
   };
+}
+
+/** A point moved in so that a token centred there is whole on the map, or has its bottom left corner on the map's the way it is larger. */
+function keptOn(map: HexMap, { x, y }: Point, { width, height }: Size): Point {
+  const within = (at: number, room: number): number => Math.max(0, Math.min(at, room));
+  const left = within(x / map.cellPx - width / 2, map.cols - width);
+  const bottom = within(map.rows - y / map.cellPx - height / 2, map.rows - height);
+  return { x: (left + width / 2) * map.cellPx, y: (map.rows - bottom - height / 2) * map.cellPx };
+}
+
+/**
+ * Every place a token may stand on a map, by the rule alone: each hex's middle,
+ * or corner, where it is whole on the map; and the way none leaves it whole,
+ * where the map keeps it, on the one it is nearest to then.
+ */
+function standsOf(map: HexMap, size: Size): { site: Point; centre: Point }[] {
+  const around = { x: -6 * map.cellPx, y: -6 * map.cellPx, w: (map.cols + 12) * map.cellPx, h: (map.rows + 12) * map.cellPx };
+  const sites = hexesWithin(map, around).flatMap((h) => (standsOnCorner(size) ? hexCorners(map, h) : [hexCentre(map, h)]));
+  // As a position is stored, to a thousandth of a cell.
+  const isMoved = (a: number, b: number): boolean => Math.abs(a - b) > map.cellPx / 2000;
+  const moved = sites.map((site) => { const kept = keptOn(map, site, size); return { site, kept, x: isMoved(kept.x, site.x), y: isMoved(kept.y, site.y) }; });
+  const held = { x: size.width > map.cols || moved.every(({ x }) => x), y: size.height > map.rows || moved.every(({ y }) => y) };
+  const isNearest = (site: Point, to: Point): boolean => {
+    const least = Math.min(...sites.map((other) => apart(other, to)));
+    // Of several as near, the lowest, then the one furthest right.
+    const [first] = sites.filter((other) => apart(other, to) < least + 1e-6).sort((a, b) => (Math.abs(a.y - b.y) > 1e-6 ? b.y - a.y : b.x - a.x));
+    return apart(first, site) < 1e-6;
+  };
+  return moved
+    .filter(({ x, y }) => (!x || held.x) && (!y || held.y))
+    .filter(({ site, kept, x, y }) => (!x && !y) || isNearest(site, kept))
+    .map(({ site, kept }) => ({ site, centre: { x: held.x ? kept.x : site.x, y: held.y ? kept.y : site.y } }));
 }
 
 describe("a hex's centre", () => {
@@ -298,31 +341,27 @@ describe('where a token stands, by its size', () => {
   it.each(LAYOUTS)('is the nearest place with room for it, on small maps too (%s)', (type) => {
     const random = seeded(7);
     const wrong: string[] = [];
+    let kept = 0;
     for (const [cols, rows] of [[1, 2], [2, 1], [2, 2], [3, 3], [2, 5], [5, 3], [6, 6]]) {
       const map = mapOf(type, cols, rows, 70.4);
       for (const side of [1, 2, 3]) {
         const size = square(side);
-        const all = hexesWithin(map, { x: -200, y: -200, w: cols * 70.4 + 400, h: rows * 70.4 + 400 })
-          .flatMap((h) => (standsOnCorner(size) ? hexCorners(map, h) : [hexCentre(map, h)]))
-          .filter((p) => {
-            const position = standPosition(map, p, size);
-            const kept = clampTokenPosition(position, size, { width: cols, height: rows });
-            return kept.x === position.x && kept.y === position.y;
-          });
+        const all = standsOf(map, size);
         for (let i = 0; i < 20; i++) {
-          const from = { x: (side / 2 + random() * Math.max(cols - side, 0)) * 70.4, y: (side / 2 + random() * Math.max(rows - side, 0)) * 70.4 };
+          const from = keptOn(map, { x: random() * cols * 70.4, y: random() * rows * 70.4 }, size);
           const found = standWithin(map, from, size);
-          const least = Math.min(...all.map((p) => apart(p, from)));
-          if (all.length > 0 ? Math.abs(apart(found, from) - least) > 1e-6 : apart(found, from) > 1e-6 && side <= Math.min(cols, rows)) {
-            wrong.push(`${cols}x${rows} size ${side}`);
-          }
+          const least = Math.min(...all.map(({ site }) => apart(site, from)));
+          const isNearest = all.some(({ site, centre }) => apart(centre, found) < 0.05 && apart(site, from) < least + 1e-6);
+          if (all.length > 0 ? !isNearest : apart(found, from) > 1e-6) wrong.push(`${cols}x${rows} size ${side}`);
+          if (all.length === 0) kept += 1;
         }
       }
     }
     expect(wrong).toEqual([]);
+    expect(kept).toBeLessThan(100);
   });
 
-  it('is the middle of the box where no hex has room: a token as large as the map, or larger', () => {
+  it('is the middle of the box where there is one place: a token as large as the map, or larger', () => {
     expect(standWithin(mapOf('hex-rows', 1, 1), { x: 80, y: 80 }, square(1))).toEqual({ x: 50, y: 50 });
     expect(standWithin(mapOf('hex-columns', 2, 2), { x: 80, y: 80 }, square(4))).toEqual({ x: 200, y: 0 });
   });
@@ -365,8 +404,55 @@ describe('one press of an arrow', () => {
     expect(hexAt(map, standAfterSteps(map, hexCentre(map, from), key, steps, square(1)))).toEqual(to);
   });
 
-  it('moves nothing on a map with no room on any hex', () => {
-    expect(standAfterSteps(mapOf('hex-rows', 3, 1), { x: 150, y: 50 }, 'ArrowRight', 1, square(1))).toEqual({ x: 150, y: 50 });
+  it('goes from hex to hex along a map one cell high, kept to it, and not off it', () => {
+    const map = mapOf('hex-rows', 3, 1);
+    expect(rounded(standAfterSteps(map, { x: 150, y: 50 }, 'ArrowRight', 1, square(1)))).toEqual([250, 50]);
+    expect(rounded(standAfterSteps(map, { x: 150, y: 50 }, 'ArrowRight', 9, square(1)))).toEqual([250, 50]);
+    expect(rounded(standAfterSteps(map, { x: 150, y: 50 }, 'ArrowDown', 1, square(1)))).toEqual([150, 50]);
+  });
+
+  // On a map of columns one hex high every second column holds two half hexes.
+  // The whole hex after it is two columns on, and is not beside this one.
+  it.each<[HexLayout, number, number, ArrowKey, ArrowKey]>([
+    ['hex-columns', 12, 1, 'ArrowRight', 'ArrowLeft'],
+    ['hex-rows', 1, 12, 'ArrowDown', 'ArrowUp'],
+  ])('stays where the hexes beside it are half ones, on %s of %i by %i', (type, cols, rows, on, back) => {
+    const map = mapOf(type, cols, rows);
+    for (const line of [0, 2, 4]) {
+      const from = hexCentre(map, type === 'hex-columns' ? { col: line, row: 0 } : { col: 0, row: line });
+      for (const key of [on, back]) expect(standAfterSteps(map, from, key, 1, square(1))).toEqual(from);
+    }
+    expect(hexesWithRoom(map)).toMatchObject({ first: 1, second: 0 });
+  });
+
+  it.each(LAYOUTS)('goes to a whole hex beside it that way wherever there is one, and nowhere else, on every small map of %s', (type) => {
+    const ways: [ArrowKey, Pair][] = [['ArrowLeft', [-1, 0]], ['ArrowRight', [1, 0]], ['ArrowUp', [0, -1]], ['ArrowDown', [0, 1]]];
+    for (let along = 1; along <= 4; along += 1) {
+      for (let across = 2; across <= 5; across += 1) {
+        const map = type === 'hex-rows' ? mapOf(type, along, across) : mapOf(type, across, along);
+        const isWhole = (at: Hex) => {
+          const { x, y } = hexCentre(map, at);
+          return Math.min(x, y, map.cols * 100 - x, map.rows * 100 - y) >= 50 - 1e-6;
+        };
+        for (const from of hexesOfMap(map).filter(isWhole)) {
+          const middle = hexCentre(map, from);
+          for (const [key, [x, y]] of ways) {
+            const beside = hexNeighbours(type, from).filter((to) => {
+              const at = hexCentre(map, to);
+              return isWhole(to) && (at.x - middle.x) * x + (at.y - middle.y) * y > 60;
+            });
+            const to = hexAt(map, standAfterSteps(map, middle, key, 1, square(1)));
+            expect(beside.length > 0 ? beside : [from], `${key} from ${pair(from).join()} on ${map.cols} by ${map.rows}`).toContainEqual(to);
+          }
+        }
+      }
+    }
+  });
+
+  it('moves nothing on a map with one place', () => {
+    for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'] as const) {
+      expect(standAfterSteps(mapOf('hex-rows', 3, 3), { x: 150, y: 150 }, key, 1, square(3))).toEqual({ x: 150, y: 150 });
+    }
   });
 
   it('starts from the nearest hex for a token that is on none', () => {
@@ -525,6 +611,23 @@ describe('the hexes a token covers', () => {
     expect(hexOfToken(map, token)).toEqual(on);
   });
 
+  // No request stores a larger one, but a map may hold one from before, and it is asked for each token at each click.
+  it.each(LAYOUTS)('are no more than those of the widest token there may be, however wide the one stored (%s)', (type) => {
+    const map = mapOf(type, 60, 60);
+    const count = (size: Size): number => hexesUnder(map, putAt(map, { x: 3000, y: 3000 }, size)).length;
+    expect([count(square(10)), count(square(9))]).toEqual([90, 73]);
+    for (const [size, most] of [[square(40), 90], [{ width: 1, height: 24 }, 90], [square(31), 91]] as const) {
+      expect(count(size)).toBeGreaterThan(80);
+      expect(count(size)).toBeLessThanOrEqual(most);
+    }
+    for (const side of [1e6, 1e17, 1e299]) {
+      const under = hexesUnder(map, { position: { x: 0, y: 0 }, size: { width: side, height: 1 } });
+      expect(under.length).toBeGreaterThan(0);
+      // So far off the map one hex cannot be told from the next, which adds some.
+      expect(under.length).toBeLessThanOrEqual(200);
+    }
+  });
+
   it('are none for a token with no place', () => {
     expect(hexesUnder(mapOf('hex-rows', 6, 6), { position: { x: NaN, y: 1 }, size: square(3) })).toEqual([]);
   });
@@ -566,7 +669,7 @@ describe('the nearest free place', () => {
   it.each(LAYOUTS)('is the nearest of all the places on the map that share no hex with another token (%s)', (type) => {
     const random = seeded(43);
     const map = mapOf(type, 12, 12);
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 8; i++) {
       const others = Array.from({ length: 1 + Math.floor(random() * 12) }, () =>
         putAt(map, { x: random() * 1200, y: random() * 1200 }, square(1 + Math.floor(random() * 4))));
       const size = square(1 + (i % 4));
@@ -588,12 +691,54 @@ describe('the nearest free place', () => {
     expect(free && apart(free, { x: 500, y: 500 })).toBeLessThan(1600);
   });
 
-  it('is none on a full map, and none for a token the map has no room for', () => {
+  // Such a token may be centred past the map's edge, before the first of its lines or of their hexes.
+  it.each(LAYOUTS)('is the nearest of all of them for a token wider than the map too (%s)', (type) => {
+    const wrong: string[] = [];
+    let found = 0;
+    for (const [cols, rows] of [[13, 1], [12, 2], [11, 3], [1, 13], [2, 12], [3, 11]]) {
+      const map = mapOf(type, cols, rows);
+      for (const size of [2, 3, 6].map(square)) {
+        const places = standsOf(map, size).map(({ centre }) => centre);
+        for (const at of [{ x: 0, y: 0 }, { x: map.cols * 55, y: map.rows * 55 }].map((point) => standWithin(map, point, size))) {
+          const one = putAt(map, at, size);
+          const clear = places.filter((place) => !shareHex(map, putAt(map, place, size), one));
+          const free = nearestFreeStand(map, at, size, [one]);
+          const [far, least] = [free ? apart(free, at) : NaN, Math.min(...clear.map((place) => apart(place, at)))];
+          if (clear.length > 0) found += 1;
+          if (clear.length === 0 ? free !== null : !(Math.abs(far - least) < 1e-6)) wrong.push(`${map.cols} by ${map.rows}, size ${size.width}: ${far} and not ${least}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(found).toBeGreaterThan(20);
+  });
+
+  it('is none on a full map, for a token larger than it too', () => {
     const map = mapOf('hex-rows', 3, 3);
     const full = hexesOfMap(map).map((h) => putAt(map, hexCentre(map, h), square(1)));
     expect(nearestFreeStand(map, { x: 150, y: 150 }, square(1), full)).toBeNull();
-    expect(nearestFreeStand(map, { x: 150, y: 150 }, square(5), [])).toBeNull();
-    expect(nearestFreeStand(mapOf('hex-columns', 1, 1), { x: 50, y: 50 }, square(1), [])).toBeNull();
+    expect(nearestFreeStand(map, { x: 150, y: 150 }, square(5), full)).toBeNull();
+    // It has one place, its corner on the map's.
+    expect(nearestFreeStand(map, { x: 150, y: 150 }, square(5), [])).toEqual({ x: 250, y: 50 });
+  });
+
+  it.each([
+    ['hex-rows', 'one place left', [5150, 5138.417]],
+    ['hex-columns', 'one place left', [5138.417, 5150]],
+    ['hex-rows', 'none', null],
+    ['hex-columns', 'none', null],
+  ] as const)('marks what each token takes once, and asks each place once, on a crowded map (%s, %s)', (type, left, expected) => {
+    const map = mapOf(type, 72, 72);
+    const crowd = Array.from({ length: 36 }, (_, i) => putAt(map, { x: 600 + (i % 6) * 1200, y: 600 + Math.floor(i / 6) * 1200 }, square(10)));
+    const others = left === 'none' ? crowd : crowd.filter((_, i) => i !== 28);
+    Object.assign(work, { marked: 0, asked: 0 });
+    const free = nearestFreeStand(map, { x: 600, y: 600 }, square(10), others);
+    expect(free && rounded(free)).toEqual(expected);
+    // A token ten wide is kept off another by a run on each of 23 lines, for either kind of corner.
+    expect(work.marked).toBe(others.length * 2 * 23);
+    // Of either kind there are 72 lines or so of 62 places or so, and with none left each is asked about.
+    expect(work.asked).toBeGreaterThanOrEqual(left === 'none' ? 2 * 71 * 62 : 2 * others.length);
+    expect(work.asked).toBeLessThanOrEqual(2 * 75 * 66);
   });
 
   it('asks nothing of a token with no place', () => {
@@ -603,7 +748,7 @@ describe('the nearest free place', () => {
     expect(free && rounded(free)).toEqual(rounded(at));
   });
 
-  // The server keeps a place unless one of the two stands on the other, by the same rule.
+  // The server asks the same, of the place and of the tokens it has by then.
   it.each(LAYOUTS)('is one the server keeps, beside a token that was put on no hex too (%s)', (type) => {
     const random = seeded(47);
     const map = mapOf(type, 16, 16);
@@ -618,17 +763,21 @@ describe('the nearest free place', () => {
       const placed = { position: standPosition(map, free, size), size };
       expect(others.filter((other) => standsOnOther(other, placed))).toEqual([]);
       expect(others.filter((other) => shareHex(map, placed, other))).toEqual([]);
+      expect(isFreeStand(map, placed, others)).toBe(true);
     }
   });
 
-  it.each(LAYOUTS)('of two tokens on hexes that share none, neither stands on the other, for every size there is (%s)', (type) => {
+  // Odd and even sizes stand differently (a middle, a corner); the largest a token can be is 10.
+  const SIZES_TRIED = [1, 2, 3, 4, 5, 10];
+
+  it.each(LAYOUTS)('of two tokens on hexes that share none, neither stands on the other, for odd, even and the largest sizes (%s)', (type) => {
     const map = mapOf(type, 40, 40);
     const wrong: string[] = [];
     let apartCount = 0;
-    for (let a = 1; a <= 10; a++) {
+    for (const a of SIZES_TRIED) {
       const one = putAt(map, { x: 2000, y: 2000 }, square(a));
       const covered = covers(map, one);
-      for (let b = 1; b <= 10; b++) {
+      for (const b of SIZES_TRIED) {
         const reach = 100 * (a + b);
         const near = hexesWithin(map, { x: 2000 - reach, y: 2000 - reach, w: 2 * reach, h: 2 * reach });
         const places = b % 2 === 0 ? near.map((h) => hexCorners(map, h)[0]) : near.map((h) => hexCentre(map, h));

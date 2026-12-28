@@ -405,7 +405,7 @@ export default function CreateMapModal({
                     {drawing ? (
                       <>
                         {drawnSize.fits && (
-                          <p className="text-xs text-stone-gray/50 mt-2">
+                          <p className="text-xs text-stone-gray mt-2">
                             It is painted at {count(drawnSize.width)} × {count(drawnSize.height)} px.
                           </p>
                         )}
@@ -418,9 +418,9 @@ export default function CreateMapModal({
                       </>
                     ) : (
                       <>
-                        {liningUp && gridHint && <p className="text-xs text-stone-gray/50 mt-1">{gridHint}</p>}
+                        {liningUp && gridHint && <p className="text-xs text-stone-gray mt-1">{gridHint}</p>}
                         {(!liningUp || linedUp) && (
-                          <p className="text-xs text-stone-gray/50 mt-2">
+                          <p className="text-xs text-stone-gray mt-2">
                             Canvas will be {size.width * gridSize}×{size.height * gridSize}px
                           </p>
                         )}
@@ -489,7 +489,7 @@ export default function CreateMapModal({
                       className="w-full max-h-72 rounded-sm border border-moss-green/30 mx-auto"
                       style={{ aspectRatio: `${width} / ${height}`, backgroundColor: background, maxWidth: `calc(18rem * ${width / height})` }}
                     />
-                    <p className="text-xs text-stone-gray/50 text-center leading-relaxed">
+                    <p className="text-xs text-stone-gray text-center leading-relaxed">
                       The map opens on your screen only, with Mapmaker on, while your players stay where they are.
                     </p>
                   </div>

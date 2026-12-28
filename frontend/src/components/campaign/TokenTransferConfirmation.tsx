@@ -51,7 +51,7 @@ export default function TokenTransferConfirmation({
           <p className="text-sm font-medium text-stone-gray">
             {fromMap ? <>{fromMap.name}, the table&apos;s map,</> : <>The table&apos;s map</>} has {tokens.length} token{tokens.length !== 1 ? 's' : ''}
           </p>
-          <p className="text-xs text-stone-gray/70">
+          <p className="text-xs text-stone-gray">
             Select which to transfer to <span className="font-medium">{targetMap.name}</span>
           </p>
         </div>
@@ -61,7 +61,7 @@ export default function TokenTransferConfirmation({
         <button type="button" onClick={selectAll} className="touch-target text-brand-ink hover:underline">
           Select all
         </button>
-        <span className="text-stone-gray/40 self-center">·</span>
+        <span className="text-stone-gray self-center">·</span>
         <button type="button" onClick={selectNone} className="touch-target text-stone-gray hover:underline">
           Select none
         </button>
@@ -71,7 +71,7 @@ export default function TokenTransferConfirmation({
         {tokens.map((token) => (
           <label
             key={token.id}
-            className="flex items-center gap-2 p-1.5 pointer-coarse:min-h-11 rounded-sm hover:bg-warm-amber/10 cursor-pointer"
+            className="flex items-center gap-2 p-1.5 pointer-coarse:min-h-11 rounded-sm hover:bg-ink/5 cursor-pointer"
           >
             <input
               type="checkbox"
@@ -81,7 +81,7 @@ export default function TokenTransferConfirmation({
             />
             <span className="text-sm text-stone-gray truncate">{token.name}</span>
             {token.layer === 'spirit' && (
-              <span className="text-xs text-spirit-ink bg-spirit-purple/10 px-1 rounded-sm">spirit</span>
+              <span className="text-xs text-spirit-ink bg-spirit-purple/5 px-1 rounded-sm">spirit</span>
             )}
           </label>
         ))}

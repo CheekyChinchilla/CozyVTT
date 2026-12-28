@@ -16,6 +16,7 @@ import {
   applyFont,
   buildCustomThemeColors,
   hexToRgbChannels,
+  themeVariables,
   type FontOption,
 } from '../../themes';
 import { contrastRatioChannels, AA_TEXT } from '../../utils/color';
@@ -106,6 +107,8 @@ export default function ThemePicker({
             const [accentR, accentG, accentB] = theme.colors.accent.split(' ');
             const [bgR, bgG, bgB] = theme.colors.bgBase.split(' ');
             const [inkR, inkG, inkB] = theme.colors.ink.split(' ');
+            // The secondary text the theme itself will have, readable on its page.
+            const secondary = themeVariables(theme.colors)['--rgb-ink-secondary'];
             return (
               <button
                 key={theme.id}
@@ -141,7 +144,7 @@ export default function ThemePicker({
                 </p>
                 <p
                   className="text-[10px] mt-0.5 leading-tight"
-                  style={{ color: `rgb(${inkR},${inkG},${inkB}, 0.6)` }}
+                  style={{ color: `rgb(${secondary})` }}
                 >
                   {theme.description}
                 </p>

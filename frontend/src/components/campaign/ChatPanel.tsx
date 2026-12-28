@@ -778,7 +778,7 @@ export default function ChatPanel() {
       <div className="glass-panel h-full flex flex-col">
         {/* Header skeleton */}
         <div className="flex items-center gap-2 p-4 border-b border-moss-green/20">
-          <MessageCircle className="w-5 h-5 text-brand-ink/40" />
+          <MessageCircle className="w-5 h-5 text-brand-ink" />
           <div className="h-5 w-10 bg-moss-green/15 rounded-sm animate-pulse" />
         </div>
         {/* Message skeletons */}
@@ -871,7 +871,7 @@ export default function ChatPanel() {
 
   // What the panel holds, which in a long session is not all there is.
   const shownCount = messages.length > 0 && (
-    <span className="text-xs text-stone-gray/70 ml-auto">
+    <span className="text-xs text-stone-gray ml-auto">
       {messages.length} shown
     </span>
   );
@@ -983,7 +983,7 @@ export default function ChatPanel() {
           <div className="text-center py-8">
             <MessageCircle className="w-12 h-12 text-brand-ink/30 mx-auto mb-3" />
             <p className="text-sm text-warm-gray mb-2">No messages yet</p>
-            <p className="text-xs text-stone-gray/70">
+            <p className="text-xs text-stone-gray">
               Start a conversation with your party
             </p>
           </div>
@@ -1076,7 +1076,7 @@ export default function ChatPanel() {
             </p>
           )}
           {canSend && countedLength < LENGTH_WARNING_AT && (
-            <p id="chat-hint" className={compact ? 'sr-only' : 'text-xs text-stone-gray/70 text-center'}>
+            <p id="chat-hint" className={compact ? 'sr-only' : 'text-xs text-stone-gray text-center'}>
               Press Enter to send, Shift+Enter for new line
             </p>
           )}

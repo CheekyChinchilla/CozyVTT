@@ -12,16 +12,18 @@ import {
   tokenCoversCell,
   effectiveTokenHp,
   isTokenDowned,
+  isPointerOn,
   pickTokenAt,
   pickMovableTokenAt,
   blockingTokensAt,
   isTokenVisibleTo,
   visibleTokenHp,
+  type TokenPointer,
   type TokenVisibility,
 } from '../tokenHitTest';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
-import { droppedPosition, mapCells } from '../coords';
+import { droppedPosition, exactPositionAt, mapCells, mapGrid, positionAt } from '../coords';
 import type { GridType } from '@/utils/rules/mapGrid';
 
 function makeToken(id: string, overrides: Partial<Token> = {}): Token {
@@ -229,21 +231,24 @@ describe('visibleTokenHp', () => {
 const SQUARES = { width: 20, height: 20, gridType: 'square' } as const;
 const FREE = { ...SQUARES, gridType: 'none' } as const;
 
+/** A pointer at a position of the map, a square's by its corner, where no token has a picture. */
+const pointer = (x: number, y: number): TokenPointer => ({ position: { x, y }, point: { x, y }, images: new Map() });
+
 describe('pickTokenAt', () => {
   it('returns the topmost token drawn on the cell', () => {
     const under = makeToken('under', { position: { x: 1, y: 1 } });
     const over = makeToken('over', { position: { x: 1, y: 1 } });
-    expect(pickTokenAt([under, over], 1, 1, SQUARES)?.id).toBe('over');
+    expect(pickTokenAt([under, over], pointer(1, 1), SQUARES)?.id).toBe('over');
   });
 
   it('ignores hidden tokens', () => {
     const hidden = makeToken('hidden', { position: { x: 1, y: 1 }, visible: false });
     const shown = makeToken('shown', { position: { x: 1, y: 1 } });
-    expect(pickTokenAt([shown, hidden], 1, 1, SQUARES)?.id).toBe('shown');
+    expect(pickTokenAt([shown, hidden], pointer(1, 1), SQUARES)?.id).toBe('shown');
   });
 
   it('returns null on an empty cell', () => {
-    expect(pickTokenAt([makeToken('a')], 5, 5, SQUARES)).toBeNull();
+    expect(pickTokenAt([makeToken('a')], pointer(5, 5), SQUARES)).toBeNull();
   });
 });
 
@@ -258,18 +263,18 @@ describe('picking by a point, on a map with no grid', () => {
     ['just under its bottom', 4, 4.249, undefined],
     ['just past its right side', 4.501, 4.3, undefined],
   ])('finds the token under the pointer: %s', (_where, x, y, id) => {
-    expect(pickTokenAt([elf], x, y, FREE)?.id).toBe(id);
+    expect(pickTokenAt([elf], pointer(x, y), FREE)?.id).toBe(id);
   });
 
   it('takes the top one where two overlap, and each where only it is', () => {
-    expect(pickTokenAt([elf, ogre], 4.3, 4.8, FREE)?.id).toBe('ogre');
-    expect(pickTokenAt([ogre, elf], 4.3, 4.8, FREE)?.id).toBe('elf');
-    expect(pickTokenAt([elf, ogre], 3.8, 4.8, FREE)?.id).toBe('elf');
-    expect(pickTokenAt([ogre, elf], 5.5, 6, FREE)?.id).toBe('ogre');
+    expect(pickTokenAt([elf, ogre], pointer(4.3, 4.8), FREE)?.id).toBe('ogre');
+    expect(pickTokenAt([ogre, elf], pointer(4.3, 4.8), FREE)?.id).toBe('elf');
+    expect(pickTokenAt([elf, ogre], pointer(3.8, 4.8), FREE)?.id).toBe('elf');
+    expect(pickTokenAt([ogre, elf], pointer(5.5, 6), FREE)?.id).toBe('ogre');
   });
 
   it("reaches a player's own token under another's", () => {
-    expect(pickMovableTokenAt([elf, ogre], 4.3, 4.8, FREE, (t) => t.id === 'elf')?.id).toBe('elf');
+    expect(pickMovableTokenAt([elf, ogre], pointer(4.3, 4.8), FREE, (t) => t.id === 'elf')?.id).toBe('elf');
   });
 });
 
@@ -281,7 +286,7 @@ describe.each(['hex-rows', 'hex-columns'] as const)('picking by a point, on a ma
   const sized = (side: number) => ({ width: side, height: side });
   const put = (id: string, at: { x: number; y: number }, side = 1, over: Partial<Token> = {}) =>
     makeToken(id, { position: droppedPosition(cells, at, sized(side)), size: sized(side), ...over });
-  const pick = (tokens: Token[], at: { x: number; y: number }) => pickTokenAt(tokens, at.x, at.y, map)?.id;
+  const pick = (tokens: Token[], at: { x: number; y: number }) => pickTokenAt(tokens, pointer(at.x, at.y), map)?.id;
   // The first hex of the first line and the first of the second, whose boxes share a strip.
   const first = put('first', point(0.5, 0.577));
   const second = put('second', point(1, 1.443));
@@ -339,17 +344,153 @@ describe.each(['hex-rows', 'hex-columns'] as const)('picking by a point, on a ma
     expect(pick([first, hidden], point(0.9, 1.05))).toBe('first');
     const at = point(1, 1.4);
     const mine = { ...second, id: 'mine' };
-    expect(pickMovableTokenAt([mine, second], at.x, at.y, map, (t) => t.id === 'mine')?.id).toBe('mine');
+    expect(pickMovableTokenAt([mine, second], pointer(at.x, at.y), map, (t) => t.id === 'mine')?.id).toBe('mine');
   });
 
   it("picks a player's own token by its hex, where the box of another they may move is over it", () => {
     const strip = point(0.9, 1.05);
-    expect(pickMovableTokenAt([second, first], strip.x, strip.y, map, () => true)?.id).toBe('second');
-    expect(pickMovableTokenAt([second, first], strip.x, strip.y, map, (t) => t.id === 'first')?.id).toBe('first');
+    expect(pickMovableTokenAt([second, first], pointer(strip.x, strip.y), map, () => true)?.id).toBe('second');
+    expect(pickMovableTokenAt([second, first], pointer(strip.x, strip.y), map, (t) => t.id === 'first')?.id).toBe('first');
   });
 
   it('finds no token with no place', () => {
     expect(pick([makeToken('lost', { position: { x: NaN, y: 3 } })], { x: 3, y: 3 })).toBeUndefined();
+  });
+});
+
+// A Full Art picture is a rectangle that turns with its token, so what the
+// pointer is on is that rectangle, drawn over squares its token does not hold.
+describe('picking a token by its turned picture', () => {
+  const image = document.createElement('img');
+  const images = new Map(['banner', 'mat', 'cart'].map((id) => [id, image]));
+  /** A pointer at a point of a map, in cells from the bottom left. */
+  const at = (gridType: GridType, [x, y]: readonly [number, number], loaded: TokenPointer['images'] = images): TokenPointer => {
+    const grid = mapGrid({ ...SQUARES, gridSize: 50, gridType });
+    const px = { x: x * 50, y: (20 - y) * 50 };
+    return { position: positionAt(grid, px), point: exactPositionAt(grid, px), images: loaded };
+  };
+  const pick = (gridType: GridType, tokens: Token[], point: readonly [number, number], loaded?: TokenPointer['images']) =>
+    pickTokenAt(tokens, at(gridType, point, loaded), { ...SQUARES, gridType })?.id;
+  const picture = (id: string, over: Partial<Token>) => makeToken(id, { displayMode: 'full-art', imageUrl: `/${id}.png`, ...over });
+  /** Five long and one high, its middle at (7.5, 9.5). */
+  const banner = (rotation: number, over: Partial<Token> = {}) => picture('banner', { position: { x: 5, y: 9 }, size: { width: 5, height: 1 }, rotation, ...over });
+  const ALL = ['square', 'none', 'hex-rows', 'hex-columns'] as const;
+
+  it.each(ALL)('finds one stood on end where it is drawn, and not where it would lie (%s)', (gridType) => {
+    for (const rotation of [90, 270]) {
+      expect(pick(gridType, [banner(rotation)], [7.4, 11.8])).toBe('banner');
+      expect(pick(gridType, [banner(rotation)], [7.6, 7.2])).toBe('banner');
+      expect(pick(gridType, [banner(rotation)], [5.2, 9.5])).toBeUndefined();
+      expect(pick(gridType, [banner(rotation)], [9.8, 9.5])).toBeUndefined();
+    }
+  });
+
+  it.each(ALL)('finds one turned aslant along its slant (%s)', (gridType) => {
+    // Clockwise, its right end goes down.
+    expect(pick(gridType, [banner(45)], [9, 8])).toBe('banner');
+    expect(pick(gridType, [banner(45)], [9, 11])).toBeUndefined();
+    expect(pick(gridType, [banner(315)], [9, 11])).toBe('banner');
+    expect(pick(gridType, [banner(315)], [9, 8])).toBeUndefined();
+  });
+
+  it.each(ALL)('names the picture over a creature under it, and the creature its picture is not over (%s)', (gridType) => {
+    const cells = mapCells({ ...SQUARES, gridType });
+    const wolf = (x: number, y: number) => makeToken('wolf', { position: droppedPosition(cells, { x, y }, { width: 1, height: 1 }) });
+    const middle = ({ position: { x, y } }: Token) => [x + 0.5, y + 0.5] as const;
+    const [under, clear] = [wolf(7.5, 11.5), wolf(5.5, 9.5)];
+    expect(pick(gridType, [under, banner(90)], middle(under))).toBe('banner');
+    expect(pick(gridType, [clear, banner(90)], middle(clear))).toBe('wolf');
+    // Drawn later, the creature is what is seen there.
+    expect(pick(gridType, [banner(90), under], middle(under))).toBe('wolf');
+  });
+
+  it("finds a square one by its corners past its own squares, which a neighbour's own square is under", () => {
+    const mat = picture('mat', { position: { x: 4, y: 4 }, size: { width: 2, height: 2 }, rotation: 45 });
+    const wolf = makeToken('wolf', { position: { x: 6, y: 5 } });
+    // Its middle is (5, 5) and its right corner 1.41 squares from there.
+    expect(pick('square', [mat], [6.3, 5.05])).toBe('mat');
+    expect(pick('square', [wolf, mat], [6.3, 5.05])).toBe('mat');
+    expect(pick('square', [mat, wolf], [6.3, 5.05])).toBe('wolf');
+    expect(pick('square', [wolf, mat], [6.5, 5.5])).toBe('wolf');
+  });
+
+  it.each([1, 2, 3])('finds one of size %i anywhere on the squares it stands on, however it is turned', (side) => {
+    const mat = (rotation: number) => picture('mat', { position: { x: 4, y: 4 }, size: { width: side, height: side }, rotation });
+    for (let x = 0; x < side; x++) for (let y = 0; y < side; y++) {
+      for (const rotation of [0, 30, 45, 90, 200]) expect(pick('square', [mat(rotation)], [4.05 + x, 4.05 + y]), `${rotation} at ${x}, ${y}`).toBe('mat');
+    }
+  });
+
+  it('gives a corner of its own square to what is drawn there', () => {
+    const mat = picture('mat', { position: { x: 4, y: 4 }, rotation: 45 });
+    const cart = picture('cart', { position: { x: 3, y: 4 }, size: { width: 3, height: 1 } });
+    expect(pick('square', [mat], [4.05, 4.05])).toBe('mat');
+    expect(pick('square', [cart, mat], [4.05, 4.05])).toBe('cart');
+    expect(pick('square', [cart, mat], [4.5, 4.5])).toBe('mat');
+  });
+
+  it.each(['hex-rows', 'hex-columns'] as const)('finds one of one hex by the hex, its corner over the next leaving that to who stands there (%s)', (gridType) => {
+    const cells = mapCells({ ...SQUARES, gridType });
+    const one = { width: 1, height: 1 };
+    const mat = picture('mat', { position: droppedPosition(cells, { x: 6, y: 6 }, one), rotation: 45 });
+    const [x, y] = [mat.position.x + 0.5, mat.position.y + 0.5];
+    // Half a hex and a little more from its middle, straight towards a side of its hex.
+    const past: readonly [number, number] = gridType === 'hex-rows' ? [x + 0.6, y] : [x, y + 0.6];
+    const next = makeToken('next', { position: droppedPosition(cells, { x: past[0] + (past[0] - x) * 0.6, y: past[1] + (past[1] - y) * 0.6 }, one) });
+    expect(pick(gridType, [mat], [x, y])).toBe('mat');
+    expect(pick(gridType, [mat], past)).toBe('mat');
+    expect(pick(gridType, [next, mat], past)).toBe('next');
+    // A corner of its hex, which its picture leaves clear.
+    const tip: readonly [number, number] = gridType === 'hex-rows' ? [x + 0.45, y + 0.25] : [x + 0.25, y + 0.45];
+    expect(pick(gridType, [mat], tip)).toBe('mat');
+  });
+
+  it.each(ALL)('goes by the box of any other: a circle, a letter, one facing up or down, and a picture still loading (%s)', (gridType) => {
+    const others: Array<[Token, TokenPointer['images']?]> = [
+      [banner(90, { displayMode: 'pog' })],
+      [banner(90, { displayMode: 'top-down' })],
+      // As the preview of a masked token has it: the page holds its picture, and the token names none.
+      [banner(90, { imageUrl: '' })],
+      [banner(0)],
+      [banner(180)],
+      [banner(90), new Map()],
+    ];
+    for (const [token, loaded] of others) {
+      expect(pick(gridType, [token], [5.2, 9.5], loaded)).toBe('banner');
+      expect(pick(gridType, [token], [7.4, 11.8], loaded)).toBeUndefined();
+    }
+  });
+
+  it('takes the picture up by its visible end, and only for one who may', () => {
+    const map = { ...SQUARES, gridType: 'square' } as const;
+    const wolf = makeToken('wolf', { position: { x: 7, y: 11 } });
+    const end = at('square', [7.4, 11.8]);
+    expect(pickMovableTokenAt([wolf, banner(90)], end, map, () => true)?.id).toBe('banner');
+    expect(pickMovableTokenAt([wolf, banner(90)], end, map, (t) => t.id === 'wolf')?.id).toBe('wolf');
+    expect(pickMovableTokenAt([banner(90, { visible: false })], end, map, () => true)).toBeNull();
+  });
+
+  it('leaves out one the viewer is not shown, its turned picture too', () => {
+    const view = (revealed: number[]): TokenVisibility =>
+      ({ isGM: false, revealedCells: new Set(revealed), isOwnToken: () => false, gmShowSpiritTokens: false, mapWidth: 20, mapHeight: 20 });
+    const end = at('square', [7.4, 11.8]);
+    // Its middle is in the eleventh row from the top; the square its end is over is in the ninth.
+    const [middle, ends] = [10 * 20 + 7, 8 * 20 + 7];
+    expect(pickTokenAt([banner(90)], end, SQUARES, view([ends]))).toBeNull();
+    expect(pickTokenAt([banner(90)], end, SQUARES, view([middle]))?.id).toBe('banner');
+  });
+
+  it('is what one token in hand is asked by too', () => {
+    for (const gridType of ALL) {
+      const map = { ...SQUARES, gridType };
+      expect(isPointerOn(banner(90), at(gridType, [7.4, 11.8]), map)).toBe(true);
+      expect(isPointerOn(banner(90), at(gridType, [5.2, 9.5]), map)).toBe(false);
+      expect(isPointerOn(banner(0), at(gridType, [5.2, 9.5]), map)).toBe(true);
+    }
+  });
+
+  it('finds nothing where a place cannot be read', () => {
+    for (const gridType of ALL) expect(pick(gridType, [banner(45, { position: { x: Number.NaN, y: 9 } })], [7.5, 9.5])).toBeUndefined();
   });
 });
 
@@ -360,24 +501,24 @@ describe('pickMovableTokenAt', () => {
     const npc = makeToken('npc', { position: { x: 4, y: 4 } });
     const canMove = (t: Token) => t.id === 'mine';
 
-    expect(pickTokenAt([mine, npc], 4, 4, SQUARES)?.id).toBe('npc');
-    expect(pickMovableTokenAt([mine, npc], 4, 4, SQUARES, canMove)?.id).toBe('mine');
+    expect(pickTokenAt([mine, npc], pointer(4, 4), SQUARES)?.id).toBe('npc');
+    expect(pickMovableTokenAt([mine, npc], pointer(4, 4), SQUARES, canMove)?.id).toBe('mine');
   });
 
   it('still prefers the topmost when several are movable', () => {
     const lower = makeToken('lower', { position: { x: 0, y: 0 } });
     const upper = makeToken('upper', { position: { x: 0, y: 0 } });
-    expect(pickMovableTokenAt([lower, upper], 0, 0, SQUARES, () => true)?.id).toBe('upper');
+    expect(pickMovableTokenAt([lower, upper], pointer(0, 0), SQUARES, () => true)?.id).toBe('upper');
   });
 
   it('returns null when nothing on the cell can be moved', () => {
     const npc = makeToken('npc', { position: { x: 2, y: 2 } });
-    expect(pickMovableTokenAt([npc], 2, 2, SQUARES, () => false)).toBeNull();
+    expect(pickMovableTokenAt([npc], pointer(2, 2), SQUARES, () => false)).toBeNull();
   });
 
   it('does not reach a hidden token even when it could be moved', () => {
     const hidden = makeToken('hidden', { position: { x: 1, y: 1 }, visible: false });
-    expect(pickMovableTokenAt([hidden], 1, 1, SQUARES, () => true)).toBeNull();
+    expect(pickMovableTokenAt([hidden], pointer(1, 1), SQUARES, () => true)).toBeNull();
   });
 });
 

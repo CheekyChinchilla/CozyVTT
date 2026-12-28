@@ -111,11 +111,13 @@ export function computeVisionState(
  * Memoized visibility computation. Raycasting a source
  * against every wall is the dominant per-frame cost on lit maps, so
  * cache each source's polygon and recompute ONLY when that source's
- * position/radius changes or the wall set changes.
+ * position/radius changes, the wall set changes or the map is another size.
  *
  * Wall-set identity is the invalidation key: `useWallHistory` hands back
  * a stable array reference until a wall mutation, so a plain reference
- * check clears the whole cache exactly when geometry changes. During a
+ * check clears the whole cache exactly when geometry changes. The map's
+ * size is checked beside it: every polygon ends at the map's edges, and
+ * changing only the size keeps the same wall array. During a
  * token drag only the moved viewer token misses; all other tokens and
  * every light stay cached.
  *
@@ -140,6 +142,7 @@ interface CachedSource {
 
 export function createVisionCache(): VisionCache {
   let lastWalls: readonly WallSegment[] | null = null;
+  let lastSize = { w: 0, h: 0 };
   const tokenCache = new Map<string, CachedSource>();
   const sightCache = new Map<string, CachedSource>();
   const lightCache = new Map<string, CachedSource>();
@@ -149,12 +152,14 @@ export function createVisionCache(): VisionCache {
       const { w: mapWidthPx, h: mapHeightPx } = mapSizePx(viewport);
       const globalIllumination = options.globalIllumination ?? false;
 
-      // Any wall mutation (or a map switch) replaces the array reference.
-      if (wallSegments !== lastWalls) {
+      // Any wall mutation (or a map switch) replaces the array reference;
+      // a map made wider or taller may keep it.
+      if (wallSegments !== lastWalls || mapWidthPx !== lastSize.w || mapHeightPx !== lastSize.h) {
         tokenCache.clear();
         sightCache.clear();
         lightCache.clear();
         lastWalls = wallSegments;
+        lastSize = { w: mapWidthPx, h: mapHeightPx };
       }
 
       const seenTokens = new Set<string>();

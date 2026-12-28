@@ -75,9 +75,9 @@ If you become a collaborator, here's what the codebase expects:
 
 ### Styling and themes
 
-CozyVTT ships 16 themes, including four dark ones, plus user-defined custom colors. Three rules keep
-every screen working across all of them, and `utils/__tests__/themeTokens.test.ts` enforces each, so
-breaking one fails the build:
+CozyVTT ships 16 themes, including four dark ones, plus user-defined custom colors. Four rules keep
+every screen working across all of them. `utils/__tests__/themeTokens.test.ts` enforces the first
+three and `src/__tests__/partStrengthText.test.ts` the last, so breaking one fails the build:
 
 - **Never use a raw Tailwind palette color** (`bg-red-50`, `text-stone-500`, `text-blue-600`) in
   themed UI. They keep their light-mode appearance on dark themes. Use the semantic tokens —
@@ -89,11 +89,18 @@ breaking one fails the build:
 - **Never use Tailwind's `dark:` variant.** It follows the computer's light or dark setting, which
   the app's theme does not set, so a light theme on a computer set to dark would draw those classes
   dark. The tokens already follow the theme.
+- **Use a text color whole**: `text-ink-muted` for a hint, not `text-ink-muted/60` or `opacity-60`
+  on the words. The themes keep the whole color above WCAG AA, and part of one falls below. What may
+  be paler, such as a control that is off, is listed in the test with the reason.
 
 Two areas are deliberately exempt from the first rule and listed in that test: the dark tool panels
 that float over the map, the GM's, the drawing tools and the Mapmaker's, and each character sheet's
-header colour presets (`colorPresets.ts`), which are the player's choice and not the theme's. If you
-add UI there, check its contrast by hand — exempt from theming is not exempt from being readable.
+header colour presets (`colorPresets.ts`), which are the player's choice and not the theme's. Exempt
+from theming is not exempt from being readable: `src/__tests__/wordsOnFills.test.ts` measures the
+words in those panels over a white map and a black one, and `utils/__tests__/themeColor.test.ts` the
+text on every preset. The first of these also measures each text color in the app on the fill its own
+classes name, in every theme, and `src/__tests__/nestedColours.test.ts` each word and icon on the
+fills of the elements around it, also with the pointer on them.
 
 See [ARCHITECTURE.md → Theming](ARCHITECTURE.md#theming) for the full token list.
 

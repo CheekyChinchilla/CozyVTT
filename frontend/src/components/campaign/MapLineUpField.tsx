@@ -46,7 +46,7 @@ function SteppedBox({ label, name, value, min, max, by, describedBy, onChange, o
   );
   return (
     <div>
-      <label htmlFor={id} className="block text-xs text-stone-gray/70 mb-1">{label}</label>
+      <label htmlFor={id} className="block text-xs text-stone-gray mb-1">{label}</label>
       <div className="flex items-center gap-2">
         {button('−', -by, 'less')}
         <DistanceBox id={id} value={value} min={min} max={max} nudge={by} onChange={onChange} className="input-cozy flex-1 min-w-0" aria-describedby={describedBy} />
@@ -56,7 +56,7 @@ function SteppedBox({ label, name, value, min, max, by, describedBy, onChange, o
   );
 }
 
-const hint = 'text-xs text-stone-gray/50 mt-1';
+const hint = 'text-xs text-stone-gray mt-1';
 const note = 'mt-3 p-2.5 bg-info/10 border border-info/30 rounded-lg text-xs text-info-ink';
 
 export default function MapLineUpField({ lineUp, picture, map, gridType, scale, tooLarge, onTick }: {
@@ -86,7 +86,7 @@ export default function MapLineUpField({ lineUp, picture, map, gridType, scale, 
           />
           <span className="min-w-0">
             <span className="block text-sm text-stone-gray">{words.tick}</span>
-            <span id={`${id}-tick`} className="block text-xs text-stone-gray/50">{on ? words.hint.ticked : words.hint.unticked}</span>
+            <span id={`${id}-tick`} className="block text-xs text-stone-gray">{on ? words.hint.ticked : words.hint.unticked}</span>
           </span>
         </label>
         {/* It stays in the page, as the line of the map's size below does, so that a screen reader reads what comes into it. */}

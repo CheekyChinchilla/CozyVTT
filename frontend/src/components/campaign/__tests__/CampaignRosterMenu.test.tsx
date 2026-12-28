@@ -194,8 +194,8 @@ describe("what a roster character's menu items do", () => {
     forgetViewCentre('map-1');
     const [, , request] = h.api.addToken.mock.calls[0];
     expect(request).toMatchObject({ characterId: 'p1-char', autoPlace: true });
-    // The point is a little over that hex's middle: of the two above it, as near, the one on the right.
-    expect(request.position).toEqual({ x: 10, y: 11.994 });
+    // The point is a little over that hex's middle: of the two above it, as near, the one on the left.
+    expect(request.position).toEqual({ x: 9, y: 11.994 });
   });
 
   it('Remove from Campaign asks first and closes the menu', async () => {

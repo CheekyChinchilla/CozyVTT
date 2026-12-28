@@ -24,7 +24,8 @@
 import type { Position, Token, TokenMoveEvent } from '@/types';
 import { gridMeasure, type GridMeasure, type MeasuredMap } from '@/utils/geometry';
 import { carriedFrom, carriedPosition, mapCells, takesFractions, type CellsOfMap } from './coords';
-import { tokenCoversCell } from './tokenHitTest';
+import { isPointerOn, type TokenPointer } from './tokenHitTest';
+import type { PlacedToken } from './tokenPicture';
 
 /** The move that puts a held token back where it was picked up. */
 export function releaseHeldToken(token: Pick<Token, 'id' | 'position'>, mapId: string): TokenMoveEvent {
@@ -69,8 +70,8 @@ export function heldDrawnAt(held: Pick<Token, 'position' | 'size'>, carrier: Car
  * the square tapped says it already, and a token a mouse holds is under the
  * pointer wherever it is pressed.
  */
-export function pressPutsBack(held: Pick<Token, 'position' | 'size'>, press: { at: Position; byMouse: boolean; carried: boolean }, map: CellsOfMap): boolean {
-  return takesFractions(map.gridType) && !press.byMouse && !press.carried && tokenCoversCell(held, press.at.x, press.at.y);
+export function pressPutsBack(held: PlacedToken, press: { at: TokenPointer; byMouse: boolean; carried: boolean }, map: CellsOfMap): boolean {
+  return takesFractions(map.gridType) && !press.byMouse && !press.carried && isPointerOn(held, press.at, map);
 }
 
 /**

@@ -435,11 +435,13 @@ Each token has:
 - **Size**: How many squares, or hexes on a hex map, the token is across (default 1×1). The GM can change it later in **Edit Token**
 - **Display Mode** — **Pog** (circular), **Top-Down** (overhead art), or **Full-Art** (full rectangular image)
 - **Disposition** — Hostile (red), Friendly (teal), or Neutral (amber) — affects a creature's placeholder color and ring
-- **Conditions** — Two-letter amber badges above the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Hover any token, or tap it on a touch screen, to read its conditions in full
+- **Conditions** — Two-letter amber badges in the lower half of the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Those with no room on the token are counted in a grey **+N** badge. Hover any token, or tap it on a touch screen, to read its conditions in full
 - **Layer** — The material plane or the spirit layer; a spirit-layer token is seen only by players in the spirit realm
 - **Darkvision** — How far it sees without light, in grid squares
 - **Hidden** or **Obscured** — Hidden tokens are not sent to players at all; an obscured one shows only as a grey shape with a question mark
 - **Stat Block** — NPC tokens can carry a stat block with AC, HP, speed, attacks, and abilities
+
+A token's HP bar and badges lie over the pictures of the tokens beside it. A token standing on another covers what is under it, and players see nothing at all of a token under a **Full-Art** picture as large as it or larger. That is not a way to keep a creature secret: see [Managing Token Visibility](GM_GUIDE.md#managing-token-visibility).
 
 **Colored-letter placeholders:** Tokens without an assigned image display a colored circle with the first letter of their name. Player tokens are blue; for creatures the color reflects the disposition, and objects are grey.
 
@@ -928,9 +930,9 @@ The toolbar at the top left of the map holds the controls for your own view; poi
 
 | Control | What it does |
 |---|---|
-| **Zoom Out**, **Zoom In** | Change the zoom, from 10% to 300%, keeping the middle of the map view where it is. The current zoom is shown between them. The mouse wheel zooms too, towards the pointer, and on a touch screen so does pinching two fingers on the map, about your fingers |
-| **Fit to Screen** | Shows the whole map in the space available |
-| **Toggle Grid** | Shows or hides the grid lines, which start shown. While they are shown, the **Grid Color** button beside it switches them between black and white. On a very large hex map they show once you zoom in. Neither button is there on a map the GM has set to have no grid |
+| **Zoom Out**, **Zoom In** | Change the zoom, from 10% to 300%, keeping the middle of the map view where it is. A map too large to show whole at 10% goes further out, as far as **Fit to Screen** does. The current zoom is shown between them. The mouse wheel zooms too, towards the pointer, and on a touch screen so does pinching two fingers on the map, about your fingers |
+| **Fit to Screen** | Shows the whole map in the space available, however large it is |
+| **Toggle Grid** | Shows or hides the grid lines, which start shown. While they are shown, the **Grid Color** button beside it switches them between black and white. While the squares or hexes are under 4 pixels across on your screen, too small to tell their lines apart, the lines are left out until you zoom in: on a phone that can be a map of 100 squares shown whole. On a hex map they are also left out at a zoom where more than 30,000 of its hexes fit in the view at once. Neither button is there on a map the GM has set to have no grid |
 | **Ruler**, **AoE Shape** | Measure a distance and lay a spell area over the map (see [Measuring and Spell Areas](PLAYER_GUIDE.md#measuring-and-spell-areas)) |
 | **Ping** | The next click or tap on the map shows everyone that spot, as **Tab** does over the map (see [Pointing at the Map](PLAYER_GUIDE.md#pointing-at-the-map)). Click it again, or press **Esc**, to put it away without pinging. On a touch screen, two quick taps on empty ground ping too, while no tool is up |
 | **Draw** | Opens the drawing tools: a pen, lines, arrows, rectangles, ellipses, polygons, text labels, an eraser and a laser pointer, in a colour and width you choose. The table sees what you draw as you draw it. The GM always has it; a player has it while the GM lets players draw, except while the session is paused or has ended; while they may not draw, it offers only the **Eraser** and **Clear mine**, and only while the map holds drawings of theirs; a spectator does not have it, and nobody has it on a map with no picture or one whose picture failed to load (see [Drawing and pointing](PLAYER_GUIDE.md#drawing-and-pointing) and, for the GM, [Drawing on the map](GM_GUIDE.md#drawing-on-the-map)) |

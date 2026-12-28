@@ -40,7 +40,7 @@ const VARIANT_CONFIG: Record<ConfirmVariant, {
   danger: {
     icon: <AlertTriangle className="w-6 h-6 text-danger-ink" aria-hidden="true" />,
     iconBg: 'bg-danger/10',
-    confirmClass: 'bg-danger-fill hover:brightness-90 focus:ring-danger text-white',
+    confirmClass: 'bg-danger-fill hover:bg-danger-hover focus:ring-danger text-white',
   },
   warning: {
     icon: <AlertCircle className="w-6 h-6 text-accent-ink" aria-hidden="true" />,

@@ -8,6 +8,8 @@
  * and a test keeps the two copies identical, so the editor never allows what
  * the server refuses.
  */
+import { WIDEST_SIDE } from '../utils/tokenCentre';
+
 export const TOKEN_LIMITS = {
   /** The most conditions one token may carry. */
   maxConditions: 50,
@@ -15,5 +17,5 @@ export const TOKEN_LIMITS = {
   maxConditionLength: 60,
   /** The fewest and the most squares a side of a token covers. */
   minSideCells: 1,
-  maxSideCells: 10,
+  maxSideCells: WIDEST_SIDE,
 } as const;

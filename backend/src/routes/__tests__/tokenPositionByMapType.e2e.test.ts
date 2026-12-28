@@ -152,34 +152,43 @@ describe('POST /tokens', () => {
     }
   });
 
-  it.each(['hex-rows', 'hex-columns'] as const)('with autoPlace keeps the place sent on a %s map until another token of the layer stands there', async (type) => {
+  /** A hex of each map, as a token one hex wide on it is stored; the one to its right or above it; and the two nearest free ones once it is taken. */
+  const HEXES = {
+    'hex-rows': { hex: { x: 4, y: 5.459 }, beside: { x: 5, y: 5.459 }, next: [{ x: 3.5, y: 4.593 }, { x: 4.5, y: 4.593 }] },
+    'hex-columns': { hex: { x: 3.541, y: 5 }, beside: { x: 3.541, y: 6 }, next: [{ x: 3.541, y: 4 }, { x: 2.675, y: 4.5 }] },
+  } as const;
+
+  it.each(['hex-rows', 'hex-columns'] as const)('with autoPlace keeps the place sent on a %s map while it is free', async (type) => {
     const mapId = await newMap(type);
+    const { hex, beside, next: [taken] } = HEXES[type];
     const place = (over: Record<string, unknown> = {}) =>
-      gm.post(tokensOf(mapId)).send({ name: 'Heron', position: { x: 3.5, y: 4.21132 }, autoPlace: true, ...over });
+      gm.post(tokensOf(mapId)).send({ name: 'Heron', position: { x: hex.x, y: hex.y + 0.00032 }, autoPlace: true, ...over });
     const first = await place();
     expect(first.status).toBe(201);
-    expect(first.body.token).toMatchObject({ name: 'Heron', position: { x: 3.5, y: 4.211 } });
+    expect(first.body.token).toMatchObject({ name: 'Heron', position: hex });
     const other = await place({ layer: 'spirit' });
-    expect(other.body.token).toMatchObject({ name: 'Heron 2', position: { x: 3.5, y: 4.211 } });
-    const next = await place({ position: { x: 4.5, y: 4.211 } });
-    expect(next.body.token.position).toEqual({ x: 4.5, y: 4.211 });
-    // The first of them again: taken by now, so the nearest free square.
+    expect(other.body.token).toMatchObject({ name: 'Heron 2', position: hex });
+    const next = await place({ position: beside });
+    expect(next.body.token.position).toEqual(beside);
+    // The first of them again: taken by now, so the nearest free hex.
     const again = await place();
     expect(again.body.token.name).toBe('Heron 4');
-    expect(again.body.token.position).toEqual({ x: 3, y: 3 });
+    expect(again.body.token.position).toEqual(taken);
     // A footprint past the edge is brought inside before it is asked.
     const large = await place({ position: { x: 9.2, y: 0.4 }, size: TWO });
     expect(large.body.token.position).toEqual({ x: 8, y: 0.4 });
     expect((await storedTokens(mapId)).map((t) => t.position)).toEqual([first, other, next, again, large].map((res) => res.body.token.position));
   });
 
-  it.each(['hex-rows', 'hex-columns'] as const)('with autoPlace gives two adds at once two places on a %s map', async (type) => {
+  it.each(['hex-rows', 'hex-columns'] as const)('with autoPlace gives adds at once a hex each on a %s map', async (type) => {
     const mapId = await newMap(type);
-    const place = () => gm.post(tokensOf(mapId)).send({ name: 'Heron', position: { x: 3.5, y: 4.211 }, autoPlace: true });
-    const both = await Promise.all([place(), place()]);
-    const kept = both.filter((res) => res.body.token.position.x === 3.5 && res.body.token.position.y === 4.211);
-    expect(kept).toHaveLength(1);
-    expect(both.map((res) => res.body.token.name).sort()).toEqual(['Heron', 'Heron 2']);
+    const { hex, next } = HEXES[type];
+    const place = () => gm.post(tokensOf(mapId)).send({ name: 'Heron', position: hex, autoPlace: true });
+    const all = await Promise.all([place(), place(), place()]);
+    const places = all.map((res) => res.body.token.position);
+    expect(places).toHaveLength(3);
+    expect(places).toEqual(expect.arrayContaining([hex, ...next]));
+    expect(all.map((res) => res.body.token.name).sort()).toEqual(['Heron', 'Heron 2', 'Heron 3']);
   });
 
   it.each(['hex-rows', 'hex-columns'] as const)('with autoPlace refuses a place off a %s map, or one that is no number', async (type) => {

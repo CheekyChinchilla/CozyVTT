@@ -823,7 +823,7 @@ export default function ProfilePage() {
                       className="input-cozy w-full"
                       autoFocus
                     />
-                    <p className="text-xs text-warm-gray/70 mt-0.5 text-right">{displayName.length}/{DISPLAY_NAME_MAX_LENGTH}</p>
+                    <p className="text-xs text-warm-gray mt-0.5 text-right">{displayName.length}/{DISPLAY_NAME_MAX_LENGTH}</p>
                   </>
                 ) : (
                   <p className="text-brand-ink font-medium">{user?.displayName}</p>
@@ -869,11 +869,11 @@ export default function ProfilePage() {
                       placeholder="Tell the table a bit about yourself..."
                       className="input-cozy w-full resize-none text-sm"
                     />
-                    <p className="text-xs text-warm-gray/70 mt-0.5 text-right">{bio.length}/500</p>
+                    <p className="text-xs text-warm-gray mt-0.5 text-right">{bio.length}/500</p>
                   </>
                 ) : (
                   <p className="text-sm text-warm-gray">
-                    {user?.bio || <span className="italic opacity-60">No bio yet.</span>}
+                    {user?.bio || <span className="italic">No bio yet.</span>}
                   </p>
                 )}
               </div>
@@ -945,7 +945,7 @@ export default function ProfilePage() {
                   <button
                     type="button"
                     onClick={() => setShowPwCurrent((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray/50 hover:text-stone-gray"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray hover:text-ink"
                     aria-label={showPwCurrent ? 'Hide current password' : 'Show current password'}
                   >
                     {showPwCurrent ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
@@ -968,7 +968,7 @@ export default function ProfilePage() {
                   <button
                     type="button"
                     onClick={() => setShowPwNew((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray/50 hover:text-stone-gray"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray hover:text-ink"
                     aria-label={showPwNew ? 'Hide new password' : 'Show new password'}
                   >
                     {showPwNew ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}

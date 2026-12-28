@@ -25,6 +25,7 @@ import api from '@/services/api';
 import { setTokenFlag } from '@/utils/tokenFlags';
 import type { Token } from '@/types';
 import { TokenType } from '@/types';
+import { newSizeNote } from '@/utils/newTokenSize';
 import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import { apiErrorMessage } from '@/utils/errors';
 import RemoveTokenDialog from './RemoveTokenDialog';
@@ -81,7 +82,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
     // The roster subscribes ignoring movement, so this row's `token` prop
     // can hold a stale position — read the live one at action time.
     const livePosition = useGameStore.getState().tokens[token.id]?.position ?? token.position;
-    const position = copyPosition({ position: livePosition, size: token.size }, viewedMap);
+    const position = copyPosition({ ...token, position: livePosition }, viewedMap);
     if (!position) {
       showToast(NO_PLACE_TO_COPY, 'warning');
       return;
@@ -98,6 +99,8 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
         conditions: [],
       });
       useGameStore.getState().addToken(result.token, mapId);
+      const note = newSizeNote(token.size, 'copy');
+      if (note) showToast(note, 'warning');
     } catch (err) {
       // Copied as the table held it before an update of the game system: the map is read again, as the update left it.
       if (await readAgainAfterUpdate(err, token.statBlock?.gameSystem, refreshCurrentMap)) {
@@ -169,13 +172,13 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
 
       {/* Name + HP */}
       <div className="flex-1 min-w-0">
-        <p title={token.name} className={`text-xs font-medium truncate ${!token.visible ? 'text-stone-gray/50' : 'text-charcoal'}`}>
+        <p title={token.name} className={`text-xs font-medium truncate ${!token.visible ? 'text-stone-gray' : 'text-charcoal'}`}>
           {token.name}
-          {!token.visible && <span className="ml-1 text-[10px] text-stone-gray/40">(hidden)</span>}
-          {token.obscured && <span className="ml-1 text-[10px] text-stone-gray/40">(obscured)</span>}
+          {!token.visible && <span className="ml-1 text-[10px] text-stone-gray">(hidden)</span>}
+          {token.obscured && <span className="ml-1 text-[10px] text-stone-gray">(obscured)</span>}
         </p>
         {hp && (
-          <p className="text-[10px] text-stone-gray/60">{hp}</p>
+          <p className="text-[10px] text-stone-gray">{hp}</p>
         )}
       </div>
 
@@ -236,7 +239,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
           disabled={isDeleting}
           title="Remove from map"
           aria-label={`Remove ${token.name} from map`}
-          className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-danger/10 text-danger-ink/60 hover:text-danger-ink transition-colors disabled:opacity-40"
+          className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-danger/10 text-danger-ink transition-colors disabled:opacity-40"
         >
           {isDeleting ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -281,7 +284,7 @@ function TokenGroup({ label, tokens, campaignId, mapId, onEditToken, defaultOpen
         onClick={() => setIsOpen(!isOpen)}
         aria-expanded={isOpen}
         aria-controls={listId}
-        className="w-full flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold text-stone-gray/70 uppercase tracking-wider hover:text-stone-gray transition-colors"
+        className="w-full flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold text-stone-gray uppercase tracking-wider hover:text-ink transition-colors"
       >
         {isOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
         {label} ({tokens.length})
@@ -335,12 +338,12 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
       >
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold text-brand-ink">Token Roster</span>
-          <span className="text-xs text-stone-gray/60">({tokens.length})</span>
+          <span className="text-xs text-stone-gray">({tokens.length})</span>
         </div>
         {isCollapsed ? (
-          <ChevronRight className="w-4 h-4 text-stone-gray/60" />
+          <ChevronRight className="w-4 h-4 text-stone-gray" />
         ) : (
-          <ChevronDown className="w-4 h-4 text-stone-gray/60" />
+          <ChevronDown className="w-4 h-4 text-stone-gray" />
         )}
       </button>
 

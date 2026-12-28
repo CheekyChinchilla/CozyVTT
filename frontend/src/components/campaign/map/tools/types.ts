@@ -38,6 +38,9 @@ export interface PointerAt {
   gridCoords: { x: number; y: number };
 }
 
+/** The part of a pointer that says where on the map it is. */
+export type PointerOnMap = Pick<PointerAt, 'mapPx' | 'gridCoords'>;
+
 /**
  * One tool's share of the canvas's input. `down` and `move` return true when
  * the tool took the event, and no later tool is asked. When the button or

@@ -146,8 +146,9 @@ const SkillRow: React.FC<{
     ? 'shadow-xs'
     : ticked ? 'bg-accent border-accent shadow-xs' : 'border-ink/30 bg-paper shadow-inner';
   const boxStyle = ticked && tickColour ? { backgroundColor: tickColour, borderColor: tickColour } : undefined;
-  // The tick reads on its fill: black on a pale header colour.
-  const tickClass = tickColour && !shouldUseWhiteText(tickColour) ? 'text-black' : 'text-white';
+  // The tick reads on its fill: black on a pale header colour, and on the accent as a button's label does.
+  const onHeaderColour = tickColour && shouldUseWhiteText(tickColour) ? 'text-white' : 'text-black';
+  const tickClass = tickColour ? onHeaderColour : 'text-accent-text';
 
   const isClickable = !!onRoll && !editable;
   const purpose = horrorD100SkillRollText(displayName, skill.value).purpose;

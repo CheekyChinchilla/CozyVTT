@@ -441,10 +441,10 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                         max={MAP_LIMITS.maxGridSize}
                       />
                     </div>
-                    {liningUp && gridHint && <p className="text-xs text-stone-gray/50 mt-1">{gridHint}</p>}
+                    {liningUp && gridHint && <p className="text-xs text-stone-gray mt-1">{gridHint}</p>}
                     {laidOut && hexes && <p className="text-xs text-stone-gray mt-2">{hexes}</p>}
                     {laidOut && (
-                      <p className="text-xs text-stone-gray/50 mt-2">
+                      <p className="text-xs text-stone-gray mt-2">
                         Canvas will be {size.width * gridSize}×{size.height * gridSize}px
                       </p>
                     )}
@@ -503,7 +503,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
                             Enable Dynamic Lighting
                           </span>
-                          <p className="text-xs text-stone-gray/50">Raycasting visibility - players only see what their tokens can see through walls</p>
+                          <p className="text-xs text-stone-gray">Raycasting visibility - players only see what their tokens can see through walls</p>
                         </div>
                       </label>
                     </div>
@@ -522,7 +522,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
                             Global Illumination
                           </span>
-                          <p className="text-xs text-stone-gray/50">Everything in line of sight is lit. Untick to make lights and darkvision matter</p>
+                          <p className="text-xs text-stone-gray">Everything in line of sight is lit. Untick to make lights and darkvision matter</p>
                         </div>
                       </label>
                     </div>
@@ -541,7 +541,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
                             Remember Explored Areas
                           </span>
-                          <p className="text-xs text-stone-gray/50">Places a player has seen stay on their map, greyed, until they see them again</p>
+                          <p className="text-xs text-stone-gray">Places a player has seen stay on their map, greyed, until they see them again</p>
                         </div>
                       </label>
                     </div>
@@ -561,7 +561,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
                             Fog of War
                           </span>
-                          <p className="text-xs text-stone-gray/50">Cover the map and reveal it by hand from the Fog panel. Off, players see the whole map (dynamic lighting still applies)</p>
+                          <p className="text-xs text-stone-gray">Cover the map and reveal it by hand from the Fog panel. Off, players see the whole map (dynamic lighting still applies)</p>
                         </div>
                       </label>
                     </div>

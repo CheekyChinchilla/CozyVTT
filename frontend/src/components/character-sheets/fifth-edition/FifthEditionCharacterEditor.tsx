@@ -70,7 +70,7 @@ import {
   addCustomWeaponProperty,
 } from '@/utils/weaponProperties';
 import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
-import { toStoredHexColor, HEX_COLOUR_HINT, shouldUseWhiteText, headerInk } from '@/utils/themeColor';
+import { toStoredHexColor, HEX_COLOUR_HINT, shouldUseWhiteText, headerInk, headerGradient } from '@/utils/themeColor';
 import {
   FIFTH_EDITION_ATTACK_DAMAGE_ROLLS_MAX,
   FIFTH_EDITION_CUSTOM_SKILLS_MAX,
@@ -1199,14 +1199,12 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   const renderHeader = () => {
     // Determine the current background style
     const headerStyle = isCustomColor
-      ? { background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }
+      ? { background: headerGradient(customColorHex) }
       : {};
 
     // Text and buttons on the header follow its colour.
     const ink = headerInk(isCustomColor ? customColorHex : selectedColor.hex);
     const headerTextColor = ink.text;
-    // Hints under the token picture, a little softer than the header text.
-    const headerHintColor = ink.soft;
 
     const headerClasses = isCustomColor
       ? `${headerTextColor} p-3 sm:p-6 rounded-t-lg relative`
@@ -1312,7 +1310,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 <div className="flex items-center space-x-2 p-2 bg-ink/5 rounded-sm">
                   <div
                     className="w-8 h-8 rounded-sm"
-                    style={{ background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }}
+                    style={{ background: headerGradient(customColorHex) }}
                   />
                   <span className="text-sm font-medium">Custom: {customColorHex}</span>
                 </div>
@@ -1326,7 +1324,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
           Experience Points field sits underneath them. On a phone the cluster
           is in the flow above this row instead, where a tap reaches it, and
           the portrait, the name and the experience are one column. */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-0 sm:pr-64">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:pr-64">
         {/* min-w-0 so this column can shrink. Flex children default to
             min-width:auto, which lets the character-name input push out past
             the reserved padding on a narrow window and back under the
@@ -1341,10 +1339,10 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 <img
                   src={tokenImagePreview}
                   alt={formData.characterName || 'Character'}
-                  className="w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 border-white/20 object-cover"
+                  className={`w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 ${ink.border} object-cover`}
                 />
               ) : (
-                <div className="w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 border-white/20 bg-black/70 flex items-center justify-center">
+                <div className={`w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 ${ink.border} bg-black/70 flex items-center justify-center`}>
                   <User className="w-12 h-12 sm:w-20 sm:h-20 text-white/40" />
                 </div>
               )}
@@ -1352,7 +1350,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 <Upload className="w-8 h-8 sm:w-12 sm:h-12 text-white" />
               </div>
             </PortraitPicker>
-            <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={headerHintColor} noteClassName={headerHintColor} />
+            <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={headerTextColor} noteClassName={headerTextColor} />
           </div>
           )}
 
@@ -1365,19 +1363,18 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               maxLength={SHEET_NAME_MAX}
               placeholder="Character Name"
               aria-label="Character name"
-              className={`w-full text-3xl font-bold bg-white/10 border-2 ${
-                errors.characterName ? 'border-white' : 'border-white/20'
-              } rounded px-3 py-1 ${headerTextColor} placeholder-current/50 focus:outline-hidden focus:border-white/40`}
+              aria-invalid={!!errors.characterName}
+              className={`w-full text-3xl font-bold ${errors.characterName ? ink.boxRefused : `${ink.box} border-2 ${ink.boxEdge} ${headerTextColor}`} rounded px-3 py-1`}
             />
             {/* Player name is who owns this character, not free text — it is
                 filled from their display name when the character is created
                 and is shown rather than edited. */}
-            <div className={`flex items-center space-x-3 opacity-80`}>
+            <div className="flex items-center space-x-3">
               <span className={`text-sm ${headerTextColor}`}>
                 {formData.playerName || '—'}
               </span>
             </div>
-            <div className={`flex items-center flex-wrap gap-2 opacity-80`}>
+            <div className="flex items-center flex-wrap gap-2">
               <div className="flex items-center space-x-2">
                 <label htmlFor="fifth-edition-level" className="text-xs">Level</label>
                 <span
@@ -1395,9 +1392,8 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   max={20}
                   value={formData.level}
                   onChange={changeLevel}
-                  className={`w-16 bg-white/10 border ${
-                    errors.level ? 'border-white border-2' : 'border-white/20'
-                  } rounded px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`}
+                  aria-invalid={!!errors.level}
+                  className={`w-16 ${errors.level ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded px-2 py-0.5 text-sm`}
                 fallback={1}
                 />
                 </span>
@@ -1410,7 +1406,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 aria-label="Race"
                 maxLength={SHEET_SHORT_TEXT_MAX}
                 aria-invalid={!!errors.race}
-                className={`bg-white/10 border ${errors.race ? 'border-white border-2' : 'border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} placeholder-current/50 focus:outline-hidden focus:border-white/40`}
+                className={`${errors.race ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`}
               />
               <input
                 type="text"
@@ -1420,20 +1416,20 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 aria-label="Class"
                 maxLength={SHEET_SHORT_TEXT_MAX}
                 aria-invalid={!!errors.class}
-                className={`bg-white/10 border ${errors.class ? 'border-white border-2' : 'border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} placeholder-current/50 focus:outline-hidden focus:border-white/40`}
+                className={`${errors.class ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`}
               />
             </div>
           </div>
         </div>
 
-        <div className="sm:text-right space-y-1">
-          <label htmlFor="fifth-edition-experience" className="block text-xs opacity-70">Experience Points</label>
+        <div className="shrink-0 sm:text-right space-y-1">
+          <label htmlFor="fifth-edition-experience" className="block text-xs">Experience Points</label>
           <NumberField
             id="fifth-edition-experience"
             min={0}
             value={formData.experiencePoints}
             onChange={(v: number) => updateField('experiencePoints', v)}
-            className={`w-24 text-xl font-bold bg-white/10 border border-white/20 rounded-sm px-2 py-1 ${headerTextColor} text-right focus:outline-hidden focus:border-white/40`}
+            className={`w-24 text-xl font-bold ${ink.box} border ${ink.boxEdge} rounded-sm px-2 py-1 ${headerTextColor} text-right`}
           fallback={0}
           />
         </div>
@@ -1523,7 +1519,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
 
             // Determine circle style and text color
             const circleStyle = isCustomColor
-              ? { background: `linear-gradient(to bottom right, ${customColorHex}, ${customColorHex}dd)` }
+              ? { background: headerGradient(customColorHex, 'to bottom right') }
               : {};
             const circleClasses = isCustomColor
               ? 'w-12 h-12 rounded-full flex items-center justify-center shadow-lg border-2'
@@ -1534,9 +1530,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             const borderStyle = { borderColor: borderColor };
 
             // Determine text color based on background luminance
-            const textColor = isCustomColor
-              ? (shouldUseWhiteText(customColorHex) ? 'text-white' : 'text-black')
-              : 'text-white';
+            const textColor = shouldUseWhiteText(borderColor) ? 'text-white' : 'text-black';
 
             return (
               <div key={ability} className="flex flex-col items-center space-y-1">

@@ -463,6 +463,14 @@ describe('another kind of grid', () => {
     expect(sent()).toEqual({ ...HEXES, gridType: 'square', imageOffsetY: 26 });
   });
 
+  it.each(['hex-rows', 'none'] as const)('from %s to squares, with the picture moved, says once that two tokens may end on one square', async (gridType) => {
+    await open({ ...LINED_UP, gridType });
+    await choose('Square');
+    type(LEFT, '27');
+    const closeTokens = screen.getAllByRole('status').filter((at) => at.textContent?.includes('close together may land on the same'));
+    expect(closeTokens.map((at) => at.textContent)).toEqual([`${MOVES} ${FOR_GOOD}${FOG_KEPT}`]);
+  });
+
   it('put back has nothing to say or to ask', async () => {
     await openHexes();
     await choose('Square');

@@ -75,9 +75,9 @@ interface TokenDetailsCardProps {
 }
 
 /** The card's box in the map's bottom left corner, and in the compact layout's dock. */
-const CORNER_BOX = 'absolute bottom-4 left-4 glass-panel px-4 py-3 bg-parchment/95 backdrop-blur-xs w-88 max-w-[calc(100%-2rem)] shadow-lg';
-const DOCKED_BOX = 'relative glass-panel px-4 py-3 bg-parchment/95 backdrop-blur-xs w-full sm:w-88 max-w-full shadow-lg';
-const LOW_BOX = 'relative glass-panel px-4 py-1.5 bg-parchment/95 backdrop-blur-xs w-full sm:w-88 max-w-full shadow-lg';
+const CORNER_BOX = 'absolute bottom-4 left-4 glass-panel px-4 py-3 bg-parchment w-88 max-w-[calc(100%-2rem)] shadow-lg';
+const DOCKED_BOX = 'relative glass-panel px-4 py-3 bg-parchment w-full sm:w-88 max-w-full shadow-lg';
+const LOW_BOX = 'relative glass-panel px-4 py-1.5 bg-parchment w-full sm:w-88 max-w-full shadow-lg';
 
 /** The picture: large; in a low dock, small until the dock is wide; and while a token is held there, small or gone. */
 const PICTURE = 'flex w-18 h-18';

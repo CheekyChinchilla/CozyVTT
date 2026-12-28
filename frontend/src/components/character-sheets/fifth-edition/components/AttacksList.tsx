@@ -180,7 +180,7 @@ const AttackRow: React.FC<{
             {attack.properties.map((prop, idx) => (
               <span
                 key={idx}
-                className="px-2 py-0.5 text-xs bg-ink/15 text-ink-secondary rounded-full capitalize"
+                className="px-2 py-0.5 text-xs bg-ink/5 text-ink-secondary rounded-full capitalize"
               >
                 {prop}
               </span>

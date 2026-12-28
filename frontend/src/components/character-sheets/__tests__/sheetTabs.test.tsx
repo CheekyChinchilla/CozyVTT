@@ -29,6 +29,8 @@ import { HorrorD100CharacterEditor } from '../horror-d100/HorrorD100CharacterEdi
 import { fifthEditionCharacter } from '../fifth-edition/__tests__/fifthEditionFixture';
 import { fantasyD20Character } from '../fantasy-d20/__tests__/fantasyD20Fixture';
 import { horrorD100Character } from '../horror-d100/__tests__/sheetFixture';
+import { AA_LARGE, contrastRatioChannels } from '@/utils/color';
+import { PRESET_THEMES, themeVariables } from '@/themes';
 
 vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }) }));
 
@@ -95,6 +97,18 @@ describe('SheetTabs', () => {
     const closed = screen.getByRole('tab', { name: 'Stats & Skills' });
     expect(closed).toHaveClass('text-ink-secondary');
     expect(closed).toHaveAttribute('aria-selected', 'false');
+  });
+
+  // A white or cream header underlined it in a colour the paper hid.
+  it('has a line over the underline that shows on the paper, whatever the header colour', () => {
+    render(bar({ active: 'combat' }));
+    const line = 'shadow-[inset_0_-1px_0_0_rgb(var(--rgb-ink-secondary))]';
+    expect(screen.getByRole('tab', { name: 'Combat' })).toHaveClass(line, 'bg-paper');
+    expect(screen.getByRole('tab', { name: 'Stats & Skills' })).not.toHaveClass(line);
+    for (const theme of PRESET_THEMES) {
+      const variables = themeVariables(theme.colors);
+      expect(contrastRatioChannels(variables['--rgb-ink-secondary'], variables['--rgb-paper']), theme.name).toBeGreaterThanOrEqual(AA_LARGE);
+    }
   });
 
   it('is one stop for Tab, on the open tab, and names the panel it controls', () => {

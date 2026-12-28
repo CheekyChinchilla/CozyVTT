@@ -66,7 +66,7 @@ import {
   campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockWrite, GUARDED_TRANSACTION_MS,
   type CarriedBySave, type DrawnOn, type PackageHold,
 } from '../services/statBlockInCampaign';
-import { numberedName, placeWithNoDrop } from '../utils/tokenPlacement';
+import { numberedName, placeKeptClear, placeWithNoDrop } from '../utils/tokenPlacement';
 import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type TokenNews, type Token, broadcastMapData, fogFits, FogTooLargeError } from '../websocket/shared';
 import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
@@ -1675,6 +1675,12 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       return res.status(400).json({ error: 'Validation Error', message: 'Token autoPlace must be true or false' });
     }
     const autoPlace = tokenData.autoPlace === true;
+    // Put beside another token, as a copy is: the position is kept unless
+    // something has come to stand there, which is asked under the lock too.
+    if (tokenData.keepClear !== undefined && typeof tokenData.keepClear !== 'boolean') {
+      return res.status(400).json({ error: 'Validation Error', message: 'Token keepClear must be true or false' });
+    }
+    const keepClear = tokenData.keepClear === true;
 
     // Validate type and disposition
     const tokenType = tokenData.type || 'npc';
@@ -1796,7 +1802,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
             position: placeWithNoDrop(position, size, layer, fresh, tokens),
             name: numberedName(newToken.name, tokens.map((t) => t.name)),
           }
-        : { ...newToken, position };
+        : { ...newToken, position: keepClear ? placeKeptClear(position, size, layer, fresh, tokens) : position };
       return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...readJsonArray(fresh.tokens), token]) } }), token } };
     }, { first: carried !== null ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS, until }));
     if (!('done' in appended)) return sendRefusal(res, appended);

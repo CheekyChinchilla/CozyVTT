@@ -83,7 +83,7 @@ interface PackageSheetEditorProps {
   onDiscardRetired?: DiscardRetired;
 }
 
-const CANCEL = 'flex items-center gap-2 px-4 py-2 bg-stone-gray/10 text-stone-gray rounded-lg hover:bg-stone-gray/20 transition-colors';
+const CANCEL = 'flex items-center gap-2 px-4 py-2 bg-stone-gray/10 text-stone-gray rounded-lg hover:bg-stone-gray/20 hover:text-ink transition-colors';
 
 function sectionEditor(section: PackageSection, editing: SheetEditing) {
   if (section.type !== 'group' && !editing.reading.shown(section)) return null;

@@ -182,7 +182,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
                   </span>
                 ))}
                 {asset.tags.length > 3 && (
-                  <span className="text-xs text-stone-gray/50">
+                  <span className="text-xs text-stone-gray">
                     +{asset.tags.length - 3} more
                   </span>
                 )}
@@ -279,7 +279,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
           <button
             type="button"
             onClick={onView}
-            className="p-3 [@media(hover:none)]:p-2 [@media(hover:none)]:shadow-md bg-paper-white rounded-full hover:bg-white transition-colors"
+            className="p-3 [@media(hover:none)]:p-2 [@media(hover:none)]:shadow-md bg-paper-white rounded-full hover:bg-surface transition-colors"
             title="View details"
             aria-label={`View ${asset.name}`}
           >
@@ -288,7 +288,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
           <button
             type="button"
             onClick={handleDownload}
-            className="p-3 [@media(hover:none)]:p-2 [@media(hover:none)]:shadow-md bg-paper-white rounded-full hover:bg-white transition-colors"
+            className="p-3 [@media(hover:none)]:p-2 [@media(hover:none)]:shadow-md bg-paper-white rounded-full hover:bg-surface transition-colors"
             title="Download"
             aria-label={`Download ${asset.name}`}
           >
@@ -333,7 +333,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
               </span>
             ))}
             {asset.tags.length > 2 && (
-              <span className="text-xs text-stone-gray/50">
+              <span className="text-xs text-stone-gray">
                 +{asset.tags.length - 2}
               </span>
             )}

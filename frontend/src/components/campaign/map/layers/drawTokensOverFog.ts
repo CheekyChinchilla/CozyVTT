@@ -23,7 +23,8 @@ import { cellsUnder, pxToGridSquares, tokenFogCell, tokenRectPx } from '../coord
 import { applyViewport, clearLayer, drawSaved, pixelsUnder } from '../layerCanvas';
 import { isTokenVisibleTo } from '../tokenHitTest';
 import { ensureCanvas, type CanvasHolder } from './drawLights';
-import { drawTokens, tokenDrawnAt, type TokenDrawState } from './drawTokens';
+import { drawnBox } from '../tokenPicture';
+import { drawTokens, tokenDrawnAt, tokensCoveredNow, type TokenDrawState } from './drawTokens';
 import { fogColour, type FogDrawState } from './drawFog';
 import { mapSizePx, viewportGrid, type Viewport } from './types';
 
@@ -84,15 +85,21 @@ export function drawTokensOverFog(
   const view = { ...state.tokens, mapWidth: viewport.mapWidth, mapHeight: viewport.mapHeight };
   const reach = Math.min(MAX_REACH_CELLS, Math.max(1, pxToGridSquares(DECORATION_REACH_PX / viewport.zoom, viewport.gridSize)));
 
+  // Worked out from every token: a picture on clear ground hides one this layer draws.
+  const covered = tokensCoveredNow(state.tokens, viewport);
+
   const pictures: Picture[] = [];
   for (const token of state.tokens.tokens) {
-    if (!isTokenVisibleTo(token, view)) continue;
+    if (!isTokenVisibleTo(token, view) || covered.has(token.id)) continue;
     const at = tokenDrawnAt(token, state.tokens);
     if (!at) continue;
     const centre = tokenFogCell(grid, at, token.size);
     if (centre === null) continue;
     const fog = fogOn(centre);
-    if (!cellsUnder(grid, at, token.size).some((cell) => fogOn(cell.index) > fog)) continue;
+    // Its turned picture may reach squares its own box does not, and covers
+    // there what it covers on the token layer.
+    const box = drawnBox(token, at, state.tokens.tokenImages);
+    if (!cellsUnder(grid, box.position, box.size).some((cell) => fogOn(cell.index) > fog)) continue;
     ids.add(token.id);
     let picture: Picture | undefined = pictures[pictures.length - 1];
     if (picture?.fog !== fog) {
@@ -100,7 +107,7 @@ export function drawTokensOverFog(
       pictures.push(picture);
     }
     picture.tokens.push(token);
-    for (const cell of cellsUnder(grid, at, token.size, reach)) {
+    for (const cell of cellsUnder(grid, box.position, box.size, reach)) {
       if (fogOn(cell.index) > fog) picture.kept.set(cell.index, cell.position);
     }
   }
@@ -128,6 +135,7 @@ export function drawTokensOverFog(
       drawTokens(scratchCtx, {
         ...state.tokens,
         tokens,
+        covered,
         draggedToken: draggedToken && tokens.some((token) => token.id === draggedToken.id) ? draggedToken : null,
       }, viewport);
 
