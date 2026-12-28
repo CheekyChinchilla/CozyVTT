@@ -23,7 +23,7 @@ export const NOT_SIGNED_IN = 'Unauthorized';
 
 /**
  * The most connections one account may have open, those that have yet to join
- * the table (HANDSHAKE.withinMs) and are not among its MAX_SOCKETS_PER_USER.
+ * the table (HANDSHAKE.connectTimeout) and are not among its MAX_SOCKETS_PER_USER.
  */
 export const MAX_CONNECTIONS_PER_USER = MAX_SOCKETS_PER_USER + 10;
 
