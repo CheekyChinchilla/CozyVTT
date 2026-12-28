@@ -222,21 +222,31 @@ const socket = io('http://localhost:4000', {
 A handshake a browser marks as made from another site (`Sec-Fetch-Site` of
 `same-site` or `cross-site`) is refused unless its `Origin` is exactly
 `CORS_ORIGIN`, as the HTTP API refuses such a request. A program that is not
-a browser sends no such header and connects as above. That refusal is what makes
-the client's `connect_error` fire; a connection with no usable sign-in is
-accepted and then ended, as the next paragraph says.
+a browser sends no such header and connects as above. The client's
+`connect_error` fires, as for every handshake the server refuses.
 
 The handshake accepts a sign-in with no two-factor step left to finish, made
 less than 30 days ago (`REMEMBER_ME_MAX_AGE`, 30 days unless set otherwise),
 whose account still exists, has no password change due and is not an
-administrator past their 7 days without two-factor authentication. Anything else is refused with
-`error { message: 'Unauthorized' }` and disconnected: a session that has passed
+administrator past their 7 days without two-factor authentication. Anything else is refused as
+the connection opens: a session that has passed
 the password step but not the code, a sign-in older than 30 days, one whose
 account must set a new password, must set up two-factor authentication or no
 longer exists, one that has ended, and a
-connection with no session cookie at all. The connection itself is accepted
-first: the client sees `connect`, then the `error` event, then `disconnect`
-with the reason `io server disconnect`. It never sees `connected`. Every
+connection with no session cookie at all. An API key opens none. The client sees
+`connect_error`, never `connect`. Over polling the answer is `403` with
+`{ "code": 4, "message": "Unauthorized" }`; a WebSocket is answered `400` with
+the text `Unauthorized`, which a browser does not show to a page. So that a page
+is told, let it try polling after the WebSocket
+(`transports: ['websocket', 'polling'], tryAllTransports: true`), and read
+`description` (the status) and `context.responseText` of the error inside the
+`connect_error` handler: the text is gone after it.
+
+The sign-in is asked once more as the client joins the table, which it has ten
+seconds to do once the connection is open, or the connection is closed; Socket.io's
+client does it at once. A connection refused then sees `connect`, the event
+`error { message: 'Unauthorized' }`, and `disconnect` with the reason
+`io server disconnect`, and never `connected`. Every
 `authenticate` reads the sign-in from the session store again (still there,
 past the two-factor step, under 30 days old, and the same user's) and the
 account's two-factor deadline, so a sign-in that ends later (signing out,
@@ -252,9 +262,9 @@ and then a disconnect.
 While an administrator restores a backup, from the moment the database starts
 being replaced until the restore ends, every open connection is sent
 `campaign.access.revoked` with reason `signed-out` and the message "The instance is being
-restored from a backup. Sign in again once it has finished." and closed, and a new connection is sent `error` with the message "The instance
+restored from a backup. Sign in again once it has finished." and closed, and a new connection is refused as one with no sign-in is, with the message "The instance
 is being restored from a backup. Try again in a minute; everyone signs in again
-once it has finished." and closed. A connection whose handshake was still
+once it has finished." A connection whose handshake was still
 under way as the database began to be replaced, and that got in regardless, is
 ended the same way once the backup is loaded, with the message "The instance was restored from
 a backup. Sign in again." The restored database holds no sign-ins, so a client
@@ -508,7 +518,7 @@ The web client relies on Socket.io's own heartbeat and does not send `ping`. A s
 ```
 
 **Common Errors:**
-- "Unauthorized" - Not signed in, or the sign-in has ended or is older than 30 days, or the account is an administrator past the two-factor deadline; the server then closes the connection
+- "Unauthorized" - The sign-in has ended or is older than 30 days, or the account is an administrator past the two-factor deadline; the server then closes the connection. A connection with no usable sign-in is refused before it opens, with `connect_error` (see [Prerequisites](#prerequisites))
 - "Not authenticated to a campaign" - Must call `authenticate` first
 - "You do not have permission to move this token" - Permission denied
 - "Token not found" - No token of the map has this id, or it is one the map would not send you and you do not control (hidden, under the fog, out of your sight or on the other plane); `token.move.start`, `token.move.end` and `initiative.roll` answer both alike
@@ -519,7 +529,7 @@ The web client relies on Socket.io's own heartbeat and does not send `ping`. A s
 - "You have too many requests waiting already. This one was not made: try again in a moment." - The user has too much under way (see [What is under way](#fog-lighting-and-explored-memory)), or 20 of the user's events that need what somebody sees of a map worked out were waiting for one before them, over all the user's connections: a player's `wall:update` (the door as it stands comes after it), every `token.move.start` and `token.move.end`, the GM's too, `initiative.roll`, `initiative.request_state` (sent once in ten seconds), and the GM's `dice.roll` for a token, which answers its acknowledgement with it. A `token.move.start` is looked at twice, for whether its sender may move the token and then for who sees it carried, and is refused at either: nobody else is sent anything of the drag. A `token.move.end` that is refused for another reason may have this message in its place
 - "Rate limit exceeded: too many dice rolls at once. Wait a few seconds, then roll again." - The `dice.roll` ceiling was reached; sent once in the same way
 - "Too many CozyVTT tabs or devices are open on this account at once (the most is 40). Close one, then reload this page." - The user already holds 40 open sockets; the server then closes this connection
-- "The instance is being restored from a backup. Try again in a minute; …" - A new connection made while a backup is being restored; the server closes it (see [Prerequisites](#prerequisites)). Connections already open are sent `campaign.access.revoked` instead
+- "The instance is being restored from a backup. Try again in a minute; …" - A connection that opened just before a backup began to be restored; the server closes it. One made during the restore is refused before it opens (see [Prerequisites](#prerequisites)), and those already at the table are sent `campaign.access.revoked` instead
 - "Text cannot contain the null character (U+0000)." - The event's payload holds U+0000 somewhere, in any text or key, which the database cannot store. Every event is checked before its handler reads it, and one holding the character is not carried out. An event sent with an acknowledgement is answered `{ ok: false, error }` with this message through it every time, and sends no `error`; without one, `error` is sent once in ten seconds for the connection, and further refusals are silent until then, as for a flood ceiling
 
 `error` only goes from the server to the client. Socket.io does not reserve the name, so a client can emit an event called `error`; the server ignores it, answers nothing, and writes none of its payload to the log.
@@ -893,11 +903,13 @@ Three things decide what a player's map shows, and each has one source of truth.
 
 An `initiative.request_state` from the GM while nothing is in the order is answered from memory without any database work. A player's or a spectator's is answered after the same reads as during a fight, so how long the answer takes does not tell no fight from one whose combatants they are not sent. For the same reason a change of a map, its fog or its tokens, a member's new role and a character's new picture do not wait for the `initiative.state` they set off: it is sent on its own, before or after the change's answer and its other events, one read of the order at a time for a campaign, and once more after it for every change made meanwhile. One that cannot be read is tried twice more, a second apart.
 
-**Connections per user.** One user may hold at most 40 sockets open at once, in every campaign together; each campaign page is one, and a connection that dropped without closing counts until its heartbeat times out, up to 85 seconds later. The next one is answered with `error` ("Too many CozyVTT tabs or devices are open on this account at once …") and closed before it can join anything. Every fan-out to a campaign is worked out per socket, so this bounds how far one account can multiply what everyone else's events cost.
+**Connections per user.** One user may hold at most 40 sockets open at once, in every campaign together; each campaign page is one, and a connection that dropped without closing counts until its heartbeat times out, up to 85 seconds later. The next one is answered with `error` ("Too many CozyVTT tabs or devices are open on this account at once …") and closed before it can join anything. Ten connections more may be open that have not joined the table yet, which each has ten seconds to do; the server closes one past those at once. Every fan-out to a campaign is worked out per socket, so this bounds how far one account can multiply what everyone else's events cost.
 
 **Every event from one socket.** Besides each event's own ceiling, one socket may send at most 500 events a second, every event together, those no handler takes included; a page at a fast table sends under 80. Past that, an event is dropped before any handler reads it, and one sent with an acknowledgement is not answered; the socket gets one `error` ("Too many messages at once from this page, so some were dropped. …") and any further ones in the next ten seconds are silent. This is counted per socket, and the ceilings above per user. `authenticate` and the requests a page sends to load a map (`walls:request`, `lights:request`, `fog:request_state`, `exploration:request`, `drawings:request`, `presence.request`, `initiative.request_state`) are neither counted nor dropped, since socket.io sends them after whatever a page queued while its connection was down; their own ceilings bound them.
 
 **What is under way.** The server keeps what each event was sent with until it has carried it out and told the pages, or given it up, and counts that together with the user's REST requests that change something and are not answered yet. One user's may come to 8 MB as the server holds it, with the checked copy a change is made from: four to six times the length of the JSON for a list of walls or text, and up to fifty times for a list of empty objects; 2 MB more are let in of what a page cannot do without (`token.move.end`, `authenticate` and the requests that load a map). Everybody's together may come to 16 MB, of which one user has at most half of what the others leave, with 6 MB besides for those who have no more than 256 KB under way. One event that would take more than 8 MB by itself is refused with "That is too large to send in one request." An event past it is refused before its handler has it, with "You have too many requests waiting already. This one was not made: try again in a moment.", through its acknowledgement every time and as `error` once in ten seconds. A client that waits for the answer to a large edit before it sends the next never comes to it.
+
+**Messages that arrive slowly.** What has come of a message is kept until the rest has. All that is kept so, everybody's together, may come to 6 MB: past it, the connection that has kept one longest is cut off, of the account that has the most, and the next, until there is room. A message that comes in more than 512 WebSocket frames, or in more than 10,000 pieces of the network, ends its connection too. Socket.io's own clients send a message in one frame, and a browser splits a megabyte into a few dozen.
 
 **A client that does not read.** The server holds what it cannot send yet to a socket whose client is not reading, and ends that connection once more than 10,000 packets, or 16 MiB of them, wait, or once the account has more than 20 MiB waiting over all its connections together; the connection whose send takes it past is the one ended. Where more than 24 MiB wait for everybody together, the fullest connection of the account with the most waiting is ended, and the next, until there is room. It is counted as the server holds it: two bytes for each character that waits, 1,000 for each packet besides, and what was handed to the network until the client has taken it. The connection is cut off, without a closing message. A page that far behind reconnects and asks for the table again, as after any dropped connection. A whole state (`fog:updated`, `fog:cells`, `walls:replaced`, `lights:replaced`, `drawings:state` and `exploration:state`, for one map, and one member's memory) still waiting for a socket, with nothing but other whole states queued after it, is dropped when a newer one of the same is sent: the page gets the newest alone. One with anything else queued after it stays, so the two arrive in order.
 
@@ -994,23 +1006,27 @@ A field outside these is refused with a message saying what is wrong, such as `A
 
 ### Connection Errors
 
-A connection with no usable sign-in is accepted, sent an `error` event with the
-message `Unauthorized`, and disconnected. `connect_error` does not carry that
-message: it fires when the connection could not be made at all, such as a
-network failure or a browser handshake refused as coming from another site.
+A connection with no usable sign-in is refused as it opens, with `connect_error`.
+So is one from another site, and one the network fails. Socket.io tries again by
+itself after each of them, so a client that finds it has no sign-in stops it.
 
 ```javascript
-// Signed out, or the sign-in has ended: told first, then disconnected.
-socket.on('error', (data) => {
-  if (data.message === 'Unauthorized') {
-    // Not logged in - sign in again over REST, then connect again
-    window.location.href = '/auth/login';
-  }
+const signIn = () => {
+  // Not logged in - sign in again over REST, then connect again
+  socket.disconnect();
+  window.location.href = '/auth/login';
+};
+
+// The connection could not be made. Tried by polling last, a refusal says why.
+socket.on('connect_error', (error) => {
+  const answer = error.description === 403 ? error.context?.responseText : undefined;
+  if (answer?.includes('"Unauthorized"')) signIn();
+  else showConnectionError();
 });
 
-// The connection could not be made.
-socket.on('connect_error', () => {
-  showConnectionError();
+// The sign-in ended while the connection was open: told first, then disconnected.
+socket.on('error', (data) => {
+  if (data.message === 'Unauthorized') signIn();
 });
 ```
 
@@ -1535,7 +1551,7 @@ _Sent to: map readers are every member while the map is the one the campaign is 
 
 ### Connection Issues
 
-**Problem:** An `error` event with "Unauthorized" right after connecting, then a disconnect
+**Problem:** `connect_error` with status 403 (polling) or 400 (WebSocket) and the message "Unauthorized"
 **Solution:** Sign in via REST first and send the session cookie with the handshake; the sign-in may also have ended or the account may still have a two-factor step or a password change to finish, or, as an administrator past their 7 days, two-factor authentication to set up
 
 **Problem:** Socket connects but can't authenticate to campaign

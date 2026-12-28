@@ -2,6 +2,8 @@ import { io, Socket } from 'socket.io-client';
 import type { ManagerOptions, SocketOptions } from 'socket.io-client';
 import { socketTarget } from '@/utils/socketTarget';
 import { api } from '@/services/api';
+import { isRefusedSignIn, isSignInRefusal } from '@/services/refusedSignIn';
+import { keepSessionAlive } from '@/services/sessionKeepAlive';
 import { apiErrorStatus, errorMessage } from '@/utils/errors';
 import type {
   CampaignMap,
@@ -125,11 +127,6 @@ type StoredCallback = (data: never) => void;
  * that touch it rather than spread through the registry.
  */
 type SocketIoListener = (...args: unknown[]) => void;
-
-/** The server's answer to a socket whose sign-in it does not accept. */
-function isSignInRefusal(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && (error as { message?: unknown }).message === 'Unauthorized';
-}
 
 class SocketClient {
   private socket: Socket | null = null;
@@ -325,6 +322,17 @@ class SocketClient {
         clearTimeout(connectionTimeout);
         this.isConnecting = false;
         reject(error);
+        if (isRefusedSignIn(error)) {
+          // Another try would only be refused again, as after a refusal of
+          // a socket that had opened (below).
+          this.socket?.disconnect();
+          void this.checkSignIn();
+          return;
+        }
+        // Tried again by socket.io for as long as it takes. A proxy may keep
+        // the server's reason from the page, so the sign-in is asked about
+        // too, at most once a minute: one that has ended leads to signing in.
+        void keepSessionAlive();
       });
 
       // Disconnected

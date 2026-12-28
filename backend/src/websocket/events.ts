@@ -13,6 +13,7 @@ import {
   stateRequestAllowed, withinCeiling, refuseOncePerNotice, MAX_SOCKETS_PER_USER, TOO_MANY_SOCKETS,
   withinSocketBudget, TOO_MANY_SOCKET_EVENTS, REJOIN_EVENTS, type EventBudget,
 } from './shared';
+import { NOT_SIGNED_IN } from './handshake';
 import { countMessagesUnderWay } from './messagesUnderWay';
 import { boundOutgoingQueue } from './outgoingQueue';
 import { roleIn } from './mapAccess';
@@ -66,12 +67,13 @@ export function registerEventHandlers(io: Server): void {
       return;
     }
 
-    // CRITICAL: Authenticate the socket connection
+    // CRITICAL: Authenticate the socket connection. Whether it may open was
+    // asked already (handshake.ts), some seconds ago at most.
     const authenticated = await authenticateSocket(socket);
 
     if (!authenticated) {
       logger.warn('ws unauthenticated connection rejected', { socketId: socket.id });
-      socket.emit('error', { message: 'Unauthorized' });
+      socket.emit('error', { message: NOT_SIGNED_IN });
       socket.disconnect(true);
       return;
     }
@@ -157,7 +159,7 @@ export function registerEventHandlers(io: Server): void {
         // same answer a refused handshake gets, then the connection ends; the
         // client then asks the server whether it is still signed in.
         if (!(await socketSessionIsLive(socket))) {
-          socket.emit('error', { message: 'Unauthorized' });
+          socket.emit('error', { message: NOT_SIGNED_IN });
           socket.disconnect(true);
           return;
         }

@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import { createArrivals } from '../utils/arrivals';
 import { addressKey } from './failureLimiter';
 
 /**
@@ -26,47 +27,10 @@ import { addressKey } from './failureLimiter';
  */
 export const ARRIVING = { atMostBytes: 8_000_000, each: 16_000, piece: 600, piecesAtMost: 10_000 };
 
-interface Arriving {
-  from: string;
-  bytes: number;
-  pieces: number;
-  giveUp: () => void;
-}
-
-/** Those that have been arriving longest first. */
-const arriving = new Set<Arriving>();
-const bytesFrom = new Map<string, number>();
-let total = 0;
+const bodies = createArrivals(ARRIVING);
 
 /** What all of them take now, for the tests. */
-export const bytesArriving = (): number => total;
-
-function add(one: Arriving, bytes: number): void {
-  one.bytes += bytes;
-  total += bytes;
-  const theirs = (bytesFrom.get(one.from) ?? 0) + bytes;
-  if (theirs > 0) bytesFrom.set(one.from, theirs);
-  else bytesFrom.delete(one.from);
-}
-
-function forget(one: Arriving): void {
-  if (arriving.delete(one)) add(one, -one.bytes);
-}
-
-function giveUpOn(one: Arriving): void {
-  forget(one);
-  one.giveUp();
-}
-
-/** Give up those that take the most, until the rest are within the limit. */
-function makeRoom(): void {
-  while (total > ARRIVING.atMostBytes) {
-    const most = Math.max(...bytesFrom.values());
-    const longest = [...arriving].find(({ from }) => bytesFrom.get(from) === most);
-    if (!longest) return;
-    giveUpOn(longest);
-  }
-}
+export const bytesArriving = (): number => bodies.bytes();
 
 /**
  * Count a request's body from now until `over` is called. `holding`: what is
@@ -75,22 +39,13 @@ function makeRoom(): void {
  * where its reader begins to listen, or its first pieces are missed.
  */
 export function bodyArrives(req: Request, holding: number, giveUp: () => void): { over: () => void } {
-  const one: Arriving = { from: addressKey(req), bytes: 0, pieces: 0, giveUp };
-  arriving.add(one);
-  add(one, ARRIVING.each + holding);
-  makeRoom();
-  const had = (piece: Buffer) => {
-    if (!arriving.has(one)) return;
-    one.pieces += 1;
-    add(one, piece.length + ARRIVING.piece);
-    if (one.pieces > ARRIVING.piecesAtMost) giveUpOn(one);
-    else makeRoom();
-  };
+  const body = bodies.begin(addressKey(req), ARRIVING.each + holding, giveUp);
+  const had = (piece: Buffer) => { body.had(piece.length); };
   req.on('data', had);
   return {
     over: () => {
       req.off('data', had);
-      forget(one);
+      body.over();
     },
   };
 }

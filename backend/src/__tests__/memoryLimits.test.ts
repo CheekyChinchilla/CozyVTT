@@ -17,6 +17,7 @@ import { GROUNDS_KEPT, LEFT_OUT_KEPT, REACH_CORNERS_KEPT } from '../utils/spirit
 import { UNDER_WAY, UNKNOWN_UNDER_WAY } from '../utils/underWay';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
 import { DRAG_SIGHTS_KEPT } from '../websocket/handlers/tokens';
+import { MESSAGES_ARRIVING } from '../websocket/messagesArriving';
 import { QUEUED_IN_ALL } from '../websocket/outgoingQueue';
 import { UNTOLD_KEPT } from '../websocket/shared';
 
@@ -44,6 +45,7 @@ const heap: Record<string, number> = {
   'changes under way': UNDER_WAY.inAll + UNDER_WAY.forLittle,
   'the same, of those not signed in': UNKNOWN_UNDER_WAY.inAll + UNKNOWN_UNDER_WAY.forLittle,
   'bodies arriving': ARRIVING.atMostBytes,
+  'messages arriving': MESSAGES_ARRIVING.atMostBytes,
   'what nobody has read yet': QUEUED_IN_ALL.atMostBytes,
   'what pages of maps have missed': UNTOLD_KEPT.inAll,
   'tokens no more was looked through for': LEFT_OUT_KEPT.atMostBytes,

@@ -193,6 +193,34 @@ describe('retrying', () => {
   });
 });
 
+describe('a connection the server refuses to open again', () => {
+  // Its sign-in could not be read for a moment, say: the REST API says it is
+  // good, so the page joins with a new socket.
+  it('is not shown as connecting once nothing tries it, and is connected by the next', async () => {
+    render(<WebSocketProvider><Page /></WebSocketProvider>);
+    await firstJoin();
+    await act(async () => {
+      current().connected = false;
+      current().fire('disconnect', 'transport close');
+      current().io.fire('reconnect_attempt', 1);
+    });
+    expect(status()).toBe('connecting');
+
+    await act(async () => {
+      current().fire('connect_error', Object.assign(new Error('xhr poll error'), {
+        description: 403, context: { responseText: JSON.stringify({ code: 4, message: 'Unauthorized' }) },
+      }));
+    });
+    expect(status()).toBe('disconnected');
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(sockets).toHaveLength(2);
+    await serverAccepts(current());
+    expect(status()).toBe('connected');
+    expect(catchUp).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('coming back to the page', () => {
   it('reconnects at once when a dropped page is shown again', async () => {
     render(<WebSocketProvider><Page /></WebSocketProvider>);

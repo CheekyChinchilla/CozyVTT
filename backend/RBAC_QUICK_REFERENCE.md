@@ -1135,8 +1135,9 @@ password-change gate allows (`change-password`, `logout`, `me`, `ping`,
 from the database into the session. A database error lets the request
 through, so a passing fault does not lock every admin out. The live
 connection applies the same deadline (`pastAdminMfaDeadline`): the socket
-handshake and every `authenticate` (`websocket/auth.ts`) refuse such an admin
-with `Unauthorized` and close the connection, and a database error while the
+handshake (`websocket/handshake.ts`) and every `authenticate`
+(`websocket/auth.ts`) refuse such an admin with `Unauthorized`, the first
+before the connection opens and the second by closing it, and a database error while the
 deadline is checked lets the connection through there too.
 
 The admin reset routes, `POST /api/users/:id/reset-password` and

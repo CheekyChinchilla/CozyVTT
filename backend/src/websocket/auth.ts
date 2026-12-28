@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'http';
 import { Socket } from 'socket.io';
 import type { SessionData, Store } from 'express-session';
 import type { CampaignRole } from '@prisma/client';
@@ -126,11 +127,19 @@ export async function socketSessionIsLive(socket: AuthenticatedSocket): Promise<
   return (await socketSignIn(socket)) === 'live';
 }
 
+/** The sign-in a request to open a connection was made with. */
+export interface SignIn {
+  userId: string;
+  sessionId?: string;
+  signedInAt?: number;
+}
+
 /**
- * Authenticate an incoming WebSocket connection via the shared Express session.
- * Attaches userId to the socket on success.
+ * The sign-in of a request to open a connection, by its Express session, or
+ * null where it has none the live table takes. Asked as the connection opens
+ * (handshake.ts), and once more as it joins (authenticateSocket).
  */
-export async function authenticateSocket(socket: AuthenticatedSocket): Promise<boolean> {
+export async function signInOf(request: IncomingMessage): Promise<SignIn | null> {
   try {
     // express-session attaches `session` to the underlying request, but the
     // socket.io type for `socket.request` is the bare Node IncomingMessage and
@@ -138,14 +147,14 @@ export async function authenticateSocket(socket: AuthenticatedSocket): Promise<b
     //
     // Borrowing the real `SessionData` rather than re-declaring the field:
     // a local `{ userId?: string }` would keep compiling if that field were
-    // renamed, and this socket would then silently reject every connection
-    // while the REST routes failed loudly at build time.
-    const { session, sessionID } = socket.request as { session?: Partial<SessionData>; sessionID?: string };
+    // renamed, and this would then silently reject every connection while the
+    // REST routes failed loudly at build time.
+    const { session, sessionID } = request as { session?: Partial<SessionData>; sessionID?: string };
 
     // The same question the REST guards ask (services/signedIn): a session
     // still at the two-factor step is not signed in, user id or not.
     if (!sessionIsSignedIn(session) || sessionHasAgedOut(session)) {
-      return false;
+      return null;
     }
 
     const user = await prisma.user.findUnique({
@@ -154,7 +163,7 @@ export async function authenticateSocket(socket: AuthenticatedSocket): Promise<b
     });
 
     if (!user) {
-      return false;
+      return null;
     }
 
     // Same gates the REST API applies: an account that still has to replace
@@ -162,20 +171,27 @@ export async function authenticateSocket(socket: AuthenticatedSocket): Promise<b
     // administrator past the two-factor deadline.
     if (user.mustChangePassword) {
       logger.warn('WebSocket rejected: password change required', { userId: user.id });
-      return false;
+      return null;
     }
     if (await mustSetUpMfaFirst(user)) {
-      return false;
+      return null;
     }
 
-    socket.userId = user.id;
-    socket.sessionId = sessionID;
-    socket.signedInAt = session.signedInAt;
-    return true;
+    return { userId: user.id, sessionId: sessionID, signedInAt: session.signedInAt };
   } catch (error) {
     logger.error('WebSocket authentication error', { err: error });
-    return false;
+    return null;
   }
+}
+
+/** Authenticate a connection as it joins the table. Attaches whose it is to the socket on success. */
+export async function authenticateSocket(socket: AuthenticatedSocket): Promise<boolean> {
+  const signIn = await signInOf(socket.request);
+  if (!signIn) return false;
+  socket.userId = signIn.userId;
+  socket.sessionId = signIn.sessionId;
+  socket.signedInAt = signIn.signedInAt;
+  return true;
 }
 
 /**

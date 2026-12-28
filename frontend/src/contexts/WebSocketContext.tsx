@@ -16,6 +16,7 @@ import {
 } from 'react';
 import { useParams } from 'react-router';
 import type { Socket } from 'socket.io-client';
+import { isRefusedSignIn } from '@/services/refusedSignIn';
 import socketClient from '@/services/socket';
 import { errorMessage, errorSummary } from '@/utils/errors';
 import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
@@ -168,6 +169,13 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
     // socket.io reconnected underneath.
     socket.on('disconnect', () => {
       if (!isMountedRef.current || revokedRef.current) return;
+      setStatus('disconnected');
+    });
+
+    // Refused as it tried to come back: nothing is retrying this one, and
+    // the client asks whether the sign-in is still good.
+    socket.on('connect_error', (failure) => {
+      if (!isMountedRef.current || revokedRef.current || !isRefusedSignIn(failure)) return;
       setStatus('disconnected');
     });
 
