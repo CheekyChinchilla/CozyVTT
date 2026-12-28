@@ -1222,7 +1222,7 @@ asked of has been replaced (`services/changeThatWaits.ts`), and is undone and
 answered 503 where it has. A save over a stored file asks just before the new
 one is in place, and not after, since its transaction does not undo that
 (`saveAsJudged` in `services/assetGrounds.ts`). A load that failed counts as
-having replaced the database too, unless psql undid it or never ran
+having replaced the database too, unless psql undid it, never ran or never connected
 (`loadCertainlyFailed` in `utils/pgRestore.ts`). What the backend keeps in
 memory of the old database goes with it (`leaveTheDatabaseBefore` in
 `routes/admin.ts`): the fights, the explored ground not yet stored, the

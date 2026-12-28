@@ -115,7 +115,7 @@ type Done = (err: Error | null, out?: { stdout: string; stderr: string }) => voi
  * Stand in for pg_dump, psql and the migration run; `fail` makes one of them
  * exit non-zero, and pg_dump writes `dump`.
  */
-function stubTools(fail?: { cmd: string; stderr: string; ends?: { code: number | string | null; signal?: string } }, dump = SAFETY_DUMP): ToolCall[] {
+function stubTools(fail?: { cmd: string; stderr: string; ends?: { code: number | string | null; signal?: string; stdout?: string } }, dump = SAFETY_DUMP): ToolCall[] {
   const calls: ToolCall[] = [];
   execFileMock.mockImplementation((cmd: string, args: string[], ...rest: unknown[]) => {
     const done = rest[rest.length - 1] as Done;
@@ -314,7 +314,7 @@ describe('POST /api/admin/backups/restore', () => {
     const [, psql, migrate] = calls;
     expect(psql.args).toEqual(expect.arrayContaining(['--single-transaction', 'ON_ERROR_STOP=1']));
     expect(path.basename(psql.args[psql.args.indexOf('--file') + 1])).not.toBe('database.sql');
-    expect(psql.sqlLoaded).toMatch(/^\\restrict [A-Za-z0-9]+\nDROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n/);
+    expect(psql.sqlLoaded).toMatch(/^\\echo load-begins\n\\restrict [A-Za-z0-9]+\nDROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n/);
     expect(psql.sqlLoaded).not.toContain('\nSET transaction_timeout = 0;\n');
     expect(psql.sqlLoaded).toContain('CREATE TABLE public."Note"');
     expect(psql.sqlLoaded).not.toContain('OWNER TO');
@@ -593,9 +593,23 @@ describe('POST /api/admin/backups/restore', () => {
     expect(restoreState.databaseNow()).toBe(database);
   });
 
+  it('says that nothing changed, and counts the database as the one there was, when psql could not connect to it', async () => {
+    const campaignId = `restore-combat-${randomUUID()}`;
+    setCombatState(campaignId, { active: true, round: 3, currentTokenId: null, combatants: [] });
+    stubTools({ cmd: 'psql', stderr: 'psql: error: connection to server at "database" failed: Connection refused', ends: { code: 2, stdout: '' } });
+    const database = restoreState.databaseNow();
+    const res = await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }));
+    const { error, message } = res.body as { error: string; message: string };
+    expect({ status: res.status, error }).toEqual({ status: 500, error: 'Restore Failed' });
+    expect(message).toMatch(/^Database restore failed and the existing database is unchanged\./);
+    expect(restoreState.databaseNow()).toBe(database);
+    expect(getCombatState(campaignId).active).toBe(true);
+    clearCombatState(campaignId);
+  });
+
   it.each([
     ['ends with an error of its own', { code: 1 }],
-    ['loses its connection', { code: 2 }],
+    ['loses its connection', { code: 2, stdout: 'load-begins\nDROP SCHEMA\n' }],
     ['is killed', { code: null, signal: 'SIGKILL' }],
     ['says more than is read of it', { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }],
   ])('counts the database as replaced, and says that it may be, when psql %s, which it may do once the load is committed', async (_how, ends) => {

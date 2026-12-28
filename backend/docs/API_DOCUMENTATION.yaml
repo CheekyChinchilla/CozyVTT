@@ -16795,12 +16795,13 @@ paths:
                 message: You have too many changes waiting already, so nothing was restored. Try again in a moment. The backup of the current database that was made first is kept in the backup list.
         '500':
           description: >
-            Restore Failed (nothing changed, as the message says), Restore
+            Restore Failed (nothing changed, as the message says, also where
+            the database could not be reached), Restore
             Incomplete (the database was
             restored but migrating it, converting its Horror d100 sheets,
             loading its game system packages or copying its files failed, or an
             unexpected error stopped the restore after the load; or the load
-            stopped without saying how it ended, such as by a lost connection,
+            stopped without saying how it ended, such as by losing its connection,
             so the database may have been replaced and the backend is to be
             restarted; the message
             says which, that the API keys are as the backup held them and which

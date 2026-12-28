@@ -2122,7 +2122,7 @@ there is none, and such a request goes on.
 
 A restore that fails answers `500`. With `error: "Restore Failed"` the database is as it was. With
 `error: "Restore Incomplete"` the backup was loaded and a later step failed, or the load stopped without
-saying how it ended, such as by a lost connection to the database, so the database may have been replaced.
+saying how it ended, such as by losing its connection to the database, so the database may have been replaced.
 The `message` says which, what to do, and which backup holds the database as it was.
 
 ---

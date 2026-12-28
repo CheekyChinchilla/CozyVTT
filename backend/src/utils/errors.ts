@@ -102,12 +102,15 @@ export function errorStack(err: unknown): string | undefined {
  * useful diagnostic is the tool's own stderr rather than the wrapper message
  * Node builds.
  */
-export function errorStderr(err: unknown): string | undefined {
-  if (err && typeof err === 'object') {
-    const stderr = (err as { stderr?: unknown }).stderr;
-    if (typeof stderr === 'string') return stderr;
-  }
-  return undefined;
+export const errorStderr = (err: unknown): string | undefined => printed(err, 'stderr');
+
+/** What a program that `err` came of had printed by its end; undefined where it was not run or nothing was read of it. */
+export const errorStdout = (err: unknown): string | undefined => printed(err, 'stdout');
+
+function printed(err: unknown, to: 'stdout' | 'stderr'): string | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const text = (err as { stdout?: unknown; stderr?: unknown })[to];
+  return typeof text === 'string' ? text : undefined;
 }
 
 /** How a program that `err` came of ended: its exit code, or why it was not run or not read to its end, and the signal that ended it. */

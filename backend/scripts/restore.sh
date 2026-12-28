@@ -171,7 +171,9 @@ confirm_or_abort() {
 
 # How psql ended ($1) says whether anything was changed: 3 is a statement that
 # failed, which it undoes with all before it, and 127 that there is no psql. One
-# that lost its connection or was killed may have sent the commit by then.
+# that lost its connection or was killed may have sent the commit by then. One
+# that never connected ends with 2, as one that lost it does. It is not told
+# apart here, since Docker's own client can end with 2 as well.
 report_failure() {
   if [[ "$1" -ne 3 && "$1" -ne 127 ]]; then
     echo "❌ The restore stopped without saying how it ended, so the database may have been replaced by the backup."

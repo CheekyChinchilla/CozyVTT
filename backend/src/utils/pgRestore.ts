@@ -16,7 +16,7 @@ import { createReadStream, createWriteStream } from 'fs';
 import { randomBytes } from 'crypto';
 import { once } from 'events';
 import { databaseConnectionSettings, PRISMA_ONLY_PARAMETERS } from '../config/prismaClient';
-import { programEnd } from './errors';
+import { errorStdout, programEnd } from './errors';
 
 /**
  * The PostgreSQL schema an instance keeps its data in: the one DATABASE_URL
@@ -161,11 +161,11 @@ const COPY_END = '\\.';
  * ... PROGRAM` runs one in the database container, and a `COMMIT` would make
  * the drops at the top permanent partway through. pg_dump starts no line with
  * any of those, so a line that starts with one is refused. The backslash half
- * is also closed at the source: the file psql loads opens with `\restrict`
- * under a key the backup cannot know, which makes psql refuse every other
- * backslash command, wherever it sits, until it exits. The dump's own
- * `\restrict` and `\unrestrict` lines are dropped, since the second would end
- * that protection early.
+ * is also closed at the source: the file psql loads has, ahead of everything
+ * of the backup's, `\restrict` under a key the backup cannot know, which makes
+ * psql refuse every other backslash command, wherever it sits, until it exits.
+ * The dump's own `\restrict` and `\unrestrict` lines are dropped, since the
+ * second would end that protection early.
  *
  * The COPY and transaction checks are not a sandbox. They look at the start
  * of a line only, and the COPY one is case-sensitive, so a lowercase `copy
@@ -249,12 +249,15 @@ async function* linesOf(path: string): AsyncGenerator<{ raw: string; statement: 
   if (rest.length > 0) yield emit(rest, false);
 }
 
+/** What psql prints as it begins to read the file it loads, before anything of that is sent to the database. */
+export const LOAD_BEGINS = 'load-begins';
+
 /**
- * Write the file psql actually loads: restricted mode, the preamble, then the
- * dump without the statements this server would reject. Streams line by line,
- * since a dump can be far larger than memory. Rows inside a COPY block are
- * never inspected, so a row that happens to start like a statement is left
- * exactly as it is.
+ * Write the file psql actually loads: what has it print LOAD_BEGINS, restricted
+ * mode, the preamble, then the dump without the statements this server would
+ * reject. Streams line by line, since a dump can be far larger than memory.
+ * Rows inside a COPY block are never inspected, so a row that happens to start
+ * like a statement is left exactly as it is.
  *
  * `refused` says why the file is not a backup that can be loaded (see
  * DUMP_COMPLETE above), and a caller must not load a file that was refused.
@@ -282,6 +285,7 @@ export async function prepareDumpForRestore(sqlPath: string, outPath: string, db
   let inCopy = false;
   let endedWithNewline = true;
   try {
+    await write(`\\echo ${LOAD_BEGINS}\n`);
     await write(`\\restrict ${randomBytes(32).toString('hex')}\n`);
     for (const line of restorePreamble(schema)) await write(line + '\n');
 
@@ -459,19 +463,27 @@ export function buildDumpArgs(dbUrl: string, sqlPath: string): string[] {
 
 /** How psql ends where a statement of the file failed under ON_ERROR_STOP, or the server refused the commit. */
 const PSQL_SCRIPT_FAILED = 3;
+/** How it ends where it could not connect, or lost its connection. */
+const PSQL_NOT_CONNECTED = 2;
 
 /**
  * Whether psql, which failed with `error`, certainly left the database as it
  * was. buildRestoreArgs has it load the file in one transaction, so the
  * database is the one before or the backup's, and never a part of each. Where a
  * statement fails it rolls all of it back, and where there is no psql nothing
- * began. One that loses its connection (it ends with 2), that has an error of
- * its own (1) or that is killed may have sent the commit by then, which the
- * server goes on to make.
+ * began. One that loses its connection, that has an error of its own (it ends
+ * with 1) or that is killed may have sent the commit by then, which the server
+ * goes on to make.
+ *
+ * One that never connected ends as one that lost its connection does, and has
+ * not begun to read the file. All that psql printed is written out as it ends
+ * by itself, so where LOAD_BEGINS is not there nothing of the file was sent.
+ * It proves nothing of one that was killed, which may lose what it printed.
  */
 export const loadCertainlyFailed = (error: unknown): boolean => {
   const { code } = programEnd(error);
-  return code === PSQL_SCRIPT_FAILED || code === 'ENOENT';
+  if (code === PSQL_SCRIPT_FAILED || code === 'ENOENT') return true;
+  return code === PSQL_NOT_CONNECTED && errorStdout(error)?.includes(LOAD_BEGINS) === false;
 };
 
 /** Arguments for restoring `sqlPath` into the database at `dbUrl`. */
