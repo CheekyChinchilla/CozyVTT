@@ -29,7 +29,7 @@ import { tellInMapTurn } from '../../utils/mapTokens';
 import { bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
 import { TOO_MANY_WAITING } from '../mapAccess';
 import {
-  MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER, outgoingQueueOf, queuedBytesOfUser,
+  MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER, outgoingQueueOf, QUEUED_IN_ALL, queuedBytesInAll, queuedBytesOfUser,
 } from '../outgoingQueue';
 
 jest.setTimeout(60000);
@@ -264,6 +264,33 @@ describe('what one account holds over all its connections', () => {
     expect(queuedBytesOfUser(user.id)).toBe(0);
     expect(outgoingQueueOf(a.id)).toBeUndefined();
     expect(outgoingQueueOf(b.id)).toBeUndefined();
+  });
+});
+
+describe('what is held for everybody together', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('stays within its limit, and it is the account with most waiting that loses a connection, the fullest', async () => {
+    const [slow, other] = [await newUser(null), await newUser(null)];
+    const clients = [await server.connectClient(slow.cookie), await server.connectClient(slow.cookie), await server.connectClient(other.cookie)];
+    const [some, most, others] = clients.map(serverEnd);
+    for (const socket of [some, most, others]) socket.conn.transport.writable = false;
+    const before = queuedBytesInAll();
+    jest.replaceProperty(QUEUED_IN_ALL, 'atMostBytes', before + 1_000_000);
+    some.emit('probe-reply', 'x'.repeat(250_000));
+    most.emit('probe-reply', 'x'.repeat(350_000));
+    others.emit('probe-reply', 'x'.repeat(300_000));
+    await sleep(100);
+    expect([some, most, others].map((socket) => socket.connected)).toEqual([true, true, true]);
+    // The one that goes past it has less waiting than another account has.
+    others.emit('probe-reply', 'x'.repeat(50_000));
+    others.emit('probe-reply', 'x'.repeat(60_000));
+    await sleep(300);
+    expect([some, most, others].map((socket) => socket.connected)).toEqual([true, false, true]);
+    expect(queuedBytesInAll()).toBeLessThanOrEqual(QUEUED_IN_ALL.atMostBytes);
+    for (const client of clients) client.disconnect();
+    await settle(() => queuedBytesOfUser(slow.id) + queuedBytesOfUser(other.id) === 0);
+    expect(queuedBytesInAll()).toBeLessThanOrEqual(before);
   });
 });
 
