@@ -251,6 +251,17 @@ describe('any other answer that comes after another row was opened', () => {
     expect(screen.getByPlaceholderText('ola@example.test')).toHaveValue('ola@');
   });
 
+  it.each(['Pwd, reset password: Ola', 'MFA, reset: Ola', 'Delete Ola'])('opens no delete panel for a user once %s was pressed while their files were counted', async (name) => {
+    const count = held<object>();
+    api.listAssets.mockReturnValueOnce(count.promise);
+    press('Delete Kim');
+    await act(async () => press(name));
+    await count.answer({ assets: [], pagination: { total: 3 } });
+    expect(under('Kim')).toBe('');
+    expect(under('Ola')).not.toBe('');
+    expect(screen.getByRole('button', { name: 'Delete Kim' })).toBeEnabled();
+  });
+
   it('leaves the campaign being picked for another file alone', async () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Assets' }));
     const scopeOf = async (name: string) => within((await screen.findByText(name)).closest('tr')!).getByTitle('Change scope');

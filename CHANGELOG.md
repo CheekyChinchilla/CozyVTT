@@ -251,6 +251,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **What opens under a row of the Admin Panel fits a phone.** A temporary password and its **Copy** button, the reset and delete panels of a user and the list of campaigns to move a file to ran off to the right. They now stay in the screen while the table scrolls sideways.
 
+- **The panel you asked for last is the one that opens under a user in the Admin Panel.** After **Delete** on one user, **Pwd** or **MFA** on another could leave both panels open, or the wrong one.
+
 - **One week, one month and one unread message are written as one.** Campaign and character cards and the Chat tab's badge used the plural for them.
 
 - **Back from your profile no longer returns to a two-factor set-up that is over.** It goes to the page you were on before the set-up, after **Done** and after **Cancel**.

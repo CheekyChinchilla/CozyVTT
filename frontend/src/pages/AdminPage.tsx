@@ -757,10 +757,13 @@ export default function AdminPage() {
     focusNext(userControl(userId, 'reset'), USER_SEARCH_ID);
   };
 
+  /** How many times a button that opens or closes a panel under a row has been pressed. */
+  const rowPresses = useRef(0);
   /** A button that opens or closes a panel under a row puts away the passwords showing when it was pressed, after asking. */
   const beforeRowPanel = (then: () => void) => {
     const showing = tempPasswords.map(p => p.userId);
     beforePasswordGoes(() => {
+      rowPresses.current += 1;
       setTempPasswords(prev => prev.filter(p => !showing.includes(p.userId)));
       then();
     });
@@ -783,6 +786,7 @@ export default function AdminPage() {
     closeMfaConfirm();
     closeDeleteModal();
     setLoadingDeleteWarning(u.id);
+    const press = rowPresses.current;
     let assetCount = 0;
     try {
       // A list with no type leaves documents out, so they are counted apart.
@@ -794,8 +798,10 @@ export default function AdminPage() {
     } catch {
       // non-fatal — just proceed without warning
     } finally {
-      setLoadingDeleteWarning(null);
+      setLoadingDeleteWarning(prev => (prev === u.id ? null : prev));
     }
+    // Another panel was asked for while the files were counted.
+    if (rowPresses.current !== press) return;
     setDeletingUserAssetCount(assetCount);
     setDeletingUser(u);
   };
