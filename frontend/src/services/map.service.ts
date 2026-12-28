@@ -6,6 +6,7 @@
 import api from './api';
 import type { CampaignMap, CreateMapRequest, UpdateMapRequest, Token, CreateTokenRequest } from '@/types';
 import type { WallSegment, WallsAdded } from '@/types/walls';
+import { SavedAndNotSent } from '@/utils/errors';
 
 class MapService {
   /**
@@ -33,11 +34,13 @@ class MapService {
   }
 
   /**
-   * Update map properties (GM only)
+   * Update map properties (GM only): the map as it is by then. The change is
+   * saved where that says there is none to show.
    */
   async updateMap(campaignId: string, mapId: string, data: UpdateMapRequest): Promise<CampaignMap> {
-    const response = await api.updateMap(campaignId, mapId, data);
-    return response.map;
+    const { map } = await api.updateMap(campaignId, mapId, data);
+    if (!map) throw new SavedAndNotSent('The change was saved. The map has been deleted since, or you are not its GM any more.');
+    return map;
   }
 
   /**

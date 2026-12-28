@@ -1306,7 +1306,7 @@ class ApiClient {
     }
   }
 
-  async updateMap(campaignId: string, mapId: string, data: UpdateMapRequest): Promise<{ map: CampaignMap }> {
+  async updateMap(campaignId: string, mapId: string, data: UpdateMapRequest): Promise<{ map: CampaignMap | null }> {
     const response = await this.client.put(`/api/campaigns/${campaignId}/maps/${mapId}`, data);
     return response.data;
   }

@@ -46,8 +46,12 @@ function errorResponse(err: unknown): { status?: unknown; data?: ApiErrorBody } 
   return response as { status?: unknown; data?: ApiErrorBody };
 }
 
-/** `err.response.data.message` when it is a string. */
+/** Thrown for a change that is saved where the server has nothing to answer it with: the thing has gone since, or is not the sender's to see any more. */
+export class SavedAndNotSent extends Error {}
+
+/** `err.response.data.message` when it is a string, or what SavedAndNotSent says. */
 export function apiErrorMessage(err: unknown): string | undefined {
+  if (err instanceof SavedAndNotSent) return err.message;
   const message = errorResponse(err)?.data?.message;
   return typeof message === 'string' ? message : undefined;
 }
