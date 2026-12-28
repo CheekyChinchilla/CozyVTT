@@ -271,6 +271,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Files nothing uses are no longer deleted while a backup is being restored.** The backup can bring back what uses them. The Admin Panel now asks you to check again once the restore has finished.
 
+- **A campaign deletion no longer goes on deleting files once a backup has been restored.** The backup may have brought the campaign back, with the files it uses. Those not deleted by then now stay, and the leftover files check in the Admin Panel finds any that nothing uses.
+
 - **A restore whose sender leaves just as it begins no longer blocks the next one.** Every restore, and every **Create Backup**, was then refused as though one were running, until the backend was restarted.
 
 - **What a restore overtakes no longer lands in the restored database.** A file still being sent as the backup was loaded was added to it, and a change that waited then, such as the removal of a game system package, was made in it. Its sender is now told that the instance is being restored.

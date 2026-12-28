@@ -93,6 +93,9 @@ export class DatabaseReplaced extends WaitedTooLong {
   }
 }
 
+/** Whether a restore has replaced the database that the request or the event this is asked in came to, or is doing so now. For what goes on once its change is made. */
+export const aRestoreOvertook = (): boolean => databaseReplacedSince(databaseCameTo());
+
 const refuseWhereReplacedSince = (came: number): void => {
   if (databaseReplacedSince(came)) throw new DatabaseReplaced();
 };

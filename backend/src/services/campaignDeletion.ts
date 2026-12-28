@@ -31,7 +31,7 @@ import { Prisma, type Asset, type AssetType } from '@prisma/client';
 import { prisma } from '../config/database';
 import { findUses, namedElsewhereSince, thisMoment, type AssetUseKind } from './assetUsage';
 import { mayRemoveAsset } from './assetRemoval';
-import { changeThatWaits, gaveUp } from './changeThatWaits';
+import { aRestoreOvertook, changeThatWaits, gaveUp } from './changeThatWaits';
 import { isAdminNow } from './permissions';
 import { readSomeUnreadDocuments, readUnreadDocumentsBy, type NamedUnkept } from './sharedDocumentPictures';
 import { deleteFile } from '../utils/fileUtils';
@@ -202,8 +202,15 @@ export async function deleteCampaignAndFiles(
   }, { ...CAMPAIGN_DELETION, until });
 
   // The rows are gone; a file that cannot be removed is left for the Admin
-  // Panel's leftover files check.
+  // Panel's leftover files check. So are those not reached when a restore
+  // begins: what it brings back may name them, and it may have put them there.
+  let deletedFiles = 0;
   for (const file of gone) {
+    if (aRestoreOvertook()) {
+      logger.warn('A restore began while the files of a deleted campaign were being deleted, so the rest are still on disk', { campaignId, left: gone.length - deletedFiles });
+      break;
+    }
+    deletedFiles += 1;
     for (const filePath of [file.filePath, file.thumbnailPath]) {
       if (!filePath) continue;
       await deleteFile(filePath).catch((err: unknown) =>
@@ -211,5 +218,5 @@ export async function deleteCampaignAndFiles(
       );
     }
   }
-  return { deletedFiles: gone.length };
+  return { deletedFiles };
 }

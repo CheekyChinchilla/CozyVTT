@@ -18,6 +18,8 @@ import path from 'path';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { restored } from '../../__tests__/helpers/restored';
+import * as fileUtils from '../../utils/fileUtils';
 
 jest.setTimeout(30000);
 
@@ -175,6 +177,20 @@ describe('DELETE /api/campaigns/:campaignId with deleteFiles', () => {
       expect(await prisma.asset.findUnique({ where: { id: kept.id }, select: { scope: true, campaignId: true, uploadedById: true } }))
         .toEqual({ scope: 'USER', campaignId: null, uploadedById: gmId });
       expect(fs.existsSync(kept.filePath)).toBe(true);
+    }
+  });
+
+  it('leaves the files it has not reached when a restore replaces the database, which may name them', async () => {
+    const campaign = await campaignWithGmAndPlayer('Overtaken');
+    const files = [await file(campaign.id, gmId, 'first'), await file(campaign.id, gmId, 'second'), await file(campaign.id, gmId, 'third')];
+    const { deleteFile } = fileUtils;
+    const removed = jest.spyOn(fileUtils, 'deleteFile').mockImplementationOnce(async (filePath) => { await restored(); return deleteFile(filePath); });
+    try {
+      const { status, body } = await gm.delete(`/api/campaigns/${campaign.id}`).send({ deleteFiles: files.map(({ id }) => id) });
+      expect({ status, deletedFiles: (body as { deletedFiles: number }).deletedFiles }).toEqual({ status: 200, deletedFiles: 1 });
+      expect(files.filter(({ filePath }) => fs.existsSync(filePath))).toHaveLength(2);
+    } finally {
+      removed.mockRestore();
     }
   });
 
