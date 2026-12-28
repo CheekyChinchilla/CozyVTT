@@ -221,6 +221,10 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader says whether a folding heading is open.** **Filters**, **Favorites** and **Advanced Stats** in the Creature Library, a row and **Stat Block** in Token Templates, the headings of a creature's stat block, the Token Roster and the Initiative Tracker showed it by an arrow alone.
 
+- **A sheet asks before it drops a change you made with the keyboard.** A colour chosen, a skill ticked or an entry added with **Enter** or **Space** did not count as unsaved, so **Esc** closed the editor and the change was lost.
+
+- **Edit Template asks before it drops a name or description you typed.** Only changes to its sheet made it ask.
+
 - **A character card's menu opens from the keyboard.** **Enter** or **Space** on its three dots opened the character's sheet instead of the menu. A screen reader now finds two buttons, the card's and its menu's, where it could read the whole card as one.
 
 - **A small menu closes when Tab leaves it.** **Copy** in Token Templates, **Add Section**, a sheet's colours and the menus of character cards, the map, the roster and the initiative tracker stayed open over the page. **Esc** closes each too, and the keyboard goes back to where you opened it from.

@@ -123,6 +123,25 @@ describe('Edit Template', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('asks before closing over a name or description not saved yet', async () => {
+    const onClose = vi.fn();
+    render(<CharacterTemplateEditorModal template={template('FANTASY_D20')} onClose={onClose} onSaved={vi.fn()} />);
+    const typed = async (label: RegExp, value: string) => {
+      fireEvent.change(await screen.findByLabelText(label), { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    };
+
+    await typed(/Template name/, 'Level 1 Knight');
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep Editing' }));
+    await waitFor(() => expect(screen.queryByText('Discard Changes?')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/Template name/), { target: { value: 'Level 1 Fighter' } });
+    await typed(/Description/, 'Holds the line');
+    expect(await screen.findByRole('dialog', { name: 'Discard Changes?' })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('stays open with unsaved sheet edits after Save Details', async () => {
     updateCharacterTemplate.mockResolvedValue(template('FANTASY_D20'));
     // The list carries no sheets; Edit fetches the template with its own.

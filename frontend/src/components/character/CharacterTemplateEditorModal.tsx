@@ -61,9 +61,11 @@ export default function CharacterTemplateEditorModal({
   const detailsBaseRef = useRef({ name: opened.name, description: opened.description ?? null });
   const staleSave = useStaleSaveReapply();
 
-  // Ask before closing only when sheet edits would be lost.
+  const detailsDirty = name.trim() !== template.name.trim() || description.trim() !== (template.description ?? '').trim();
+
+  // Ask before closing only when something would be lost.
   const requestClose = () => {
-    if (sheetDirty) {
+    if (sheetDirty || detailsDirty) {
       setConfirmClose(true);
       return;
     }
@@ -281,7 +283,7 @@ export default function CharacterTemplateEditorModal({
     <ConfirmDialog
       isOpen={confirmClose}
       title="Discard Changes?"
-      message="The sheet has changes you haven't saved. Close it and lose them?"
+      message="The template has changes you haven't saved. Close it and lose them?"
       confirmLabel="Discard"
       cancelLabel="Keep Editing"
       variant="warning"

@@ -10,7 +10,7 @@
  * it was stored until they change it.
  */
 
-import React, { useState, useEffect, useRef, useId } from 'react';
+import React, { useState, useRef, useId } from 'react';
 import {
   User,
   Target,
@@ -47,8 +47,7 @@ import { OriginalValues } from './components/OriginalValues';
 import NumberField from '../../ui/NumberField';
 import ListField, { parseLineList, formatLineList } from '../../ui/ListField';
 import { LIMIT_NOTE_CLASS } from './limitNoteClass';
-import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
-import { toStoredHexColor, HEX_COLOUR_HINT, headerInk, headerGradient } from '@/utils/themeColor';
+import { openedColour, toStoredHexColor, HEX_COLOUR_HINT, headerInk, headerGradient } from '@/utils/themeColor';
 import {
   HORROR_D100_CHARACTERISTIC_ROLLS,
   horrorD100DamageModifier,
@@ -78,6 +77,7 @@ import { useServerConfigQuery } from '@/hooks/queries';
 import { COLOR_PRESETS } from './colorPresets';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
 import { stillAsked, type Refusals } from '../refusals';
+import { useSheetChanges } from '../useSheetChanges';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 interface HorrorD100CharacterEditorProps {
@@ -177,13 +177,6 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const sheetTabsId = useId();
   const [isSaving, setIsSaving] = useState(false);
-  const [themeColor, setThemeColor] = useState(COLOR_PRESETS[0]);
-  const [isCustomColor, setIsCustomColor] = useState(false);
-  const [customColorHex, setCustomColorHex] = useState('');
-  // A saved preset name the list no longer has. It is drawn as the first
-  // preset and saved back as it was, until another colour is picked, so
-  // opening and saving a sheet leaves it alone.
-  const [unlistedColor, setUnlistedColor] = useState<string | null>(null);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const colorPickerId = useId();
   const colorPickerRef = useRef<HTMLDivElement>(null);
@@ -193,6 +186,14 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const { data: serverConfig } = useServerConfigQuery();
 
   const data = character.data as HorrorD100Sheet;
+  // The sheet's saved colour, read once as the editor opens. The character
+  // handed in is refreshed while the editor is open, and following it put a
+  // colour saved elsewhere over the one the user had picked.
+  const [savedColour] = useState(() => openedColour(COLOR_PRESETS, data.themeColor));
+  const [themeColor, setThemeColor] = useState(savedColour.preset);
+  const [customColorHex, setCustomColorHex] = useState(savedColour.custom);
+  const [isCustomColor, setIsCustomColor] = useState(savedColour.custom !== '');
+  const [unlistedColor, setUnlistedColor] = useState(savedColour.unlisted);
   // The GM is sent the notes field always, and nobody else ever is.
   const gmNotesShown = typeof data.notes === 'string';
 
@@ -212,29 +213,10 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
     return stored !== undefined && stored !== null && String(stored) !== '';
   });
 
-  // Report the first edit up to whoever is hosting this sheet, so leaving with
-  // unsaved work can be caught. One effect on the whole form rather than a call
-  // in each of the ~40 field handlers: it cannot be forgotten when a field is
-  // added, and it catches changes made any way at all. The initial render is
-  // skipped, and the flag is reset after a successful save.
-  //
-  // Until the first real interaction the baseline simply follows the form, so
-  // anything that settles as the editor mounts (the header colour read from
-  // the sheet) is not taken for an edit. From the first interaction onwards
-  // the baseline is frozen and edits are measured against it, which also means
-  // typing a value and putting it back reads as clean, as it should.
-  const dirtyRef = useRef(false);
   // The EDU the sheet held when Use EDU was last unticked in this edit, so
   // ticking it again puts it back. Undefined until then: a sheet with no EDU
   // takes it up at 10.
   const droppedEduRef = useRef<number | undefined>(undefined);
-  const hasInteractedRef = useRef(false);
-  const cleanSnapshotRef = useRef<string | null>(null);
-
-  // Capture-phase, so it runs before the field's own handler updates state.
-  // Pointer events are included because plenty of edits here are button
-  // presses (add a skill, adjust a track) rather than typing.
-  const noteInteraction = () => { hasInteractedRef.current = true; };
 
   // Token image state
   const [tokenImageFile, setTokenImageFile] = useState<File | null>(null);
@@ -242,33 +224,10 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
     character.tokenImageUrl
   );
 
-  // The header colour and a newly chosen token picture are kept outside the
-  // form, and are unsaved changes too.
-  const snapshotOf = (form: typeof formData, theme: string, picture: File | null) => JSON.stringify({
-    formData: form,
-    themeColor: theme,
-    tokenImage: picture ? `${picture.name}:${picture.size}:${picture.lastModified}` : null,
-  });
   const themeChoice = isCustomColor ? customColorHex : (unlistedColor ?? themeColor.name);
-  const sheetSnapshot = snapshotOf(formData, themeChoice, tokenImageFile);
-  if (cleanSnapshotRef.current === null) {
-    cleanSnapshotRef.current = sheetSnapshot;
-  }
-  // Always the current state, for reading inside async callbacks.
-  const latestSnapshotRef = useRef(sheetSnapshot);
-  latestSnapshotRef.current = sheetSnapshot;
-
-  useEffect(() => {
-    if (!hasInteractedRef.current) {
-      cleanSnapshotRef.current = sheetSnapshot;
-      return;
-    }
-    const dirty = sheetSnapshot !== cleanSnapshotRef.current;
-    if (dirty !== dirtyRef.current) {
-      dirtyRef.current = dirty;
-      onDirtyChange?.(dirty);
-    }
-  }, [sheetSnapshot, onDirtyChange]);
+  const saving = useSheetChanges({
+    form: formData, colour: themeChoice, picture: tokenImageFile, setPicture: setTokenImageFile, onDirtyChange, onDone,
+  });
 
   // Handle token image selection
   const handleTokenImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -291,28 +250,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
 
   // Handle save
   const handleSave = async () => {
-    // A completed save means nothing is pending any more.
-    // Unless the sheet was edited again while the save was in flight, which the
-    // recheck preserves.
-    const savedSnapshot = sheetSnapshot;
-    const savedForm = formData;
-    const savedTheme = themeChoice;
-    const uploadedPicture = tokenImageFile;
-    const markClean = () => {
-      const stillDirty = latestSnapshotRef.current !== savedSnapshot;
-      // A picture that went up with this save is on the character now, so the
-      // next save must not upload it again. One chosen while saving stays.
-      if (uploadedPicture) {
-        setTokenImageFile((current) => (current === uploadedPicture ? null : current));
-        cleanSnapshotRef.current = snapshotOf(savedForm, savedTheme, null);
-      } else {
-        cleanSnapshotRef.current = savedSnapshot;
-      }
-      dirtyRef.current = stillDirty;
-      onDirtyChange?.(stillDirty);
-      // Typed while the save was in flight: the editor keeps it, unsaved.
-      if (!stillDirty) onDone?.();
-    };
+    const saved = saving();
     // The server refuses a colour it cannot read, and the whole save with it.
     if (isCustomColor && customColorHex !== '' && !toStoredHexColor(customColorHex)) {
       setErrors((prev) => ({ ...prev, themeColor: HEX_COLOUR_HINT }));
@@ -356,7 +294,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
 
       // Pass the tokenImageUrl as a separate parameter if it was uploaded
       await onSave(updatedData, true, newTokenImageUrl);
-      markClean();
+      saved();
     } catch (error) {
       console.error('Failed to save character:', errorSummary(error));
       setErrors((prev) => ({ ...prev, submit: 'Failed to save character. Please try again.' }));
@@ -364,27 +302,6 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
       setIsSaving(false);
     }
   };
-
-  // Load saved color preference from character metadata
-  useEffect(() => {
-    if (formData.themeColor) {
-      const savedColor = COLOR_PRESETS.find(c => c.name === formData.themeColor);
-      if (savedColor) {
-        setThemeColor(savedColor);
-        setIsCustomColor(false);
-      } else {
-        // Custom hex colour, a three-digit one expanded, so it opens as itself
-        // rather than as the default preset.
-        const hex = toStoredHexColor(formData.themeColor);
-        if (hex) {
-          setCustomColorHex(hex);
-          setIsCustomColor(true);
-        } else if (THEME_COLOR_PATTERN.test(formData.themeColor)) {
-          setUnlistedColor(formData.themeColor);
-        }
-      }
-    }
-  }, [formData.themeColor]);
 
   // Handle custom color change
   const handleCustomColorChange = (hex: string) => {
@@ -1133,12 +1050,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   ];
 
   return (
-    <div
-      className="bg-paper border-2 border-ink/10 rounded-lg overflow-hidden shadow-lg"
-      onInputCapture={noteInteraction}
-      onChangeCapture={noteInteraction}
-      onPointerDownCapture={noteInteraction}
-    >
+    <div className="bg-paper border-2 border-ink/10 rounded-lg overflow-hidden shadow-lg">
       {renderHeader()}
       <SheetTabs id={sheetTabsId} tabs={TABS} active={activeTab} onSelect={setActiveTab} underline={isCustomColor ? customColorHex : themeColor.hex} />
       {refusals.length > 0 && (

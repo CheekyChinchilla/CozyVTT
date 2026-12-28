@@ -69,8 +69,7 @@ import {
   customWeaponProperties,
   addCustomWeaponProperty,
 } from '@/utils/weaponProperties';
-import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
-import { toStoredHexColor, HEX_COLOUR_HINT, shouldUseWhiteText, headerInk, headerGradient } from '@/utils/themeColor';
+import { openedColour, toStoredHexColor, HEX_COLOUR_HINT, shouldUseWhiteText, headerInk, headerGradient } from '@/utils/themeColor';
 import {
   FIFTH_EDITION_ATTACK_DAMAGE_ROLLS_MAX,
   FIFTH_EDITION_CUSTOM_SKILLS_MAX,
@@ -91,6 +90,7 @@ import {
 import { COLOR_PRESETS } from './colorPresets';
 import Button from '@/components/ui/Button';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
+import { useSheetChanges } from '../useSheetChanges';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 /**
@@ -516,14 +516,16 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   const [broughtWithinRange] = useState(() => numbersBroughtWithinRange(data ?? ({} as FifthEditionFormData)));
 
 
-  // Form state, initialised from the editor's own copy of the sheet. The
+  // Form state, initialised from the editor's own copy of the sheet, with
+  // every number worked out from it already, so what the sheet opens as is
+  // what its changes are measured against (useSheetChanges). The
   // effects below write derived numbers into the form, and with the stored
   // sheet's inner objects shared they wrote them into the character the host,
   // the sheet behind and the Characters page's list are holding, before
   // anything was saved.
   const [formData, setFormData] = useState<FifthEditionFormData>(() => {
     const own = JSON.parse(JSON.stringify(data ?? {})) as FifthEditionFormData;
-    return {
+    return withScoreTotals({
       ...withoutOrphanLanguages(withoutOrphanFeatures(own)),
       // Held to the range the server stores, so a sheet stored with more can
       // still be saved. Left out when absent, which is what makes the effects
@@ -596,7 +598,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
       appearance: own.appearance || {},
       personality: own.personality || {},
       alliesAndOrganizations: own.alliesAndOrganizations || { name: '', description: '' },
-    };
+    });
   });
 
   // The old Exhausted condition as the sheet held it when it opened, in its
@@ -611,99 +613,25 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   });
   const heldOldExhausted = openedOldExhausted !== null;
 
-  // Report unsaved work up to whoever is hosting this sheet, so leaving with
-  // pending edits can be caught. One effect over the whole form rather than a
-  // call in each of the ~40 field handlers: it cannot be forgotten when a field
-  // is added, and it catches changes made any way at all.
-  //
-  // Two conditions, both required, because either alone gets it wrong.
-  //
-  // These editors recompute derived values from effects that run as the sheet
-  // mounts, so `formData` changes identity — and often value — before anyone
-  // has touched anything. Reporting on identity alone marked every sheet dirty
-  // on open, and comparing values alone still did, because those effects
-  // genuinely write different numbers to a sheet whose stored values had
-  // drifted.
-  //
-  // So: until the first real interaction the baseline simply follows the form,
-  // absorbing that settling. From the first interaction onwards the baseline is
-  // frozen and edits are measured against it — which also means typing a value
-  // and putting it back reads as clean, as it should.
-  const dirtyRef = useRef(false);
-  const hasInteractedRef = useRef(false);
-  const cleanSnapshotRef = useRef<string | null>(null);
-
-  // Capture-phase, so it runs before the field's own handler updates state.
-  // Pointer events are included because plenty of edits here are button
-  // presses (add an item, adjust a track) rather than typing.
-  const noteInteraction = () => { hasInteractedRef.current = true; };
-
   // Token image state (file will be uploaded on save)
   const [tokenImageFile, setTokenImageFile] = useState<File | null>(null);
   const [tokenImagePreview, setTokenImagePreview] = useState<string | null>(
     character.tokenImageUrl
   );
 
-  // Color customization state
-  const [selectedColor, setSelectedColor] = useState(COLOR_PRESETS[0]); // Default to Classic Red
-  const [customColorHex, setCustomColorHex] = useState('');
-  const [isCustomColor, setIsCustomColor] = useState(false);
-  // A saved preset name the list no longer has. It is drawn as the first
-  // preset and saved back as it was, until another colour is picked, so
-  // opening and saving a sheet leaves it alone.
-  const [unlistedColor, setUnlistedColor] = useState<string | null>(null);
-
-  // The header colour and a newly chosen token picture are kept outside the
-  // form, and are unsaved changes too.
-  const snapshotOf = (form: typeof formData, theme: string, picture: File | null) => JSON.stringify({
-    formData: form,
-    themeColor: theme,
-    tokenImage: picture ? `${picture.name}:${picture.size}:${picture.lastModified}` : null,
-  });
-  const themeChoice = isCustomColor ? customColorHex : (unlistedColor ?? selectedColor.name);
-  const sheetSnapshot = snapshotOf(formData, themeChoice, tokenImageFile);
-  if (cleanSnapshotRef.current === null) {
-    cleanSnapshotRef.current = sheetSnapshot;
-  }
-  // Always the current state, for reading inside async callbacks.
-  const latestSnapshotRef = useRef(sheetSnapshot);
-  latestSnapshotRef.current = sheetSnapshot;
-
-  useEffect(() => {
-    if (!hasInteractedRef.current) {
-      cleanSnapshotRef.current = sheetSnapshot;
-      return;
-    }
-    const dirty = sheetSnapshot !== cleanSnapshotRef.current;
-    if (dirty !== dirtyRef.current) {
-      dirtyRef.current = dirty;
-      onDirtyChange?.(dirty);
-    }
-  }, [sheetSnapshot, onDirtyChange]);
-
   // The sheet's saved colour, read once as the editor opens. The character
   // handed in is refreshed while the editor is open, and following it put a
   // colour saved elsewhere over the one the user had picked.
-  useEffect(() => {
-    if (data.themeColor) {
-      const savedColor = COLOR_PRESETS.find(c => c.name === data.themeColor);
-      if (savedColor) {
-        setSelectedColor(savedColor);
-        setIsCustomColor(false);
-      } else {
-        // Custom hex colour, a three-digit one expanded, so it opens as itself
-        // rather than as the default preset.
-        const hex = toStoredHexColor(data.themeColor);
-        if (hex) {
-          setCustomColorHex(hex);
-          setIsCustomColor(true);
-        } else if (THEME_COLOR_PATTERN.test(data.themeColor)) {
-          setUnlistedColor(data.themeColor);
-        }
-      }
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the saved colour once, as the editor opens
-  }, []);
+  const [savedColour] = useState(() => openedColour(COLOR_PRESETS, data?.themeColor));
+  const [selectedColor, setSelectedColor] = useState(savedColour.preset);
+  const [customColorHex, setCustomColorHex] = useState(savedColour.custom);
+  const [isCustomColor, setIsCustomColor] = useState(savedColour.custom !== '');
+  const [unlistedColor, setUnlistedColor] = useState(savedColour.unlisted);
+
+  const themeChoice = isCustomColor ? customColorHex : (unlistedColor ?? selectedColor.name);
+  const saving = useSheetChanges({
+    form: formData, colour: themeChoice, picture: tokenImageFile, setPicture: setTokenImageFile, onDirtyChange, onDone,
+  });
 
   // Handle custom color change
   const handleCustomColorChange = (hex: string) => {
@@ -958,27 +886,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
 
   // Handle form submission
   const handleSubmit = async () => {
-    // A completed save means nothing is pending any more — unless the sheet was
-    // edited again while the save was in flight, which the recheck preserves.
-    const savedSnapshot = sheetSnapshot;
-    const savedForm = formData;
-    const savedTheme = themeChoice;
-    const uploadedPicture = tokenImageFile;
-    const markClean = () => {
-      const stillDirty = latestSnapshotRef.current !== savedSnapshot;
-      // A picture that went up with this save is on the character now, so the
-      // next save must not upload it again. One chosen while saving stays.
-      if (uploadedPicture) {
-        setTokenImageFile((current) => (current === uploadedPicture ? null : current));
-        cleanSnapshotRef.current = snapshotOf(savedForm, savedTheme, null);
-      } else {
-        cleanSnapshotRef.current = savedSnapshot;
-      }
-      dirtyRef.current = stillDirty;
-      onDirtyChange?.(stillDirty);
-      // Typed while the save was in flight: the editor keeps it, unsaved.
-      if (!stillDirty) onDone?.();
-    };
+    const saved = saving();
     const refused = Object.keys(validateForm());
     if (refused.length > 0) {
       // The first refused box that is on a tab, so the player sees it.
@@ -1060,7 +968,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
 
       // Pass the tokenImageUrl as a separate parameter if it was uploaded
       await onSave(updatedData, true, newTokenImageUrl);
-      markClean();
+      saved();
     } catch (error) {
       console.error('Error saving character:', errorSummary(error));
       setErrors((prev) => ({ ...prev, submit: 'Failed to save character. Please try again.' }));
@@ -3369,12 +3277,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   const refusals = [...new Set(Object.entries(errors).filter(([key, message]) => message && !NOT_IN_SUMMARY.has(key)).map(([, message]) => message))];
 
   return (
-    <div
-      className="bg-paper border-2 border-ink/10 rounded-lg overflow-hidden shadow-lg"
-      onInputCapture={noteInteraction}
-      onChangeCapture={noteInteraction}
-      onPointerDownCapture={noteInteraction}
-    >
+    <div className="bg-paper border-2 border-ink/10 rounded-lg overflow-hidden shadow-lg">
       {renderHeader()}
       <SheetTabs id={sheetTabsId} tabs={TABS} active={activeTab} onSelect={setActiveTab} underline={isCustomColor ? customColorHex : selectedColor.hex} />
       {refusals.length > 0 && (

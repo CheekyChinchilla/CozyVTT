@@ -7,7 +7,7 @@
  * here. Anything else, from a bare `#` to five digits, is not a colour yet.
  */
 
-import { isHexColor } from './styleAllowlists';
+import { isHexColor, THEME_COLOR_PATTERN } from './styleAllowlists';
 import { AA_LARGE, AA_TEXT, contrastRatioChannels, over, parseRgb, readableTextOn, relativeLuminance, toChannels } from './color';
 
 /** What the editors say when the hex box holds something that is not a colour. */
@@ -19,6 +19,31 @@ export function toStoredHexColor(value: string): string | null {
   if (isHexColor(trimmed)) return trimmed;
   const short = /^#([0-9A-Fa-f])([0-9A-Fa-f])([0-9A-Fa-f])$/.exec(trimmed);
   return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : null;
+}
+
+/** The header colour an editor opens with. */
+export interface OpenedColour<Preset> {
+  preset: Preset;
+  /** The player's own colour, which the header has in place of the preset's; empty for none. */
+  custom: string;
+  /**
+   * A saved preset name the list no longer has. It is drawn as the first
+   * preset and saved back as it was, until another colour is picked, so
+   * opening and saving a sheet leaves it alone.
+   */
+  unlisted: string | null;
+}
+
+/**
+ * The colour a sheet was saved with, read among an editor's `presets`. A
+ * three-digit colour is expanded, so it opens as itself and not as the first
+ * preset.
+ */
+export function openedColour<Preset extends { name: string }>(presets: readonly Preset[], saved: string | undefined): OpenedColour<Preset> {
+  const listed = presets.find((preset) => preset.name === saved);
+  const custom = listed || !saved ? null : toStoredHexColor(saved);
+  const unlisted = saved && !listed && custom === null && THEME_COLOR_PATTERN.test(saved) ? saved : null;
+  return { preset: listed ?? presets[0], custom: custom ?? '', unlisted };
 }
 
 /** The channels of a `#rrggbb` colour, with or without its `#`. */
