@@ -76,8 +76,8 @@ describe('headerInk fills', () => {
 
   // An empty box says what it is for in its placeholder alone. At four fifths
   // of the text's colour it looked typed: 12.5:1 on a cream header.
-  // On a header of a middling colour the text itself is little over 4.5:1, and
-  // there the slant (index.css) does most of it.
+  // On a header of a middling colour the text itself is little over 4.5:1: the
+  // two were 1.15 times apart on a grey one, so a box there has a stronger fill.
   it('keep a box readable on any header, and the name it shows while empty softer than one typed there', () => {
     for (const hex of any) {
       const { box } = headerInk(hex);
@@ -89,7 +89,7 @@ describe('headerInk fills', () => {
       const name = inPart(label, ground, Number(/placeholder-current\/(\d+)/.exec(box)?.[1]));
       expect(contrastRatio(name, ground), `${hex} placeholder`).toBeGreaterThanOrEqual(AA_TEXT);
       expect(contrastRatio(name, ground), `${hex} placeholder`).toBeLessThan(6.6);
-      expect(contrastRatio(label, ground) / contrastRatio(name, ground), `${hex} placeholder`).toBeGreaterThanOrEqual(1.15);
+      expect(contrastRatio(label, ground) / contrastRatio(name, ground), `${hex} placeholder`).toBeGreaterThanOrEqual(1.49);
     }
   });
 

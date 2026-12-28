@@ -135,7 +135,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The boxes you type and choose in have an edge you can see, in every theme.** Their outline was so faint that a box on a form or a character sheet was hard to find. The box you are in now has a clear ring, and one whose entry is refused a double red line. A switch that is off shows against the page too.
 
-- **An empty box looks empty.** The hint in it was as strong as something you had typed. It is now slanted and softer, and still easy to read, also on a sheet's coloured header.
+- **An empty box looks empty.** The hint in it was as strong as something you had typed. It is now slanted and softer, and still easy to read. On a sheet's coloured header the boxes are darker or lighter where it takes that to tell the two apart.
 
 - **The words in a dropdown are easy to read in dark themes.** The lists of a character sheet's editor, most of all Fantasy d20's, stood on a grey that took the words away.
 
