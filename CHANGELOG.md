@@ -229,6 +229,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A character card's menu opens from the keyboard.** **Enter** or **Space** on its three dots opened the character's sheet instead of the menu. A screen reader now finds two buttons, the card's and its menu's, where it could read the whole card as one.
 
+- **The roster's characters and the dashboard's cards can be reached with Tab.** **Enter** on a character in the **Campaign Roster** opens its sheet and the menu key its menu, and a card on the dashboard opens its page. They answered only a click or a tap.
+
 - **The menu key puts the keyboard in a combatant's menu.** The menu key or **Shift+F10** on a name in the initiative tracker opened the menu and left the keyboard on the name.
 
 - **A small menu closes when Tab leaves it.** **Copy** in Token Templates, **Add Section**, a sheet's colours and the menus of character cards, the map, the roster and the initiative tracker stayed open over the page. The arrow keys now go through each, and **Esc** closes it with the keyboard back where you opened it from.

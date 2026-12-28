@@ -6,7 +6,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { CampaignRole, type RosterMember, type Token } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
 import { characterMenuRows, openCharacterMenu } from '@/test/characterMenuRows';
@@ -138,6 +139,31 @@ describe("a roster character's menu", () => {
 
     await rightClick("Bea's hero");
     expect(characterMenuRows()).toEqual(['[eye] View Character Sheet']);
+  });
+});
+
+// The row was a box that answered a click alone.
+describe('a roster character from the keyboard', () => {
+  it('opens the sheet once with Enter', async () => {
+    render(<CampaignRoster />);
+    (await screen.findByRole('button', { name: "Ash's hero" })).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Sheet of p1-char' })).toBeInTheDocument();
+    expect(h.api.getCharacter).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['the menu key', { key: 'ContextMenu' }], ['Shift+F10', { key: 'F10', shiftKey: true }]])('opens the menu with %s, with the keyboard in it, and has it back on Escape', async (_what, key) => {
+    render(<CampaignRoster />);
+    const row = await screen.findByRole('button', { name: "Ash's hero" });
+    row.focus();
+    expect(fireEvent.keyDown(row, key)).toBe(false);
+    expect(characterMenuRows()).toEqual(EVERY_ITEM);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'View Character Sheet' })).toHaveFocus());
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByRole('button', { name: 'Roll...' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(openCharacterMenu()).toBeNull();
+    expect(row).toHaveFocus();
   });
 });
 

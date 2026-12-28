@@ -5,7 +5,7 @@
  */
 
 import { HP_HUES, TEMP_HP_FILL, hpTier, hueColour } from '@/utils/tokenColours';
-import { useState, useEffect, useEffectEvent, useRef } from 'react';
+import { useState, useEffect, useEffectEvent, useId, useRef } from 'react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useGameStore, useCharacterHp, useOnlineUserIds } from '@/stores/gameStore';
@@ -42,10 +42,14 @@ import type { FlatMenuItem } from '@/components/ui/menu';
 import { CampaignRole, TokenLayer } from '@/types';
 import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
 import { titleWhenCut } from '@/utils/titleWhenCut';
+import { isMenuKey, menuPoint, pointUnder } from '@/utils/menuKey';
 import { autoPlacement } from './map/viewCentre';
 
+/** Where a character's menu opens, and whether a key opened it, which puts the keyboard in it. */
+type CharacterMenuPoint = LongPressPoint & { byKeyboard?: boolean };
+
 /** A character's menu, open at a point. */
-interface CharacterMenu { x: number; y: number; characterId: string; characterUserId: string; opening: number }
+interface CharacterMenu { x: number; y: number; byKeyboard: boolean; characterId: string; characterUserId: string; opening: number }
 
 export default function CampaignRoster() {
   const { campaign, viewedMap, userRole } = useCampaign();
@@ -163,11 +167,12 @@ export default function CampaignRoster() {
   const userMembership = campaign?.memberships?.find(m => m.userId === user?.id);
 
   // A character's menu, opened at a point by a right-click or a long-press
-  const handleCharacterMenu = (at: LongPressPoint, characterId: string, characterUserId: string) => {
+  const handleCharacterMenu = (at: CharacterMenuPoint, characterId: string, characterUserId: string) => {
     menuOpenings.current += 1;
     setContextMenu({
       x: at.clientX,
       y: at.clientY,
+      byKeyboard: at.byKeyboard === true,
       characterId,
       characterUserId,
       opening: menuOpenings.current,
@@ -457,6 +462,7 @@ export default function CampaignRoster() {
           key={contextMenu.opening}
           x={contextMenu.x}
           y={contextMenu.y}
+          autoFocus={contextMenu.byKeyboard}
           items={characterMenuItems(contextMenu, user, userMembership)}
           onClose={handleCloseContextMenu}
           title={roster.flatMap((member) => member.characters).find((c) => c.id === contextMenu.characterId)?.name}
@@ -528,7 +534,7 @@ interface MemberCardProps {
   getRoleIcon: (role: CampaignRole) => LucideIcon;
   onCharacterClick: (characterId: string) => void;
   /** Open a character's menu at a point: a right-click, or a finger's long-press. */
-  onCharacterMenu: (at: LongPressPoint, characterId: string, characterUserId: string) => void;
+  onCharacterMenu: (at: CharacterMenuPoint, characterId: string, characterUserId: string) => void;
   /** The primary pointer is a finger: a character drags by its grip only. */
   coarsePointer: boolean;
   isGM: boolean;
@@ -704,18 +710,20 @@ interface CharacterRowProps {
   canDrag: boolean;
   coarsePointer: boolean;
   onClick: () => void;
-  onMenu: (at: LongPressPoint) => void;
+  onMenu: (at: CharacterMenuPoint) => void;
 }
 
 /**
  * A character's line in the roster: a click or a tap opens the sheet, and a
- * right-click or a finger's long-press the character's menu. The GM drags it
+ * right-click or a finger's long-press the character's menu. From the
+ * keyboard the button in it does both, the menu by the menu key. The GM drags it
  * onto the map, with a mouse from anywhere on the line and on a touch screen
  * from the grip at its start only, which never long-presses: an iPad's own
  * drag would otherwise lift the line at about the time the menu opens.
  */
 function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: CharacterRowProps) {
-  const longPress = useLongPress(onMenu);
+  const nameId = useId();
+  const longPress = useLongPress((at) => onMenu(at));
   const dragTitle = `Drag ${character.name} onto the map`;
   // An installed package is shown by its own label and tint once the page
   // holds it; a code it cannot answer for as Unsupported system, untinted.
@@ -737,7 +745,12 @@ function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: Ch
       onContextMenu={(e) => {
         if (longPress.takeContextMenu(e)) return;
         e.preventDefault();
-        onMenu({ clientX: e.clientX, clientY: e.clientY });
+        onMenu(menuPoint(e));
+      }}
+      onKeyDown={(e) => {
+        if (!isMenuKey(e)) return;
+        e.preventDefault();
+        onMenu({ ...pointUnder(e.currentTarget), byKeyboard: true });
       }}
       draggable={rowDrags}
       onDragStart={canDrag ? (e) => {
@@ -751,8 +764,12 @@ function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: Ch
         })));
       } : undefined}
       title={rowDrags ? dragTitle : undefined}
-      className={`flex items-center gap-2 p-1.5 cursor-pointer select-none [-webkit-touch-callout:none] ${rowDrags ? 'active:cursor-grabbing' : ''}`}
+      className={`relative flex items-center gap-2 p-1.5 cursor-pointer select-none [-webkit-touch-callout:none] ${rowDrags ? 'active:cursor-grabbing' : ''}`}
     >
+      {/* A key on it is a click, which the row around it answers. Pointers go
+          straight through it, so the row is dragged as before. */}
+      <button type="button" aria-labelledby={nameId} className="focus-inside pointer-events-none absolute inset-0 rounded-sm" />
+
       {/* 44 pixels square to a finger, but 24 of the row's width: its
           target reaches 10 pixels into the padding and the gap either side,
           which leaves the name room in a narrow panel. */}
@@ -793,7 +810,7 @@ function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: Ch
           with its whole text as a title. On a touch screen, where the grip
           and the bigger targets take the room, the badge goes under the name. */}
       <div className="flex-1 min-w-0 flex items-center gap-2 pointer-coarse:flex-col pointer-coarse:items-start pointer-coarse:gap-0.5">
-        <p onMouseEnter={titleWhenCut} className="text-xs font-medium text-stone-gray flex-1 min-w-0 max-w-full truncate">
+        <p id={nameId} onMouseEnter={titleWhenCut} className="text-xs font-medium text-stone-gray flex-1 min-w-0 max-w-full truncate">
           {character.name}
         </p>
         {character.gameSystem && (

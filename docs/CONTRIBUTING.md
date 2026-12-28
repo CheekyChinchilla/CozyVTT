@@ -124,7 +124,9 @@ edge, so that it is told from the ring outside.
 Never put a control inside another. A card that opens on a press anywhere is a plain box that takes the
 click and holds a button of its own for the keyboard, laid over the box with `pointer-events-none`,
 beside its other buttons (`components/character/CharacterCard.tsx`).
-`src/__tests__/nestedControls.test.ts` finds a control inside another anywhere in the app.
+Anything a click presses needs a control of its own for the keyboard: a button, a link, or one laid over
+it as on the card. `src/__tests__/nestedControls.test.ts` finds a control inside another anywhere in the
+app, and a box that only a click presses.
 
 A small menu or box that opens over the page beside its button takes its keys from `useSmallMenu`
 (`src/hooks/useSmallMenu.ts`): the arrow keys go through it, Escape and a choice put the focus back on

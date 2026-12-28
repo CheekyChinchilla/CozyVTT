@@ -5,7 +5,7 @@
 // ============================================
 
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -339,11 +339,11 @@ export default function DashboardPage() {
                 <div className="mt-4">
                   <div className="grid grid-cols-1 gap-3">
                     {characters.slice(0, 2).map((character) => (
-                      <div
+                      <Link
                         key={character.id}
-                        className="p-3 rounded-lg bg-parchment/50 border border-moss-green/20
-                                 hover:border-moss-green/40 transition-colors cursor-pointer"
-                        onClick={() => navigate('/characters')}
+                        to="/characters"
+                        className="block p-3 rounded-lg bg-parchment/50 border border-moss-green/20
+                                 hover:border-moss-green/40 transition-colors"
                       >
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-lg bg-moss-green/10 border border-moss-green/30
@@ -367,7 +367,7 @@ export default function DashboardPage() {
                             </p>
                           </div>
                         </div>
-                      </div>
+                      </Link>
                     ))}
                   </div>
                   {characters.length > 2 && (
@@ -418,10 +418,10 @@ export default function DashboardPage() {
               </div>
 
               <div className="space-y-3 mt-4">
-                <div
-                  className="p-4 rounded-lg bg-parchment/50 border border-moss-green/20
-                           hover:border-moss-green/40 transition-colors cursor-pointer text-center"
-                  onClick={() => navigate('/assets')}
+                <Link
+                  to="/assets"
+                  className="block p-4 rounded-lg bg-parchment/50 border border-moss-green/20
+                           hover:border-moss-green/40 transition-colors text-center"
                 >
                   <FolderOpen className="w-8 h-8 mx-auto mb-2 text-accent-ink/60" />
                   <p className="text-sm font-medium text-brand-ink mb-1">
@@ -430,7 +430,7 @@ export default function DashboardPage() {
                   <p className="text-xs text-warm-gray">
                     Upload and organize maps, tokens, audio, and avatar images
                   </p>
-                </div>
+                </Link>
               </div>
             </section>
 
@@ -460,10 +460,10 @@ export default function DashboardPage() {
               </div>
 
               <div className="space-y-3 mt-4">
-                <div
-                  className="p-4 rounded-lg bg-parchment/50 border border-moss-green/20
-                           hover:border-moss-green/40 transition-colors cursor-pointer text-center"
-                  onClick={() => navigate('/documents')}
+                <Link
+                  to="/documents"
+                  className="block p-4 rounded-lg bg-parchment/50 border border-moss-green/20
+                           hover:border-moss-green/40 transition-colors text-center"
                 >
                   <BookOpen className="w-8 h-8 mx-auto mb-2 text-brand-ink/60" />
                   <p className="text-sm font-medium text-brand-ink mb-1">
@@ -472,7 +472,7 @@ export default function DashboardPage() {
                   <p className="text-xs text-warm-gray">
                     Upload a PDF, text or Markdown file and read it here or in any campaign a GM shares it with
                   </p>
-                </div>
+                </Link>
               </div>
             </section>
 
@@ -500,10 +500,10 @@ export default function DashboardPage() {
               </div>
 
               <div className="space-y-3 mt-4">
-                <div
-                  className="p-4 rounded-lg bg-parchment/50 border border-moss-green/20
-                           hover:border-moss-green/40 transition-colors cursor-pointer text-center"
-                  onClick={() => navigate('/character-templates')}
+                <Link
+                  to="/character-templates"
+                  className="block p-4 rounded-lg bg-parchment/50 border border-moss-green/20
+                           hover:border-moss-green/40 transition-colors text-center"
                 >
                   <FileText className="w-8 h-8 mx-auto mb-2 text-brand-ink/40" />
                   <p className="text-sm font-medium text-brand-ink mb-1">
@@ -512,7 +512,7 @@ export default function DashboardPage() {
                   <p className="text-xs text-warm-gray">
                     Copy a shared sheet into a character, or publish one for others
                   </p>
-                </div>
+                </Link>
               </div>
             </section>
           </div>

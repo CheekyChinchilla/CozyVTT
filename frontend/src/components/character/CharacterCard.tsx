@@ -90,6 +90,7 @@ function CharacterCardInner({
       {/* Backdrop to close menu */}
       {showMenu && (
         <div
+          aria-hidden="true"
           className="fixed inset-0 z-10"
           onClick={handleClickOutside}
         />

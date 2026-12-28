@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { controlsNested } from '@/test/nestedControls';
+import { controlsNested, pressedByNoKey } from '@/test/nestedControls';
 
 const sources = Object.entries(import.meta.glob<string>(['/src/**/*.tsx', '!/src/**/__tests__/**', '!/src/test/**'], { query: '?raw', import: 'default', eager: true }));
 const nested = controlsNested(sources);
@@ -24,6 +24,39 @@ it('no control of the app is inside another', () => {
     expect(nested.filter((place) => place.includes(`/${end}:`)), end).toHaveLength(count);
     expect(sources.find(([file]) => file.endsWith(`/${end}`))?.[1], end).toMatch(/const isClickable = !!onRoll && !editable\b/);
   }
+});
+
+// A row of the roster opened its character's sheet by a click alone.
+it('nothing that a click presses is out of the reach of the keyboard', () => {
+  expect(pressedByNoKey(sources)).toEqual([]);
+});
+
+describe('the check of what a click presses', () => {
+  const found = (drawn: string, ...others: string[]) => pressedByNoKey([`const Row = () => (${drawn});`, ...others].map((source, i): [string, string] => [`${i}.tsx`, source]));
+
+  it.each([
+    ['a box', '<div onClick={open}><p>Aria</p></div>'],
+    ['one that answers in some cases', '<motion.li onClick={onRoll ? () => onRoll() : undefined}>Aria</motion.li>'],
+    ['one with only a file box out of sight', '<div onClick={open}><input type="file" className="hidden" /></div>'],
+    ['one that only says it is a button', '<div role="button" tabIndex={0} onClick={open}>Aria</div>'],
+  ])('finds %s', (_what, drawn) => {
+    expect(found(drawn)).toHaveLength(1);
+  });
+
+  it.each([
+    ['a button', '<button onClick={open}>Aria</button>'],
+    ['a box with a key that does the same', '<div role="button" tabIndex={0} onClick={open} onKeyDown={onKey}>Aria</div>'],
+    ['a row that rolls', '<div onClick={roll} {...rollControl("Climb")}>Climb</div>'],
+    ['a box with a button in it', '<div onClick={open}>{shown && <span><button>Open</button></span>}</div>'],
+    ['what keeps a click from the box around it', '<div onClick={(e) => e.stopPropagation()}>Aria</div>'],
+    ['the shade behind a window', '<div aria-hidden="true" onClick={close} />'],
+  ])('leaves %s', (_what, drawn) => {
+    expect(found(drawn)).toEqual([]);
+  });
+
+  it('leaves a box with a button that another component draws', () => {
+    expect(found('<div onClick={open}><Press /></div>', 'const Press = () => <button>Open</button>;')).toEqual([]);
+  });
 });
 
 describe('the check', () => {
