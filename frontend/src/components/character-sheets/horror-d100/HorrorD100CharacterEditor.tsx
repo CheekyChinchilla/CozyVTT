@@ -96,7 +96,7 @@ interface HorrorD100CharacterEditorProps {
 type TabId = 'overview' | 'skills' | 'combat' | 'possessions' | 'story';
 
 /** The required names Save checks, whose old messages a new check replaces. */
-const REQUIRED_NAMES_CHECKED = { profession: true, era: true, characteristics: true };
+const REQUIRED_NAMES_CHECKED = { characterName: true, profession: true, era: true, characteristics: true };
 
 /** "STR, CON and POW". */
 const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
@@ -294,6 +294,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
     // Names the server requires: say which are missing, and open the tab of the first.
     const blank = (value: string | undefined) => (value ?? '').trim() === '';
     const missing: Record<string, string> = {};
+    if (blank(formData.characterName)) missing.characterName = 'Character name is required';
     if (blank(formData.profession)) missing.profession = 'Profession is required';
     if (blank(formData.era)) missing.era = 'Era is required';
     // A characteristic the sheet lacks is typed, never taken for 0.
@@ -548,7 +549,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             maxLength={SHEET_NAME_MAX}
             placeholder="Character Name"
             aria-label="Character name"
-            className={`text-3xl font-bold border-2 ${ink.boxEdge} ${ink.box} rounded-sm px-3 py-1 w-full ${ink.text}`}
+            aria-invalid={!!errors.characterName}
+            className={`text-3xl font-bold ${errors.characterName ? ink.boxRefused : `${ink.box} border-2 ${ink.boxEdge} ${ink.text}`} rounded-sm px-3 py-1 w-full`}
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

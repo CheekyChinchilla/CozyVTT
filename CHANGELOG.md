@@ -147,6 +147,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A character sheet's name and experience no longer touch.** In the 5E and Fantasy d20 editors the two boxes met on a screen 1280 pixels wide.
 
+- **The Horror d100 editor asks for a character's name.** **Save** with the box empty was refused by the server and marked nothing. The box is now marked with what is missing, as in the other editors. A line in **Possessions** that begins with a dash no longer has the whole sheet refused.
+
 - **The Asset Library's search box shows all of its hint.** The words were cut off, and now read "Name or tag".
 
 - **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.

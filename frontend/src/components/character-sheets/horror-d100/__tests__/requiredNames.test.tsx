@@ -1,10 +1,10 @@
 /**
  * Names the server requires, cleared in the Horror d100 editor.
  *
- * Clearing the profession, the era or the name of a weapon or a piece of
- * armor sent a sheet the server
- * refused, and the player saw only that the save failed. Save now stops, lists
- * what to fill in and opens the tab it is on, as the other editors do.
+ * Clearing the character's name, the profession, the era or the name of a
+ * weapon or a piece of armor sent a sheet the server refused, and the player
+ * saw only that the save failed. Save now stops, lists what to fill in, marks
+ * the box and opens the tab it is on, as the other editors do.
  */
 import { it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -20,12 +20,19 @@ function open(overrides: Parameters<typeof horrorD100Character>[0] = {}) {
   return onSave;
 }
 
-it('refuses a cleared profession and says so', () => {
+it.each(['Character name', 'Profession', 'Era'])('refuses a cleared %s, says so and marks the box', (label) => {
   const onSave = open();
-  fireEvent.change(screen.getByLabelText('Profession'), { target: { value: ' ' } });
-  fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
-  expect(onSave).not.toHaveBeenCalled();
-  expect(screen.getByRole('alert')).toHaveTextContent('Profession is required');
+  const box = screen.getByLabelText(label);
+  expect(box).toBeValid();
+  for (const empty of ['', ' ']) {
+    fireEvent.change(box, { target: { value: empty } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(`${label} is required`);
+    expect(box).toBeInvalid();
+    expect(box).toHaveClass('border-2');
+  }
+  expect(screen.getAllByRole('textbox', { name: /^(?:Character name|Profession|Era)$/ }).filter((one) => one.getAttribute('aria-invalid') === 'true')).toEqual([box]);
 });
 
 it('refuses a weapon with no name and opens its tab', () => {
