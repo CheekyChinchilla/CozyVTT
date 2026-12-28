@@ -32,15 +32,15 @@ export default function Switch({ checked, onChange, labelledBy, disabled = false
       onClick={() => onChange(!checked)}
       className={cn(
         'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors',
-        'focus:outline-hidden focus:ring-2 focus:ring-moss-green/50 disabled:opacity-50 disabled:cursor-not-allowed',
+        'focus:outline-hidden focus:ring-2 focus:ring-brand-ink disabled:opacity-50 disabled:cursor-not-allowed',
         TOUCH_PRESS,
-        checked ? 'bg-moss-green' : 'bg-warm-gray/30',
+        checked ? 'bg-moss-green' : 'bg-field-edge',
       )}
     >
       <span
         className={cn(
-          'inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform',
-          checked ? 'translate-x-6' : 'translate-x-1',
+          'inline-block h-4 w-4 transform rounded-full shadow transition-transform',
+          checked ? 'translate-x-6 bg-brand-text' : 'translate-x-1 bg-paper',
         )}
       />
     </button>
