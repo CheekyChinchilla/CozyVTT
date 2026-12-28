@@ -13,8 +13,9 @@
  * How many bytes may be under way. The container has 512 MB, half of it for
  * the heap, which the work itself needs the most of.
  *
- * `ofOne`: of one person's requests and messages. The largest a page sends is
- * a map's whole list of walls, some two million. `inAll`: of everybody's.
+ * `ofOne`: of one person's requests and messages, or of one address's while who
+ * sent them is not known. The largest a page sends is a map's whole list of
+ * walls, some two million. `inAll`: of everybody's.
  * `forLittle`: besides, for those who have no more than `little` under way,
  * so that a few who fill the rest do not stop everybody else's dragging and
  * rolling. `forUrgent`: what one person may have besides `ofOne`, for what

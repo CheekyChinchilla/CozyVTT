@@ -26,6 +26,15 @@ import { parseJsonExactly } from '../utils/jsonExact';
 export const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 
 /**
+ * How long a JSON body may take to arrive, all of it: what has come of it is
+ * kept meanwhile, and counted as under way (middleware/changesUnderWay.ts). The
+ * bundled nginx sends one on once it has all of it; a megabyte in a minute is
+ * 140 kbit/s, for a server that is reached without it. An upload is no JSON,
+ * and has the server's hour (config/httpServer.ts).
+ */
+export const BODY_ARRIVES = { withinMs: 60_000 };
+
+/**
  * An empty object as the body of a request that sent no JSON.
  *
  * Express 4's parser left `{}` there; Express 5's leaves `undefined`. Many
@@ -72,11 +81,30 @@ export const bodyKeysReadExactly: express.RequestHandler = (req, _res, next) => 
   next();
 };
 
+const parseJson = express.json({ limit: MAX_REQUEST_BODY_BYTES, verify: keepTextWithBackslash });
+
+/** Reads a JSON body, and answers 408 for one that has not arrived in time (BODY_ARRIVES), whose connection ends with that. */
+const readJson: express.RequestHandler = (req, res, next) => {
+  let isLate = false;
+  const late = setTimeout(() => {
+    isLate = true;
+    res.set('Connection', 'close').status(408).json({
+      error: 'Request Timeout',
+      message: 'The request took too long to arrive, so nothing was done with it. Try again.',
+    });
+  }, BODY_ARRIVES.withinMs);
+  parseJson(req, res, (err?: unknown) => {
+    clearTimeout(late);
+    // The parser fails as the connection ends, once this has been answered.
+    if (!isLate) next(err);
+  });
+};
+
 /**
  * The body parsers, in the order they must be mounted. JSON only: the web
  * client sends nothing else, and a plain HTML form (urlencoded) is the one
  * body another site can post without asking first.
  */
 export function bodyParsers(): express.RequestHandler[] {
-  return [express.json({ limit: MAX_REQUEST_BODY_BYTES, verify: keepTextWithBackslash }), bodyKeysReadExactly, emptyBodyWhenNone];
+  return [readJson, bodyKeysReadExactly, emptyBodyWhenNone];
 }
