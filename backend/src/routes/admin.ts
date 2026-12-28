@@ -302,7 +302,7 @@ router.put('/settings', async (req, res) => {
       (apiKeysEnabled !== undefined && apiKeysEnabled !== stored.apiKeysEnabled);
     if (changesSignIn && !assertSignedInSession(req, res, 'Sign-in and API key settings need a signed-in session')) return;
 
-    const updateData: Parameters<typeof updateSystemSettings>[0] = {};
+    const updateData: Parameters<typeof updateSystemSettings>[1] = {};
 
     if (instanceName !== undefined) {
       updateData.instanceName = sanitizeInput(instanceName).slice(0, 100);
@@ -347,7 +347,7 @@ router.put('/settings', async (req, res) => {
     // value differs from what was stored, with that value before and after,
     // and a save that changes nothing writes nothing.
     const before = await getSystemSettings();
-    const settings = await updateSystemSettings(updateData);
+    const settings = await updateSystemSettings(req.session.userId!, updateData);
 
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     for (const field of Object.keys(updateData) as (keyof typeof updateData)[]) {
@@ -364,6 +364,7 @@ router.put('/settings', async (req, res) => {
 
     return res.json({ message: 'Settings updated successfully', settings });
   } catch (error) {
+    if (answeredBusy(res, error)) return;
     logger.error('Error updating system settings', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update settings' });
   }

@@ -1,11 +1,12 @@
 /**
  * What an administrator changes of the installed game systems is made only if
- * they still are one by then.
+ * they still are one by then, and in the database it was asked of.
  *
  * An update, a restore, a switch and a removal can wait for the system's row
  * and then go through everything on it. Each of these is asked for by an
  * administrator, waits for the row while they lose the role, and must answer
- * as the route answers anyone else, with nothing changed.
+ * as the route answers anyone else, with nothing changed. One that waits while
+ * a backup is restored must change nothing of what was restored.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -19,9 +20,11 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { installPackage, packageOf, uninstallPackage, type PackageFile } from '../../__tests__/helpers/installedPackage';
 import { takeRows } from '../../__tests__/helpers/lockWaits';
+import { restored } from '../../__tests__/helpers/restored';
 import * as gameSystems from '../../services/installedGameSystems';
 import * as permissions from '../../services/permissions';
 import * as platformAdmins from '../../services/platformAdmins';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 import * as retiredSheetValues from '../../services/retiredSheetValues';
 import { waitAtMost } from '../../services/changeThatWaits';
 import { toJson } from '../../utils/prisma-json';
@@ -30,6 +33,7 @@ const app = createTestApp();
 const SYSTEM = `asked-again-${randomUUID().slice(0, 8)}`;
 const ROOT = '/api/admin/game-systems';
 const REFUSED = { status: 403, body: { error: 'Forbidden', message: platformAdmins.NOT_AN_ADMIN_MESSAGE } };
+const RESTORED = { status: 503, body: { error: 'Service Unavailable', message: RESTORING_MESSAGE } };
 
 let admin: request.Agent;
 const ids = { admin: '', owner: '', character: '' };
@@ -87,8 +91,8 @@ const CHANGES = [
 
 const theSystem = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "InstalledGameSystem" WHERE id = ${SYSTEM} FOR UPDATE`;
 
-it.each(CHANGES)('refuses %s of one who is no administrator once it has the system, and changes nothing', async (_what, change, ask) => {
-  const was = await stored();
+/** What `ask` is answered where someone has the system's row until it waits for that and `meanwhile` is done. */
+async function answeredAfter(change: (typeof CHANGES)[number][1], ask: (typeof CHANGES)[number][2], meanwhile: () => Promise<unknown>): Promise<{ status: number; body: unknown }> {
   const reached = jest.spyOn(gameSystems, change);
   const hold = takeRows(prisma, theSystem);
   await hold.taken();
@@ -96,14 +100,29 @@ it.each(CHANGES)('refuses %s of one who is no administrator once it has the syst
     const asked = ask().then(({ status, body }) => ({ status, body: body as unknown }));
     for (let tries = 0; reached.mock.calls.length === 0 && tries < 200; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
     expect(reached).toHaveBeenCalled();
-    await role('USER');
+    await meanwhile();
     await hold.letGo();
-    expect(await asked).toEqual(REFUSED);
+    return await asked;
   } finally {
     await hold.letGo();
   }
+}
+
+/** How many lines of the activity log say that the system was changed. */
+const logged = () => prisma.systemLog.count({ where: { userId: ids.admin, message: { contains: SYSTEM } } });
+
+it.each(CHANGES)('refuses %s of one who is no administrator once it has the system, and changes nothing', async (_what, change, ask) => {
+  const was = await stored();
+  expect(await answeredAfter(change, ask, () => role('USER'))).toEqual(REFUSED);
   expect(await stored()).toEqual(was);
-  expect(await prisma.systemLog.count({ where: { userId: ids.admin, message: { contains: SYSTEM } } })).toBe(0);
+  expect(await logged()).toBe(0);
+});
+
+it.each(CHANGES)('changes nothing by %s in a database restored while it waited for the system, whoever is its administrator', async (_what, change, ask) => {
+  const was = await stored();
+  expect(await answeredAfter(change, ask, async () => { await restored(); await role('USER'); })).toEqual(RESTORED);
+  expect(await stored()).toEqual(was);
+  expect(await logged()).toBe(0);
 });
 
 it.each(CHANGES)('answers %s that the system is in use where someone has the administrator\'s account for longer than it waits', async (_what, _change, ask) => {
@@ -196,12 +215,17 @@ describe('a removal that ran out of time, asked for by one who still is an admin
   });
 });
 
-it.each([CHANGES[0], CHANGES[1]])('counts nothing for one who is no administrator once %s is held back by full sheets', async (_what, _change, ask) => {
+it.each([CHANGES[0], CHANGES[1]].flatMap(([what, , ask]) => [
+  [what, 'one who is no administrator', ask, () => role('USER'), REFUSED],
+  [what, 'one whose database was replaced', ask, () => restored(), RESTORED],
+] as const))('counts nothing where %s is held back by full sheets, for %s by then', async (_what, _whom, ask, meanwhile, answer) => {
   const was = await stored();
-  const walked = jest.spyOn(retiredSheetValues, 'retireStoredSheets')
-    .mockImplementationOnce(() => demotedMeanwhile({ ...retiredSheetValues.NO_VALUES_MOVED(), overLimit: 1 }));
+  const walked = jest.spyOn(retiredSheetValues, 'retireStoredSheets').mockImplementationOnce(async () => {
+    await meanwhile();
+    return { ...retiredSheetValues.NO_VALUES_MOVED(), overLimit: 1 };
+  });
   const { status, body } = await ask();
   expect(walked).toHaveBeenCalled();
-  expect({ status, body: body as unknown }).toEqual(REFUSED);
+  expect({ status, body: body as unknown }).toEqual(answer);
   expect(await stored()).toEqual(was);
 });

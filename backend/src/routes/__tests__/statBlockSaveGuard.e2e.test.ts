@@ -24,6 +24,8 @@
  *   leave out what it holds;
  * - one whose sender stops being the GM while it waits for the package is
  *   answered as a player's is, nothing written;
+ * - one that waits while a backup is restored writes nothing in the
+ *   restored database;
  * - a wait for the package's row that runs out, and a deadlock, answer that
  *   the game system is busy, nothing written.
  *
@@ -39,12 +41,14 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { askedWhileHeld, sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { restored } from '../../__tests__/helpers/restored';
 import { withCreature } from '../../__tests__/helpers/creaturePackage';
 import { push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
 import { changesWaiting } from '../../services/changeThatWaits';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 import { GM_ROLE_NEEDED_MESSAGE } from '../../middleware/rbac';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { prisma as appPrisma } from '../../config/database';
@@ -473,6 +477,17 @@ describe('a save whose sender stops being the GM while it waits for the package'
       meanwhile: () => roleIn(campaignId, 'PLAYER'),
     });
     expect({ status: written.status, message: written.body.message }).toEqual(NOT_THE_GM);
+    expect(await written.stored()).toBeUndefined();
+  });
+
+  it.each(CREATES.filter(([name]) => name !== 'token create'))('%s: writes nothing in a database restored while it waits for the campaign, holding the package', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const written = await askedWhileHeld(prisma, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`,
+      ask: () => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, before()),
+      meanwhile: async () => { await restored(); await roleIn(campaignId, 'PLAYER'); },
+    });
+    expect({ status: written.status, message: written.body.message }).toEqual({ status: 503, message: RESTORING_MESSAGE });
     expect(await written.stored()).toBeUndefined();
   });
 

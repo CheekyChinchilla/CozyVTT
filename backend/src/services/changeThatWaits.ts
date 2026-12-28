@@ -26,7 +26,10 @@
 //
 // A restore replaces the whole database, and a change asked of the one before
 // is not made on it: each attempt asks whether it still is the one that the
-// change's request or event came to (services/restoreState.ts).
+// change's request or event came to (services/restoreState.ts), as it begins
+// and once its work is done. A statement that waits for a table while that is
+// replaced goes on in the restored one, and nothing is replaced under a change
+// that has a lock already.
 // ============================================
 
 import type { Prisma } from '@prisma/client';
@@ -93,7 +96,7 @@ export class DatabaseReplaced extends WaitedTooLong {
 const refuseWhereReplacedSince = (came: number): void => {
   if (databaseReplacedSince(came)) throw new DatabaseReplaced();
 };
-/** For a request that comes to its change late and makes it another way than changeThatWaits. Asked as its transaction begins. */
+/** For a change made another way than changeThatWaits. Asked last in its transaction, once it has waited for all it waits for; before anything that the restored database would answer otherwise, such as who is an administrator. */
 export const refuseWhereARestoreOvertook = (): void => { refuseWhereReplacedSince(databaseCameTo()); };
 
 /** What is thrown for a change that gave up, once it is in the server's log. */
@@ -195,6 +198,8 @@ export interface TimeToWait {
   neverRefused?: true;
   /** When it gives up, for one of several changes with one limit between them. One whose time is over before it begins is not tried. */
   until?: number;
+  /** It begins something that no transaction undoes, such as a restore itself, so it is not asked once that is done whether a restore overtook it. */
+  notUndone?: true;
   /** Each attempt is a serializable transaction (utils/serializable.ts), which has its own way with one refused for overlapping another. */
   serializable?: true;
 }
@@ -230,7 +235,9 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
       await waitAtMost(tx, Math.min(ASKING.askMs, left()));
       // Once it has its connection: a load that begins after this meets the locks of the change, or the change those of the load.
       refuseWhereReplacedSince(came);
-      return change(tx, (ms = left()) => { begun = true; return waitAtMost(tx, ms); });
+      const made = await change(tx, (ms = left()) => { begun = true; return waitAtMost(tx, ms); });
+      if (!time.notUndone) refuseWhereReplacedSince(came);
+      return made;
     };
     const limits = { maxWait, timeout: Math.max(workMs, left()) };
     return time.serializable ? inSerializableTransaction(asked, limits) : prisma.$transaction(asked, limits);

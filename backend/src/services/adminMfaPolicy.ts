@@ -1,5 +1,6 @@
 import type { LogLevel } from '@prisma/client';
 import { prisma } from '../config/database';
+import { refuseWhereARestoreOvertook } from './changeThatWaits';
 import { getSignInConfig } from './signInSettings';
 import logger from '../utils/logger';
 
@@ -99,7 +100,9 @@ function latestGraceRestart(userId: string): Promise<Date | null> {
  * the rule afresh (another administrator reset its MFA; it was made an
  * administrator), marked so that its time starts the account's 7 days. The
  * action has already happened, so a failure to write is logged and swallowed,
- * as for every activity line; the account then keeps the deadline it had.
+ * as for every activity line; the account then keeps the deadline it had, as
+ * it does where a restore overtook the action, which the account it restored
+ * knows nothing of.
  */
 export async function restartAdminMfaGrace(entry: {
   targetUserId: string;
@@ -108,14 +111,18 @@ export async function restartAdminMfaGrace(entry: {
   message: string;
 }): Promise<void> {
   try {
-    const row = await prisma.systemLog.create({
-      data: {
-        level: entry.level,
-        message: entry.message,
-        userId: entry.byUserId,
-        context: { targetUserId: entry.targetUserId, [GRACE_RESTART_MARK]: true },
-      },
-      select: { createdAt: true },
+    const row = await prisma.$transaction(async (tx) => {
+      const written = await tx.systemLog.create({
+        data: {
+          level: entry.level,
+          message: entry.message,
+          userId: entry.byUserId,
+          context: { targetUserId: entry.targetUserId, [GRACE_RESTART_MARK]: true },
+        },
+        select: { createdAt: true },
+      });
+      refuseWhereARestoreOvertook();
+      return written;
     });
     graceRestarts.set(entry.targetUserId, Promise.resolve(row.createdAt));
   } catch (err) {

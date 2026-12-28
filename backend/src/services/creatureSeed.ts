@@ -404,6 +404,8 @@ export async function seedSrdCreatures(prisma: PrismaClient, options: SeedOption
     }
 
     if (toCreate.length > 0) await tx.creatureTemplate.createMany({ data: toCreate });
+    // Again, now that it has waited for all it waits for.
+    refuseWhereARestoreOvertook();
     if (options.adminId !== undefined) await holdToAdmin(tx, options.adminId);
 
     return {

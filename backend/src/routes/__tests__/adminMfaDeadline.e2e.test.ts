@@ -18,10 +18,12 @@
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
+import { restored } from '../../__tests__/helpers/restored';
+import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache, restartAdminMfaGrace } from '../../services/adminMfaPolicy';
 import { hashResetToken, issueResetToken, RESET_LINK_TTL_MS, voidOutstandingResetLinks } from '../../services/passwordResetTokens';
 import { prisma as appPrisma } from '../../config/database';
 import * as signInSettings from '../../services/signInSettings';
+import { eventCameWith } from '../../utils/keptMeanwhile';
 
 const app = createTestApp();
 const created: string[] = [];
@@ -96,6 +98,16 @@ describe('an account made subject to the rule afresh has 7 days from then', () =
     expect(login.status).toBe(200);
     expect(daysAway(login.body.user.adminMfaDeadline)).toBeGreaterThan(6.9);
     expect(daysAway(login.body.user.adminMfaDeadline)).toBeLessThanOrEqual(7);
+  });
+
+  it('but not where that was in a database that a restore has replaced since', async () => {
+    const { user } = await signedIn('ADMIN', false);
+    const message = `Reset the two-factor authentication of ${user.email}`;
+    await eventCameWith([{}], async () => {
+      await restored();
+      await restartAdminMfaGrace({ targetUserId: user.id, byUserId: user.id, level: 'WARNING', message });
+    });
+    expect(await prisma.systemLog.count({ where: { message } })).toBe(0);
   });
 
   it('when a user is made an administrator, and the promotion is written to the activity log', async () => {

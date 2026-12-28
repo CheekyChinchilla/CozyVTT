@@ -48,7 +48,7 @@ export function changeAsAdmin<T>(adminId: string, change: (tx: Prisma.Transactio
  * nothing begun.
  */
 export const beginAsAdmin = (adminId: string, begin: () => void | Promise<void> = () => undefined): Promise<void> =>
-  changeAsAdmin(adminId, async () => begin());
+  changeAsAdmin(adminId, async () => begin(), { notUndone: true });
 
 /** Whether no other admin can sign in: one still waiting for approval cannot, and nobody would be left to approve them. */
 export async function isOnlyAdmin(userId: string, db: Prisma.TransactionClient = prisma): Promise<boolean> {

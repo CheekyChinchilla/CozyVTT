@@ -8,24 +8,14 @@ import type { NextFunction, Request, Response } from 'express';
 import { refuseWhileDatabaseIsReplaced } from '../../middleware/restoreGate';
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
 import { takeRows } from '../../__tests__/helpers/lockWaits';
+import { restored } from '../../__tests__/helpers/restored';
 import { bodyKeptUntilAChange, eventCameWith } from '../../utils/keptMeanwhile';
 import { changesWaiting, changeThatWaits, notMadeAnswer, untilFree, WaitedTooLong } from '../changeThatWaits';
-import { databaseWasReplaced, endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../restoreState';
+import { beginAsAdmin } from '../platformAdmins';
+import { endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../restoreState';
 
 const REFUSED = { status: 503, error: 'Service Unavailable', message: RESTORING_MESSAGE };
 const answerOf = (change: Promise<unknown>) => change.then(() => 'made', notMadeAnswer);
-
-/** A restore from its claim to its end, with `during` done while the database is replaced. One that `fails` leaves the database there was. */
-async function restored(during: () => Promise<unknown> = () => Promise.resolve(), fails = false): Promise<void> {
-  expect(startRestore()).toBe(true);
-  try {
-    startReplacingDatabase();
-    await during();
-    if (!fails) databaseWasReplaced();
-  } finally {
-    endRestore();
-  }
-}
 
 /** Goes on as a request does once the gate has let it through, and its session is read. */
 function requestCame<T>(next: () => T): { goOn: () => T } {
@@ -91,6 +81,27 @@ it('a change of an event of the live table that came before the load is refused 
   goOn();
   expect(await answer).toEqual(REFUSED);
   expect(await eventCameWith([{}], () => answerOf(rename('Ada')))).toBe('made');
+});
+
+it('a change that waited in the database while it was replaced is undone, and what one begins that no transaction undoes is not refused after it', async () => {
+  const came = jest.fn();
+  const waitedMeanwhile = changeThatWaits(userId, async (tx, waitForTheRest) => {
+    await waitForTheRest();
+    await restored();
+    await tx.user.update({ where: { id: userId }, data: { displayName: 'Changed' } });
+    came();
+  });
+  expect(await answerOf(waitedMeanwhile)).toEqual(REFUSED);
+  expect(came).toHaveBeenCalledTimes(1);
+  expect(await nameNow()).toBe('Ada');
+
+  await prisma.user.update({ where: { id: userId }, data: { platformRole: 'ADMIN' } });
+  expect(startRestore()).toBe(true);
+  try {
+    expect(await answerOf(beginAsAdmin(userId, startReplacingDatabase))).toBe('made');
+  } finally {
+    endRestore();
+  }
 });
 
 it('a write that waits for a game system package is not tried again once the load has begun', async () => {

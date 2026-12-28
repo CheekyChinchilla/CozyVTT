@@ -19,8 +19,10 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { SEED_ADMIN_ONLY } from '../creatures';
-import { databaseWasReplaced, endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../../services/restoreState';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
+import { restored } from '../../__tests__/helpers/restored';
 
 const app = createTestApp();
 const run = randomUUID().slice(0, 8);
@@ -106,18 +108,36 @@ describe('POST /api/campaigns/:campaignId/creatures/seed', () => {
 
   it('stores nothing in a database restored since it began to fetch them', async () => {
     const admin = await signedIn('ADMIN');
-    jest.spyOn(globalThis, 'fetch').mockImplementationOnce(() => {
-      expect(startRestore()).toBe(true);
-      startReplacingDatabase();
-      databaseWasReplaced();
-      endRestore();
-      return Promise.resolve(page(['Hare']));
+    jest.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
+      await restored();
+      return page(['Hare']);
     });
 
     const { status, body } = await admin.agent.post(`/api/campaigns/${admin.campaignId}/creatures/seed`);
 
     expect({ status, body: body as unknown }).toEqual({ status: 503, body: { error: 'Service Unavailable', message: RESTORING_MESSAGE } });
     expect(await prisma.creatureTemplate.count({ where: { source: 'srd', name: `Hare ${run}` } })).toBe(0);
+  });
+
+  it('stores nothing in a database restored while it waited to store them, whoever is its administrator', async () => {
+    const admin = await signedIn('ADMIN');
+    const old = await prisma.creatureTemplate.create({
+      data: { name: `Pike ${run}`, gameSystem: 'FIFTH_EDITION', source: 'srd', statBlock: { gameSystem: 'FIFTH_EDITION', ac: 12 } },
+    });
+    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(page(['Pike', 'Newt']));
+
+    const { status, body } = await askedWhileHeld(prisma, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "CreatureTemplate" WHERE id = ${old.id} FOR UPDATE`,
+      ask: () => admin.agent.post(`/api/campaigns/${admin.campaignId}/creatures/seed`),
+      meanwhile: async () => {
+        await restored();
+        await prisma.user.update({ where: { id: admin.id }, data: { platformRole: 'USER' } });
+      },
+    });
+
+    expect({ status, body: body as unknown }).toEqual({ status: 503, body: { error: 'Service Unavailable', message: RESTORING_MESSAGE } });
+    expect(await prisma.creatureTemplate.findUnique({ where: { id: old.id } })).toEqual(old);
+    expect(await prisma.creatureTemplate.count({ where: { name: `Newt ${run}` } })).toBe(0);
   });
 
   it('answers 502, saying why, when Open5e cannot be reached', async () => {

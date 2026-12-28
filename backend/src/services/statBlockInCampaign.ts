@@ -55,7 +55,7 @@ import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { prisma } from '../config/database';
 import type { MapMember } from '../websocket/mapAccess';
-import { untilFree } from './changeThatWaits';
+import { refuseWhereARestoreOvertook, untilFree } from './changeThatWaits';
 import { holdToGm, writeAsGm } from './gmNow';
 import { heldPackage, namesAnotherPackage, statBlockEntry } from '../game-systems/registry';
 import { droppedBy } from '../game-systems/creatureValues';
@@ -264,7 +264,8 @@ export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageH
 
 /**
  * Runs `write` as a write of a stat block, for `sender`, who must still be
- * the GM once it is written (writeAsGm, services/gmNow.ts). Where it is
+ * the GM once it is written (writeAsGm, services/gmNow.ts), in the database
+ * it was asked of (refuseWhereARestoreOvertook). Where it is
  * `labelled` with the package of `hold` (the stat block sent, or the one
  * stored), its transaction is given GUARDED_TRANSACTION_MS and first holds
  * to the package (holdToPackage); any other write meets no lock or refusal
@@ -275,6 +276,7 @@ export function writeHolding<T>(sender: MapMember, hold: PackageHold | null, lab
   return untilPackageFree(sender.userId, () => prisma.$transaction(async (tx) => {
     await holdToPackage(tx, hold);
     const written = await write(tx);
+    refuseWhereARestoreOvertook();
     await holdToGm(tx, sender);
     return written;
   }, { timeout: GUARDED_TRANSACTION_MS }));

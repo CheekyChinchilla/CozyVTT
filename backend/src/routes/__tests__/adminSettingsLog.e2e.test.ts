@@ -6,6 +6,9 @@
  * as "now ..." with no value before, so saving the page with one field edited
  * listed all of them and said nothing of what had been there.
  *
+ * One that waits for the settings is stored only if its sender still is an
+ * administrator by then, and in the database it was asked of.
+ *
  * The settings row is shared by every test file, so it is put back when this
  * file ends.
  *
@@ -17,6 +20,8 @@ import type express from 'express';
 import { PrismaClient } from '@prisma/client';
 import { createPrismaClient } from '../../config/prismaClient';
 import { createIsolatedSchema, type IsolatedSchema } from '../../__tests__/helpers/isolatedSchema';
+import { restored } from '../../__tests__/helpers/restored';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 
 jest.setTimeout(60000);
 
@@ -86,6 +91,27 @@ it('writes nothing when a save changes nothing', async () => {
   expect((await save({ instanceName: 'Log Test Tavern', allowRegistration: original.allowRegistration })).status).toBe(200);
 
   expect(await lines()).toHaveLength(before);
+});
+
+it.each([
+  ['whose sender is no administrator', () => db.user.update({ where: { id: adminId }, data: { platformRole: 'USER' } }), { status: 403, message: 'You do not have permission to access this resource' }],
+  ['whose database was replaced', () => restored(), { status: 503, message: RESTORING_MESSAGE }],
+] as const)('stores and lists nothing of a save %s by the time it has the settings', async (_what, meanwhile, answer) => {
+  const { askedWhileHeld } = require('../../__tests__/helpers/lockWaits') as typeof import('../../__tests__/helpers/lockWaits');
+  const settings = () => db.systemSettings.findFirstOrThrow({ orderBy: { id: 'asc' } });
+  const [was, listed] = [await settings(), await lines()];
+  try {
+    const { status, body } = await askedWhileHeld(db, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "SystemSettings" WHERE id = ${was.id} FOR UPDATE`,
+      ask: () => save({ instanceName: 'Log Test Cellar' }),
+      meanwhile,
+    });
+    expect({ status, message: (body as { message: string }).message }).toEqual(answer);
+  } finally {
+    await db.user.update({ where: { id: adminId }, data: { platformRole: 'ADMIN' } });
+  }
+  expect(await settings()).toEqual(was);
+  expect(await lines()).toEqual(listed);
 });
 
 it('lists several changes together, a switch as yes and no', async () => {

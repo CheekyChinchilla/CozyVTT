@@ -181,19 +181,16 @@ export async function previewSignInConfig(changes: SignInChanges): Promise<SignI
 }
 
 /**
- * Store a change of them, if the administrator who confirmed it still has the
- * password they gave (holdToPassword) and still is one (holdToAdmin); a save
- * that changes nothing asks for neither. No limit on the wait for their own
- * row: nothing else writes it, and this does in a moment.
+ * Store a change of them, if `adminId` who asked for it still is an
+ * administrator, and still has the password they confirmed it with
+ * (holdToPassword). One that changes nothing is confirmed with none.
  */
-export async function saveSignInSettings(changes: SignInChanges, confirmed?: ConfirmedAccount): Promise<SignInConfig> {
+export async function saveSignInSettings(adminId: string, changes: SignInChanges, confirmed?: ConfirmedAccount): Promise<SignInConfig> {
   await storedRow();
-  const save = (db: Prisma.TransactionClient) => db.signInSettings.update({ where: { id: 1 }, data: asStored(changes) });
-  if (!confirmed) return configOf(await save(prisma));
-  return configOf(await changeThatWaits(confirmed.id, async (tx) => {
-    await holdToPassword(tx, confirmed);
-    await holdToAdmin(tx, confirmed.id);
-    return save(tx);
+  return configOf(await changeThatWaits(adminId, async (tx) => {
+    if (confirmed) await holdToPassword(tx, confirmed);
+    await holdToAdmin(tx, adminId);
+    return tx.signInSettings.update({ where: { id: 1 }, data: asStored(changes) });
   }));
 }
 

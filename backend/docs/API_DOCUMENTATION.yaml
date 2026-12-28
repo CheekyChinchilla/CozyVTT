@@ -13138,6 +13138,10 @@ paths:
         with the value already stored is not listed, and a request that changes
         nothing writes no line. Lines written by earlier versions list every
         field sent, with the new value only.
+
+        The sender's role is read again as the settings are stored: one who is
+        no administrator by then answers 403 and changes nothing. A save that
+        waits for another answers as any other does (Changes that wait).
       operationId: adminUpdateSettings
       security:
         - cookieAuth: []
@@ -16628,7 +16632,7 @@ paths:
         every other API request answers 503 with `Retry-After: 60`, so no change asked
         for during the load lands on the restored rows. A request from before the load
         that was still sending a file then, fetching the SRD creatures, or whose change
-        still waited for its turn, is refused with the same 503 and message, with
+        still waited for what it needs, is refused with the same 503 and message, with
         nothing of it kept, also once the restore has ended, unless its load
         failed and the database is the one it was; once the load commits the
         in-memory combat state is dropped, and everyone signs in again. After a

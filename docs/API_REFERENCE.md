@@ -2060,6 +2060,10 @@ outside image would have every visitor's browser contact that host before they
 sign in. Branding is changed by replacing the files in `frontend/public/` and
 rebuilding.
 
+The sender's role is read again as the settings are stored: one who is no
+administrator by then is answered `403`, with nothing changed. A save that
+waits for another is answered as any change that waits is.
+
 ---
 
 ### `GET /api/admin/backups` *(Admin only)*
@@ -2104,7 +2108,7 @@ the one `DATABASE_URL` names, or an upload that could not be read, such as one c
 unpacking to more than 10 GiB), with the reason. While the database is being replaced,
 live connections are closed and every other API request, a second restore included,
 answers `503` with `Retry-After: 60` until the restore ends. A request from before that which was
-still sending a file, fetching the SRD creatures, or whose change still waited for its turn, answers
+still sending a file, fetching the SRD creatures, or whose change still waited for what it needs, answers
 `503` with the same message, and nothing of it lands in the restored database. After a restore that failed
 there is none, and such a request goes on.
 

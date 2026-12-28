@@ -52,6 +52,7 @@ import { packageChanges, changesStoredCreatures, type PackageChangeReport } from
 import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
+import { refuseWhereARestoreOvertook } from './changeThatWaits';
 import { isAdminNow } from './permissions';
 import { changeAsAdmin, holdToAdmin } from './platformAdmins';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
@@ -333,13 +334,21 @@ async function unlockable(id: string): Promise<{ kind: 'notFound' } | { kind: 'b
 }
 
 /**
- * What `adminId` changes of an installed system, kept only if they still are
- * an administrator once it is done. Asked last, so that the row of their
- * account is held for a moment and not for all the time a change may take.
+ * Asked once a change of an installed system is done: whether it was made in
+ * the database it was asked of, since it may have waited for the system while
+ * a restore replaced that, and whether `adminId` still is an administrator.
+ * Last, so that the row of their account is held for a moment and not for all
+ * the time a change may take.
  */
+async function holdToWhoAsked(tx: Db, adminId: string): Promise<void> {
+  refuseWhereARestoreOvertook();
+  await holdToAdmin(tx, adminId);
+}
+
+/** What `adminId` changes of an installed system, kept only if holdToWhoAsked finds nothing against it. */
 const keptForAdmin = <T>(adminId: string, change: (tx: Db) => Promise<T>) => async (tx: Db): Promise<T> => {
   const outcome = await change(tx);
-  await holdToAdmin(tx, adminId);
+  await holdToWhoAsked(tx, adminId);
   return outcome;
 };
 
@@ -800,7 +809,7 @@ async function replaceDefinition(id: string, adminId: string, choose: (row: Repl
       const retiredValues = await retireStoredSheets(tx, id, change, true, pace);
       if (heldBack(retiredValues) === 'retiredFull') {
         // Thrown past keptForAdmin, and answered with what is on the system.
-        await holdToAdmin(tx, adminId);
+        await holdToWhoAsked(tx, adminId);
         throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...sheets, ...NOT_COUNTED, retiredValues });
       }
       // The creatures after the sheets, on the same deadline: one change, one time.
