@@ -37,7 +37,7 @@ import {
   ClearDrawingsDialogs, COLOUR_NAMES, drawingsOf, FILLABLE, HINTS, isNamedColour, SHAPES, TOOLS,
   type ClearAsking, type DrawControlsProps,
 } from './DrawControls';
-import { SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
+import { PICKER, PICKER_CHOSEN, SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
 
 export default function DrawStrip({
   kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = false, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
@@ -192,10 +192,7 @@ export default function DrawStrip({
               ))}
               <label
                 title="Another colour"
-                className={cn(
-                  'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-ink [&_:focus-visible]:outline-hidden',
-                  !isNamedColour(settings.color) && 'ring-2 ring-brand-ink'
-                )}
+                className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-ink [&_:focus-visible]:outline-hidden"
               >
                 <input
                   type="color"
@@ -205,7 +202,7 @@ export default function DrawStrip({
                     const colour = e.target.value.toLowerCase();
                     if (/^#[0-9a-f]{6}$/.test(colour)) onSettingsChange({ color: colour });
                   }}
-                  className="size-7 cursor-pointer rounded-sm border border-field-edge bg-transparent p-0"
+                  className={cn('size-7 cursor-pointer rounded-sm bg-transparent p-0', !isNamedColour(settings.color) ? PICKER_CHOSEN : PICKER)}
                 />
               </label>
             </div>

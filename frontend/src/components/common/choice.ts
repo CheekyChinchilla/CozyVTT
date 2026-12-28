@@ -10,5 +10,11 @@ export const CHOICE = 'border-field-edge text-stone-gray hover:border-brand-ink'
 export const CHOICE_ON = 'border-brand-ink inset-ring inset-ring-brand-ink bg-moss-green/10 text-brand-ink';
 export const CHOICE_FILLED = 'border-brand-ink bg-moss-green text-brand-text';
 
-/** A picture chosen from a grid of them. The others need no edge: a picture shows where it is. */
-export const PICTURE_CHOSEN = 'border-brand-ink ring-2 ring-brand-ink';
+/**
+ * A picture chosen from a grid of them, and a card, which has `border-2` chosen
+ * or not. Their line lies inside their edge, so the ring round what has the
+ * keyboard, drawn 2 px outside it, is told from it. The other pictures need no
+ * edge: a picture shows where it is.
+ */
+export const PICTURE_CHOSEN = 'border-brand-ink border-4';
+export const CARD_CHOSEN = 'border-brand-ink inset-ring-2 inset-ring-brand-ink';

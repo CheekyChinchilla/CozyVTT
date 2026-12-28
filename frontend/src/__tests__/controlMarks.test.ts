@@ -101,6 +101,16 @@ describe('the ring the app gives a control that draws none', () => {
     expect(rows).toEqual([]);
   });
 
+  // A line round the edge met the ring outside it, or lay under the one inside.
+  it('is told from the line of what is chosen', () => {
+    const outer = controls.filter(({ control }) => control.classes.some((name) => /^ring-\d$/.test(name)));
+    expect([...new Set(outer.map(({ place }) => place))]).toEqual([]);
+    // Nor round the label of a box the browser draws.
+    expect(sources.filter(([, source]) => /'ring-2 ring-[\w-]+'/.test(source)).map(([file]) => file)).toEqual([]);
+    const under = controls.filter(({ control }) => isInside(control) && !control.draws && control.classes.some((name) => /^inset-ring(?:-2)?$/.test(name)));
+    expect([...new Set(under.map(({ place }) => place))]).toEqual([]);
+  });
+
   it.each(themes)('shows on what is round it in %s', (_name, theme) => {
     const measured = given.filter((one) => !onTheMap(one)).flatMap(({ path, place, control }) => {
       const [colour, fills] = [control.ring.colour ?? control.colour ?? 'ink', isInside(control) ? control.inside : control.outside];
@@ -171,7 +181,7 @@ describe('ticks, radios and sliders', () => {
 
 describe('a spot of colour to pick', () => {
   const swatches = sources.find(([file]) => file.endsWith('/common/swatch.ts'))?.[1] ?? '';
-  const spots = sources.filter(([file]) => file.endsWith('.tsx')).flatMap(([path, source]) => drawnSwatches(source, swatches).map((spot) => ({ path, file: path.replace('/src/', ''), spot })));
+  const spots = sources.filter(([file]) => file.endsWith('.tsx')).flatMap(([path, source]) => drawnSwatches(source, shared).map((spot) => ({ path, file: path.replace('/src/', ''), spot })));
 
   /** What is filled by a style and is no spot to find, or has an edge this check does not read, by file, with how many and why. */
   const OTHER_FILLS: { why: string; at: Record<string, number> }[] = [
@@ -212,6 +222,7 @@ describe('a spot of colour to pick', () => {
 
   it('is told from the rest by a ring as well as its colour when it is the one chosen', () => {
     expect(/SWATCH_CHOSEN = '([^']+)'/.exec(swatches)?.[1].split(' ')).toEqual(expect.arrayContaining(['ring-2', 'ring-brand-ink']));
+    expect(/PICKER_CHOSEN = '([^']+)'/.exec(swatches)?.[1]).toBe('border-4 border-brand-ink');
   });
 });
 

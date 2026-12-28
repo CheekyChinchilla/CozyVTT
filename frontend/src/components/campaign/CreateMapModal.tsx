@@ -36,7 +36,7 @@ import MapScaleField from './MapScaleField';
 import MapDiagonalRuleField from './MapDiagonalRuleField';
 import { gridSizeHint, hexLinesLine, mapFormWords } from './mapFormWords';
 import { STARTING_CHOICE } from './mapScaleChoice';
-import { SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
+import { PICKER, PICKER_CHOSEN, SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
 import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
 
 interface CreateMapModalProps {
@@ -443,7 +443,7 @@ export default function CreateMapModal({
                             aria-pressed={background === colour.value}
                             title={colour.name}
                             onClick={() => setBackground(colour.value)}
-                            className="touch-target inline-flex items-center justify-center w-7 h-7"
+                            className="touch-target inline-flex items-center justify-center w-8 h-8"
                           >
                             <span
                               className={`block w-6 h-6 rounded-full border-2 ${background === colour.value ? SWATCH_CHOSEN : SWATCH}`}
@@ -452,7 +452,7 @@ export default function CreateMapModal({
                           </button>
                         ))}
                         <label
-                          className={`touch-target inline-flex items-center justify-center w-7 h-7 rounded-full ${PAINT_COLOURS.some((c) => c.value === background) ? '' : 'ring-2 ring-brand-ink'}`}
+                          className="touch-target inline-flex items-center justify-center w-8 h-8"
                           title="Another colour"
                         >
                           <input
@@ -463,7 +463,7 @@ export default function CreateMapModal({
                               const colour = pickedColour(e.target.value);
                               if (colour) setBackground(colour);
                             }}
-                            className="w-6 h-6 cursor-pointer rounded-sm border border-field-edge bg-transparent p-0"
+                            className={`w-6 h-6 cursor-pointer rounded-sm bg-transparent p-0 ${PAINT_COLOURS.some((c) => c.value === background) ? PICKER : PICKER_CHOSEN}`}
                           />
                         </label>
                       </div>

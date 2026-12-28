@@ -20,6 +20,7 @@ import {
   type FontOption,
 } from '../../themes';
 import { contrastRatioChannels, AA_TEXT } from '../../utils/color';
+import { CARD_CHOSEN } from '@/components/common/choice';
 
 export interface ThemePickerColors {
   primary: string;
@@ -116,7 +117,7 @@ export default function ThemePicker({
                 onClick={() => handlePreset(theme.id)}
                 className={`relative p-3 rounded-cozy border-2 text-left transition-all ${
                   isSelected
-                    ? 'border-brand-ink shadow-md ring-2 ring-brand-ink'
+                    ? `${CARD_CHOSEN} shadow-md`
                     : 'border-field-edge hover:border-ink-secondary'
                 }`}
                 style={{ backgroundColor: `rgb(${bgR},${bgG},${bgB})` }}
@@ -163,7 +164,7 @@ export default function ThemePicker({
             onClick={handleCustom}
             className={`relative p-3 rounded-cozy border-2 border-dashed text-left transition-all ${
               themeId === 'custom'
-                ? 'border-brand-ink shadow-md ring-2 ring-brand-ink'
+                ? `${CARD_CHOSEN} shadow-md`
                 : 'border-field-edge hover:border-ink-secondary'
             }`}
             aria-pressed={themeId === 'custom'}
@@ -241,7 +242,7 @@ export default function ThemePicker({
                 onClick={() => handleFont(font)}
                 className={`p-3 rounded-cozy border-2 text-left transition-all ${
                   isSelected
-                    ? 'border-brand-ink shadow-md ring-2 ring-brand-ink'
+                    ? `${CARD_CHOSEN} shadow-md`
                     : 'border-field-edge hover:border-ink-secondary'
                 }`}
                 aria-pressed={isSelected}

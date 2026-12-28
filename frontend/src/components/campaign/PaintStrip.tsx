@@ -34,7 +34,7 @@ import { PAINT_STAMPS, STAMP_SIZE } from './map/paint/paintStamps';
 import { PAINT_TEXTURES } from './map/paint/paintTextures';
 import { labelFontSize } from './map/drawingGeometry';
 import { HINTS, nameOf, nextTurn, SELECTION_BUTTONS, squaresLabel, TEXTURED_TOOLS, textureOf, turnLabel, WIDTHLESS_TOOLS, SLOTS, STYLES, TOOLS, type PaintControlsProps, type Slot } from './PaintControls';
-import { SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
+import { PICKER, PICKER_CHOSEN, SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
 
 /** A slider a finger can take. */
 const SLIDER = 'h-11 w-full';
@@ -219,10 +219,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
         ))}
         <label
           title="Another colour"
-          className={cn(
-            'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-ink [&_:focus-visible]:outline-hidden',
-            custom && 'ring-2 ring-brand-ink'
-          )}
+          className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-ink [&_:focus-visible]:outline-hidden"
         >
           <input
             type="color"
@@ -232,7 +229,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
               const colour = pickedColour(e.target.value);
               if (colour) onSettingsChange({ [slot]: colour });
             }}
-            className="size-7 cursor-pointer rounded-sm border border-field-edge bg-transparent p-0"
+            className={cn('size-7 cursor-pointer rounded-sm bg-transparent p-0', custom ? PICKER_CHOSEN : PICKER)}
           />
         </label>
       </div>}

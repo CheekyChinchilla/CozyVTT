@@ -265,7 +265,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
               />
             </button>
           ))}
-          <label className={`touch-target inline-flex items-center justify-center w-6 h-6 rounded-full ${custom ? 'ring-2 ring-amber-300' : ''}`} title="Another colour">
+          <label className="touch-target inline-flex items-center justify-center w-6 h-6" title="Another colour">
             <input
               type="color"
               aria-label="Another colour"
@@ -274,7 +274,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
                 const colour = pickedColour(e.target.value);
                 if (colour) onSettingsChange({ [slot]: colour });
               }}
-              className="w-5 h-5 cursor-pointer rounded-sm border border-stone-400 bg-transparent p-0"
+              className={`w-5 h-5 cursor-pointer rounded-sm bg-transparent p-0 ${custom ? 'border-[3px] border-amber-300' : 'border border-stone-400'}`}
             />
           </label>
         </div>

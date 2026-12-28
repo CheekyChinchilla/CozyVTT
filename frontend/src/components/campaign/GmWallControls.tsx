@@ -145,13 +145,13 @@ export default function GmWallControls({
   };
 
   return (
-    <div className="focus-inside flex flex-col gap-0 text-stone-300 bg-stone-800/90 rounded-lg border border-warm-amber/20 min-w-[200px] overflow-hidden">
+    <div className="focus-on-dark flex flex-col gap-0 text-stone-300 bg-stone-800/90 rounded-lg border border-warm-amber/20 min-w-[200px] overflow-hidden">
       {/* Header with collapse toggle */}
       <button
         type="button"
         aria-expanded={!collapsed}
         aria-controls={bodyId}
-        className="w-full flex items-center justify-between px-2 py-1.5 cursor-pointer hover:bg-stone-700/50 select-none"
+        className="focus-inside w-full flex items-center justify-between px-2 py-1.5 cursor-pointer hover:bg-stone-700/50 select-none"
         onClick={() => {
           const next = !collapsed;
           setCollapsed(next);
@@ -429,7 +429,7 @@ export default function GmWallControls({
           {/* Wall color picker */}
           <div className="flex flex-col gap-1">
             <span className="text-xs text-stone-300 px-1">Wall color</span>
-            <div className="focus-on-dark flex gap-1 flex-wrap px-1">
+            <div className="flex gap-1 flex-wrap px-1">
               {WALL_PRESET_COLORS.map((c) => (
                 <button
                   key={c.value}

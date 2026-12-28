@@ -199,10 +199,10 @@ export default function AssetGrid({
               title={asset.name}
               aria-pressed={isSelected}
               onClick={() => onSelect(isSelected ? null : asset)}
-              className={`relative rounded-cozy overflow-hidden border-2 transition-all aspect-square ${
+              className={`relative rounded-cozy overflow-hidden transition-all aspect-square ${
                 isSelected
                   ? PICTURE_CHOSEN
-                  : 'border-transparent hover:border-brand-ink'
+                  : 'border-2 border-transparent hover:border-brand-ink'
               }`}
             >
               {/* A thumbnail that fails to load is shown as the asset's name,

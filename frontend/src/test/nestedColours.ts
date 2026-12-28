@@ -438,7 +438,7 @@ export function drawnSwatches(source: string, shared = ''): DrawnSwatch[] {
     const style = attributeOf(tag, 'style');
     const picks = type !== undefined && ts.isStringLiteralLike(type) && type.text === 'color';
     if (!picks && !(style && /\bbackground(?:Color)?\s*:/.test(style.getText()))) return;
-    const hasLine = names.some((one) => /^border(?:-2)?$/.test(one));
+    const hasLine = names.some((one) => /^border(?:-[24]|-\[3px\])?$/.test(one));
     const edge = lastColour(names, 'border-');
     found.push({ line, classes: names, edge: hasLine && edge !== 'transparent' ? edge : null, outside: around.fills });
   }, shared);

@@ -1258,7 +1258,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   aria-pressed={!isCustomColor && selectedColor.name === color.name}
                   className={`px-2 py-2 rounded-lg text-sm font-medium transition-all ${
                     !isCustomColor && selectedColor.name === color.name
-                      ? 'ring-2 ring-brand-ink bg-ink/10'
+                      ? 'inset-ring-2 inset-ring-brand-ink bg-ink/10'
                       : 'hover:bg-ink/5'
                   }`}
                 >
