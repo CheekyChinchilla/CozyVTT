@@ -50,8 +50,8 @@ beforeAll(async () => {
   Object.assign(CUT_SIGHT_WAITS, { firstMs: 30, againMs: 60 });
 });
 
-beforeEach(async () => {
-  // A map of its own for each, so that nothing is kept of the one before.
+/** A lit map with the scout and the lamp on it, which the table moves to. */
+async function onAnotherMap(): Promise<void> {
   mapId = (await prisma.map.create({
     data: {
       campaignId, name: 'Cut', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
@@ -60,6 +60,11 @@ beforeEach(async () => {
     },
   })).id;
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
+}
+
+beforeEach(async () => {
+  // A map of its own for each, so that nothing is kept of the one before.
+  await onAnotherMap();
   server = await createWsTestServer();
 });
 
@@ -136,6 +141,22 @@ it('tells nobody of a map where every cast comes to its end', async () => {
   await look(player);
   expect(toGm).toEqual([]);
   expect(mapsWithCutSights()).toEqual([]);
+});
+
+it('tells them again of a map the table comes back to, since a page keeps what it was told of the last one alone', async () => {
+  const [gm, player] = [await open('gm'), await open('player')];
+  const toGm = toldTo(gm);
+  castsMayCost(1);
+  await look(player);
+  const [first, ofFirst] = [mapId, bothCut()];
+  await onAnotherMap();
+  await look(player);
+  const ofSecond = bothCut();
+  await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: first } });
+  mapId = first;
+  await look(player);
+  await look(player);
+  expect(toGm).toEqual([ofFirst, ofSecond, ofFirst]);
 });
 
 it('says so in the log once, by the map and what is on it alone', async () => {

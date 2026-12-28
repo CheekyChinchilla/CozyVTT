@@ -28,8 +28,8 @@ const followed = new Map<string, Followed>();
 /** At most so many maps are followed; past that the one followed longest is let go, and is followed again when a player next looks at it. */
 const MAPS_FOLLOWED = 500;
 
-/** What each GM's connection was last told of each map, as text. */
-const toldTo = new WeakMap<AuthenticatedSocket, Map<string, string>>();
+/** What each GM's connection was last told, as text, and of which map: its page keeps that alone, so it is told of a map again once it has been told of another. */
+const toldTo = new WeakMap<AuthenticatedSocket, { mapId: string; cut: string }>();
 const NOTHING_CUT = JSON.stringify({ tokens: [], lights: [] });
 
 /** The maps followed, for the tests. */
@@ -87,11 +87,9 @@ async function look(io: Server, mapId: string, map: Followed): Promise<void> {
   const now = JSON.stringify(told);
   for (const page of stillInCampaign(await campaignSockets(io, campaignId), campaignId).map(asPage)) {
     if (page.role !== 'GM') continue;
-    const before = toldTo.get(page) ?? new Map<string, string>();
-    if ((before.get(mapId) ?? NOTHING_CUT) === now) continue;
-    toldTo.set(page, before);
-    if (now === NOTHING_CUT) before.delete(mapId);
-    else before.set(mapId, now);
+    const last = toldTo.get(page);
+    if ((last?.mapId === mapId ? last.cut : NOTHING_CUT) === now) continue;
+    toldTo.set(page, { mapId, cut: now });
     page.emit('sight:limited', { mapId, ...told });
   }
 }
