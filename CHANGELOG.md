@@ -131,7 +131,11 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Small text is easier to read, in every theme.** Hints, labels, times, counts and the words in an empty box were too faint, more so on dark themes' panels and the map's tool panels. On a sheet's coloured header the words are clearer, boxes have an edge you can see, and **Amber Gold** and **Golden** end in a lighter gold.
 
+- **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes.
+
 - **The label for your role on a campaign's card is filled with its colour.** On the dashboard the colour lay behind the word **GM** or **Player** alone, inside a grey outline.
+
+- **Your own role in the Admin Panel's user list is as clear as the others.** It was faded because you cannot change it yourself. So was the note in **Invite Player** that email is not set up.
 
 - **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
 

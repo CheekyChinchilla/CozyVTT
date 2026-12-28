@@ -304,8 +304,8 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                               mark === 'dropped' && 'line-through',
                               COUNTED.has(mark) && 'font-bold text-ink',
                               (mark === 'dropped' || mark === 'not counted') && 'text-ink-muted',
-                              isCrit20 && 'bg-success/15 text-success-ink font-bold',
-                              isCrit1 && 'bg-danger/15 text-danger-ink font-bold'
+                              isCrit20 && 'bg-paper text-success-ink font-bold',
+                              isCrit1 && 'bg-paper text-danger-ink font-bold'
                             )}
                           >
                             {r}

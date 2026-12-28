@@ -23,6 +23,7 @@
   --color-brand-text: rgb(var(--rgb-brand-text));
   --color-brand-hover: rgb(var(--rgb-brand-hover));
   --color-danger-fill: rgb(var(--rgb-danger-fill));
+  --color-danger-hover: rgb(var(--rgb-danger-hover));
   --color-token-player: rgb(var(--rgb-token-player));
   --color-token-player-ink: rgb(var(--rgb-token-player-ink));
   --color-token-hostile: rgb(var(--rgb-token-hostile));
@@ -262,7 +263,7 @@
   /* danger-fill is the theme's danger colour, darkened where white would not
      read on it (themes.ts, deriveReadableTokens). */
   @apply bg-danger-fill text-white px-4 py-2 rounded-cozy font-medium
-           hover:brightness-90 transition-[color,background-color,filter] duration-200
+           hover:bg-danger-hover transition-colors duration-200
            focus:outline-hidden focus:ring-2 focus:ring-danger-fill focus:ring-offset-2;
 }
 
@@ -411,8 +412,8 @@
 
     /* Text (secondary and muted are the default theme's derived values) */
     --rgb-ink: 31 41 55;
-    --rgb-ink-secondary: 101 91 85;
-    --rgb-ink-muted: 89 95 106;
+    --rgb-ink-secondary: 90 81 76;
+    --rgb-ink-muted: 79 85 95;
 
     /* Utility */
     --rgb-paper: 254 254 254;
@@ -429,26 +430,27 @@
     --rgb-brand-text: 255 255 255;
     --rgb-brand-hover: 65 82 69;
     --rgb-danger-fill: 192 57 43;
+    --rgb-danger-hover: 169 50 38;
     --rgb-glass: 255 255 255 / 10%;
-    --rgb-accent-ink: 129 86 41;
+    --rgb-accent-ink: 129 84 41;
     --rgb-spirit-ink: 100 50 200;
-    --rgb-danger-ink: 140 41 31;
+    --rgb-danger-ink: 141 42 31;
     --rgb-success: 34 139 68;
-    --rgb-success-ink: 23 95 46;
+    --rgb-success-ink: 22 91 44;
     --rgb-warning: 191 129 20;
     --rgb-warning-ink: 117 80 13;
     --rgb-info: 37 99 190;
     --rgb-info-ink: 29 76 147;
     --rgb-token-player: 59 130 246;
-    --rgb-token-player-ink: 9 77 188;
+    --rgb-token-player-ink: 9 75 183;
     --rgb-token-hostile: 239 68 68;
-    --rgb-token-hostile-ink: 166 14 14;
+    --rgb-token-hostile-ink: 164 16 16;
     --rgb-token-friendly: 45 212 191;
-    --rgb-token-friendly-ink: 21 107 96;
+    --rgb-token-friendly-ink: 20 104 92;
     --rgb-token-neutral: 251 191 36;
     --rgb-token-neutral-ink: 127 91 3;
     --rgb-token-object: 120 113 108;
-    --rgb-token-object-ink: 89 82 79;
+    --rgb-token-object-ink: 85 80 78;
 
     /* The font defaults are in @theme above; applyFont (themes.ts) replaces them. */
   }

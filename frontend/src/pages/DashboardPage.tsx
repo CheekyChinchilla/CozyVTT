@@ -120,7 +120,7 @@ export default function DashboardPage() {
                   variant="secondary" className="flex items-center gap-2"
                   aria-label="Go to Admin Panel"
                 >
-                  <Shield className="w-4 h-4 text-brand-ink" aria-hidden="true" />
+                  <Shield className="w-4 h-4" aria-hidden="true" />
                   <span className="hidden sm:inline">Admin</span>
                 </Button>
               )}

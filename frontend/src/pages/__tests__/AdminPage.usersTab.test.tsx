@@ -85,3 +85,23 @@ it('makes every button in a row big enough for a finger', async () => {
   // Four badges at that size, one under another, would make a row five times as tall: they keep one line.
   expect(within(row).getByRole('button', { name: 'Global Assets, Sam Invited' }).parentElement).toHaveClass('pointer-coarse:flex-nowrap');
 });
+
+// The badge does nothing in your own row, and at six tenths its word was 2.45:1.
+it('shows your own role as plainly as anyone else\'s, and does not offer to change it', async () => {
+  adminService.getUsers.mockResolvedValue([
+    { ...never('admin-1', 'Root', true), platformRole: PlatformRole.ADMIN },
+    { ...never('u-4', 'Ash Second', true), platformRole: PlatformRole.ADMIN },
+  ]);
+  render(
+    <MemoryRouter>
+      <AdminPage />
+    </MemoryRouter>
+  );
+  await userEvent.click(screen.getByRole('tab', { name: 'Users' }));
+  const own = await screen.findByRole('button', { name: 'Change role of Root (currently ADMIN)' });
+  const others = screen.getByRole('button', { name: 'Change role of Ash Second (currently ADMIN)' });
+  const look = (badge: HTMLElement) => [...badge.classList].filter((name) => !name.startsWith('cursor-'));
+  expect(own).toBeDisabled();
+  expect(look(own)).toEqual(look(others));
+  expect(own.className).not.toMatch(/\bopacity-/);
+});

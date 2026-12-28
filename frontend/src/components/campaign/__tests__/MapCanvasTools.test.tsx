@@ -1337,6 +1337,18 @@ describe('Preview Player View', () => {
     expect(screen.getByRole('button', { name: 'Preview Player View' })).toBeInTheDocument();
   });
 
+  // The ink with paper words on it was a pale slab over the map in a dark theme.
+  it('is in the colours of the panels around the map, solid over any map', () => {
+    h.set({ currentMap: mapWith({ fogEnabled: true }) });
+    render(<MapCanvas />);
+    show(token('tok-goblin', 'Goblin', 0, 19));
+
+    expect(previewButton()).toHaveClass('bg-surface', 'text-ink', 'border-ink-secondary');
+    fireEvent.click(previewButton()!);
+    expect(previewButton()).toHaveClass('bg-surface', 'text-info-ink', 'border-info-ink');
+    expect(screen.getByLabelText('Player or token to preview as')).toHaveClass('bg-surface', 'text-ink', 'border-ink-secondary');
+  });
+
   it('can still be ended after fog and lighting are both turned off', () => {
     h.set({ currentMap: mapWith({ fogEnabled: true }) });
     render(<MapCanvas />);

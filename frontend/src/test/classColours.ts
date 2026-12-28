@@ -42,7 +42,8 @@ const variables = (theme: ThemeColors) => {
   return known;
 };
 
-const isColour = (name: string) => FIXED.has(name) || THEMED.has(name);
+/** Whether a class such as `text-…` or `bg-…` names a colour with this. */
+export const isColour = (name: string) => FIXED.has(name) || THEMED.has(name);
 
 /** The channels of a colour by the name its classes use (`stone-300`, `ink-muted`), in this theme. */
 export function colourNamed(name: string, theme: ThemeColors): string {

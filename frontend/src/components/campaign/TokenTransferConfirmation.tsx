@@ -71,7 +71,7 @@ export default function TokenTransferConfirmation({
         {tokens.map((token) => (
           <label
             key={token.id}
-            className="flex items-center gap-2 p-1.5 pointer-coarse:min-h-11 rounded-sm hover:bg-warm-amber/10 cursor-pointer"
+            className="flex items-center gap-2 p-1.5 pointer-coarse:min-h-11 rounded-sm hover:bg-ink/5 cursor-pointer"
           >
             <input
               type="checkbox"
@@ -81,7 +81,7 @@ export default function TokenTransferConfirmation({
             />
             <span className="text-sm text-stone-gray truncate">{token.name}</span>
             {token.layer === 'spirit' && (
-              <span className="text-xs text-spirit-ink bg-spirit-purple/10 px-1 rounded-sm">spirit</span>
+              <span className="text-xs text-spirit-ink bg-spirit-purple/5 px-1 rounded-sm">spirit</span>
             )}
           </label>
         ))}

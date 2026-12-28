@@ -502,8 +502,8 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                   title="Use colored-letter placeholder"
                   className={`relative rounded-cozy overflow-hidden border-2 aspect-square transition-all flex items-center justify-center ${
                     !selectedAsset
-                      ? 'border-moss-green ring-2 ring-moss-green/30 bg-ink-muted/25'
-                      : 'border-transparent hover:border-moss-green/40 bg-ink-muted/20'
+                      ? 'border-moss-green ring-2 ring-moss-green/30 bg-ink/10'
+                      : 'border-transparent hover:border-moss-green/40 bg-ink/5'
                   }`}
                 >
                   <span className="text-lg font-bold text-ink-secondary">?</span>

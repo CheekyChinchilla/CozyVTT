@@ -1,0 +1,286 @@
+/**
+ * What colour the words and icons of a component are drawn in, and every fill
+ * between them and the page, read from its source.
+ *
+ * A class list names the words and the fill of one element. A label inside a
+ * tinted card names its colour alone, and the card its tint alone, so neither
+ * list says what the label stands on: this goes down the elements of a file
+ * with the fills of those around them, and the words' colour they inherit.
+ */
+
+import ts from 'typescript';
+import indexCss from '../index.css?raw';
+import type { ThemeColors } from '@/themes';
+import { AA_LARGE, AA_TEXT, contrastRatioChannels, over } from '@/utils/color';
+import { colourNamed, isColour } from './classColours';
+
+/** Words, or an icon, in a colour, with the fills under them from the page up. */
+export interface DrawnColour {
+  what: 'words' | 'icon';
+  colour: string;
+  fills: string[];
+  line: number;
+}
+
+/** The classes each of the app's own utilities stands for (index.css). */
+const UTILITIES = new Map([...indexCss.matchAll(/@utility ([\w-]+) \{([\s\S]*?)\n\}/g)].map(([, name, body]): [string, string] =>
+  [name, [...body.matchAll(/@apply ([^;]+);/g)].map(([, classes]) => classes.replace(/\s+/g, ' ')).join(' ')]));
+
+/** The classes the shared button gives each variant (components/ui/Button.tsx). */
+const BUTTON = new Map([['primary', 'btn-primary'], ['secondary', 'btn-secondary'], ['danger', 'btn-danger'], ['ghost', 'text-ink hover:bg-surface']]);
+
+const spelledOut = (classes: string): string[] =>
+  classes.split(/\s+/).flatMap((name) => (UTILITIES.has(name) ? spelledOut(UTILITIES.get(name) ?? '') : name ? [name] : []));
+
+/** What the choices of the code came to on the way here, by the words of each: `on` true, `picked === id` false. */
+type Choices = ReadonlyMap<string, boolean>;
+interface Choice { classes: string; choices: Choices }
+
+/** More ways than this to write one list are not all followed. */
+const MOST_WAYS = 64;
+
+/** A condition with its leading `!`s taken off, and whether they turned it round. */
+function plainly(condition: ts.Expression): { words: string; negated: boolean } {
+  let [node, negated] = [condition, false];
+  for (;;) {
+    if (ts.isParenthesizedExpression(node)) node = node.expression;
+    else if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) [node, negated] = [node.operand, !negated];
+    else return { words: node.getText(), negated };
+  }
+}
+
+/** Whether a condition is `a && b` or `a || b`, and the outcome that both of its sides then share. */
+function sidesOf(condition: ts.Expression): { left: ts.Expression; right: ts.Expression; shared: boolean } | null {
+  if (ts.isParenthesizedExpression(condition)) return sidesOf(condition.expression);
+  if (!ts.isBinaryExpression(condition)) return null;
+  const kind = condition.operatorToken.kind;
+  if (kind !== ts.SyntaxKind.AmpersandAmpersandToken && kind !== ts.SyntaxKind.BarBarToken) return null;
+  return { left: condition.left, right: condition.right, shared: kind === ts.SyntaxKind.AmpersandAmpersandToken };
+}
+
+/** The choices with a condition taken as true or as false; null where it has come out the other way already. */
+function choosing(choices: Choices, condition: ts.Expression, outcome: boolean): Choices | null {
+  const sides = sidesOf(condition);
+  if (sides) {
+    const { left, right, shared } = sides;
+    const both = (from: Choices | null, side: ts.Expression) => from && choosing(from, side, outcome);
+    if (outcome === shared) return both(both(choices, left), right);
+    // One side came out so: the other, where one is known not to have.
+    const isOther = (side: ts.Expression) => choosing(choices, side, outcome) === null;
+    if (isOther(left)) return choosing(choices, right, outcome);
+    if (isOther(right)) return choosing(choices, left, outcome);
+  }
+  const { words, negated } = plainly(condition);
+  const value = outcome !== negated;
+  const known = choices.get(words);
+  if (known !== undefined) return known === value ? choices : null;
+  return new Map([...choices, [words, value]]);
+}
+
+type Named = ReadonlyMap<string, ts.Expression>;
+
+/** What a function written in the file gives back, whichever way it ends. */
+function answersOf(made: ts.ArrowFunction | ts.FunctionExpression): ts.Expression[] {
+  if (!ts.isBlock(made.body)) return [made.body];
+  const answers: ts.Expression[] = [];
+  const read = (node: ts.Node): void => {
+    if (ts.isReturnStatement(node) && node.expression) answers.push(node.expression);
+    if (!ts.isFunctionLike(node)) ts.forEachChild(node, read);
+  };
+  ts.forEachChild(made.body, read);
+  return answers;
+}
+
+/** What a name, a call or a part of a table may stand for, as far as this file says: a badge's look by its status, a roll's by its result. */
+function meantBy(node: ts.Expression, named: Named, depth = 0): ts.Expression[] {
+  const again = (inner: ts.Expression) => meantBy(inner, named, depth + 1);
+  const partsOf = (table: ts.Expression, part: string | null) => again(table).flatMap((held) => (ts.isObjectLiteralExpression(held)
+    ? held.properties.flatMap((property) => (ts.isPropertyAssignment(property) && (part === null || property.name.getText().replace(/['"]/g, '') === part) ? again(property.initializer) : []))
+    : []));
+  if (depth > 12) return [];
+  if (ts.isIdentifier(node)) return again(named.get(node.text) ?? node).filter((meant) => meant !== node);
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return again(node.expression);
+  if (ts.isBinaryExpression(node) && /^(?:\|\||\?\?)$/.test(node.operatorToken.getText())) return [...again(node.left), ...again(node.right)];
+  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+    const made = named.get(node.expression.text);
+    return made && (ts.isArrowFunction(made) || ts.isFunctionExpression(made)) ? answersOf(made).flatMap(again) : [];
+  }
+  if (ts.isElementAccessExpression(node)) return partsOf(node.expression, ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : null);
+  if (ts.isPropertyAccessExpression(node)) return partsOf(node.expression, node.name.text);
+  return [node];
+}
+
+/** Every list of classes an expression can come to; what is worked out elsewhere is left out. */
+function waysToWrite(node: ts.Expression, choices: Choices, named: Named, depth = 0): Choice[] {
+  const again = (inner: ts.Expression, under: Choices) => waysToWrite(inner, under, named, depth + 1);
+  const joined = (parts: ts.Expression[]) => parts.reduce<Choice[]>(
+    (so, part) => so.flatMap((one) => again(part, one.choices).map((next) => ({ classes: `${one.classes} ${next.classes}`, choices: next.choices }))).slice(0, MOST_WAYS),
+    [{ classes: '', choices }],
+  );
+  const either = (condition: ts.Expression, yes: ts.Expression | null, no: ts.Expression | null) => [[yes, true] as const, [no, false] as const].flatMap(([branch, outcome]) => {
+    const under = choosing(choices, condition, outcome);
+    if (!under) return [];
+    return branch ? again(branch, under) : [{ classes: '', choices: under }];
+  });
+  if (depth > 12) return [{ classes: '', choices }];
+  if (ts.isStringLiteralLike(node)) return [{ classes: node.text, choices }];
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) return again(node.expression, choices);
+  if (ts.isTemplateExpression(node)) {
+    const written = [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join(' ');
+    return joined(node.templateSpans.map((span) => span.expression)).map((way) => ({ ...way, classes: `${written} ${way.classes}` }));
+  }
+  if (ts.isConditionalExpression(node)) return either(node.condition, node.whenTrue, node.whenFalse);
+  if (ts.isBinaryExpression(node)) {
+    if (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return either(node.left, node.right, null);
+    if (node.operatorToken.kind === ts.SyntaxKind.PlusToken) return joined([node.left, node.right]);
+  }
+  if (ts.isCallExpression(node) && /^(?:cn|clsx)$/.test(node.expression.getText())) return joined([...node.arguments]);
+  const ways = meantBy(node, named).filter((meant) => meant !== node).flatMap((meant) => again(meant, choices));
+  return ways.length > 0 ? ways.slice(0, MOST_WAYS) : [{ classes: '', choices }];
+}
+
+/** What an element's style may say, as it is written. */
+function waysToStyle(node: ts.Expression | undefined, choices: Choices, named: Named, depth = 0): { style: string; choices: Choices }[] {
+  if (!node || depth > 12) return [{ style: '', choices }];
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) return waysToStyle(node.expression, choices, named, depth + 1);
+  if (ts.isConditionalExpression(node)) {
+    return [[node.whenTrue, true] as const, [node.whenFalse, false] as const].flatMap(([branch, outcome]) => {
+      const under = choosing(choices, node.condition, outcome);
+      return under ? waysToStyle(branch, under, named, depth + 1) : [];
+    });
+  }
+  const meant = ts.isIdentifier(node) ? named.get(node.text) : undefined;
+  return meant ? waysToStyle(meant, choices, named, depth + 1) : [{ style: node.getText(), choices }];
+}
+
+/** What a list draws, as it stands or with the pointer on it. */
+interface Look { fill: string | null; colour: string | null }
+
+/** The colour the last of some names gives, `none` for a clear fill. */
+const lastColour = (names: string[], prefix: string): string | null =>
+  names.filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length))
+    .filter((name) => name === 'transparent' || isColour(name.split('/')[0])).pop() ?? null;
+
+function lookOf(names: string[], pointer: boolean, inGroup: boolean): Look {
+  const under = (prefix: string) => names.filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length));
+  const worn = [...names, ...(pointer ? under('hover:') : []), ...(inGroup ? under('group-hover:') : [])].map((name) => name.replace(/^!|!$/g, ''));
+  return { fill: lastColour(worn, 'bg-'), colour: lastColour(worn, 'text-') };
+}
+
+/** The words' colour and the fills where an element stands. */
+interface Around {
+  colour: string | null;
+  /** Null where a fill is chosen elsewhere, as by a style or on a sheet's header. */
+  fills: string[] | null;
+  choices: Choices;
+  /** Whether the pointer is on the nearest element that changes under it; undefined with none. */
+  pointer: boolean | undefined;
+  inGroup: boolean;
+}
+
+const attributeOf = (tag: ts.JsxOpeningLikeElement, name: string): ts.Expression | undefined => {
+  for (const attribute of tag.attributes.properties) {
+    if (!ts.isJsxAttribute(attribute) || attribute.name.getText() !== name) continue;
+    const value = attribute.initializer;
+    return value && ts.isJsxExpression(value) ? value.expression : value;
+  }
+  return undefined;
+};
+
+/** Whether what stands between the tags is words, or a value that may be. */
+function isWords(child: ts.JsxChild): boolean {
+  if (ts.isJsxText(child)) return child.text.trim() !== '';
+  if (!ts.isJsxExpression(child) || !child.expression) return false;
+  const isText = (node: ts.Expression): boolean => {
+    if (ts.isParenthesizedExpression(node)) return isText(node.expression);
+    if (ts.isConditionalExpression(node)) return isText(node.whenTrue) || isText(node.whenFalse);
+    if (ts.isBinaryExpression(node)) return isText(node.right);
+    return ts.isStringLiteralLike(node) || ts.isTemplateExpression(node) || ts.isNumericLiteral(node) || ts.isIdentifier(node) || ts.isPropertyAccessExpression(node);
+  };
+  // `children` are drawn with colours of their own, by whoever gives them.
+  return isText(child.expression) && child.expression.getText() !== 'children';
+}
+
+/** The words and icons `source` draws, each with the fills around it. */
+export function drawnColours(source: string): DrawnColour[] {
+  const file = ts.createSourceFile('source.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const named = new Map<string, ts.Expression>();
+  const learn = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) named.set(node.name.text, node.initializer);
+    ts.forEachChild(node, learn);
+  };
+  learn(file);
+
+  const found = new Map<string, DrawnColour>();
+  const draws = (what: DrawnColour['what'], { colour, fills }: Around, at: ts.Node) => {
+    if (!colour || colour.includes('/') || !fills) return;
+    const line = file.getLineAndCharacterOfPosition(at.getStart()).line + 1;
+    found.set([what, line, colour, ...fills].join(' '), { what, colour, fills, line });
+  };
+
+  const down = (node: ts.Node, around: Around): void => {
+    if (ts.isConditionalExpression(node) || (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)) {
+      const [condition, yes, no] = ts.isConditionalExpression(node) ? [node.condition, node.whenTrue, node.whenFalse] : [node.left, node.right, null];
+      for (const [branch, outcome] of [[yes, true], [no, false]] as const) {
+        const choices = choosing(around.choices, condition, outcome);
+        if (branch && choices) down(branch, { ...around, choices });
+      }
+      return;
+    }
+    const tag = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : null;
+    if (!tag) {
+      ts.forEachChild(node, (child) => down(child, around));
+      return;
+    }
+    const name = tag.tagName.getText();
+    const variant = name === 'Button' ? attributeOf(tag, 'variant') : undefined;
+    const base = name === 'Button' ? BUTTON.get(variant && ts.isStringLiteralLike(variant) ? variant.text : 'primary') ?? '' : '';
+    const written = attributeOf(tag, 'className');
+    const isIcon = ts.isJsxSelfClosingElement(node) && /^[A-Z]/.test(name);
+
+    const looks = (written ? waysToWrite(written, around.choices, named) : [{ classes: '', choices: around.choices }])
+      .flatMap(({ classes, choices }) => waysToStyle(attributeOf(tag, 'style'), choices, named).map((way) => ({ classes, ...way })));
+    for (const { classes, style, choices } of looks) {
+      // Words given a colour by a style, or a fill, are measured where that is worked out.
+      const [paints, fillsIn] = [/\bcolor\s*:/.test(style), /\bbackground/.test(style)];
+      const names = spelledOut(`${base} ${classes}`);
+      const changes = names.some((one) => /^hover:(?:bg|text)-/.test(one)) || names.includes('group');
+      for (const pointer of !changes ? [around.pointer] : around.pointer === false ? [false] : [false, true]) {
+        const isShown = !names.includes('opacity-0') || names.some((one) => (around.inGroup && one.startsWith('group-hover:opacity-')) || (pointer && one.startsWith('hover:opacity-')));
+        if (!isShown) continue;
+        const look = lookOf(names, pointer === true && changes, around.inGroup);
+        const here: Around = {
+          choices,
+          pointer,
+          inGroup: names.includes('group') ? pointer === true : around.inGroup,
+          colour: paints ? null : look.colour ?? around.colour,
+          fills: fillsIn ? null : !look.fill || look.fill === 'transparent' ? around.fills : look.fill.includes('/') || look.fill === 'glass' ? around.fills && [...around.fills, look.fill] : [look.fill],
+        };
+        if (isIcon && names.some((one) => /^(?:w|h|size)-/.test(one))) draws('icon', here, node);
+        if (ts.isJsxElement(node)) {
+          if (node.children.some(isWords)) draws('words', here, node);
+          node.children.forEach((child) => down(child, here));
+        }
+        // What an element is given besides its children: a header, a label, a row.
+        tag.attributes.properties.forEach((attribute) => ts.forEachChild(attribute, (child) => down(child, around)));
+      }
+    }
+  };
+  down(file, { colour: null, fills: [], choices: new Map(), pointer: undefined, inGroup: false });
+  return [...found.values()];
+}
+
+/** A fill, whole or in part, as it is drawn over `ground`; the glass is as clear as its theme says. */
+function laidOver(fill: string, ground: string, theme: ThemeColors): string {
+  const [name, part] = fill.split('/');
+  const [channels, clear] = colourNamed(name, theme).split(' / ');
+  const share = (clear ? parseFloat(clear) / 100 : 1) * (part ? Number(part) / 100 : 1);
+  return share < 1 ? over(channels, ground, share) : channels;
+}
+
+/** The contrast of what is drawn with the fills under it, over `ground`. */
+export const contrastOfDrawn = ({ colour, fills }: DrawnColour, ground: string, theme: ThemeColors): number =>
+  contrastRatioChannels(colourNamed(colour, theme), fills.reduce((under, fill) => laidOver(fill, under, theme), ground));
+
+/** The least contrast each kind may have: 4.5:1 for words, 3:1 for an icon. */
+export const LEAST = { words: AA_TEXT, icon: AA_LARGE } as const;
