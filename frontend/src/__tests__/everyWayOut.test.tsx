@@ -3,9 +3,9 @@
  *
  * The questions were put on one link at a time, and a link nobody had
  * thought of lost what they guard: the notice that sends an administrator to
- * set up two-factor authentication. The app itself is drawn here, in its own
- * router and with its own sign-in, and every link, button and menu row on
- * its pages but Sign Out is pressed with a guard up.
+ * set up two-factor authentication, and Sign Out. The app itself is drawn
+ * here, in its own router and with its own sign-in, and every link, button
+ * and menu row on its pages is pressed with a guard up.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
@@ -76,6 +76,7 @@ async function open(path: string, landmark: string) {
   render(<AppRouter><App /></AppRouter>);
   await screen.findByRole('heading', { name: landmark }, { timeout: 5000 });
 }
+const signedOut = () => server.asked.includes('post /api/auth/logout');
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
 // Loaded here first, so that no test waits on an import.
@@ -99,10 +100,10 @@ afterEach(async () => {
 });
 
 const PAGES = [
-  { path: '/dashboard', landmark: 'Your Campaigns', out: ['Set it up now', 'Maren'] },
-  { path: '/profile', landmark: 'Profile & Settings', out: ['Set it up now', 'Back to dashboard', 'Enable'] },
+  { path: '/dashboard', landmark: 'Your Campaigns', out: ['Log out of CozyVTT', 'Set it up now', 'Maren'] },
+  { path: '/profile', landmark: 'Profile & Settings', out: ['Sign Out', 'Set it up now', 'Back to dashboard', 'Enable'] },
   { path: '/admin', landmark: 'Admin Panel', out: ['Set it up now', 'Back to Dashboard'] },
-  { path: '/characters', landmark: 'My Characters', out: ['Set it up now'] },
+  { path: '/characters', landmark: 'My Characters', out: ['Set it up now', 'Log out of CozyVTT'] },
   { path: '/documents', landmark: 'Documents', out: ['Set it up now'] },
   { path: '/assets', landmark: 'Asset Library', out: ['Set it up now'] },
   { path: '/character-templates', landmark: 'Character Templates', out: ['Set it up now'] },
@@ -118,7 +119,7 @@ describe.each(PAGES)('with work held on $path', ({ path, landmark, out }) => {
     /** What a person can press now and has not pressed: what one press opens is pressed too. */
     const next = () => [...document.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), [role="menuitem"], [role="tab"]')]
       .map((element) => ({ element, name: `${element.tagName} ${element.getAttribute('aria-label') ?? element.textContent}` }))
-      .find(({ element, name }) => !pressed.has(name) && !/Sign Out|Log out/.test(name) && element.getAttribute('target') !== '_blank' && !element.getAttribute('href')?.startsWith('#'));
+      .find(({ element, name }) => !pressed.has(name) && element.getAttribute('target') !== '_blank' && !element.getAttribute('href')?.startsWith('#'));
     for (let way = next(); way; way = next()) {
       const { element, name } = way;
       pressed.add(name);
@@ -126,6 +127,7 @@ describe.each(PAGES)('with work held on $path', ({ path, landmark, out }) => {
       await act(async () => { fireEvent.click(element); });
       if (questions > before) asked.push(name.replace(/^\w+ /, ''));
       expect(window.location.pathname, name).toBe(path);
+      expect(signedOut(), name).toBe(false);
     }
     release();
     for (const name of out) expect(asked.some((way) => way.includes(name)), `${name} in ${asked.join(', ')}`).toBe(true);
@@ -158,5 +160,38 @@ describe('a secret shown once, and the ways out that used to lose it', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/auth/mfa-setup'));
     // The page's own entry was replaced: one Back is the page before.
     expect(screen.queryByText('SHOWN-ONCE')).toBeNull();
+  });
+
+  it('asks before Sign Out takes new backup codes away, and signs out on Leave', async () => {
+    server.state.user = { ...server.root, mfaEnabled: true, adminMfaDeadline: null };
+    await open('/profile', 'Profile & Settings');
+    press('Backup Codes');
+    fireEvent.change(screen.getByPlaceholderText('Enter your password'), { target: { value: 'MyPassword123!' } });
+    press('Regenerate');
+    await screen.findByText('SHOWN-ONCE');
+
+    press('Sign Out');
+    await waitFor(() => expect(question('your backup codes')).not.toBeNull());
+    await answer('your backup codes', 'Stay');
+    expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
+    expect(signedOut()).toBe(false);
+    await waitFor(() => expect(question('your backup codes')).toBeNull());
+
+    press('Sign Out');
+    await waitFor(() => expect(question('your backup codes')).not.toBeNull());
+    await answer('your backup codes', 'Leave');
+    await waitFor(() => expect(window.location.pathname).toBe('/auth/login'));
+    await act(historySettles);
+    expect(signedOut()).toBe(true);
+    // Asked once, and the sign-in page was given no page to come back to.
+    expect(question('your backup codes')).toBeNull();
+    expect(window.location.search).toBe('');
+  });
+
+  it('signs out at once with nothing to lose', async () => {
+    await open('/dashboard', 'Your Campaigns');
+    press('Log out of CozyVTT');
+    await waitFor(() => expect(window.location.pathname).toBe('/auth/login'));
+    expect(signedOut()).toBe(true);
   });
 });

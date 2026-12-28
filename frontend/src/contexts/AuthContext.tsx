@@ -9,6 +9,7 @@ import { authService } from '@/services/auth.service';
 import { queryClient } from '@/lib/queryClient';
 import { apiErrorCode, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { forgetSignedOut, rememberSignedOut } from '@/services/signedOut';
+import { forgetLeaveGuards, mayLeavePage } from '@/services/pageLeave';
 import type {
   User,
   AuthContextType,
@@ -241,7 +242,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // Logout
   // ============================================
 
-  const logout = useCallback(async (): Promise<void> => {
+  // Asks whatever holds work on the page first, as leaving it does. A page
+  // that signs out moves on only if this says it did.
+  const logout = useCallback(async ({ accountGone = false } = {}): Promise<boolean> => {
+    if (!accountGone && !(await mayLeavePage())) return false;
     const signingOut = userIdRef.current;
     const forgetting = signingOut ? forgetPaintDrafts(signingOut) : Promise.resolve();
     try {
@@ -258,8 +262,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setAuthenticated(false);
       setMfaPending(false);
       setMustChangePassword(false);
+      forgetLeaveGuards();
     }
     await forgetting;
+    return true;
   }, []);
 
   // ============================================

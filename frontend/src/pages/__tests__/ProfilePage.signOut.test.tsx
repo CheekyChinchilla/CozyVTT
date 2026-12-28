@@ -64,6 +64,7 @@ function SignedIn({ children }: { children: ReactNode }) {
     logout: async () => {
       await new Promise((resolve) => setTimeout(resolve, 5));
       setUser(null);
+      return true;
     },
   };
   return <AuthState.Provider value={value}>{children}</AuthState.Provider>;

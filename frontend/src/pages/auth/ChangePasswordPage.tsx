@@ -70,8 +70,7 @@ export default function ChangePasswordPage() {
   };
 
   const handleSignOut = async () => {
-    await logout();
-    navigate('/auth/login', { replace: true });
+    if (await logout()) navigate('/auth/login', { replace: true });
   };
 
   return (
