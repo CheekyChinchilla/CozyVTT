@@ -133,6 +133,9 @@ A small menu or box that opens over the page beside its button takes its keys fr
 the button, and Tab past its end closes it. One drawn on the body with `FloatingLayer` takes them from
 `useMenuOnBody` in the same file.
 
+A question whose answers are buttons (`role="radio"`) takes its keys and its one tab stop from
+`components/common/radioKeys.ts`.
+
 A button that offers one of a few choices takes its look from `components/common/choice.ts`, and a
 spot of color to pick from `components/common/swatch.ts`. Ticks and sliders get their color from
 `index.css`. `src/__tests__/controlMarks.test.ts` finds and measures all of these. A button that stays

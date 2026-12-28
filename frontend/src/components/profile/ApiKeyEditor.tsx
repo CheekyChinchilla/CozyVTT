@@ -19,6 +19,7 @@ import Modal from '@/components/ui/Modal';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import { radioKeys, radioTabIndex } from '@/components/common/radioKeys';
 import { cn } from '@/utils/cn';
 import { formatDate } from '@/utils/format';
 import type { ApiKey, ApiKeyLevel, ApiKeyPermission } from '@/types';
@@ -73,7 +74,7 @@ function LevelPicker({
   // What the key holds here once the floor is counted.
   const shown = levelAtLeast(value, floor) ? value : floor;
   return (
-    <div role="radiogroup" aria-label={label} className="focus-inside inline-flex shrink-0 rounded-lg border border-moss-green/20 bg-paper/60 p-0.5">
+    <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="focus-inside inline-flex shrink-0 rounded-lg border border-moss-green/20 bg-paper/60 p-0.5">
       {levels.map((level) => {
         const belowFloor = !levelAtLeast(level, floor);
         const selected = shown === level;
@@ -83,6 +84,7 @@ function LevelPicker({
             type="button"
             role="radio"
             aria-checked={selected}
+            tabIndex={radioTabIndex(selected)}
             disabled={disabled || belowFloor}
             title={belowFloor ? `"Everything" already gives ${LEVEL_LABELS[floor].toLowerCase()}` : undefined}
             onClick={() => onChange(level)}

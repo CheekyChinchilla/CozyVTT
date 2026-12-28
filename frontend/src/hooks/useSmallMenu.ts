@@ -19,8 +19,8 @@
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react';
 import { isAnyTrapOpen } from '@/hooks/useFocusTrap';
+import { ARROW_STEPS } from '@/utils/tabKeys';
 
-const STEPS: Partial<Record<string, number>> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
 /** An input the arrows do nothing in: any other, such as a slider or a text box, keeps them. */
 const ARROWS_FREE = 'input:is([type="checkbox"], [type="color"])';
 const ITEMS = `:is(button, ${ARROWS_FREE}):not(:disabled)`;
@@ -37,7 +37,7 @@ export function moveInMenu(e: KeyboardEvent, menu: HTMLElement | null, opener: H
   const at = items.findIndex((item) => item === document.activeElement);
   const fromOpener = at < 0 && opener !== null && opener === document.activeElement;
   if (items.length === 0 || (at < 0 && !fromOpener)) return;
-  const step = STEPS[e.key];
+  const step = ARROW_STEPS[e.key];
   let next: number;
   if (fromOpener) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;

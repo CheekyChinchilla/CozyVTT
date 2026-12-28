@@ -23,6 +23,7 @@ import { PlatformRole, AssetScope, type Asset } from '@/types';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { MAX_DOCUMENT_NAME_LENGTH, MAX_TYPED_DOCUMENT_BYTES } from '@/utils/documentLimits';
 import { CHOICE, CHOICE_ON } from '@/components/common/choice';
+import { radioKeys, radioTabIndex } from '@/components/common/radioKeys';
 
 interface NewDocumentDialogProps {
   isOpen: boolean;
@@ -128,13 +129,14 @@ export default function NewDocumentDialog({
             className="flex-1"
             maxLength={MAX_DOCUMENT_NAME_LENGTH}
           />
-          <div className="flex gap-2 shrink-0" role="radiogroup" aria-label="Format">
+          <div className="flex gap-2 shrink-0" role="radiogroup" aria-label="Format" onKeyDown={radioKeys}>
             {(['md', 'txt'] as const).map((f) => (
               <button
                 key={f}
                 type="button"
                 role="radio"
                 aria-checked={format === f}
+                tabIndex={radioTabIndex(format === f)}
                 onClick={() => setFormat(f)}
                 className={`px-3 py-2 rounded-lg border text-sm ${format === f ? `${CHOICE_ON} font-medium` : `${CHOICE} hover:bg-surface`}`}
               >
@@ -147,7 +149,7 @@ export default function NewDocumentDialog({
         {!lockedScope && (
           <div className="space-y-1">
             <span className="text-xs text-ink-secondary">Who can read it</span>
-            <div className="flex flex-wrap gap-2 mt-1" role="radiogroup" aria-label="Scope">
+            <div className="flex flex-wrap gap-2 mt-1" role="radiogroup" aria-label="Scope" onKeyDown={radioKeys}>
               {(
                 [
                   { value: AssetScope.USER, label: assetScopeLabel(AssetScope.USER), help: 'Yours alone until a GM shares it' },
@@ -160,6 +162,7 @@ export default function NewDocumentDialog({
                   type="button"
                   role="radio"
                   aria-checked={scope === opt.value}
+                  tabIndex={radioTabIndex(scope === opt.value)}
                   onClick={() => setScope(opt.value)}
                   title={opt.help}
                   className={`px-3 py-1.5 rounded-lg border text-sm ${
