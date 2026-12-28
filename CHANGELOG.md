@@ -121,7 +121,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Token Templates keeps at least two templates in sight beside its form.** In a low window the form left the list room for one. Where the two do not fit together, the form takes the list's place.
 
-- **The creature and token template forms ask before throwing away what you typed.** **Cancel**, the ✕, closing the panel, **Edit** on another row and the button for a new one each dropped it at once. A slow save no longer closes the form opened after it. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
+- **The creature and token template forms ask before throwing away what you typed.** **Cancel**, the ✕, closing the panel, **Edit** on another row, the button for a new one, the browser's Back and a reload each dropped it at once. A slow save no longer closes the form opened after it. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
 
 - **Closing a creature or token template form takes you back to where you were.** Keyboard focus was lost; it now returns to the button that opened the form. A panel closed with its form up opens on its list the next time, where it showed the form again.
 
@@ -226,6 +226,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **Cancel and the browser's Back ask before a sheet's changes are dropped.** In the Character Editor, **Cancel** went back to the sheet and Back left the page, and what you had changed was lost. The page's heading and the keyboard also follow once the editor closes.
 
 - **Edit Template asks before it drops a name or description you typed.** Only changes to its sheet made it ask.
+
+- **The browser's Back and a reload ask before a document you are writing is lost.** Only closing its window did. The page that shows your two-factor backup codes, which asked on a reload alone, now asks on Back too.
 
 - **A character card's menu opens from the keyboard.** **Enter** or **Space** on its three dots opened the character's sheet instead of the menu. A screen reader now finds two buttons, the card's and its menu's, where it could read the whole card as one.
 

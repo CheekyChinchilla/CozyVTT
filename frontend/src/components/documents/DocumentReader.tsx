@@ -25,6 +25,8 @@ import { ExternalLink, FileText, Loader2, Pencil, Save, X } from 'lucide-react';
 import Markdown from '@/components/common/Markdown';
 import { Modal, Button, Textarea } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import { useCompactLayout } from '@/contexts/LayoutContext';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 import { apiErrorMessage } from '@/utils/errors';
 import api from '@/services/api';
 import '@/styles/note-markdown.css';
@@ -171,10 +173,14 @@ export default function DocumentReader({
     if (hasChanges) setConfirmingDiscard('cancel');
     else setEditing(false);
   };
+  // Leaving the page drops the draft too. On the compact layout the browser's
+  // Back closes the reader, which asks as it does.
+  const leaving = useLeaveQuestion(hasChanges, { holdBack: !useCompactLayout() });
   const discardChanges = () => {
     const wanted = confirmingDiscard;
     setConfirmingDiscard(null);
-    if (wanted === 'close') onClose();
+    if (leaving.asking) leaving.answer(true);
+    else if (wanted === 'close') onClose();
     else setEditing(false);
   };
 
@@ -337,14 +343,17 @@ export default function DocumentReader({
       </div>
     </Modal>
     <ConfirmDialog
-      isOpen={confirmingDiscard !== null}
+      isOpen={confirmingDiscard !== null || leaving.asking}
       title="Discard your changes?"
-      message={`Your changes to "${name}" have not been saved. If you ${confirmingDiscard === 'cancel' ? 'cancel' : 'close it'} now, they are lost.`}
+      message={`Your changes to "${name}" have not been saved. If you ${leaving.asking ? 'leave' : confirmingDiscard === 'cancel' ? 'cancel' : 'close it'} now, they are lost.`}
       confirmLabel="Discard changes"
       cancelLabel="Keep editing"
       variant="danger"
       onConfirm={discardChanges}
-      onCancel={() => setConfirmingDiscard(null)}
+      onCancel={() => {
+        setConfirmingDiscard(null);
+        leaving.answer(false);
+      }}
     />
     </>
   );

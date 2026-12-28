@@ -227,6 +227,8 @@ export default function PersonalNotes() {
     const warnIfUnsaved = (event: BeforeUnloadEvent) => {
       if (!isUnsaved(draftRef.current, savedRef.current)) return;
       event.preventDefault();
+      // Some browsers ask only when this is set.
+      event.returnValue = '';
     };
     window.addEventListener('beforeunload', warnIfUnsaved);
     return () => window.removeEventListener('beforeunload', warnIfUnsaved);

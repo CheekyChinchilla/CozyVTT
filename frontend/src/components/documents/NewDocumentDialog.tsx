@@ -19,6 +19,8 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCompactLayout } from '@/contexts/LayoutContext';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 import { PlatformRole, AssetScope, type Asset } from '@/types';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { MAX_DOCUMENT_NAME_LENGTH, MAX_TYPED_DOCUMENT_BYTES } from '@/utils/documentLimits';
@@ -71,6 +73,9 @@ export default function NewDocumentDialog({
     if (hasText) setConfirmingDiscard(true);
     else onClose();
   };
+  // Leaving the page throws it away too. On the compact layout the browser's
+  // Back closes the window, which asks as it does.
+  const leaving = useLeaveQuestion(isOpen && hasText, { holdBack: !useCompactLayout() });
 
   const handleSave = async () => {
     setSaving(true);
@@ -192,17 +197,21 @@ export default function NewDocumentDialog({
       </div>
     </Modal>
     <ConfirmDialog
-      isOpen={confirmingDiscard}
+      isOpen={confirmingDiscard || leaving.asking}
       title="Discard this document?"
-      message={`What you have written${name.trim() ? ` in "${name.trim()}"` : ''} has not been saved. If you close now, it is lost.`}
+      message={`What you have written${name.trim() ? ` in "${name.trim()}"` : ''} has not been saved. If you ${leaving.asking ? 'leave' : 'close'} now, it is lost.`}
       confirmLabel="Discard"
       cancelLabel="Keep writing"
       variant="danger"
       onConfirm={() => {
         setConfirmingDiscard(false);
-        onClose();
+        if (leaving.asking) leaving.answer(true);
+        else onClose();
       }}
-      onCancel={() => setConfirmingDiscard(false)}
+      onCancel={() => {
+        setConfirmingDiscard(false);
+        leaving.answer(false);
+      }}
     />
     </>
   );

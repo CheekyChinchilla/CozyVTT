@@ -813,7 +813,7 @@ Click any creature in the library to expand its details, then click **Place on M
 
 ### Creating Custom Creatures
 
-Click **Create Custom** at the top of the Creature Library to create a custom creature template. On a screen narrower than 1,024 pixels, such as a phone or most tablets held upright, or in a window too low to show the list and the form together, the form opens in place of the list, and **Back to the list** at its top, **Cancel** or saving takes you back to the list; on a bigger screen it opens under the list. **Edit** on a custom creature opens the same form. If you leave the form with something typed and not saved, it asks before discarding it. Fill in:
+Click **Create Custom** at the top of the Creature Library to create a custom creature template. On a screen narrower than 1,024 pixels, such as a phone or most tablets held upright, or in a window too low to show the list and the form together, the form opens in place of the list, and **Back to the list** at its top, **Cancel** or saving takes you back to the list; on a bigger screen it opens under the list. **Edit** on a custom creature opens the same form. If you leave the form, or the page with your browser's Back, with something typed and not saved, it asks before discarding it; a reload asks too. Fill in:
 
 - **Name** — Required
 - **Stat Block** — The creature's combat stats (AC, speed, ability scores, attacks, etc.)

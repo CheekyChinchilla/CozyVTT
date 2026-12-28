@@ -8,7 +8,7 @@
 //   Step 3: Save backup codes (shown once)
 // ============================================
 
-import { useState, useEffect, useId } from 'react';
+import { useState, useId } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import ServerUnreachablePanel from '@/components/ServerUnreachablePanel';
@@ -16,6 +16,8 @@ import { Shield, Copy, CheckCircle, AlertTriangle, Loader2, ChevronRight } from 
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
 
@@ -49,16 +51,7 @@ export default function MFASetupPage() {
   // The backup codes exist only on this page once two-factor authentication
   // is on, so leaving before they are marked saved asks first.
   const codesUnsaved = step === 'backup-codes' && !codesAcknowledged;
-  useEffect(() => {
-    if (!codesUnsaved) return undefined;
-    const askFirst = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      // Older browsers show the dialog only when this is set.
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', askFirst);
-    return () => window.removeEventListener('beforeunload', askFirst);
-  }, [codesUnsaved]);
+  const leaving = useLeaveQuestion(codesUnsaved);
 
   // ============================================
   // Handlers
@@ -419,6 +412,16 @@ export default function MFASetupPage() {
           </div>
         )}
       </main>
+      <ConfirmDialog
+        isOpen={leaving.asking}
+        title="Leave without your backup codes?"
+        message="You have not marked your backup codes as saved. They are not shown again once you leave this page."
+        confirmLabel="Leave"
+        cancelLabel="Stay"
+        variant="warning"
+        onConfirm={() => leaving.answer(true)}
+        onCancel={() => leaving.answer(false)}
+      />
     </div>
   );
 }

@@ -133,6 +133,9 @@ A small menu or box that opens over the page beside its button takes its keys fr
 the button, and Tab past its end closes it. One drawn on the body with `FloatingLayer` takes them from
 `useMenuOnBody` in the same file.
 
+A window or form that asks before typed work is lost asks on every way out of the page too, through
+`src/hooks/useLeaveQuestion.ts`. `src/__tests__/leaveQuestions.test.ts` finds one that does not.
+
 A question whose answers are buttons (`role="radio"`) takes its keys and its one tab stop from
 `components/common/radioKeys.ts`.
 
