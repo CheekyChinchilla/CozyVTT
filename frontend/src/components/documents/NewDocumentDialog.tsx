@@ -22,6 +22,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { PlatformRole, AssetScope, type Asset } from '@/types';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { MAX_DOCUMENT_NAME_LENGTH, MAX_TYPED_DOCUMENT_BYTES } from '@/utils/documentLimits';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
 
 interface NewDocumentDialogProps {
   isOpen: boolean;
@@ -163,8 +164,8 @@ export default function NewDocumentDialog({
                   title={opt.help}
                   className={`px-3 py-1.5 rounded-lg border text-sm ${
                     scope === opt.value
-                      ? 'border-moss-green bg-moss-green/10 text-brand-ink font-medium'
-                      : 'border-moss-green/30 text-ink-secondary hover:bg-surface'
+                      ? `${CHOICE_ON} font-medium`
+                      : `${CHOICE} hover:bg-surface`
                   }`}
                 >
                   {opt.label}

@@ -817,8 +817,8 @@ export default function DiceRoller() {
       aria-pressed={showSecretRolls}
       className={`flex items-center gap-1 px-2 py-1 text-xs rounded-md border transition-all ${
         showSecretRolls
-          ? 'border-ink-muted/30 bg-paper/50 text-ink hover:bg-paper/70'
-          : 'border-warm-amber/40 bg-warm-amber/10 text-accent-ink'
+          ? 'border-field-edge bg-paper/50 text-ink hover:bg-paper/70'
+          : 'border-accent-ink bg-warm-amber/10 text-accent-ink'
       }${compact ? ' touch-target' : ''}`}
       title={
         showSecretRolls

@@ -110,7 +110,8 @@ and `focus-on-map` on a control that stands straight on a map's picture. A contr
 own takes `focus:outline-hidden` with `focus-visible:ring-2 focus-visible:ring-brand-ink`
 (`ring-danger-ink` where it deletes), or it would have two.
 
-A spot of color to pick takes its edge from `components/common/swatch.ts`. Ticks and sliders get their color from
+A button that offers one of a few choices takes its look from `components/common/choice.ts`, and a
+spot of color to pick from `components/common/swatch.ts`. Ticks and sliders get their color from
 `index.css`. `src/__tests__/controlMarks.test.ts` finds and measures all of these. A button that stays
 pressed needs a sign of it that remains under the pointer, as the ring of
 `components/campaign/map/toolOn.ts` does.

@@ -37,6 +37,7 @@ import MapDiagonalRuleField from './MapDiagonalRuleField';
 import { gridSizeHint, hexLinesLine, mapFormWords } from './mapFormWords';
 import { STARTING_CHOICE } from './mapScaleChoice';
 import { SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
+import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
 
 interface CreateMapModalProps {
   isOpen: boolean;
@@ -290,8 +291,8 @@ export default function CreateMapModal({
                     onClick={() => setMaking(way)}
                     className={`touch-target px-3 py-1.5 rounded-lg text-sm transition-colors border ${
                       making === way
-                        ? 'bg-moss-green text-brand-text border-moss-green'
-                        : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60'
+                        ? CHOICE_FILLED
+                        : `${CHOICE} bg-paper-white`
                     }`}
                   >
                     {label}

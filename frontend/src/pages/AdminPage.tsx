@@ -99,6 +99,7 @@ import SignInPanel from '@/components/admin/SignInPanel';
 import { LogActor, LogChanges } from '@/components/admin/AdminLogDetails';
 import { formatDuration, formatFileSize, formatRelativeTime, type FileSizeOptions } from '@/utils/format';
 import { tabKeyTarget } from '@/utils/tabKeys';
+import { CHOICE, CHOICE_FILLED, CHOICE_ON } from '@/components/common/choice';
 
 /** The four colours the appearance form edits. */
 interface AppearanceColors {
@@ -1090,7 +1091,7 @@ export default function AdminPage() {
                   onFocus={(e) => { if (tabStripRef.current) keepInStrip(tabStripRef.current, e.currentTarget); }}
                   className={`flex items-center gap-2 shrink-0 px-4 py-2 pointer-coarse:min-h-11 rounded-t-lg text-sm font-medium transition-colors ${
                     activeTab === tab.id
-                      ? 'bg-paper text-brand-ink border border-b-paper border-moss-green/20 -mb-px'
+                      ? 'bg-paper text-brand-ink border border-b-paper border-field-edge -mb-px'
                       : 'text-warm-gray hover:text-brand-ink hover:bg-paper/50'
                   }`}
                 >
@@ -2984,13 +2985,14 @@ export default function AdminPage() {
                   <button
                     key={role}
                     type="button"
+                    aria-pressed={createUserForm.platformRole === role}
                     onClick={() => setCreateUserForm(f => ({ ...f, platformRole: role }))}
                     className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors ${
                       createUserForm.platformRole === role
                         ? role === 'ADMIN'
-                          ? 'bg-moss-green text-brand-text border-moss-green'
-                          : 'bg-stone-gray/20 text-ink border-stone-gray/40'
-                        : 'border-warm-gray/30 text-warm-gray hover:border-warm-gray/60'
+                          ? CHOICE_FILLED
+                          : CHOICE_ON
+                        : CHOICE
                     }`}
                   >
                     {role}

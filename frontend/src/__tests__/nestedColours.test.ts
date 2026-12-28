@@ -15,9 +15,12 @@ import { LEAST, contrastOfDrawn, drawnColours, type DrawnColour } from '@/test/n
 
 const sources = import.meta.glob<string>(['/src/**/*.tsx', '!/src/**/__tests__/**', '!/src/test/**'], { query: '?raw', import: 'default', eager: true });
 
+/** The look of the buttons that offer a choice, which several files wear. */
+const choice = Object.values(import.meta.glob<string>('/src/components/common/choice.ts', { query: '?raw', import: 'default', eager: true })).join('\n');
+
 // The dark panels over the map are measured on a map in wordsOnFills.test.ts.
 const places = Object.entries(sources).filter(([file]) => !DARK_TOOL_PANELS.includes(file))
-  .flatMap(([file, source]) => drawnColours(source).map((drawn) => ({ file: file.replace('/src/', ''), drawn })));
+  .flatMap(([file, source]) => drawnColours(source, choice).map((drawn) => ({ file: file.replace('/src/', ''), drawn })));
 
 const under = (fills: string[]) => (fills.length > 0 ? fills.join(' on ') : 'the page');
 

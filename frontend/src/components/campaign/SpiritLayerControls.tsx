@@ -15,6 +15,7 @@ import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/Slide
 import { parseSpiritStyle } from '@/utils/styleAllowlists';
 import { apiErrorMessage } from '@/utils/errors';
 import { tokenStanding } from './map/standing';
+import { CHOICE } from '@/components/common/choice';
 
 // ============================================
 // Spirit Layer Style Options
@@ -294,8 +295,8 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
               disabled={isTogglingLayer}
               className={`relative flex shrink-0 items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
                 enabled
-                  ? 'bg-spirit/15 border border-spirit/40 text-spirit-ink hover:bg-spirit/25'
-                  : 'bg-transparent border border-brand text-brand-ink hover:bg-brand hover:text-brand-text focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2'
+                  ? 'bg-spirit/15 border border-spirit-ink text-spirit-ink hover:bg-spirit/25'
+                  : 'bg-transparent border border-brand-ink text-brand-ink hover:bg-brand hover:text-brand-text focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2'
               }`}
               title={enabled ? 'Close the veil' : 'Open the veil'}
             >
@@ -325,7 +326,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
               className={`flex shrink-0 items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
                 gmViewBothPlanes
                   ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/30'
-                  : 'bg-transparent border border-brand text-brand-ink hover:bg-brand hover:text-brand-text focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2'
+                  : 'bg-transparent border border-brand-ink text-brand-ink hover:bg-brand hover:text-brand-text focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2'
               }`}
               title={gmViewBothPlanes ? 'Switch to single-plane view' : 'Switch to dual-plane view'}
             >
@@ -355,8 +356,8 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                   aria-pressed={isSelected}
                   className={`text-left p-3 rounded-cozy border-2 transition-all ${
                     isSelected
-                      ? 'border-spirit-ink bg-spirit-purple/10'
-                      : 'border-moss-green/20 hover:border-moss-green/40 bg-parchment/40'
+                      ? 'border-spirit-ink inset-ring inset-ring-spirit-ink bg-spirit-purple/10'
+                      : `${CHOICE} bg-parchment/40`
                   }`}
                 >
                   {/* Colour preview swatch */}
@@ -407,10 +408,11 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                     <button
                       key={eff.id}
                       onClick={() => handleCustomEffectChange(eff.id)}
+                      aria-pressed={customEffect === eff.id}
                       className={`p-2 rounded-cozy border transition-all text-center ${
                         customEffect === eff.id
-                          ? 'border-spirit-ink bg-spirit-purple/10 text-spirit-ink'
-                          : 'border-moss-green/20 hover:border-moss-green/40 bg-parchment/40 text-stone-gray'
+                          ? 'border-spirit-ink inset-ring inset-ring-spirit-ink bg-spirit-purple/10 text-spirit-ink'
+                          : `${CHOICE} bg-parchment/40`
                       }`}
                     >
                       <p className="text-[11px] font-semibold">{eff.label}</p>

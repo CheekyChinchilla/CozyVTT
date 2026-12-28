@@ -4854,6 +4854,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               <Button
                 onClick={mapControlActions.toggleSpiritTokens}
                 variant="secondary" iconOnly className={gmShowSpiritTokens ? SPIRIT_TOOL_ON : undefined}
+                aria-pressed={gmShowSpiritTokens}
                 title={spiritTokensLabel}
                 aria-label={spiritTokensLabel}
               >

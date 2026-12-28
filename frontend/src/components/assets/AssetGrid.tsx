@@ -19,6 +19,7 @@ import type { Asset } from '@/types';
 import { AssetType } from '@/types';
 import { Button } from '@/components/ui';
 import { useDebounce } from '@/hooks/useDebounce';
+import { PICTURE_CHOSEN } from '@/components/common/choice';
 
 /** Serving sub-route for each asset type — see GET /api/assets/{dir}/:id. */
 export interface AssetGridProps {
@@ -196,11 +197,12 @@ export default function AssetGrid({
               key={asset.id}
               type="button"
               title={asset.name}
+              aria-pressed={isSelected}
               onClick={() => onSelect(isSelected ? null : asset)}
               className={`relative rounded-cozy overflow-hidden border-2 transition-all aspect-square ${
                 isSelected
-                  ? 'border-moss-green ring-2 ring-moss-green/30'
-                  : 'border-transparent hover:border-moss-green/40'
+                  ? PICTURE_CHOSEN
+                  : 'border-transparent hover:border-brand-ink'
               }`}
             >
               {/* A thumbnail that fails to load is shown as the asset's name,

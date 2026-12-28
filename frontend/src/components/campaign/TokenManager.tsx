@@ -40,6 +40,7 @@ import { assetNameFrom } from '@/utils/assetName';
 import { autoPlacement } from './map/viewCentre';
 import { creatureHitPointWords, tokenHitPointWords } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { CHOICE, CHOICE_ON, PICTURE_CHOSEN } from '@/components/common/choice';
 
 // ============================================
 // Props
@@ -402,8 +403,8 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                   onClick={() => { setTokenType(type); setPlaceHidden(type === TokenType.OBJECT); }}
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     tokenType === type
-                      ? 'border-moss-green bg-moss-green/10 text-brand-ink font-semibold'
-                      : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+                      ? `${CHOICE_ON} font-semibold`
+                      : CHOICE
                   }`}
                 >
                   {label}
@@ -498,12 +499,13 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
               leadingItem={
                 <button
                   type="button"
+                  aria-pressed={!selectedAsset}
                   onClick={() => setSelectedAsset(null)}
                   title="Use colored-letter placeholder"
                   className={`relative rounded-cozy overflow-hidden border-2 aspect-square transition-all flex items-center justify-center ${
                     !selectedAsset
-                      ? 'border-moss-green ring-2 ring-moss-green/30 bg-ink/10'
-                      : 'border-transparent hover:border-moss-green/40 bg-ink/5'
+                      ? `${PICTURE_CHOSEN} bg-ink/10`
+                      : 'border-field-edge hover:border-brand-ink bg-ink/5'
                   }`}
                 >
                   <span className="text-lg font-bold text-ink-secondary">?</span>
@@ -559,7 +561,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                           ? color === 'teal'  ? DISPOSITION_PICKED.friendly
                           : color === 'amber' ? DISPOSITION_PICKED.neutral
                           :                    DISPOSITION_PICKED.hostile
-                          : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+                          : CHOICE
                       }`}
                     >
                       {label}
@@ -684,8 +686,8 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                   onClick={() => setTokenLayer(TokenLayer.TOKEN)}
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     tokenLayer === TokenLayer.TOKEN
-                      ? 'border-moss-green bg-moss-green/10 text-brand-ink font-semibold'
-                      : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+                      ? `${CHOICE_ON} font-semibold`
+                      : CHOICE
                   }`}
                 >
                   Material Plane
@@ -695,8 +697,8 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                   onClick={() => setTokenLayer(TokenLayer.SPIRIT)}
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     tokenLayer === TokenLayer.SPIRIT
-                      ? 'border-spirit-purple bg-spirit-purple/10 text-spirit-ink font-semibold'
-                      : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+                      ? 'border-spirit-ink inset-ring inset-ring-spirit-ink bg-spirit-purple/10 text-spirit-ink font-semibold'
+                      : CHOICE
                   }`}
                 >
                   Spirit Realm

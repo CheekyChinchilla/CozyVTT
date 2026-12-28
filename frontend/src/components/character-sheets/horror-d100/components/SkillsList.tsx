@@ -141,11 +141,10 @@ const SkillRow: React.FC<{
   const hasNotes = typeof skill.notes === 'string' && skill.notes !== '';
   const [notesOpen, setNotesOpen] = React.useState(hasNotes);
 
-  // Ticked in a header colour: the inline style below fills it.
-  const boxClasses = ticked && tickColour
-    ? 'shadow-xs'
-    : ticked ? 'bg-accent border-accent shadow-xs' : 'border-ink/30 bg-paper shadow-inner';
-  const boxStyle = ticked && tickColour ? { backgroundColor: tickColour, borderColor: tickColour } : undefined;
+  // Ticked in a header colour: the inline style below fills it. The edge stays
+  // the theme's, for a header colour may be the sheet's own.
+  const boxClasses = `border-field-edge ${ticked ? `shadow-xs${tickColour ? '' : ' bg-accent'}` : 'bg-paper shadow-inner'}`;
+  const boxStyle = ticked && tickColour ? { backgroundColor: tickColour } : undefined;
   // The tick reads on its fill: black on a pale header colour, and on the accent as a button's label does.
   const onHeaderColour = tickColour && shouldUseWhiteText(tickColour) ? 'text-white' : 'text-black';
   const tickClass = tickColour ? onHeaderColour : 'text-accent-text';
@@ -584,7 +583,7 @@ export const SkillsList: React.FC<SkillsListProps> = ({ skills, characteristics 
       <div className="bg-ink/5 rounded-md p-3 mt-4">
         <div className="text-xs text-ink-secondary space-y-1">
           <div className="flex items-center space-x-2">
-            <div className="w-4 h-4 rounded-sm border border-ink/20 bg-paper flex items-center justify-center shrink-0">
+            <div className="w-4 h-4 rounded-sm border border-field-edge bg-paper flex items-center justify-center shrink-0">
               <Check className="w-3 h-3 text-ink-secondary" />
             </div>
             <span>Tick a skill&apos;s experience check when you use it successfully and something is at stake, to roll for improvement later.</span>

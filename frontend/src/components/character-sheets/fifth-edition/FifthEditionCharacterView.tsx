@@ -428,8 +428,8 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
                     key={i}
                     className={`w-8 h-8 rounded-full border-2 ${
                       i <= data.deathSaves!.successes
-                        ? 'bg-success border-success'
-                        : 'bg-paper border-ink/20'
+                        ? 'bg-success border-success-ink'
+                        : 'bg-paper border-field-edge'
                     }`}
                   />
                 ))}
@@ -443,8 +443,8 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
                     key={i}
                     className={`w-8 h-8 rounded-full border-2 ${
                       i <= data.deathSaves!.failures
-                        ? 'bg-danger border-danger'
-                        : 'bg-paper border-ink/20'
+                        ? 'bg-danger border-danger-ink'
+                        : 'bg-paper border-field-edge'
                     }`}
                   />
                 ))}

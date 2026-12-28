@@ -224,6 +224,15 @@ describe("the toolbar's names", () => {
     expect(screen.getByTitle('Spirit tokens hidden - click to show'))
       .toHaveAttribute('aria-label', 'Spirit tokens hidden - click to show');
   });
+
+  it('says whether the spirit tokens are shown, as Toggle Grid says of the grid', () => {
+    render(<MapCanvas />);
+    expect(screen.getByTitle('Toggle Grid')).toHaveAttribute('aria-pressed', 'true');
+    const shown = screen.getByTitle('Spirit tokens shown, click to hide');
+    expect(shown).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(shown);
+    expect(screen.getByTitle('Spirit tokens hidden - click to show')).toHaveAttribute('aria-pressed', 'false');
+  });
 });
 
 describe("the toolbar's size", () => {

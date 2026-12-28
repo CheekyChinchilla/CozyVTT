@@ -178,8 +178,8 @@ export default function AssignCharacterModal({
                       <label
                         className={`flex items-start p-4 rounded-lg border-2 cursor-pointer transition-all ${
                           selectedCampaignId === null
-                            ? 'border-moss-green bg-moss-green/5'
-                            : 'border-ink/10 hover:border-moss-green/50'
+                            ? 'border-brand-ink bg-moss-green/5'
+                            : 'border-field-edge hover:border-brand-ink'
                         } ${loading ? 'opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <input
@@ -207,8 +207,8 @@ export default function AssignCharacterModal({
                           key={campaign.id}
                           className={`flex items-start p-4 rounded-lg border-2 cursor-pointer transition-all ${
                             selectedCampaignId === campaign.id
-                              ? 'border-moss-green bg-moss-green/5'
-                              : 'border-ink/10 hover:border-moss-green/50'
+                              ? 'border-brand-ink bg-moss-green/5'
+                              : 'border-field-edge hover:border-brand-ink'
                           } ${loading ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           <input

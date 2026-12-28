@@ -91,7 +91,7 @@ export default function DrawStrip({
             onClick={onPolygonDone}
             disabled={polygonCorners < 3}
             title="Close the polygon"
-            className={cn(HEADER_BUTTON, 'border border-brand bg-brand/15 text-brand-ink')}
+            className={cn(HEADER_BUTTON, 'border border-brand-ink bg-brand/15 text-brand-ink')}
           >
             Done
           </button>

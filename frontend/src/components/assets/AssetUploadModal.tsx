@@ -13,6 +13,7 @@ import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
 import { ASSET_LIMITS, DRAWN_MAP_TAG, DRAWN_MAP_TAG_REFUSAL } from '@/constants/assetLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { UPLOAD_EXTENSIONS } from '@/constants/uploadTypes';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
 
 /** A file name's extension, lower case and with its dot, or '' for none. */
 function extensionOf(fileName: string): string {
@@ -378,8 +379,8 @@ export default function AssetUploadModal({
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all ${
                         assetType === type
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Icon className="w-6 h-6 mx-auto mb-2" />
@@ -406,8 +407,8 @@ export default function AssetUploadModal({
                       aria-pressed={assetScope === scope}
                       className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 text-center ${
                         assetScope === scope
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Icon className="w-5 h-5" />
@@ -433,8 +434,8 @@ export default function AssetUploadModal({
                     disabled={uploading}
                     className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                       assetScope === AssetScope.USER
-                        ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                        : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                        ? CHOICE_ON
+                        : CHOICE
                     } disabled:opacity-50`}
                   >
                     <User className="w-5 h-5" />
@@ -449,8 +450,8 @@ export default function AssetUploadModal({
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                         assetScope === AssetScope.CAMPAIGN
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Users className="w-5 h-5" />
@@ -466,8 +467,8 @@ export default function AssetUploadModal({
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                         assetScope === AssetScope.GLOBAL
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Globe className="w-5 h-5" />

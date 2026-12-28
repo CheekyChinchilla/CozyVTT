@@ -104,7 +104,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
         type="button"
         onClick={onSave}
         disabled={!unsaved || saving}
-        className={cn(HEADER_BUTTON, 'gap-1.5 border border-brand bg-brand/15 text-brand-ink')}
+        className={cn(HEADER_BUTTON, 'gap-1.5 border border-brand-ink bg-brand/15 text-brand-ink')}
       >
         {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
         {saving ? 'Saving…' : 'Save'}
@@ -152,7 +152,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
               onClick={() => setSlot(which)}
               className={cn(
                 'inline-flex min-h-11 items-center gap-2 rounded-cozy border px-2 text-sm',
-                slot === which ? 'border-brand bg-brand/15 text-brand-ink' : 'border-ink/15 bg-paper text-ink'
+                slot === which ? 'border-brand-ink bg-brand/15 text-brand-ink' : 'border-field-edge bg-paper text-ink'
               )}
             >
               <span aria-hidden="true" className="block size-5 rounded-sm border border-field-edge" style={{ backgroundColor: settings[which] }} />
@@ -279,7 +279,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
       {tool === 'stamp' && (
         <div role="group" aria-label="Stamp" className="flex flex-wrap gap-2 pr-2">
           {PAINT_STAMPS.map(({ kind, label }) => (
-            <button key={kind} type="button" aria-pressed={settings.stamp === kind} onClick={() => onSettingsChange({ stamp: kind })} className={cn(CHIP, 'aria-pressed:border-brand aria-pressed:bg-brand/15')}>
+            <button key={kind} type="button" aria-pressed={settings.stamp === kind} onClick={() => onSettingsChange({ stamp: kind })} className={cn(CHIP, 'aria-pressed:border-brand-ink aria-pressed:bg-brand/15')}>
               {label}
             </button>
           ))}

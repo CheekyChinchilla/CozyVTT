@@ -331,7 +331,7 @@ function CombatantRow({
       // typed stays selectable.
       className={`group/combatant flex items-center gap-2 p-2 rounded-lg transition-colors pointer-coarse:flex-wrap select-none [-webkit-touch-callout:none] [&_input]:select-text ${
         isDragOver
-          ? 'border-t-2 border-moss-green'
+          ? 'border-t-2 border-brand-ink'
           : isActive
             ? 'bg-warm-amber/20 border border-warm-amber/40'
             : isPeeked

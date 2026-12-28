@@ -12,6 +12,7 @@ import { Settings, Sun, Moon, Sunset, Sunrise, Clock } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import ConfigureVibeModal from '@/components/campaign/ConfigureVibeModal';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
 
 // ============================================
 // Period icon helper
@@ -122,6 +123,7 @@ export default function VibeTracker() {
               return (
                 <button
                   key={period.name}
+                  aria-pressed={isActive}
                   onClick={() => handleChangePeriod(period.name)}
                   disabled={isSwitching}
                   title={`Set vibe to ${period.name}`}
@@ -129,8 +131,8 @@ export default function VibeTracker() {
                     flex items-center gap-2 px-3 py-2 rounded-lg border text-left
                     transition-all duration-200 text-sm
                     ${isActive
-                      ? 'border-moss-green bg-moss-green/10 text-brand-ink font-semibold ring-1 ring-moss-green/30'
-                      : 'border-moss-green/20 bg-parchment/40 text-stone-gray hover:bg-parchment/80 hover:border-moss-green/40'
+                      ? `${CHOICE_ON} font-semibold`
+                      : `${CHOICE} bg-parchment/40 hover:bg-parchment/80`
                     }
                     disabled:opacity-50 disabled:cursor-not-allowed
                   `}

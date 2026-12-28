@@ -73,6 +73,7 @@ import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from '.
 import TokenDisplayModeField from './TokenDisplayModeField';
 import TokenSizeField from './TokenSizeField';
 import { autoPlacement } from './map/viewCentre';
+import { CHOICE } from '@/components/common/choice';
 
 // ============================================
 // Constants
@@ -1666,7 +1667,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
                   ? color === 'teal'  ? DISPOSITION_PICKED.friendly
                   : color === 'amber' ? DISPOSITION_PICKED.neutral
                   :                    DISPOSITION_PICKED.hostile
-                  : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+                  : CHOICE
               }`}
             >
               {label}

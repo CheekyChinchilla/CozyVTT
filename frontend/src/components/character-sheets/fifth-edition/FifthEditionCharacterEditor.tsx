@@ -2232,11 +2232,11 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 aria-pressed={active}
                 className={`px-3 py-1 rounded-cozy border text-sm transition-all ${
                   !active
-                    ? 'bg-paper text-ink-secondary border-ink/20 hover:bg-ink/10'
+                    ? 'bg-paper text-ink-secondary border-field-edge hover:bg-ink/10'
                     : level === 0
-                      ? 'bg-accent text-accent-text border-accent font-semibold'
+                      ? 'bg-accent text-accent-text border-brand-ink font-semibold'
                       // A level of exhaustion in the danger colour, as the sheet shows it.
-                      : 'bg-danger/15 text-danger-ink border-danger font-semibold'
+                      : 'bg-danger/15 text-danger-ink border-danger-ink font-semibold'
                 }`}
               >
                 {level === 0 ? 'None' : level}
@@ -2377,8 +2377,8 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                         }
                         className={`px-2 py-0.5 text-xs rounded-full border capitalize transition-colors ${ADD_BUTTON_OFF} ${
                           on
-                            ? 'bg-accent border-accent text-accent-text'
-                            : 'bg-paper border-ink/20 text-ink-secondary hover:border-accent'
+                            ? 'bg-accent border-brand-ink text-accent-text'
+                            : 'bg-paper border-field-edge text-ink-secondary hover:border-brand-ink'
                         }`}
                       >
                         {property}

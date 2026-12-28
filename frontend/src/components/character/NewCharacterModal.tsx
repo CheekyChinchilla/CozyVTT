@@ -400,8 +400,8 @@ export default function NewCharacterModal({
                           key={template.value}
                           className={`flex items-start p-4 rounded-lg border-2 cursor-pointer transition-all ${
                             selectedTemplate === template.value
-                              ? 'border-moss-green bg-moss-green/5'
-                              : 'border-ink/10 hover:border-moss-green/50'
+                              ? 'border-brand-ink bg-moss-green/5'
+                              : 'border-field-edge hover:border-brand-ink'
                           } ${loading ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           <input

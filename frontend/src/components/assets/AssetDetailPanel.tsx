@@ -27,6 +27,7 @@ import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/Slide
 import { apiErrorMessage } from '@/utils/errors';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { formatFileSize } from '@/utils/format';
+import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
 
 interface AssetDetailPanelProps {
   asset: Asset;
@@ -333,8 +334,8 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                       }}
                       className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-medium transition-colors ${
                         moveScope === scope
-                          ? 'bg-moss-green text-brand-text border-moss-green'
-                          : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60 hover:bg-moss-green/5'
+                          ? CHOICE_FILLED
+                          : `${CHOICE} bg-paper-white hover:bg-moss-green/5`
                       }`}
                     >
                       {scopeIcon(scope)}

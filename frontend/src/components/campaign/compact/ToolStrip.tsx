@@ -31,7 +31,7 @@ import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/Scrol
 export const squareButton = (on: boolean) => cn(
   'inline-flex size-11 shrink-0 items-center justify-center rounded-cozy border transition-colors',
   'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink',
-  on ? 'border-brand bg-brand/15 text-brand-ink' : 'border-ink/15 bg-paper text-ink hover:bg-ink/5',
+  on ? 'border-brand-ink bg-brand/15 text-brand-ink' : 'border-field-edge bg-paper text-ink hover:bg-ink/5',
 );
 
 /** A header's text button. */

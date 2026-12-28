@@ -22,7 +22,7 @@ function open() {
 
 it('picks an exhaustion level in the danger colour', () => {
   open();
-  expect(screen.getByRole('button', { name: 'Exhaustion level 2' })).toHaveClass('border-danger', 'text-danger-ink');
+  expect(screen.getByRole('button', { name: 'Exhaustion level 2' })).toHaveClass('border-danger-ink', 'text-danger-ink');
 });
 
 it('ticks death saves in their own colours', () => {

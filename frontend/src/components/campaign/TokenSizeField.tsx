@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import type { Size } from '@/types';
 import { sizeInCells } from '@/utils/tokenCentre';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
 
 const SIZES: readonly { name: string; size: Size }[] = [
   { name: 'Small/Med', size: { width: 1, height: 1 } },
@@ -60,8 +61,8 @@ export default function TokenSizeField({ value, onChange, labelledBy, describedB
             onClick={() => { if (!chosen) onChange(size); }}
             className={`flex-1 min-w-0 py-1.5 text-center text-xs rounded-cozy border transition-all ${
               chosen
-                ? 'border-moss-green bg-moss-green/10 text-brand-ink font-semibold'
-                : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+                ? `${CHOICE_ON} font-semibold`
+                : CHOICE
             }`}
           >
             <span className="block">{name}</span>{' '}

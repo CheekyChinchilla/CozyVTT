@@ -62,6 +62,7 @@ import { createSizePlaces } from './map/sizePlaces';
 import { createTokenChanges } from './map/tokenChanges';
 import { assetNameFrom } from '@/utils/assetName';
 import { extractAssetId } from '@/utils/assetUrl';
+import { CHOICE, PICTURE_CHOSEN } from '@/components/common/choice';
 
 /** How long typing in the stat block pauses before it is saved. */
 const STAT_BLOCK_SAVE_DELAY_MS = 750;
@@ -121,8 +122,8 @@ function OfferedCondition({ name, active, onToggle, full }: {
       onClick={() => onToggle(name)}
       className={`min-w-0 wrap-anywhere px-2 py-1 text-xs rounded-cozy border transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
         active
-          ? 'border-warning/50 bg-warning/15 text-warning-ink'
-          : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+          ? 'border-warning-ink bg-warning/15 text-warning-ink'
+          : CHOICE
       }`}
     >
       {name}
@@ -811,12 +812,13 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               leadingItem={
                 <button
                   type="button"
+                  aria-pressed={!current.imageUrl}
                   onClick={handleClearImage}
                   title="Use colored-letter placeholder"
                   className={`relative rounded-cozy overflow-hidden border-2 aspect-square transition-all flex items-center justify-center ${
                     !current.imageUrl
-                      ? 'border-moss-green ring-1 ring-moss-green/30 bg-ink/10'
-                      : 'border-transparent hover:border-moss-green/40 bg-ink/5'
+                      ? `${PICTURE_CHOSEN} bg-ink/10`
+                      : 'border-field-edge hover:border-brand-ink bg-ink/5'
                   }`}
                 >
                   <span className="text-sm font-bold text-ink-secondary">?</span>
@@ -1126,7 +1128,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     disposition === d
                       ? activeClass
-                      : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+                      : CHOICE
                   }`}
                 >
                   {label}

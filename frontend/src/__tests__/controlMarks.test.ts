@@ -1,7 +1,8 @@
 /**
  * The marks that show where a control is and what it is set to: the ring round
- * what has the keyboard, the browser's ticks and sliders, and the edge of a
- * spot of colour to pick. Each has 3:1 with what is round it in every theme.
+ * what has the keyboard, the browser's ticks and sliders, the edge of a spot of
+ * colour to pick and of a button that is one of a few choices, a switch, and
+ * the line under an open tab. Each has 3:1 with what is round it in every theme.
  * They were drawn in the theme's own colours or a part of them, which are
  * chosen as fills under a label: 2:1 on the darkest theme's panels, and under
  * 3:1 in most themes for the accent.
@@ -186,5 +187,67 @@ describe('a spot of colour to pick', () => {
 
   it('is told from the rest by a ring as well as its colour when it is the one chosen', () => {
     expect(/SWATCH_CHOSEN = '([^']+)'/.exec(swatches)?.[1].split(' ')).toEqual(expect.arrayContaining(['ring-2', 'ring-brand-ink']));
+  });
+});
+
+describe('a button that is one of a few choices, or that is on or off', () => {
+  const EDGE = /^(?:border|inset-ring)-(.+)$/;
+  /** The colours of its edge, whole or in part; the side an open tab shares with its panel is not one. */
+  const edgesOf = (classes: string[]) => classes.flatMap((name) => EDGE.exec(name)?.[1] ?? []).filter((name) => isColour(name.split('/')[0]));
+  const edged = controls.filter(({ path, control }) => !DARK_TOOL_PANELS.includes(path) && control.isChoice && control.classes.some((name) => /^border(?:-2|-b-2)?$/.test(name)))
+    .flatMap(({ path, place, control }) => edgesOf(control.classes).map((edge) => ({ path, place, edge, outside: control.outside })));
+
+  it.each(themes)('has an edge that shows in %s, chosen or not', (_name, theme) => {
+    expect(new Set(edged.map(({ place }) => place)).size).toBeGreaterThan(25);
+    const faint = edged.flatMap(({ path, place, edge, outside }) => {
+      const lowest = outside ? lowestOnFills(path, edge, outside, theme) : AA_LARGE;
+      return lowest < AA_LARGE ? [`${place} ${edge} on ${outside?.join(' on ')}: ${lowest.toFixed(2)}`] : [];
+    });
+    expect([...new Set(faint)]).toEqual([]);
+  });
+});
+
+it('a button with the second line of a chosen one says that it is chosen', () => {
+  const chosen = controls.filter(({ control }) => control.name === 'button' && control.classes.includes('inset-ring'));
+  expect(new Set(chosen.map(({ place }) => place)).size).toBeGreaterThan(10);
+  expect([...new Set(chosen.filter(({ control }) => !control.isChoice).map(({ place }) => place))]).toEqual([]);
+});
+
+describe('an outlined button', () => {
+  const OUTLINE = /^border-(.+)$/;
+  // One with an edge of part strength is known by its words, which wordsOnFills.test.ts and nestedColours.test.ts measure.
+  const outlined = controls.filter(({ path, control }) => !DARK_TOOL_PANELS.includes(path) && /^(?:button|a|Link)$/.test(control.name) && control.classes.includes('border'))
+    .flatMap(({ path, place, control }) => control.classes.flatMap((name) => OUTLINE.exec(name)?.[1] ?? []).filter(isColour).map((edge) => ({ path, place, edge, outside: control.outside })));
+  const secondary = /@utility btn-secondary \{\s*@apply [^;]*?\bborder-([a-z][\w-]*)/.exec(indexCss)?.[1] ?? '';
+
+  it.each(themes)('has an edge that shows in %s', (_name, theme) => {
+    for (const ground of pages(theme)) expect(contrastRatioChannels(colourNamed(secondary, theme), ground), secondary).toBeGreaterThanOrEqual(AA_LARGE);
+    expect(new Set(outlined.map(({ place }) => place)).size).toBeGreaterThan(30);
+    const faint = outlined.flatMap(({ path, place, edge, outside }) => {
+      const lowest = outside ? lowestOnFills(path, edge, outside, theme) : AA_LARGE;
+      return lowest < AA_LARGE ? [`${place} ${edge}: ${lowest.toFixed(2)}`] : [];
+    });
+    expect([...new Set(faint)]).toEqual([]);
+  });
+});
+
+describe('a switch, and the tick of an experience check', () => {
+  const sourceOf = (end: string) => sources.find(([file]) => file.endsWith(end))?.[1] ?? '';
+
+  it.each(themes)('has an edge that shows in %s, on and off', (_name, theme) => {
+    const [, on, off] = /checked \? '([^']+)' : '([^']+)',\n\s+\)\}\n\s+>/.exec(sourceOf('/ui/Switch.tsx')) ?? [];
+    const colours = [/(?:^|\s)inset-ring-([a-z][\w-]*)/.exec(on)?.[1], /^bg-(\S+)$/.exec(off)?.[1]];
+    for (const colour of colours) {
+      for (const ground of pages(theme)) expect(contrastRatioChannels(colourNamed(colour ?? '', theme), ground), colour).toBeGreaterThanOrEqual(AA_LARGE);
+    }
+  });
+
+  it.each(themes)('of a Horror d100 skill has one edge in %s, whatever the header colour that fills it', (_name, theme) => {
+    const list = sourceOf('/horror-d100/components/SkillsList.tsx');
+    const edge = /const boxClasses = `border-([\w-]+(?:\/\d+)?) \$/.exec(list)?.[1] ?? '';
+    expect(edge).not.toBe('');
+    expect(list).not.toMatch(/borderColor/);
+    const colour = colourNamed(edge, theme);
+    for (const ground of [theme.paper, over(theme.ink, theme.paper, 0.05)]) expect(contrastRatioChannels(colour, ground)).toBeGreaterThanOrEqual(AA_LARGE);
   });
 });

@@ -133,7 +133,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Small text is easier to read, in every theme.** Hints, labels, times, counts and the words in an empty box were too faint, more so on dark themes' panels and the map's tool panels. On a sheet's coloured header the words are clearer, boxes have an edge you can see, a refused box is marked in the colour of an error, and **Amber Gold** and **Golden** end in a lighter gold.
 
-- **The boxes you type and choose in have an edge you can see, in every theme.** Their outline was so faint that a box on a form or a character sheet was hard to find. The box you are in now has a clear ring, and one whose entry is refused a double red line. A switch that is off shows against the page too.
+- **The boxes you type and choose in have an edge you can see, in every theme.** Their outline was so faint that a box on a form or a character sheet was hard to find. The box you are in now has a clear ring, and one whose entry is refused a double red line. Switches, on or off, and the boxes to tick on a Horror d100 sheet's skills show too.
 
 - **An empty box looks empty.** The hint in it was as strong as something you had typed. It is now slanted and softer, and still easy to read. On a sheet's coloured header the boxes are darker or lighter where it takes that to tell the two apart.
 
@@ -143,9 +143,11 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The box you type a map's label in shows on any picture.** An empty one was a faint dashed line. It now has a black and a white ring, in the drawing tools and **Mapmaker**.
 
-- **The open tab beside the map stands out in dark themes.** The icons of the other tabs were as light as its own. They are softer now, on the bar at the foot of a phone's screen too.
+- **Outlined buttons and those that offer a choice have an edge you can see.** In the **Token Manager**, **Create Map**, the Asset Library's upload window and others, the ones not chosen were barely outlined. The chosen one now has a double line, and a screen reader says which it is in **Atmosphere**, the **Vibe Tracker** and the picture lists too.
 
-- **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes. A tool that is on now has a ring, so you can tell it from one that is off with the pointer on it.
+- **The open tab beside the map stands out in dark themes.** The icons of the other tabs were as light as its own. They are softer now, on the bar at the foot of a phone's screen too, and the line under the open tab is clearer.
+
+- **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes. A tool that is on now has a ring, so you can tell it from one that is off with the pointer on it. A screen reader says whether spirit tokens are shown.
 
 - **The label for your role on a campaign's card is filled with its colour.** On the dashboard the colour lay behind the word **GM** or **Player** alone, inside a grey outline.
 

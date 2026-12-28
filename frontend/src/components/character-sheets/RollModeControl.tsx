@@ -38,7 +38,7 @@ export function RollModeControl({ mode, onChange, gameSystem, className = '' }: 
               type="button"
               aria-pressed={pressed}
               onClick={() => onChange(option)}
-              className={`touch-target px-2.5 py-1.5 text-sm border-l border-moss-green/30 first:border-l-0 transition-colors ${look}`}
+              className={`touch-target px-2.5 py-1.5 text-sm border-l border-field-edge first:border-l-0 transition-colors ${look}`}
             >
               {labels[option]}
             </button>
