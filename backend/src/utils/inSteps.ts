@@ -10,16 +10,61 @@
  */
 
 import { setImmediate as nextTurn } from 'timers/promises';
-import { serialQueue } from './serialQueue';
+import { campaignLine } from './campaignLine';
 
 /** Work that may be left for a moment at each `yield`, and what it comes to. */
 export type InSteps<T> = Generator<void, T, void>;
 
+/** How long work done here has held the thread since the rest of the server last had it, in milliseconds, whoever's it was. */
+let threadHeldMs = 0;
+let isGivenBackNext = false;
+
+/**
+ * Work here has held the thread since `since`. It counts until everything else
+ * that waits has had the thread: many short pieces one after another, none of
+ * which gives it back, hold it as long as one that takes as long as all of
+ * them.
+ */
+function noteHeldSince(since: number): void {
+  threadHeldMs += performance.now() - since;
+  if (!isGivenBackNext) {
+    isGivenBackNext = true;
+    void nextTurn().then(() => {
+      isGivenBackNext = false;
+      threadHeldMs = 0;
+    });
+  }
+}
+
+const isHeldLongEnough = () => threadHeldMs > 0 && threadHeldMs >= THREAD_HELD.atMostMs;
+
+/** Pieces that wait until work here may hold the thread again, in the order they came: a long one that goes on and on would be ahead of a short one each time. */
+const waitingForThread: Array<() => void> = [];
+let isCalledNext = false;
+
+/** Lets the first of them go on: at once where there is any of a hold left, or else after everything else that waits. */
+function callNext(): void {
+  if (!isHeldLongEnough()) {
+    waitingForThread.shift()?.();
+  } else if (waitingForThread.length > 0 && !isCalledNext) {
+    isCalledNext = true;
+    void nextTurn().then(() => {
+      isCalledNext = false;
+      callNext();
+    });
+  }
+}
+
 /** All of it, or all that is left of it, in one go. */
 export function atOnce<T>(work: InSteps<T>): T {
-  for (;;) {
-    const step = work.next();
-    if (step.done) return step.value;
+  const since = performance.now();
+  try {
+    for (;;) {
+      const step = work.next();
+      if (step.done) return step.value;
+    }
+  } finally {
+    noteHeldSince(since);
   }
 }
 
@@ -35,53 +80,72 @@ export function* timed<T>(work: InSteps<T>): InSteps<{ value: T; heldMs: number 
 }
 
 /**
- * How long the steps of one piece of work may hold the thread between them, in
- * milliseconds, before it is given back, and how much of a piece is done
- * without a place in the line for it (givingWay). A step is never cut short, so
- * one that takes longer holds the thread for as long as it takes.
+ * How long work done here may hold the thread before it is given back, all of
+ * it that is done in between together, in milliseconds, and how much of a piece
+ * is done without a place in the line for it (givingWay). A step is never cut
+ * short, so one that takes longer holds the thread for as long as it takes.
  */
 export const THREAD_HELD = { atMostMs: 50, outOfLineMs: 25 };
 
-/** The steps of `work` until they have taken this long, one at least: what it comes to where that is all of it. */
-function goOn<T>(work: InSteps<T>, forMs: number): IteratorResult<void, T> {
+/**
+ * The steps of `work` that are done once work here may hold the thread again,
+ * after those that wait already: until they have taken `forMs`, or as long as
+ * it may still be held for, and one at least. Answers the last of them, and
+ * how long they held it.
+ */
+async function goOn<T>(work: InSteps<T>, forMs = Infinity): Promise<{ step: IteratorResult<void, T>; heldMs: number }> {
+  if (waitingForThread.length > 0 || isHeldLongEnough()) {
+    await new Promise<void>((called) => {
+      waitingForThread.push(called);
+      if (isHeldLongEnough()) callNext();
+    });
+  }
+  const mayMs = Math.min(forMs, THREAD_HELD.atMostMs - threadHeldMs);
   const since = performance.now();
-  for (;;) {
-    const step = work.next();
-    if (step.done || performance.now() - since >= forMs) return step;
+  try {
+    for (;;) {
+      const step = work.next();
+      const heldMs = performance.now() - since;
+      if (step.done || heldMs >= mayMs) return { step, heldMs };
+    }
+  } finally {
+    noteHeldSince(since);
+    callNext();
   }
 }
 
 /**
  * The one long piece of work in this process that is under way, and those
- * waiting for it. A piece keeps in memory all it has worked out so far, tens of
- * megabytes on the largest map, so the next goes on once it is done, however
- * many there are.
+ * waiting for it, by campaign. A piece keeps in memory all it has worked out so
+ * far, tens of megabytes on the largest map, so the next goes on once it is
+ * done. One that waits keeps the map it was read from, and what the
+ * `outOfLineMs` it was given came to.
  */
-const inLine = serialQueue();
+const inLine = campaignLine();
 
 /**
- * All of it, with the thread given back to everybody else once it has been
- * held for THREAD_HELD. What a map of ordinary size takes is done within
- * `outOfLineMs`, and waits for nobody: or whoever has a few accounts and a map
- * made for it could keep every other table waiting. More than that goes on in
- * the line, one piece after another. It waits for nothing but the thread, as
- * all behind it would wait for that too.
+ * All of it, with the thread given back to everybody else once work here has
+ * held it for THREAD_HELD. What a map of ordinary size takes is done within
+ * `outOfLineMs`, and waits for no other piece to be done: or whoever has a few
+ * accounts and a map made for it could keep every other table waiting. More
+ * than that goes on in the line, one piece after another and the campaigns by
+ * turns; `campaignId` is whose piece it is. It waits for nothing but the
+ * thread, as all behind it would wait for that too.
  *
- * Whoever asks has one piece here at a time, or one of them could keep the
- * rest of the line waiting for a hundred: a map's pages are told in its turn,
- * and a member's requests are answered one after another
- * (middleware/oneAfterAnother.ts).
+ * Whoever asks has one piece here at a time, or as many maps as they asked for
+ * would be held at once: a map's pages are told in its turn, and a member's
+ * requests are answered one after another (middleware/oneAfterAnother.ts).
  */
-export async function givingWay<T>(work: InSteps<T>): Promise<T> {
-  const outOfLineMs = Math.min(THREAD_HELD.outOfLineMs, THREAD_HELD.atMostMs);
-  if (outOfLineMs > 0) {
-    const begun = goOn(work, outOfLineMs);
-    if (begun.done) return begun.value;
-    await nextTurn();
+export async function givingWay<T>(work: InSteps<T>, campaignId: string): Promise<T> {
+  // Counted by its own steps: it may begin when others have had most of a hold.
+  for (let leftMs = Math.min(THREAD_HELD.outOfLineMs, THREAD_HELD.atMostMs); leftMs > 0;) {
+    const { step, heldMs } = await goOn(work, leftMs);
+    if (step.done) return step.value;
+    leftMs -= heldMs;
   }
-  return inLine(async () => {
+  return inLine(campaignId, async () => {
     for (;;) {
-      const step = goOn(work, THREAD_HELD.atMostMs);
+      const { step } = await goOn(work);
       if (step.done) return step.value;
       await nextTurn();
     }

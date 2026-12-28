@@ -88,8 +88,8 @@ export async function sendAsRead<T>(holds: readonly ToldApart[], read: (first: b
   throw new Error('What was to be sent changed each time it was read');
 }
 
-/** Whose request is to be answered, by their user id, and whether they have gone without waiting for it. */
-export interface Asker { userId: string; isGone: () => boolean }
+/** Whose request is to be answered, by their user id, in which campaign, and whether they have gone without waiting for it. */
+export interface Asker { userId: string; campaignId: string; isGone: () => boolean }
 
 /** Reads made for one answer, at most. */
 const READS_FOR_AN_ANSWER = 3;
@@ -105,7 +105,7 @@ const READS_FOR_AN_ANSWER = 3;
  * null. Nothing is read, worked out or gone on with for one who has gone.
  */
 export async function answerAsRead<R, T>(
-  holds: readonly ToldApart[], { userId, isGone }: Asker, read: (first: boolean) => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
+  holds: readonly ToldApart[], { userId, campaignId, isGone }: Asker, read: (first: boolean) => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
 ): Promise<void> {
   for (let reads = 1; !isGone(); reads += 1) {
     const made = readOf(holds, userId);
@@ -114,7 +114,7 @@ export async function answerAsRead<R, T>(
       if (value === null) return;
       const isLast = reads === READS_FOR_AN_ANSWER;
       const theirs = unlessGone(work(value), () => isGone() || (!isLast && made.isOutdated()));
-      const worked = isLast ? atOnce(theirs) : await givingWay(theirs);
+      const worked = isLast ? atOnce(theirs) : await givingWay(theirs, campaignId);
       if (worked !== LEFT_OFF && (isLast || !made.isOutdated())) {
         answer(worked);
         return;

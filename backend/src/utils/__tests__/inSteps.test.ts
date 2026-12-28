@@ -30,14 +30,15 @@ it('lets what else waits for the thread go between two steps, once it has held i
   const done: string[] = [];
   const other = () => { done.push('other'); if (done.length < 7) setImmediate(other); };
   setImmediate(other);
-  expect(await givingWay(steps(3, done))).toBe(3);
-  expect(done.slice(0, 5)).toEqual(['step 1', 'other', 'step 2', 'other', 'step 3']);
+  expect(await givingWay(steps(3, done), 'table')).toBe(3);
+  const begun = done.indexOf('step 1');
+  expect(done.slice(begun, begun + 5)).toEqual(['step 1', 'other', 'step 2', 'other', 'step 3']);
 });
 
 it('keeps the thread for work that takes less than that', async () => {
   const done: string[] = [];
   setImmediate(() => { done.push('other'); });
-  await givingWay(steps(1000, done));
+  await givingWay(steps(1000, done), 'table');
   expect(done).not.toContain('other');
 });
 
@@ -53,10 +54,47 @@ it('is begun once whatever is part done has been finished, however many ask, and
       yield;
     }
   };
-  await Promise.all(['a', 'b', 'c'].map((name) => givingWay(piece(name))));
+  await Promise.all(['a', 'b', 'c'].map((name) => givingWay(piece(name), 'table')));
   going = false;
   expect(done).toEqual(['a1', 'a2', 'a3', 'b1', 'b2', 'b3', 'c1', 'c2', 'c3']);
   expect(others).toBeGreaterThanOrEqual(9);
+});
+
+it('goes on by campaign in turns, so that one with much to do does not keep the others waiting', async () => {
+  jest.replaceProperty(THREAD_HELD, 'atMostMs', 0);
+  jest.replaceProperty(THREAD_HELD, 'outOfLineMs', 0);
+  const done: string[] = [];
+  const piece = function* (name: string): InSteps<void> {
+    yield;
+    done.push(name);
+  };
+  const asked = [['a', 'a1'], ['a', 'a2'], ['a', 'a3'], ['b', 'b1'], ['b', 'b2'], ['c', 'c1']];
+  await Promise.all(asked.map(([campaign, name]) => givingWay(piece(name), campaign)));
+  expect(done).toEqual(['a1', 'b1', 'c1', 'a2', 'b2', 'a3']);
+});
+
+it('gives the thread back between short pieces too, once they have held it that long together', async () => {
+  let clock = 0;
+  jest.spyOn(performance, 'now').mockImplementation(() => clock);
+  let [heldSince, longest, going] = [0, 0, true];
+  const other = () => {
+    longest = Math.max(longest, clock - heldSince);
+    heldSince = clock;
+    if (going) setImmediate(other);
+  };
+  setImmediate(other);
+  const page = function* (): InSteps<void> {
+    for (let i = 0; i < 20; i += 1) {
+      clock += 1;
+      yield;
+    }
+  };
+  // A map's pages, one after another, none of which takes long enough to wait in the line.
+  for (let pages = 0; pages < 40; pages += 1) await givingWay(page(), 'table');
+  await new Promise((resolve) => { setImmediate(resolve); });
+  going = false;
+  expect(clock).toBe(800);
+  expect(longest).toBeLessThanOrEqual(THREAD_HELD.atMostMs + THREAD_HELD.outOfLineMs);
 });
 
 describe('beside a long piece that is part done', () => {
@@ -78,7 +116,7 @@ describe('beside a long piece that is part done', () => {
 
   it('a short one is done without waiting for it', async () => {
     const { long, work, step } = longPiece();
-    const first = givingWay(work());
+    const first = givingWay(work(), 'table');
     const short = function* (): InSteps<string> {
       for (let i = 0; i < 5; i += 1) {
         step();
@@ -86,14 +124,28 @@ describe('beside a long piece that is part done', () => {
       }
       return 'a small map';
     };
-    expect(await givingWay(short())).toBe('a small map');
+    expect(await givingWay(short(), 'another table')).toBe('a small map');
+    expect(long.isDone).toBe(false);
+    await first;
+  });
+
+  it('nor do short ones that begin when others have held the thread for a while', async () => {
+    const { long, work, step } = longPiece();
+    const first = givingWay(work(), 'table');
+    const short = function* (): InSteps<void> {
+      for (let i = 0; i < 20; i += 1) {
+        step();
+        yield;
+      }
+    };
+    for (let maps = 0; maps < 40; maps += 1) await givingWay(short(), 'another table');
     expect(long.isDone).toBe(false);
     await first;
   });
 
   it('another long one waits, once as much of it is done as a short one has', async () => {
     const { long, work, step } = longPiece();
-    const first = givingWay(work());
+    const first = givingWay(work(), 'table');
     let [steps, meanwhile] = [0, 0];
     const second = givingWay((function* (): InSteps<void> {
       for (; steps < 1000; steps += 1) {
@@ -101,7 +153,7 @@ describe('beside a long piece that is part done', () => {
         if (!long.isDone) meanwhile += 1;
         yield;
       }
-    })());
+    })(), 'another table');
     await Promise.all([first, second]);
     expect(steps).toBe(1000);
     expect(meanwhile).toBe(THREAD_HELD.outOfLineMs);
@@ -113,7 +165,7 @@ it('does not keep the next waiting once it has failed', async () => {
     yield;
     throw new Error('no such light');
   };
-  const [first, second] = [givingWay(failing()), givingWay(steps(2, []))];
+  const [first, second] = [givingWay(failing(), 'table'), givingWay(steps(2, []), 'table')];
   await expect(first).rejects.toThrow('no such light');
   expect(await second).toBe(2);
 });
@@ -144,6 +196,6 @@ it('is timed by its own steps, and not by what is done between them', () => {
 it('fails as the work does', async () => {
   // eslint-disable-next-line require-yield -- it fails in its first step
   const failing = function* (): InSteps<void> { throw new Error('no such light'); };
-  await expect(givingWay(failing())).rejects.toThrow('no such light');
+  await expect(givingWay(failing(), 'table')).rejects.toThrow('no such light');
   expect(() => atOnce(failing())).toThrow('no such light');
 });

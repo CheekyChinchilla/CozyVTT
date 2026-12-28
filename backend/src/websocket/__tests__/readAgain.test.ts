@@ -68,7 +68,7 @@ describe('an answer that is worked out', () => {
     });
   }
 
-  const ASKER = { userId: 'user-a', isGone: () => false };
+  const ASKER = { userId: 'user-a', campaignId: 'campaign', isGone: () => false };
 
   it('is of the first read where its pages were told nothing meanwhile', async () => {
     const [read, answer] = [readsMeeting(0), jest.fn()];
@@ -124,7 +124,7 @@ describe('an answer that is worked out', () => {
 
   it('is neither read, worked out nor gone on with for one who has gone', async () => {
     let [isGone, steps] = [true, 0];
-    const gone = { userId: 'user-a', isGone: () => isGone };
+    const gone = { userId: 'user-a', campaignId: 'campaign', isGone: () => isGone };
     const [read, answer] = [readsMeeting(0), jest.fn()];
     const work = function* (): InSteps<string> {
       for (;;) {

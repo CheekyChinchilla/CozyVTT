@@ -78,7 +78,7 @@ export function tellingLightsAsked(io: Server, campaignId: string, mapId: string
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
       if (!map) return null;
       const has = lightsOf(map, planesOn(map.tokens, map.campaign));
-      if (first && canReadMap(asker.role, mapId, map.campaign.currentMapId)) await turn.workOut(has.ahead(asker));
+      if (first && canReadMap(asker.role, mapId, map.campaign.currentMapId)) await turn.workOut(has.ahead(asker), campaignId);
       return { currentMapId: map.campaign.currentMapId, has };
     }, (read) => turn.send(() => {
       if (!read || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, read.currentMapId)) return new Set();

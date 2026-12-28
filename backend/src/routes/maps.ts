@@ -946,7 +946,7 @@ router.get('/:id', oneAfterAnother, campaignMember, async (req: AuthenticatedReq
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
-    await answerAsRead([tableOf(campaignId), turnOf(id)], { userId, isGone: () => res.destroyed }, async () => {
+    await answerAsRead([tableOf(campaignId), turnOf(id)], { userId, campaignId, isGone: () => res.destroyed }, async () => {
       // Before the read: what a drag took from their page may be in the answer.
       noteTokensGiven(userId);
 
@@ -2090,7 +2090,7 @@ router.put('/:id/tokens/:tokenId', oneAfterAnother, campaignMember, async (req: 
     // null where that leaves it out, so the reply never holds what the map
     // beside it does not.
     // The change stands for one who has gone, whose answer is not worked out.
-    const mapSent = await givingWay(unlessGone(filterMapData(updatedMap, role, await getSpiritVisibility(campaignId, userId), userId), () => res.destroyed));
+    const mapSent = await givingWay(unlessGone(filterMapData(updatedMap, role, await getSpiritVisibility(campaignId, userId), userId), () => res.destroyed), campaignId);
     if (mapSent !== LEFT_OFF) {
       res.status(200).json({
         message: 'Token updated successfully',
@@ -2691,7 +2691,7 @@ router.get('/:id/lights', oneAfterAnother, campaignMember, async (req: Authentic
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
-    await answerAsRead([tableOf(campaignId), turnOf(id)], { userId, isGone: () => res.destroyed }, async (first) => {
+    await answerAsRead([tableOf(campaignId), turnOf(id)], { userId, campaignId, isGone: () => res.destroyed }, async (first) => {
       const role = first ? req.campaignMembership!.role : await roleNow(prisma, senderOf(req));
       if (role === undefined) {
         res.status(NOT_A_MEMBER.status).json({ error: NOT_A_MEMBER.error, message: NOT_A_MEMBER.message });

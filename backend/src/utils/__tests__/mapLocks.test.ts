@@ -95,7 +95,7 @@ describe("a map's turn", () => {
     const seenTo = setInterval(() => { others += 1; }, 1);
     await tellInMapTurn(randomUUID(), {
       tell: async (turn) => {
-        const read = await turn.workOut(lasting(400));
+        const read = await turn.workOut(lasting(400), 'campaign');
         turn.send(() => { sent.push(read); return 'everyone'; });
       },
       missed,
@@ -112,7 +112,7 @@ describe("a map's turn", () => {
     const began = performance.now();
     await tellInMapTurn(randomUUID(), {
       tell: async (turn) => {
-        await turn.workOut(lasting(200));
+        await turn.workOut(lasting(200), 'campaign');
         await new Promise(() => undefined);
       },
       missed,

@@ -83,7 +83,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Fog no longer cuts a creature that is partly in the open.** A player sees all of a large creature once the square its centre is in is revealed, and the map around it stays covered. See [Fog and Tokens](docs/GM_GUIDE.md#fog-and-tokens).
 
-- **A large map with dynamic lighting holds up the rest of the server less.** On a map with thousands of walls, a token put down could keep every other table waiting while the server worked out what each player sees. It now does that one player at a time, and answers everyone else in between.
+- **A large map with dynamic lighting holds up the rest of the server less.** On a map with thousands of walls, a token put down could keep every other table waiting while the server worked out what each player sees. It now does that a little at a time, and answers everyone else in between.
 
 - **A new GM has the locked doors and the lights that are switched off as soon as they take the seat.** Until the page was reloaded, a locked door showed as a closed one and those lights were missing. They stayed on the map of the GM before them.
 

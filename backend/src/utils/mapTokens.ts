@@ -76,10 +76,11 @@ export interface MapTurn {
    * Work out what the pages are sent, ahead of sending it, with the server's
    * thread given back now and then to everybody else (givingWay). The turn
    * is not given back for the time it takes, a long piece's wait for another
-   * map's to be done among it. A page's share at a time (workOutAhead in
+   * campaign's to be done among it. A page's share at a time (workOutAhead in
    * websocket/utils.ts), so a map with many waits its turn between them.
+   * `campaignId` is the map's.
    */
-  workOut<T>(work: InSteps<T>): Promise<T>;
+  workOut<T>(work: InSteps<T>, campaignId: string): Promise<T>;
   /**
    * Run `emit`, which sends and waits for nothing. Everything told in a turn
    * is sent through here, once all of it has been read: when the turn was
@@ -116,6 +117,31 @@ export async function within<T>(ms: number, what: string, work: Promise<T>, besi
   }
 }
 
+/** Work done with the thread given back now and then (givingWay), and how long has been spent at it so far, in milliseconds: what is given a time by `within` is not given less for it. */
+export interface TimedWork {
+  workOut: MapTurn['workOut'];
+  spentMs(): number;
+}
+
+/** Counts how long is spent at work done for one purpose, one piece after another. */
+export function timedWork(): TimedWork {
+  let spent = 0;
+  let since: number | null = null;
+  const spentMs = () => spent + (since === null ? 0 : performance.now() - since);
+  return {
+    spentMs,
+    async workOut(work, campaignId) {
+      since = performance.now();
+      try {
+        return await givingWay(work, campaignId);
+      } finally {
+        spent = spentMs();
+        since = null;
+      }
+    },
+  };
+}
+
 /** How a map's pages are told of something, in its turn. */
 export interface MapTelling {
   /**
@@ -139,21 +165,10 @@ export interface MapTelling {
  */
 async function tellThenRelease(mapIds: readonly string[], { tell, missed }: MapTelling, release: () => void): Promise<void> {
   let over = false;
-  /** How long has been spent working out what the pages are sent, and since when it is being worked out now. */
-  let worked = 0;
-  let workingSince: number | null = null;
-  const workedSoFar = () => worked + (workingSince === null ? 0 : performance.now() - workingSince);
+  const { workOut, spentMs } = timedWork();
   const turn: MapTurn = {
     get over() { return over; },
-    async workOut(work) {
-      workingSince = performance.now();
-      try {
-        return await givingWay(work);
-      } finally {
-        worked = workedSoFar();
-        workingSince = null;
-      }
-    },
+    workOut,
     send(emit) {
       if (over) throw new Error("The map's turn is over, so nothing is sent");
       // Of one that fails on its way, whoever may have been sent some of it.
@@ -181,7 +196,7 @@ async function tellThenRelease(mapIds: readonly string[], { tell, missed }: MapT
     timer = setTimeout(answer, ANSWER_BY_MS);
     inBackground('the pages told of a change of a map', async () => {
       try {
-        await within(MAP_TURN_LIMITS.tellMs, 'Telling the pages', tries(), workedSoFar);
+        await within(MAP_TURN_LIMITS.tellMs, 'Telling the pages', tries(), spentMs);
       } catch (error) {
         logger.warn('The pages were not told of a change of a map yet; the change stands', { err: error });
         over = true;
