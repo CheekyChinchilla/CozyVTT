@@ -139,42 +139,22 @@ export default function DrawStrip({
       </>}
     >
       {kind !== 'eraser' && (
-        <>
-          <div className="flex items-center gap-3 pr-2">
-            <button
-              ref={coloursButtonRef}
-              type="button"
-              onClick={() => setColoursOpen((open) => !open)}
-              aria-expanded={coloursOpen}
-              aria-controls={coloursId}
-              aria-label={`Colour: ${colourName}`}
-              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-field-edge bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
-            >
-              <span aria-hidden="true" className="block size-6 rounded-full border-2 border-field-edge" style={{ backgroundColor: settings.color }} />
-              {colourName}
-            </button>
-            {kind !== 'laser' && (
-              <label className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="flex justify-between text-xs text-ink-muted">
-                  <span>Width</span>
-                  <span>{settings.width}{kind === 'text' ? ` (letters ${settings.width * 4} px tall)` : ''}</span>
-                </span>
-                <input
-                  type="range"
-                  aria-label="Width"
-                  min={DRAWING_LIMITS.minWidth}
-                  max={DRAWING_LIMITS.maxWidth}
-                  step={1}
-                  value={settings.width}
-                  onChange={(e) => onSettingsChange({ width: Number(e.target.value) })}
-                  className="h-11 w-full"
-                />
-              </label>
-            )}
-          </div>
-
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pr-2">
+          <button
+            ref={coloursButtonRef}
+            type="button"
+            onClick={() => setColoursOpen((open) => !open)}
+            aria-expanded={coloursOpen}
+            aria-controls={coloursId}
+            aria-label={`Colour: ${colourName}`}
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-field-edge bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
+          >
+            <span aria-hidden="true" className="block size-6 rounded-full border-2 border-field-edge" style={{ backgroundColor: settings.color }} />
+            {colourName}
+          </button>
+          {/* Straight after their button for the keyboard, and drawn on the line under the width. */}
           {coloursOpen && (
-            <div ref={coloursRef} id={coloursId} role="group" aria-label="Colour" className="flex flex-wrap gap-1 pr-2">
+            <div ref={coloursRef} id={coloursId} role="group" aria-label="Colour" className="order-last flex w-full flex-wrap gap-1">
               {DRAWING_LIMITS.namedColors.map((colour, i) => (
                 <button
                   key={colour}
@@ -212,7 +192,25 @@ export default function DrawStrip({
               </label>
             </div>
           )}
-        </>
+          {kind !== 'laser' && (
+            <label className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="flex justify-between text-xs text-ink-muted">
+                <span>Width</span>
+                <span>{settings.width}{kind === 'text' ? ` (letters ${settings.width * 4} px tall)` : ''}</span>
+              </span>
+              <input
+                type="range"
+                aria-label="Width"
+                min={DRAWING_LIMITS.minWidth}
+                max={DRAWING_LIMITS.maxWidth}
+                step={1}
+                value={settings.width}
+                onChange={(e) => onSettingsChange({ width: Number(e.target.value) })}
+                className="h-11 w-full"
+              />
+            </label>
+          )}
+        </div>
       )}
 
       {(FILLABLE.has(kind) || (canSnap && SHAPES.has(kind)) || (isGM && kind !== 'eraser')) && (
