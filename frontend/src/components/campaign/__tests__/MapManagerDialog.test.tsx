@@ -98,12 +98,12 @@ it('gives its two buttons a row of their own on a phone, under the title and Clo
 });
 
 // They showed only an icon, with the name in a tooltip.
-it("names a map card's icon buttons as their tooltips do", async () => {
+it("names a map card's icon buttons as their tooltips do, with the map's name", async () => {
   render(<MapManager isOpen onClose={() => {}} />);
   await screen.findByText('Cave');
 
-  for (const title of ['Edit map', 'Export as .uvtt file', 'Delete map']) {
-    expect(screen.getByTitle(title)).toHaveAttribute('aria-label', title);
+  for (const [title, name] of [['Edit map', 'Edit map Cave'], ['Export as .uvtt file', 'Export Cave as .uvtt file'], ['Delete map', 'Delete map Cave']]) {
+    expect(screen.getByTitle(title)).toHaveAccessibleName(name);
   }
 });
 

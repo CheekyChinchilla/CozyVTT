@@ -25,7 +25,7 @@ function openMenu(canEdit?: boolean) {
       onCopy={noop} onDelete={noop} onAssign={noop} onExport={noop}
     />
   );
-  fireEvent.click(screen.getByLabelText('Character actions'));
+  fireEvent.click(screen.getByLabelText(/^Character actions for /));
 }
 
 describe('the character card menu', () => {
@@ -48,7 +48,7 @@ it('tells a screen reader whether the card menu is open', async () => {
       onCopy={noop} onDelete={noop} onAssign={noop} onExport={noop}
     />
   );
-  await expectFolds('Character actions', () => screen.getByText('Copy/Duplicate'), false);
+  await expectFolds('Character actions for Aria', () => screen.getByText('Copy/Duplicate'), false);
 });
 
 describe('the character card menu from the keyboard', () => {
@@ -63,7 +63,7 @@ describe('the character card menu from the keyboard', () => {
         <button type="button">After</button>
       </>
     );
-    const button = screen.getByRole('button', { name: 'Character actions' });
+    const button = screen.getByRole('button', { name: 'Character actions for Aria' });
     button.focus();
     return { onView, onCopy, button, isOpen: () => button.getAttribute('aria-expanded') === 'true' };
   }

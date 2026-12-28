@@ -858,7 +858,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
                           disabled={isTogglingVis}
                           className="p-1.5 rounded-sm hover:bg-moss-green/10 transition-colors"
                           title={token.obscured ? 'Reveal identity' : 'Obscure identity'}
-                          aria-label={token.obscured ? 'Reveal identity' : 'Obscure identity'}
+                          aria-label={token.obscured ? `Reveal identity of ${token.name}` : `Obscure identity of ${token.name}`}
                         >
                           <HelpCircle className={`w-3.5 h-3.5 ${token.obscured ? 'text-brand-ink' : 'text-stone-gray'}`} />
                         </button>
@@ -869,7 +869,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
                           disabled={isTogglingVis}
                           className="p-1.5 rounded-sm hover:bg-moss-green/10 transition-colors"
                           title={token.visible ? 'Hide from players' : 'Show to players'}
-                          aria-label={token.visible ? 'Hide from players' : 'Show to players'}
+                          aria-label={token.visible ? `Hide ${token.name} from players` : `Show ${token.name} to players`}
                         >
                           {isTogglingVis ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin text-stone-gray" />
@@ -889,7 +889,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
                             disabled={isTogglingLyr}
                             className="p-1.5 rounded-sm hover:bg-spirit-purple/10 transition-colors"
                             title={isSpirit ? 'Return to Material Plane' : 'Send to Spirit Realm'}
-                            aria-label={isSpirit ? 'Return to Material Plane' : 'Send to Spirit Realm'}
+                            aria-label={isSpirit ? `Return ${token.name} to Material Plane` : `Send ${token.name} to Spirit Realm`}
                           >
                             {isTogglingLyr ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin text-stone-gray" />
@@ -916,7 +916,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
                             }`}
                             title="Move to another map"
                             aria-expanded={isShowingMapPicker}
-                            aria-label="Move to another map"
+                            aria-label={`Move ${token.name} to another map`}
                           >
                             <MapIcon className="w-3.5 h-3.5" />
                           </button>

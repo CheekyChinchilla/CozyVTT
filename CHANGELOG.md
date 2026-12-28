@@ -235,9 +235,11 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The arrow keys choose a new document's format and who can read it, and what an API key may do.** Each answer took a press of **Tab** of its own, and the arrows did nothing.
 
+- **A screen reader says which token, map, creature, character or invitation a button is for.** This covers the buttons on each row of the **Token Manager**, the **Map Library**'s cards, the star in the Creature Library, a character card's menu and **View Invitation**.
+
 - **A small menu closes when Tab leaves it.** **Copy** in Token Templates, **Add Section**, a sheet's colours and the menus of character cards, the map, the roster and the initiative tracker stayed open over the page. The arrow keys now go through each, and **Esc** closes it with the keyboard back where you opened it from.
 
-- **A screen reader says whether more menus and sections are open, and which roll mode or theme colour is picked.** This covers **Backup Codes**, **Disable**, **Roll mode**, **Copy** in Token Templates, **Character actions**, **Add Section** and **Change theme color**. A Flexible sheet's section buttons now name their sections, and the list in **Assign to Campaign** has its name.
+- **A screen reader says whether more menus and sections are open, and which roll mode or theme colour is picked.** This covers **Backup Codes**, **Disable**, **Roll mode**, **Copy** in Token Templates, a character card's menu, **Add Section** and **Change theme color**. A Flexible sheet's section buttons now name their sections, and the list in **Assign to Campaign** has its name.
 
 - **A screen reader reads more notices as they come up.** A failed **Copy**, what **Profile** or the sign-in settings saved, a moved asset, a full list on a sheet, a drawn map too large to make and the outcome of importing a map, creatures or a character file were often passed over. A moved asset's note could also disappear unseen.
 

@@ -194,7 +194,7 @@ export default function DashboardPage() {
                       <span>
                         {invitation.campaign?.gm && `${CAMPAIGN_ROLE_LABEL[CampaignRole.GM]}: ${invitation.campaign.gm.displayName}`}
                       </span>
-                      <button className="text-brand-ink hover:underline font-medium">
+                      <button aria-label={`View Invitation to ${invitation.campaign?.name ?? 'a campaign'}`} className="text-brand-ink hover:underline font-medium">
                         View Invitation →
                       </button>
                     </div>

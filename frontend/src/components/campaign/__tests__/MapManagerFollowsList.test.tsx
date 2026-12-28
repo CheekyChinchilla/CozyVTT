@@ -102,7 +102,7 @@ describe('an open Map Library', () => {
 
   it('hands Edit Map the map as it now is, and as it last was once it is deleted elsewhere', async () => {
     const { follow } = await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit map' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit map / }));
     expect(screen.getByText('Editing Village')).toBeInTheDocument();
     await follow([{ ...village, name: 'Village at night' }, crypt]);
     expect(screen.getByText('Editing Village at night')).toBeInTheDocument();
@@ -112,7 +112,7 @@ describe('an open Map Library', () => {
 
   it("keeps a map saved elsewhere since over the older answer to this page's own save", async () => {
     const { follow } = await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit map' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit map / }));
     await follow([{ ...village, name: 'Theirs', updatedAt: '2026-01-01T10:00:00.020Z' }]);
     h.saved = { ...village, name: 'Mine', updatedAt: '2026-01-01T10:00:00.000Z' };
     fireEvent.click(screen.getByRole('button', { name: 'Saved' }));

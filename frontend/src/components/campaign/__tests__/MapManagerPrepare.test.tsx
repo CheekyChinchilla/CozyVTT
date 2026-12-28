@@ -135,7 +135,7 @@ describe('something holding the map on screen', () => {
   it('is told the map on screen is about to be deleted', async () => {
     h.preparing = 'crypt';
     render(<MapManager isOpen onClose={() => {}} />);
-    fireEvent.click(within(await card('Crypt')).getByRole('button', { name: 'Delete map' }));
+    fireEvent.click(within(await card('Crypt')).getByRole('button', { name: /^Delete map / }));
     await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete Map' })).getByRole('button', { name: 'Delete' })); });
     expect(h.asked).toHaveBeenCalledWith({ kind: 'delete', toMapId: 'village' });
   });
@@ -143,7 +143,7 @@ describe('something holding the map on screen', () => {
   it('stops deleting the map being prepared', async () => {
     h.preparing = 'crypt';
     render(<MapManager isOpen onClose={() => {}} />);
-    fireEvent.click(within(await card('Crypt')).getByRole('button', { name: 'Delete map' }));
+    fireEvent.click(within(await card('Crypt')).getByRole('button', { name: /^Delete map / }));
     await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete Map' })).getByRole('button', { name: 'Delete' })); });
     expect(requests.filter((r) => r.startsWith('delete'))).toEqual([]);
     expect(h.removeCampaignMap).not.toHaveBeenCalled();
@@ -152,7 +152,7 @@ describe('something holding the map on screen', () => {
   it('still lets another map be deleted', async () => {
     h.preparing = 'crypt';
     render(<MapManager isOpen onClose={() => {}} />);
-    fireEvent.click(within(await card('Tower')).getByRole('button', { name: 'Delete map' }));
+    fireEvent.click(within(await card('Tower')).getByRole('button', { name: /^Delete map / }));
     await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete Map' })).getByRole('button', { name: 'Delete' })); });
     expect(requests).toContain('delete /api/campaigns/campaign-1/maps/tower');
   });

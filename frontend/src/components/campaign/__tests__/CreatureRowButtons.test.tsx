@@ -65,10 +65,10 @@ it('says whether the row is open', async () => {
 it('adds a favourite from the star without opening the row', async () => {
   render(<CreatureLibrary isOpen onClose={() => {}} />);
   await screen.findByText('Boss Bat');
-  await userEvent.click(screen.getByRole('button', { name: 'Add to favorites' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Add Boss Bat to favorites' }));
   await waitFor(() => expect(api.toggleCreatureFavorite).toHaveBeenCalledWith('campaign-1', 'c1'));
   // It is now listed under Favorites as well; neither row is open.
-  const rows = await screen.findAllByRole('button', { name: /Boss Bat/ });
+  const rows = await screen.findAllByRole('button', { name: /Boss Bat(?!.*favorites)/ });
   expect(rows).toHaveLength(2);
   for (const each of rows) expect(each).toHaveAttribute('aria-expanded', 'false');
 });
@@ -78,14 +78,14 @@ it('says why a favourite could not be changed', async () => {
   api.toggleCreatureFavorite.mockRejectedValue({ response: { status: 429, data: { message: 'Too many requests, please slow down' } } });
   render(<CreatureLibrary isOpen onClose={() => {}} />);
   await screen.findByText('Boss Bat');
-  await userEvent.click(screen.getByRole('button', { name: 'Add to favorites' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Add Boss Bat to favorites' }));
   expect(await screen.findByText('Too many requests, please slow down')).toBeInTheDocument();
 });
 
-it('names the star as its tooltip does', async () => {
+it('names the star with the creature it is for', async () => {
   render(<CreatureLibrary isOpen onClose={() => {}} />);
   await screen.findByText('Boss Bat');
-  expect(screen.getByTitle('Add to favorites')).toHaveAttribute('aria-label', 'Add to favorites');
+  expect(screen.getByTitle('Add to favorites')).toHaveAccessibleName('Add Boss Bat to favorites');
 });
 
 it("names the form's button that removes a trait", async () => {
@@ -96,5 +96,7 @@ it("names the form's button that removes a trait", async () => {
   const traits = screen.getByRole('group', { name: 'Traits' });
   await userEvent.click(within(traits).getByRole('button', { name: /Add/ }));
 
-  expect(screen.getByTitle('Remove')).toHaveAttribute('aria-label', 'Remove');
+  expect(screen.getByTitle('Remove')).toHaveAccessibleName('Remove entry 1');
+  await userEvent.type(within(traits).getByPlaceholderText('Name'), 'Echo');
+  expect(screen.getByTitle('Remove')).toHaveAccessibleName('Remove Echo');
 });

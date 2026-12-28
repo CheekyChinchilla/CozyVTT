@@ -110,7 +110,7 @@ afterEach(() => {
 
 async function askToDelete(name = 'Crypt') {
   const card = (await screen.findByRole('heading', { name })).closest('div.rounded-xl') as HTMLElement;
-  fireEvent.click(within(card).getByRole('button', { name: 'Delete map' }));
+  fireEvent.click(within(card).getByRole('button', { name: /^Delete map / }));
   return screen.getByRole('dialog', { name: 'Delete Map' });
 }
 

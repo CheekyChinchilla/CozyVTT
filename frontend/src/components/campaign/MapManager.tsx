@@ -185,7 +185,7 @@ function MapCard({
             type="button"
             onClick={() => onEdit(map)}
             title="Edit map"
-            aria-label="Edit map"
+            aria-label={`Edit map ${map.name}`}
             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg bg-warm-amber/10 hover:bg-warm-amber/15 text-accent-ink transition-colors"
           >
             <Pencil className="w-3.5 h-3.5" />
@@ -195,7 +195,7 @@ function MapCard({
             type="button"
             onClick={() => onExport(map)}
             title="Export as .uvtt file"
-            aria-label="Export as .uvtt file"
+            aria-label={`Export ${map.name} as .uvtt file`}
             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg bg-moss-green/10 hover:bg-moss-green/15 text-brand-ink transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
@@ -206,7 +206,7 @@ function MapCard({
             onClick={() => onDelete(map)}
             disabled={isActive}
             title={isActive ? 'Cannot delete the active map' : 'Delete map'}
-            aria-label={isActive ? 'Cannot delete the active map' : 'Delete map'}
+            aria-label={isActive ? `Cannot delete ${map.name}, the active map` : `Delete map ${map.name}`}
             className={`touch-target inline-flex items-center justify-center p-1.5 rounded-lg transition-colors ${
               isActive
                 ? 'bg-danger/5 text-danger-ink/40 cursor-not-allowed'

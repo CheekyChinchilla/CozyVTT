@@ -118,7 +118,7 @@ function CharacterCardInner({
             ref={menuButtonRef}
             onClick={handleMenuToggle}
             className="p-2 rounded-lg hover:bg-warm-gray/20 transition-colors"
-            aria-label="Character actions"
+            aria-label={`Character actions for ${character.name}`}
             aria-expanded={showMenu}
             aria-controls={menuId}
             type="button"

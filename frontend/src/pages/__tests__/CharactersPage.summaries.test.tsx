@@ -78,7 +78,7 @@ describe('Characters page with a list that carries no sheets', () => {
   it('exports the sheet fetched by id', async () => {
     renderPage();
     await screen.findByText('Sheet A');
-    await userEvent.click(screen.getByRole('button', { name: 'Character actions' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Character actions for / }));
     await userEvent.click(screen.getByText('Export as JSON'));
 
     await vi.waitFor(() => expect(exportCharacterJSON).toHaveBeenCalledWith(full));
