@@ -14,9 +14,8 @@ import { listFullMessage } from '../ListLimitNote';
 
 // The real limits draw 500 and 1,000 rows, which takes seconds in jsdom with
 // coverage on and several times that on a CI runner. The editor takes both
-// from this module, so the limits are made small here; flexibleLimits.test.tsx
-// draws the real 1,000. The Flexible limit stays above the sheet list limit,
-// as the real ones are.
+// from this module, so the limits are made small here. The Flexible limit stays
+// above the sheet list limit, as the real ones are.
 vi.mock('@/constants/sheetLimits', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/constants/sheetLimits')>()),
   SHEET_LIST_MAX: 6,
