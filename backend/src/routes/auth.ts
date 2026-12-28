@@ -17,7 +17,7 @@ import { endLiveSockets, announceRosterChange } from '../websocket/utils';
 import { generateBackupCodes, hashBackupCodes, verifyBackupCode } from '../utils/backupCodes';
 import { destroySession, regenerateSession, saveSession } from '../utils/session';
 import { markOf } from '../utils/sealed';
-import { acceptTotp, verifyTotpOnce, forgetTotpSteps, newTotpSecret, totpSetupUri, type AcceptedTotp } from '../utils/totp';
+import { acceptTotp, forgetTotpSteps, newTotpSecret, totpSetupUri, type AcceptedTotp } from '../utils/totp';
 import { requireAuth, withinSignInLimitOr401 } from '../middleware/auth';
 import { prisma } from '../config/database';
 import { getSystemSettings, getAppearanceSettings } from '../services/systemSettings';
@@ -28,7 +28,8 @@ import { hashingPerAddress, hashingPerAddressWhen } from '../middleware/hashingP
 import logger from '../utils/logger';
 import { inBackground } from '../utils/backgroundWork';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
-import { beforeALiveChange, changeThatWaits, LIVE_CHANGE, notMade, theServerFor } from '../services/changeThatWaits';
+import { aRestoreOvertook, beforeALiveChange, changeThatWaits, LIVE_CHANGE, notMade, refuseWhereARestoreOvertook, theServerFor } from '../services/changeThatWaits';
+import { restoresInProgress } from '../services/restoreState';
 import { adminMfaDeadline, restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import {
   parseBody,
@@ -102,6 +103,12 @@ interface SignedIn extends Pick<Partial<SessionData>, 'viaOpenid'>, ProvedBy {
  * by them, and one stored after that finds here what they committed. The
  * session is stored once more as the sign-in is answered, which brings back
  * none that was ended since (PgSession in config/session.ts).
+ *
+ * Throws DatabaseReplaced where a restore overtook it, with the session ended:
+ * everyone signs in again once a backup is restored, and what was proved here
+ * was asked of the account there was. Asked once the session is stored, which
+ * waits for its table while that is replaced and is then one of the restored
+ * database, and again once the account is read, which may be the restored one.
  */
 export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole' | 'mustChangePassword'>, { rememberMe, passwordMark: proved, pastTwoFactor, ...rest }: SignedIn): Promise<boolean> {
   await regenerateSession(req);
@@ -119,7 +126,9 @@ export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole
   let stands = false;
   try {
     await saveSession(req);
+    refuseWhereARestoreOvertook();
     const account = await prisma.user.findUnique({ where: { id: user.id }, select: { passwordHash: true, mustChangePassword: true, mfaEnabled: true } });
+    refuseWhereARestoreOvertook();
     stands = account !== null && (proved === null || passwordMark(account.passwordHash) === proved)
       && account.mustChangePassword === user.mustChangePassword && (pastTwoFactor || !account.mfaEnabled);
   } finally {
@@ -209,8 +218,9 @@ function mfaStepOpen(req: Request): boolean {
  * Leave a fresh session at the code step: the first factor is proved, and
  * nothing is signed in yet. A password it proved can be replaced before the
  * code comes, so the session keeps which one it was for `signIn` to compare.
+ * It is stored here, and ended where a restore overtook it, as signIn does.
  */
-export async function holdForMfa(req: Request, userId: string, { rememberMe, passwordMark: proved }: ProvedBy): Promise<void> {
+export async function holdForMfa(req: Request, userId: string, { rememberMe, passwordMark: proved, viaOpenid }: Omit<SignedIn, 'pastTwoFactor'>): Promise<void> {
   // A privilege transition: a fresh id before the session carries any weight.
   await regenerateSession(req);
   req.session.mfaPending = true;
@@ -218,6 +228,32 @@ export async function holdForMfa(req: Request, userId: string, { rememberMe, pas
   req.session.mfaRememberMe = rememberMe;
   req.session.mfaPendingAt = Date.now();
   if (proved !== null) req.session.mfaPasswordMark = proved;
+  if (viaOpenid) req.session.viaOpenid = true;
+  let held = false;
+  try {
+    await saveSession(req);
+    refuseWhereARestoreOvertook();
+    held = true;
+  } finally {
+    if (!held) await destroySession(req);
+  }
+}
+
+/**
+ * Make a backup code good again where the sign-in it was spent on was not
+ * made, such as one that a restore overtook. Where that restore fails, the
+ * account is the one it was spent from, and has it back once it is over, but
+ * only as it was `left`: none that was made anew or turned off since. Where
+ * the database is replaced, the account has the codes the backup holds.
+ */
+function giveBackupCodeBack({ id, mfaSecret }: Pick<User, 'id' | 'mfaSecret'>, code: string, left: string[]): void {
+  inBackground('a backup code given back after a sign-in that was not made', async () => {
+    await restoresInProgress.finished();
+    if (aRestoreOvertook()) return;
+    await changeThatWaits(theServerFor(id), (tx) => tx.user.updateMany({
+      where: { id, mfaEnabled: true, mfaSecret, mfaBackupCodes: { equals: left } }, data: { mfaBackupCodes: [...left, code] },
+    }));
+  });
 }
 
 /**
@@ -1096,13 +1132,15 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
 
     let backupCodeUsed = false;
     let remainingBackupCodes: number | undefined;
+    /** Makes the code good again, where the sign-in it was given for is not made. */
+    let giveBack: () => void;
 
     if (token) {
       // Verify TOTP token. A code that has been accepted once, here or when
       // MFA was turned on, is refused: see utils/totp.
-      const isValid = verifyTotpOnce(user.id, user.mfaSecret, token);
+      const accepted = acceptTotp(user.id, user.mfaSecret, token);
 
-      if (!isValid) {
+      if (!accepted) {
         mfaLoginLimiter.recordFailure(req);
         mfaAccountLimiter.recordFailure(req);
         return res.status(401).json({
@@ -1110,6 +1148,7 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
           message: 'Invalid authentication code. Please try again.',
         });
       }
+      ({ giveBack } = accepted);
     } else {
       // Verify backup code against the Argon2 hashes on record.
       const matchIndex = await verifyBackupCode(backupCode ?? '', user.mfaBackupCodes);
@@ -1129,11 +1168,11 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
       // back. So the removal is one conditional statement, and no row
       // changed means the code was spent in the meantime.
       const matched = user.mfaBackupCodes[matchIndex];
-      const spent = await changeThatWaits(theServerFor(user.id), (tx) => tx.$queryRaw<{ remaining: number }[]>`
+      const spent = await changeThatWaits(theServerFor(user.id), (tx) => tx.$queryRaw<{ left: string[] }[]>`
         UPDATE "User"
         SET "mfaBackupCodes" = array_remove("mfaBackupCodes", ${matched})
         WHERE id = ${user.id} AND ${matched} = ANY("mfaBackupCodes")
-        RETURNING cardinality("mfaBackupCodes") AS remaining
+        RETURNING "mfaBackupCodes" AS "left"
       `, beforeALiveChange());
       if (spent.length === 0) {
         mfaLoginLimiter.recordFailure(req);
@@ -1144,14 +1183,18 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
         });
       }
 
+      const [{ left }] = spent;
       backupCodeUsed = true;
-      remainingBackupCodes = Number(spent[0].remaining);
+      remainingBackupCodes = left.length;
+      giveBack = () => { giveBackupCodeBack(user, matched, left); };
     }
 
     // MFA passed — create full session, which has nothing of the pending one
     // but what that says of the sign-in.
     const { mfaRememberMe: rememberMe, viaOpenid, mfaPasswordMark: proved = null } = req.session;
-    if (!(await signIn(req, user, { rememberMe, viaOpenid, passwordMark: proved, pastTwoFactor: true }))) {
+    const signedIn = await signIn(req, user, { rememberMe, viaOpenid, passwordMark: proved, pastTwoFactor: true })
+      .catch((error: unknown) => { giveBack(); throw error; });
+    if (!signedIn) {
       // The code was right and the password no longer is, so it counts where a
       // wrong password does.
       credentialLimiter.recordFailure(req);

@@ -275,7 +275,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A restore whose sender leaves just as it begins no longer blocks the next one.** Every restore, and every **Create Backup**, was then refused as though one were running, until the backend was restarted.
 
-- **What a restore overtakes no longer lands in the restored database.** A file still being sent as the backup was loaded was added to it, and a change that waited then, such as the removal of a game system package, was made in it. Its sender is now told that the instance is being restored.
+- **What a restore overtakes no longer lands in the restored database.** A file still being sent as the backup was loaded was added to it, a change that waited then, such as the removal of a game system package, was made in it, and someone signing in just then stayed signed in. Its sender is now told that the instance is being restored.
 
 - **A restore that is cut off no longer says that the database is unchanged.** The backup can have been loaded by then, such as where the connection to the database was lost. The Admin Panel and the restore script now say that it may have been, and ask you to restart the backend and see which data is there.
 

@@ -17,6 +17,7 @@ const SENTENCES = new Map(Object.entries({
   off: 'Signing in through a provider is not set up on this server.',
   pending: 'Your account is waiting for an administrator to approve it.',
   provider: 'Your sign-in provider could not be used. Try again, or ask an administrator to check the server log.',
+  restoring: 'The instance is being restored from a backup. Try again in a minute; everyone signs in again once it has finished.',
 }));
 
 /** The sentence for the code in `search` (a location's query string), or null when it has none. */

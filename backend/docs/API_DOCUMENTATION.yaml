@@ -105,7 +105,10 @@ info:
     that password was replaced meanwhile. One that a backup restore overtook,
     which replaced the database after the change was sent, is not made on the
     restored one: it answers the 503 of a restore (see below), without
-    `Retry-After`. One account may have 20
+    `Retry-After`. So does a sign-in (`/api/auth/login`, its code step, a
+    registration or the setup) that one overtook: it leaves no session, counts
+    as no wrong password or code, and uses up no two-factor or backup code.
+    One account may have 20
     changes waiting at once, over REST and at the live table together; past
     that, a request that could wait answers 429 `You have too many changes
     waiting already. This one was not made: try again in a moment.` All
@@ -2132,7 +2135,8 @@ paths:
         `POST /api/auth/openid/connect` goes back to `/profile` with it, and
         connects nobody. The codes: `expired`,
         `cancelled` (the provider answered `access_denied`), `provider`
-        (anything else went wrong; the server log says what), `off` (the
+        (anything else went wrong; the server log says what), `restoring` (a
+        backup restore replaced the database meanwhile), `off` (the
         provider is no longer set up), `no_group`, `no_permissions`,
         `no_account` (also where the account was deleted while it was being
         signed in), `no_email`, `email_taken`, `connected_elsewhere`,

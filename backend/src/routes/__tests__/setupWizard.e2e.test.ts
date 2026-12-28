@@ -27,6 +27,8 @@ import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { createPrismaClient } from '../../config/prismaClient';
 import { createIsolatedSchema, type IsolatedSchema } from '../../__tests__/helpers/isolatedSchema';
+import { restored } from '../../__tests__/helpers/restored';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 
 jest.setTimeout(60000);
 
@@ -293,6 +295,25 @@ describe('a setup whose sign-in was ended before it was answered', () => {
       read.mockRestore();
       await sessionPool.end();
     }
+  });
+});
+
+describe('a setup that a restore overtakes as its sign-in is stored', () => {
+  beforeAll(freshInstance);
+
+  it('leaves nobody signed in to the restored database', async () => {
+    const utils = require('../../utils/session') as typeof import('../../utils/session');
+    const save = utils.saveSession;
+    const once = jest.spyOn(utils, 'saveSession').mockImplementationOnce(async (req) => {
+      await restored();
+      return save(req);
+    });
+    const agent = request.agent(app);
+    const res = await init({ email: 'castellan@example.com', password: PASSWORD, displayName: 'Castellan' }, agent);
+    once.mockRestore();
+    expect({ status: res.status, body: res.body as unknown }).toEqual({ status: 503, body: { error: 'Service Unavailable', message: RESTORING_MESSAGE } });
+    expect(sessionCookie(res)).toBeUndefined();
+    expect((await agent.get('/api/auth/me')).status).toBe(401);
   });
 });
 

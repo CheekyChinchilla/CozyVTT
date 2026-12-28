@@ -47,9 +47,6 @@ export function totpSetupUri(secret: string, email: string): string {
 /** A code that was right and is used now. `giveBack` makes it good again, where what it was given for was not done. */
 export interface AcceptedTotp { giveBack: () => void }
 
-/** Whether a code is right and has not been used, which it is now (acceptTotp). */
-export const verifyTotpOnce = (userId: string, secret: string, token: string): boolean => acceptTotp(userId, secret, token) !== null;
-
 /**
  * Check a code against a user's secret, and record it as used if it passes.
  * Null for a wrong code, for anything that is not six digits, and for a right

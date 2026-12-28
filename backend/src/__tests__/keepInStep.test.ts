@@ -247,6 +247,7 @@ import vm from 'vm';
 import { RESTORE_TRAILER } from '../utils/pgRestore';
 import { sessionSecretProblem } from '../config/sessionSecret';
 import { OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
+import { RESTORING_MESSAGE } from '../services/restoreState';
 import { SOCKET_CEILINGS, SOCKET_EVENTS_PER_SECOND, type CeilingWindow } from '../websocket/shared';
 import { MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER } from '../websocket/outgoingQueue';
 import { REVEALS_PER_SECOND } from '../websocket/handlers/exploration';
@@ -507,6 +508,14 @@ describe('what someone who may not change their own email address is told', () =
   it('is one sentence on the Profile page and in the server\'s refusal', () => {
     const shown = /const OWN_EMAIL_HELD_BY_PROVIDER = '([^']*)';/.exec(read('frontend/src/components/profile/ChangeEmailForm.tsx'))?.[1];
     expect(shown).toBe(OWN_EMAIL_HELD_BY_PROVIDER);
+  });
+});
+
+describe('what someone is told while a backup is restored', () => {
+  // A sign-in through a provider ends on a page, which has the sentence of its own.
+  it('is one sentence in the server\'s answers and after a sign-in through a provider', () => {
+    const shown = /^ {2}restoring: '([^']*)',$/m.exec(read('frontend/src/services/openidErrors.ts'))?.[1];
+    expect(shown).toBe(RESTORING_MESSAGE);
   });
 });
 

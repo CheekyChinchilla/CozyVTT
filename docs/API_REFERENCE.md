@@ -191,7 +191,10 @@ from this route in place of trying again.
 
 A sign-in whose account is deleted, whose password is replaced or whose two-factor
 sign-in is turned on while it is being made is answered `401`, as a wrong password
-is, and counts as one. So is its code step where the first two happen.
+is, and counts as one. So is its code step where the first two happen. One that a
+backup restore overtakes is answered `503` with "The instance is being restored
+from a backup. Try again in a minute; everyone signs in again once it has
+finished.": it counts as no wrong password, and a code it was given can be used again.
 
 While an administrator has turned **Password sign-in** off, this route answers
 `403` with `"error": "Password Sign-In Off"` and the message `Signing in with a
@@ -2108,8 +2111,8 @@ the one `DATABASE_URL` names, or an upload that could not be read, such as one c
 unpacking to more than 10 GiB), with the reason. While the database is being replaced,
 live connections are closed and every other API request, a second restore included,
 answers `503` with `Retry-After: 60` until the restore ends. A request from before that which was
-still sending a file, fetching the SRD creatures, or whose change still waited for what it needs, answers
-`503` with the same message, and nothing of it lands in the restored database. After a restore that failed
+still sending a file, fetching the SRD creatures or signing someone in, or whose change still waited for
+what it needs, answers `503` with the same message, and nothing of it lands in the restored database. After a restore that failed
 there is none, and such a request goes on.
 
 A restore that fails answers `500`. With `error: "Restore Failed"` the database is as it was. With

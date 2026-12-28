@@ -15,6 +15,7 @@ import type { Prisma, PrismaClient, User } from '@prisma/client';
 import { createPrismaClient } from '../../config/prismaClient';
 import { createIsolatedSchema, type IsolatedSchema } from '../../__tests__/helpers/isolatedSchema';
 import { CLIENT_ID, CLIENT_SECRET, startOpenidProvider, type Person, type TestProvider } from '../../__tests__/helpers/openidProvider';
+import { restored } from '../../__tests__/helpers/restored';
 
 jest.setTimeout(60000);
 
@@ -743,6 +744,23 @@ describe('what an attacker might try', () => {
     once.mockRestore();
     expect(to).toBe(refusal === null ? '/dashboard' : refused(refusal));
     expect((await agent.get('/api/campaigns')).status).toBe(refusal === null ? 200 : 401);
+  });
+
+  it.each([['signed in', false], ['at the code step', true]])('is not left %s where a restore replaces the database as the session is stored', async (_what, mfaEnabled) => {
+    const sub = `knot-${mfaEnabled}`;
+    await account(`${sub}@test.invalid`, { oidcIssuer: provider.issuer, oidcSubject: sub, mfaEnabled, mfaSecret: mfaEnabled ? 'JBSWY3DPEHPK3PXP' : null });
+    const session = require('../../utils/session') as typeof import('../../utils/session');
+    const save = session.saveSession;
+    const once = jest.spyOn(session, 'saveSession').mockImplementationOnce(async (req) => {
+      await restored();
+      return save(req);
+    });
+    const { agent, to } = await signIn({ sub });
+    once.mockRestore();
+    expect(to).toBe(refused('restoring'));
+    // The code MFA_PENDING would say that a code is waited for.
+    expect((await agent.get('/api/auth/me')).body).toEqual({ error: 'Unauthorized', message: expect.any(String) });
+    expect((await signIn({ sub }, agent)).to).toBe(mfaEnabled ? '/auth/mfa-verify?next=%2Fdashboard' : '/dashboard');
   });
 
   it('cannot sign in with an unsigned ID token', async () => {

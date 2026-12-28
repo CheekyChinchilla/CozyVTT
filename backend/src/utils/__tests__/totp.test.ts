@@ -9,7 +9,10 @@
  * that library gave for it, is checked here as it is stored.
  */
 
-import { acceptTotp, verifyTotpOnce } from '../totp';
+import { acceptTotp } from '../totp';
+
+/** Whether a code is right and has not been used, which it is now. */
+const verifyTotpOnce = (...sent: Parameters<typeof acceptTotp>): boolean => acceptTotp(...sent) !== null;
 
 /**
  * A secret as CozyVTT stored it until now: twenty printable characters

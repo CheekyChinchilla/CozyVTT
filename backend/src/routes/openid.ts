@@ -22,6 +22,7 @@ import { requireAuth } from '../middleware/auth';
 import { passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
 import { answeredBusy } from '../services/auth';
+import { DatabaseReplaced } from '../services/changeThatWaits';
 import { confirmIdentity, PasswordReplaced } from '../services/confirmIdentity';
 import { getSignInConfig, type SignInConfig } from '../services/signInSettings';
 import { SignInRefused, accountFor, connectAccount } from '../services/openid/account';
@@ -257,9 +258,7 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
 
     const user = await accountFor(identity, config.settings);
     if (user.mfaEnabled && !config.settings.skipTwoFactor) {
-      await holdForMfa(req, user.id, { rememberMe: false, passwordMark: null });
-      req.session.viaOpenid = true;
-      await saveSession(req);
+      await holdForMfa(req, user.id, { rememberMe: false, passwordMark: null, viaOpenid: true });
       return res.redirect(`/auth/mfa-verify?next=${encodeURIComponent(flow.next)}`);
     }
     if (!(await signIn(req, user, { viaOpenid: true, passwordMark: null, pastTwoFactor: config.settings.skipTwoFactor }))) {
@@ -271,6 +270,7 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
     return res.redirect(flow.next);
   } catch (error) {
     if (error instanceof PasswordReplaced) return failed('expired');
+    if (error instanceof DatabaseReplaced) return failed('restoring');
     if (error instanceof SignInRefused) {
       logger.info('Refused a sign-in through the OpenID Connect provider', { reason: error.reason });
       return failed(error.reason);
