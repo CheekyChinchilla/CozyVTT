@@ -10,7 +10,7 @@
  * the map's band.
  */
 
-import { useState, useRef, useCallback, useEffect, type ReactNode, type RefObject } from 'react';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import { stackCornerTop, type TopBand } from './map/toolbarLayout';
 
@@ -41,7 +41,7 @@ interface GmToolPanelContainerProps {
  * or under it where the toolbar reaches the corner.
  */
 const CORNER_TOP = '3.5rem';
-/** The stack's gap from the map's right edge, and its one width, in pixels: set here and read for the toolbar's reach. */
+/** The stack's gap from the map's right edge, and its panels' one width, in pixels: set here and read for the toolbar's reach. */
 const CORNER_RIGHT_PX = 8;
 const STACK_WIDTH_PX = 200;
 /**
@@ -126,13 +126,30 @@ export default function GmToolPanelContainer({ children, containerRef, band = nu
     };
   }, [moved, hidden, onTheMap, containerRef]);
 
-  const underBand = stackCornerTop(band, STACK_WIDTH_PX, CORNER_RIGHT_PX);
+  // What a scrollbar takes from the stack's width while it scrolls, where the
+  // browser gives one room of its own: the stack is that much wider, so the
+  // panels keep their width. They were cut at the edge and scrolled sideways.
+  const [scrollbar, setScrollbar] = useState(0);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel || hidden) return undefined;
+    const measure = () => setScrollbar(panel.offsetWidth - panel.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    // The room inside the stack changes as its scrollbar comes and goes.
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [hidden]);
+  const width = STACK_WIDTH_PX + scrollbar;
+
+  const underBand = stackCornerTop(band, width, CORNER_RIGHT_PX);
   const corner = underBand !== null ? `${underBand}px` : CORNER_TOP;
   const top = position ? `${position.y}px` : corner;
   const style: React.CSSProperties = {
     position: 'absolute',
     ...(position ? { left: position.x, top: position.y } : { top: corner, right: CORNER_RIGHT_PX }),
-    width: STACK_WIDTH_PX,
+    width,
     zIndex: 30,
     maxHeight: `max(${SHORTEST}, calc(100% - ${top} - ${roomBelow !== undefined ? `${roomBelow}px` : ROOM_BELOW}))`,
   };

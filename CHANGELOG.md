@@ -151,7 +151,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The dashboard fits the narrowest phones.** On a screen 320 pixels wide it scrolled sideways. **Import** and **Create Campaign** now go under the heading where there is no room beside it.
 
-- **Mapmaker's Done button is whole on a small laptop screen.** At 1280 pixels wide it was cut off at the panel's edge.
+- **Mapmaker and the GM's tool panels are whole on a small laptop screen.** Where they were taller than the map their scrollbar took part of their width, so they scrolled sideways, and Mapmaker's heading or its **Done** button was cut off.
 
 - **A character sheet's name and experience no longer touch.** In the 5E and Fantasy d20 editors the two boxes met on a screen 1280 pixels wide.
 
