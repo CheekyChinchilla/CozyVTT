@@ -97,6 +97,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token goes back where it was when its move could not be saved.** While the server was too busy, or after many quick moves, your screen could keep it where you dropped it until you reloaded the page. It now returns to its place on every screen, and a message says so.
 
+- **A page says plainly when the server did not answer in time.** Saving a character sheet over a poor connection could end in "timeout of 30000ms exceeded". It now tells you to check your connection and try again. What you typed stays in the sheet, as before.
+
 - **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
 
 - **A token larger than its map one way is added beside the others.** On a map two squares high, **Add to Map** put each creature three squares wide where you were looking, on top of the last. It now goes on the nearest free squares along the map.

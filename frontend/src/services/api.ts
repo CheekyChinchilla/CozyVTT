@@ -126,6 +126,8 @@ class ApiClient {
     this.client = axios.create({
       baseURL: API_BASE_URL,
       timeout: 30000,
+      // What a page shows for one that got no answer: the library's own counts milliseconds.
+      timeoutErrorMessage: 'The server did not answer in time. Check your connection, then try again.',
       withCredentials: true, // Important: sends cookies with requests
       headers: {
         'Content-Type': 'application/json',
