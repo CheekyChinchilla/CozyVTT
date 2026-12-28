@@ -407,7 +407,7 @@ export default function GmLightControls({
                       if (isEditing) updateSelected({ color: e.target.value });
                       else updateDefaults({ color: e.target.value });
                     }}
-                    className="w-5 h-5 rounded-sm cursor-pointer border border-stone-400 bg-transparent"
+                    className="w-5 h-5 shrink-0 rounded-sm cursor-pointer border border-stone-400 bg-transparent p-0"
                     title="Pick custom color"
                   />
                   <input
@@ -425,7 +425,7 @@ export default function GmLightControls({
                     }}
                     onBlur={() => setColourDraft(null)}
                     aria-label="Light colour"
-                    className="flex-1 text-[10px] bg-stone-800 border border-stone-400 rounded-sm px-1.5 py-0.5 text-stone-300 placeholder-stone-400 font-mono"
+                    className="min-w-0 flex-1 text-[10px] bg-stone-800 border border-stone-400 rounded-sm px-1.5 py-0.5 text-stone-300 placeholder-stone-400 font-mono"
                     maxLength={7}
                     placeholder="#ffcc66"
                   />
