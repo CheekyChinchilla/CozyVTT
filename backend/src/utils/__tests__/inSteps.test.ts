@@ -168,7 +168,7 @@ describe('beside a long piece that is part done', () => {
     await first;
   });
 
-  it('another long one waits, once as much of it is done as a short one has', async () => {
+  it('another long one of the same table waits, once as much of it is done as a short one has', async () => {
     const { long, work, step } = longPiece();
     const first = givingWay(work(), 'table');
     let [steps, meanwhile] = [0, 0];
@@ -178,10 +178,26 @@ describe('beside a long piece that is part done', () => {
         if (!long.isDone) meanwhile += 1;
         yield;
       }
-    })(), 'another table');
+    })(), 'table');
     await Promise.all([first, second]);
     expect(steps).toBe(1000);
     expect(meanwhile).toBe(THREAD_HELD.outOfLineMs);
+  });
+
+  it('another long one of a table that has had less of it is done between two steps of the first', async () => {
+    const { long, work, step } = longPiece();
+    const first = givingWay(work(), 'table');
+    await givingWay((function* (): InSteps<void> {
+      for (let i = 0; i < 1000; i += 1) {
+        step();
+        yield;
+      }
+    })(), 'another table');
+    expect(long.isDone).toBe(false);
+    // What it did before the other came to the line, and a tenth of a second or two in it.
+    expect(long.steps).toBeLessThan(400);
+    await first;
+    expect(long.steps).toBe(10_000);
   });
 });
 

@@ -119,11 +119,13 @@ async function goOn<T>(work: InSteps<T>, forMs?: number): Promise<IteratorResult
 
 /**
  * The one long piece of work in this process that is under way, and those
- * waiting for it, by whose campaign they are of. A piece keeps in memory all it has worked out so
- * far, tens of megabytes on the largest map, so the next goes on once it is
- * done. One that waits keeps the map it was read from, and what the
- * `outOfLineMs` it was given came to, such as half a cast of rays with its grid:
- * megabytes too, so how many may wait is limited (ROOMS in longWork.ts).
+ * waiting for it, by whose campaign they are of. A piece keeps in memory all it
+ * has worked out so far, tens of megabytes on the largest map, so the next goes
+ * on once it is done, or while it lends the line to somebody who has had less of
+ * it: two at most are part done (campaignLine). One that waits keeps the map it
+ * was read from, and what the `outOfLineMs` it was given came to, such as half a
+ * cast of rays with its grid: megabytes too, so how many may wait is limited
+ * (ROOMS in longWork.ts).
  */
 const inLine = campaignLine();
 
@@ -133,9 +135,9 @@ const inLine = campaignLine();
  * `outOfLineMs`, and waits for no other piece to be done: or whoever has a few
  * accounts and a map made for it could keep every other table waiting. More
  * than that goes on in the line, one piece after another and the owners of the
- * campaigns by turns; `campaignId` is the campaign it is a piece of. In the
- * line it waits for nothing but the thread, as all behind it would wait for
- * that too.
+ * campaigns by how long it has been theirs; `campaignId` is the campaign it is a
+ * piece of. In the line it waits for nothing but the thread and those it lends
+ * the line to, as all behind it would wait for that too.
  *
  * That much is done in one go, with nobody else's in between: any number of
  * pieces may be asked for at once, and one that is part done keeps far more than
@@ -152,11 +154,12 @@ export async function givingWay<T>(work: InSteps<T>, campaignId: string, beforeL
     if (step.done) return step.value;
   }
   await beforeLong?.();
-  return inLine(campaignId, async () => {
+  return inLine(campaignId, async (lend) => {
     for (;;) {
       const step = await goOn(work);
       if (step.done) return step.value;
       await nextTurn();
+      await lend();
     }
   });
 }
