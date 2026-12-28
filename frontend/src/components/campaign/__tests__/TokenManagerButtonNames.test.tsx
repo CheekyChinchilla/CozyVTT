@@ -56,6 +56,15 @@ it("names a row's icon buttons as their tooltips do", () => {
   }
 });
 
+it('opens the token editor from a row, with the keyboard as well', async () => {
+  const onEditToken = vi.fn();
+  useGameStore.getState().setTokens([goblin]);
+  render(<TokenManager isOpen onClose={() => {}} onEditToken={onEditToken} />);
+  screen.getByRole('button', { name: 'Edit Goblin' }).focus();
+  await userEvent.keyboard('{Enter}');
+  expect(onEditToken).toHaveBeenCalledWith(goblin);
+});
+
 it('says whether the list of maps to move it to is open', async () => {
   useGameStore.getState().setTokens([goblin]);
   render(<TokenManager isOpen onClose={() => {}} />);

@@ -558,6 +558,8 @@ The Token Manager opens on the form for a new token. Fill in what applies, then 
 
 The **Token Roster** (visible only to you, in the left sidebar) lists all tokens on the current map, each with its picture or, without one, its first letter in the colour the map gives it. Point at a token in the list for its actions: edit it, hide or show it, obscure or reveal its identity, duplicate it, or remove it. The buttons stay visible on a touch screen and while you tab through them. On a phone or a tablet they are bigger, at least 44 pixels square, and go on a line under the token's name when the panel is narrow; so do a combatant's die and bin in the initiative tracker, whose grip and name are as big (see the player guide's [On a touch screen](PLAYER_GUIDE.md#on-a-touch-screen)). If an action fails, a message pops up saying what went wrong. Removing a token, here, in the Token Manager, in the quick editor or with **Remove from Map** in the token's right-click menu, asks first and names the token.
 
+The Token Manager lists the same tokens under **Tokens on Map**, each with buttons to edit it, obscure it, hide it, send it to the spirit realm, move it to another map or remove it. From the keyboard, press **Tab** to reach one and **Enter** to press it.
+
 ### Placing Tokens on the Map
 
 Tokens aren't automatically placed on the map. Where they come from depends on what they are:
@@ -596,7 +598,7 @@ Choose the display mode in the Token Manager's **Add Token** section when you pl
 
 ### Editing Tokens During Play
 
-Right-click any token on the map and choose **Edit Token**, or click the pencil beside it in the Token Roster, to open the quick editor. It opens for player, NPC and object tokens; the HP, stat block and disposition sections are shown for NPCs. From here you can:
+Right-click any token on the map and choose **Edit Token**, or click the pencil beside it in the Token Roster or the Token Manager, to open the quick editor. It opens for player, NPC and object tokens; the HP, stat block and disposition sections are shown for NPCs. From here you can:
 
 - Update HP (current, max, and temporary). The minus buttons are damage and take temporary hit points first, and only what is left comes off the creature's hit points, as on a character's roster card; the plus buttons heal and never add temporary hit points. A box under the buttons takes a whole number, such as 23, and **Damage** and **Heal** apply it as the buttons would. The **Temp HP** box follows the game system the creature's stat block was made for, as its rolls do (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)): there is none on a Horror d100 creature, which has no temporary hit points, in any campaign, while a 5E creature from **Import 5E SRD** keeps it in a Horror d100 campaign. There is none on a creature of a game system your administrator installed, whose creatures keep no temporary hit points, and none on a stat block that names no game system in a campaign whose game system's hit points have no temporary points. A creature that already has some shows the box, so you can take them off. A token template of such a creature, and a token placed from one or imported in a campaign archive, holds none
 - Start keeping hit points on a creature that has none, with **Enable HP tracking**, and choose whether players see its bar, with **Show HP bar to players**
@@ -1869,7 +1871,7 @@ On a map with dynamic lighting, the places a player's tokens have seen stay on t
 
 Each token has a **Darkvision** value, in grid squares: how far it makes things out with no light at all. **0 means none**, which is what a new token starts with; 12 squares is 60 ft at the usual 5 ft a square, the common darkvision, and the field's hint works the distance out for the map's own scale, in its unit. It never limits how far a lit thing can be noticed.
 
-Set it in the **Token Manager** when placing a token, or afterwards from **Edit Token** (right-click the token, or the pencil in the Token Roster), which opens for player tokens too. Only you can change it: it decides what the server sends that token's player.
+Set it in the **Token Manager** when placing a token, or afterwards from **Edit Token** (right-click the token, or the pencil in the Token Roster or the Token Manager), which opens for player tokens too. Only you can change it: it decides what the server sends that token's player.
 
 > **Tip:** With no darkvision and no lights nearby, a player sees only the square their token stands on. If that is not what you want for a map, tick **Global Illumination** in the map's settings (see above).
 

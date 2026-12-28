@@ -336,6 +336,7 @@ function CampaignPageContent() {
         <TokenManager
           isOpen={isTokenManagerOpen}
           onClose={() => setIsTokenManagerOpen(false)}
+          onEditToken={editToken}
         />
       )}
 

@@ -59,6 +59,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **You choose a custom creature's size and display mode.** The Creature Library's form has **Size** and **Display Mode**, which tokens placed from the creature take. One made from scratch was always 1×1 and Pog before. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
 
+- **The Token Manager opens the token editor.** The pencil on each token in its list does what **Edit Token** on the map does, and the keyboard reaches it. See [Token Roster](docs/GM_GUIDE.md#token-roster).
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).

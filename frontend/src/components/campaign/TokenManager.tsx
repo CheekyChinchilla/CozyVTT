@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Plus,
   Upload,
+  Edit2,
 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useGameStore, useTokenListIgnoringMovement } from '@/stores/gameStore';
@@ -49,13 +50,15 @@ import { CHOICE, CHOICE_ON, PICTURE_CHOSEN } from '@/components/common/choice';
 interface TokenManagerProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Opens the token editor on one of the map's tokens. */
+  onEditToken?: (token: Token) => void;
 }
 
 // ============================================
 // Component
 // ============================================
 
-export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
+export default function TokenManager({ isOpen, onClose, onEditToken }: TokenManagerProps) {
   const { campaign, viewedMap } = useCampaign();
   // A creature's hit points are called as the
   // campaign's package calls a creature's, once the page holds its definition.
@@ -838,6 +841,17 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
                       {/* Action buttons */}
                       <div className="flex items-center gap-0.5 shrink-0">
+                        {onEditToken && (
+                          <button
+                            onClick={() => onEditToken(token)}
+                            className="p-1.5 rounded-sm hover:bg-moss-green/10 text-brand-ink transition-colors"
+                            title="Edit token"
+                            aria-label={`Edit ${token.name}`}
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+
                         {/* Obscure / reveal identity */}
                         <button
                           onClick={() => handleToggleObscured(token)}
