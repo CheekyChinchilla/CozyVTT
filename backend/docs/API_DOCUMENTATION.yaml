@@ -1195,7 +1195,9 @@ paths:
         or a backup yields no working link; a link issued before tokens were
         hashed (a UUID) keeps working until it expires. A token sets the
         password once, even when two requests carry it at the same moment,
-        and using it voids the account's other unused tokens. Clears
+        and using it voids the account's other unused tokens. Ends a
+        two-factor setup that was not finished; two-factor sign-in that is on
+        stays on. Clears
         `mustChangePassword`, forgets the wrong passwords counted against the
         account by the per-account sign-in limit, and ends every login session
         and live WebSocket connection of the account; the request itself does
@@ -1271,7 +1273,7 @@ paths:
       tags:
         - Authentication
       summary: Change own password
-      description: 'Change password for the authenticated user. Requires current password verification. Sets mustChangePassword to false, for this session too, so the forced-change gate lifts at once. Ends the user''s other login sessions and their live WebSocket connections; the session making the request stays signed in. Voids the user''s unused password-reset and invitation links, and forgets the wrong passwords counted against the account by the per-account sign-in limit. Rate limited: 10 wrong current passwords per 15 minutes for the account, from every address, shared with `DELETE /api/auth/account` and an email change through `PUT /api/users/{id}`; then 429 `Too many wrong passwords, please try again later`. A correct password never counts.'
+      description: 'Change password for the authenticated user. Requires current password verification. Sets mustChangePassword to false, for this session too, so the forced-change gate lifts at once. Ends the user''s other login sessions and their live WebSocket connections; the session making the request stays signed in. Voids the user''s unused password-reset and invitation links, ends a two-factor setup that was not finished (two-factor sign-in that is on stays on), and forgets the wrong passwords counted against the account by the per-account sign-in limit. Rate limited: 10 wrong current passwords per 15 minutes for the account, from every address, shared with `DELETE /api/auth/account` and an email change through `PUT /api/users/{id}`; then 429 `Too many wrong passwords, please try again later`. A correct password never counts.'
       operationId: changePassword
       security:
         - cookieAuth: []
@@ -2632,7 +2634,7 @@ paths:
       tags:
         - Users
       summary: Admin reset user password
-      description: Generate temporary password for user (Admin only). Sets mustChangePassword flag so user is forced to change on next login. Voids the user's unused password-reset and invitation links, forgets the wrong passwords counted against the account by the per-account sign-in limit, and ends every login session and live connection the user already has open. Refused with 400 for the caller's own id, since changing one's own password asks for the current one; a session alone must not get a new password for its own account here. Written to the admins' activity log as a WARNING. MFA on the account is left as it is.
+      description: Generate temporary password for user (Admin only). Sets mustChangePassword flag so user is forced to change on next login. Voids the user's unused password-reset and invitation links, forgets the wrong passwords counted against the account by the per-account sign-in limit, and ends every login session and live connection the user already has open. Refused with 400 for the caller's own id, since changing one's own password asks for the current one; a session alone must not get a new password for its own account here. Written to the admins' activity log as a WARNING. Two-factor sign-in that is on stays on; a setup of it that was not finished is ended, and starts again with `POST /api/auth/mfa/setup`.
       operationId: adminResetUserPassword
       security:
         - cookieAuth: []
@@ -13801,6 +13803,7 @@ paths:
         or a name without a dot, such as a Docker service; `authorizationEndpoint`, which each person's browser opens, is refused unless its host is loopback.
         The message starts with the field, then "must be an https:// address." and what to do.
         An environment variable holding such an address is ignored, with a warning in the server log.
+        Whether the caller still is an administrator is asked again as the change is made: one who is none by then is answered 403, and nothing is changed.
       requestBody:
         required: true
         content:
@@ -14467,6 +14470,9 @@ paths:
         409, and so is one of two imports of the same id made at once. One
         file of an administrator's is read at a time, across this route, the
         preview and the update: another sent meanwhile is answered 429.
+        Whether the caller still is an administrator is asked again as the
+        package is stored: one who is none by then is answered 403, and
+        nothing is imported.
         Logged to SystemLog with the package's id, version and checksum.
       security:
         - cookieAuth: []
@@ -14812,7 +14818,11 @@ paths:
         creature, and do not hold an update back. The file already
         installed is answered 200 with "This is the package already
         installed. Nothing was changed." A system CozyVTT ships is answered
-        409. Logged to SystemLog with the id, both versions, both
+        409.
+        Whether the caller still is an administrator is asked again once the
+        work is done: one who is none by then is answered 403, with nothing
+        changed and nothing counted.
+        Logged to SystemLog with the id, both versions, both
         checksums, the counts of `retiredValues` (`charactersMoved`,
         `charactersBack`, `templatesMoved`, `templatesBack`) and of
         `creatureValues` (`creaturesMoved`, `tokenTemplatesMoved`,
@@ -14890,6 +14900,9 @@ paths:
         into a campaign that is on it. The change holds from the moment the
         route answers. The body holds
         `enabled` and nothing else. A system CozyVTT ships is answered 409.
+        Whether the caller still is an administrator is asked again as the
+        change is made: one who is none by then is answered 403, and nothing
+        is changed.
         Logged to SystemLog when the value changes.
       security:
         - cookieAuth: []
@@ -15007,6 +15020,9 @@ paths:
         nginx gives a request. Logged to SystemLog with the id, version and
         checksum, and with every count when something was converted. A
         system CozyVTT ships is answered 409.
+        Whether the caller still is an administrator is asked again once the
+        work is done: one who is none by then is answered 403, with nothing
+        changed and nothing counted.
       security:
         - cookieAuth: []
       requestBody:
@@ -15293,7 +15309,11 @@ paths:
         system brought to it in the same transaction, values its parts give
         a place to again brought back from each sheet's `retired` record. The
         definition it replaces becomes the previous one, so a second restore
-        goes forward again. Takes no body. Logged to SystemLog as "Restored
+        goes forward again. Takes no body.
+        Whether the caller still is an administrator is asked again once the
+        work is done: one who is none by then is answered 403, with nothing
+        changed and nothing counted.
+        Logged to SystemLog as "Restored
         the game system package `<id>` to version `<version>`, from version
         `<version>`", with the same context as an update.
       security:
@@ -16681,6 +16701,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: >-
+            The administrator has too many changes waiting already to be asked
+            for their role again (see Changes that wait). Nothing was
+            restored; the safety backup stays in the list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Too Many Requests
+                message: 'You have too many changes waiting already. This one was not made: try again in a moment.'
         '500':
           description: >
             Restore Failed (nothing changed), Restore Incomplete (the database was
@@ -16694,8 +16726,9 @@ paths:
             Another restore is replacing the database, and every API request is
             refused until it ends; or something else had the administrator's own
             account for 18 seconds, `Someone else is changing this, so your
-            change was not made. Try again in a moment.`, without `Retry-After`
-            and with nothing restored.
+            change was not made. Try again in a moment.`, or the server has too
+            many changes waiting already (see Changes that wait), both without
+            `Retry-After` and with nothing restored.
           headers:
             Retry-After:
               description: Seconds to wait before trying again (60).

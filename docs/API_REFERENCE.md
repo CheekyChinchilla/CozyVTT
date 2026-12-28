@@ -301,7 +301,9 @@ signed out, open game connections included; the session making the change stays.
 A reset through the emailed link (`POST /api/auth/reset-password`) signs out
 every sign-in, since nobody is signed in to keep. Either way, the account's
 unused reset and invitation links stop working, and a link sets the password
-once even when two requests carry it at the same moment.
+once even when two requests carry it at the same moment. Either way too, a
+two-factor setup that was not finished ends and has to be started again;
+two-factor sign-in that is on stays on.
 
 **Request:**
 ```json
@@ -1494,7 +1496,7 @@ Check whether SRD creatures have been seeded, and whether you may run the import
 
 ### `POST /api/campaigns/:id/creatures/seed`
 
-Seed SRD creatures from Open5e. Administrators only: anyone else, a campaign's GM included, gets `403` with "Only an administrator can import the SRD creatures, because every campaign on this server shares them. Ask an administrator to import them." The campaign in the address plays no part, and the creatures appear in every campaign's library. Safe to call multiple times; existing SRD creatures are not duplicated. Returns `409` if seeding is already in progress, `503`, having written nothing, where something else has had what it needs for a minute, and `502`, having written nothing, when Open5e cannot be read, does not answer a page within 15 seconds, or answers something the import will not follow; the `message` says which. A creature whose stat block the Creature Library would refuse is left out and counted in `rejected`. The import can take longer than a proxy waits, a minute for the bundled one. It goes on then, and the `seed/status` above says whether it still runs and how it ended.
+Seed SRD creatures from Open5e. Administrators only: anyone else, a campaign's GM included, gets `403` with "Only an administrator can import the SRD creatures, because every campaign on this server shares them. Ask an administrator to import them." The campaign in the address plays no part, and the creatures appear in every campaign's library. Safe to call multiple times; existing SRD creatures are not duplicated. Returns `409` if seeding is already in progress, `503`, having written nothing, where something else has had what it needs for a minute, and `502`, having written nothing, when Open5e cannot be read, does not answer a page within 15 seconds, or answers something the import will not follow; the `message` says which. Your role is asked again once the creatures are written: if you are no administrator any more, the answer is that `403` and nothing is kept. A creature whose stat block the Creature Library would refuse is left out and counted in `rejected`. The import can take longer than a proxy waits, a minute for the bundled one. It goes on then, and the `seed/status` above says whether it still runs and how it ended.
 
 SRD creatures stored before hit points were tracked are updated in place with `hpMax` and `hitDice`; only those missing keys are added, and custom creatures are never modified.
 
@@ -1931,7 +1933,8 @@ has SMTP configured.
 Generate a temporary password for a user. The account is flagged `mustChangePassword`, and **any
 sessions the user currently has open are signed out** — otherwise they would keep browsing on the
 old session and the forced change would only apply at their next login. Any reset or invitation
-link the user has not used stops working. An admin naming their own id is refused with `400`: they
+link the user has not used stops working, and a two-factor setup they had not finished ends;
+two-factor sign-in that is on stays on. An admin naming their own id is refused with `400`: they
 change their own password with `POST /api/auth/change-password`, which asks for the current one.
 
 **Response:**
@@ -2083,7 +2086,9 @@ Restore the instance from a backup archive. **Destructive: it replaces the whole
 (only the schema `DATABASE_URL` names, when it names one) and copies the archive's uploaded files over the existing ones. A backup of the database as
 it was is written to the backup list first, and the response names it as `safetyBackup`.
 Whoever asked is asked for their role again after that: one who is no administrator any more gets
-`403`, and nothing is replaced.
+`403`, and nothing is replaced. Where that cannot be asked, because something else has had their
+account for 18 seconds or too many changes wait already, the answer is `503`, or `429` when the
+changes waiting are their own, and nothing is replaced either.
 
 One restore runs at a time: a second sent while the first takes its upload or writes that
 backup answers `409`. A refused file answers `400` (not named `.zip`, not a ZIP archive,
@@ -2146,6 +2151,8 @@ A system CozyVTT ships has `builtIn: true` and no name, version or checksum. It 
 **Preview.** `200` with `"ok": true` and a `summary`: the row's descriptive fields, the package's `startingSheets`, and `installed`, which is `null` unless a package of that id is installed. Then it gives the installed `version` and `checksum`, the `changes` and `retiredValues` an update would give, and `updateRefused` with its `refusal`.
 
 **Remove.** A package nothing is on: `204`. Otherwise `409` with `counts` and nothing removed, unless the body is `{ "confirmId": "<the package's id>" }`: then its characters and templates become Flexible sheets, the GM-only parts of a character in a campaign become a personal note of its GM, its campaigns and creatures are left with no game system, all in one transaction, and the answer is `200` with `counts`. `GET .../removal` gives the same `counts` first, with `inUse` and `unreadable`. A sheet holding more than a Flexible sheet can keeps what fits, and the rest goes to another note of the campaign's GM, or onto further Flexible sheets of the same owner for a character in no campaign or a template; no sheet holds a removal back. A removal refused for an installed package that cannot be read answers `409`, and so does one that runs out of time; nothing changes in either case.
+
+Your role is asked again as an import, an update, a restore, an enable or disable or a removal is made. If you are no administrator any more, the answer is `403` "You do not have permission to access this resource", with nothing changed and no counts.
 
 An update, a restore, an enable or disable and a removal wait up to 3 seconds for anything still being saved that names the system, such as a campaign import in progress. If it has not finished they answer `409` "Something on this game system is being saved right now. Nothing was changed. Try again in a moment." An enable or a disable the database does not finish in 33 seconds, and a removal without `confirmId` not finished in 40, are answered the same way. An update or a restore not finished in 40 seconds answers `409` with a message of its own, and so does a removal with `confirmId`; `heaviestAccounts` then names up to ten accounts that hold the most on the package, when they could be counted, to one who still is an administrator. Each statement of these waits at most 5 seconds for a row or a map something else holds; one that waits longer ends the change as something being saved does (`409` "Something on this game system is being saved right now. Nothing was changed. Try again in a moment."). Nothing is changed in any of these.
 
