@@ -1124,6 +1124,16 @@ minutes. Without it they answer 401 with `code: CONFIRM_WITH_PROVIDER`. Such
 an account has no password to change: the first row answers it 400
 `No Password`.
 
+Every row asks for the password again where the change is made. It calls
+`holdToPassword` (`services/confirmIdentity.ts`) in its own transaction, so a
+change confirmed with a password that has been replaced by then is not made.
+It answers `401` as a wrong password does, and counts as one
+(`answeredReplaced`); connecting to the provider goes back to `/profile` with
+`openid_error=expired` instead. A route added to this table does the same. A
+new password is stored by `setPassword` (`services/setPassword.ts`), whoever
+sets it, which also ends the reset links sent before it and a two-factor
+setup that was not finished.
+
 An `ADMIN` account must have MFA on, unless the sign-in provider asks for the
 second factor instead: with `skipTwoFactor` on and the provider ready, an
 administrator connected to it that has no password, or any connected one
