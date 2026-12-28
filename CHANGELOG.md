@@ -229,7 +229,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A character card's menu opens from the keyboard.** **Enter** or **Space** on its three dots opened the character's sheet instead of the menu. A screen reader now finds two buttons, the card's and its menu's, where it could read the whole card as one.
 
-- **A small menu closes when Tab leaves it.** **Copy** in Token Templates, **Add Section**, a sheet's colours and the menus of character cards, the map, the roster and the initiative tracker stayed open over the page. **Esc** closes each too, and the keyboard goes back to where you opened it from.
+- **A small menu closes when Tab leaves it.** **Copy** in Token Templates, **Add Section**, a sheet's colours and the menus of character cards, the map, the roster and the initiative tracker stayed open over the page. The arrow keys now go through each, and **Esc** closes it with the keyboard back where you opened it from.
 
 - **A screen reader says whether more menus and sections are open, and which roll mode or theme colour is picked.** This covers **Backup Codes**, **Disable**, **Roll mode**, **Copy** in Token Templates, **Character actions**, **Add Section** and **Change theme color**. A Flexible sheet's section buttons now name their sections, and the list in **Assign to Campaign** has its name.
 

@@ -8,11 +8,11 @@ import { useRef, useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useSmallMenu } from '../useSmallMenu';
+import { useMenuOnBody, useSmallMenu } from '../useSmallMenu';
 import { useFocusTrap } from '../useFocusTrap';
 import { waitForDialogFocus } from '@/test/dialogFocus';
 
-function Menu() {
+function Menu({ last = false }: { last?: boolean }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
@@ -27,9 +27,16 @@ function Menu() {
           <button type="button">Two</button>
         </div>
       )}
-      <button type="button" onClick={() => setOpen(true)}>After</button>
+      {!last && <button type="button" onClick={() => setOpen(true)}>After</button>}
     </>
   );
+}
+
+/** One drawn on the body, over a page that hears the arrows too, as the map does. */
+function OnBody() {
+  const menuRef = useRef<HTMLDivElement>(null);
+  useMenuOnBody({ open: true, menuRef, onLeave: () => {} });
+  return <div ref={menuRef}><button type="button">One</button><button type="button" disabled>Two</button><button type="button">Three</button></div>;
 }
 
 const button = (name: string) => screen.getByRole('button', { name });
@@ -55,6 +62,59 @@ describe('a small menu', () => {
     await userEvent.tab();
     expect(button('After')).toHaveFocus();
     expect(isOpen()).toBe(false);
+  });
+
+  // The focus goes to the browser's own controls, and nothing on the page takes it.
+  it('closes when Tab leaves it for the browser, being last on the page, and leaves the focus there', async () => {
+    render(<Menu last />);
+    button('Modes').focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(button('Two')).toHaveFocus();
+    await userEvent.tab();
+    expect(isOpen()).toBe(false);
+    expect(document.body).toHaveFocus();
+  });
+
+  it('stays while another window is in front', async () => {
+    render(<Menu />);
+    button('Modes').focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.tab();
+    fireEvent.focusOut(button('One'), { relatedTarget: null });
+    expect(isOpen()).toBe(true);
+  });
+
+  it('answers the arrows, Home and End, from its button too', async () => {
+    const page = vi.fn();
+    render(<div onKeyDown={page}><Menu /></div>);
+    button('Modes').focus();
+    await userEvent.keyboard('{Enter}');
+    page.mockClear();
+    for (const [key, name] of [['ArrowDown', 'One'], ['ArrowDown', 'Two'], ['ArrowDown', 'One'], ['ArrowUp', 'Two'], ['Home', 'One'], ['End', 'Two'], ['ArrowLeft', 'One'], ['ArrowRight', 'Two']]) {
+      await userEvent.keyboard(`{${key}}`);
+      expect(button(name), key).toHaveFocus();
+    }
+    expect(page).not.toHaveBeenCalled();
+    expect(isOpen()).toBe(true);
+  });
+
+  it('answers them on the body as well, past what cannot be pressed, and leaves the page its own', async () => {
+    const page = vi.fn();
+    render(<><button type="button">Map</button><OnBody /></>);
+    window.addEventListener('keydown', page);
+    button('Map').focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(button('Map')).toHaveFocus();
+    expect(page).toHaveBeenCalledTimes(1);
+    button('One').focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(button('Three')).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(button('One')).toHaveFocus();
+    expect(page).toHaveBeenCalledTimes(1);
+    window.removeEventListener('keydown', page);
   });
 
   it('closes when Shift+Tab goes back past its button', async () => {

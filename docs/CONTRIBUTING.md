@@ -127,8 +127,9 @@ beside its other buttons (`components/character/CharacterCard.tsx`).
 `src/__tests__/nestedControls.test.ts` finds a control inside another anywhere in the app.
 
 A small menu or box that opens over the page beside its button takes its keys from `useSmallMenu`
-(`src/hooks/useSmallMenu.ts`): Escape and a choice put the focus back on the button, and Tab past its end
-closes it. One drawn on the body with `FloatingLayer` takes them from `useMenuOnBody` in the same file.
+(`src/hooks/useSmallMenu.ts`): the arrow keys go through it, Escape and a choice put the focus back on
+the button, and Tab past its end closes it. One drawn on the body with `FloatingLayer` takes them from
+`useMenuOnBody` in the same file.
 
 A button that offers one of a few choices takes its look from `components/common/choice.ts`, and a
 spot of color to pick from `components/common/swatch.ts`. Ticks and sliders get their color from

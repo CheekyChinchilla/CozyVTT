@@ -98,7 +98,7 @@ it('tells a screen reader whether Copy\'s list is open, and calls it no menu', a
   render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
   await userEvent.click(await screen.findByText('Goblin'));
   await waitFor(() => expect(api.listCampaigns).toHaveBeenCalled());
-  // A menu would promise arrow keys, which these plain buttons do not have.
+  // A menu would promise items of a menu, and these are plain buttons.
   expect(screen.getByRole('button', { name: 'Copy' })).not.toHaveAttribute('aria-haspopup');
   await expectFolds('Copy', () => screen.getByRole('button', { name: 'Curse of the Crow' }), false);
 });
