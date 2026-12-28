@@ -17,6 +17,7 @@ import ThemePicker, { DEFAULT_CUSTOM_COLORS, type ThemePickerColors } from '@/co
 import { AssetType } from '@/types';
 import type { UserPreferences } from '@/types';
 import { useServerConfigQuery } from '@/hooks/queries';
+import { useLeavePage } from '@/hooks/useLeaveGuard';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import {
   Upload,
@@ -358,6 +359,7 @@ export default function ProfilePage() {
   const { data: serverConfig } = useServerConfigQuery();
   const { appearance: systemAppearance, applyUserPreferences } = useTheme();
   const navigate = useNavigate();
+  const leavePage = useLeavePage();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // The labels below name their boxes by ids made from this.
@@ -724,7 +726,7 @@ export default function ProfilePage() {
       <header className="bg-moss-green/10 border-b border-moss-green/20">
         <div className="max-w-4xl mx-auto px-4 py-5 flex items-center gap-4">
           <button
-            onClick={() => navigate('/dashboard')}
+            onClick={() => leavePage('/dashboard')}
             className="p-2 rounded-lg hover:bg-moss-green/10 transition-colors text-brand-ink"
             aria-label="Back to dashboard"
           >

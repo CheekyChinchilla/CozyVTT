@@ -16,8 +16,7 @@ import { Shield, Copy, CheckCircle, AlertTriangle, Loader2, ChevronRight } from 
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
-import ConfirmDialog from '@/components/common/ConfirmDialog';
-import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
+import ShownOnceGuard from '@/components/common/ShownOnceGuard';
 import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
 
@@ -51,7 +50,6 @@ export default function MFASetupPage() {
   // The backup codes exist only on this page once two-factor authentication
   // is on, so leaving before they are marked saved asks first.
   const codesUnsaved = step === 'backup-codes' && !codesAcknowledged;
-  const leaving = useLeaveQuestion(codesUnsaved);
 
   // ============================================
   // Handlers
@@ -412,16 +410,7 @@ export default function MFASetupPage() {
           </div>
         )}
       </main>
-      <ConfirmDialog
-        isOpen={leaving.asking}
-        title="Leave without your backup codes?"
-        message="You have not marked your backup codes as saved. They are not shown again once you leave this page."
-        confirmLabel="Leave"
-        cancelLabel="Stay"
-        variant="warning"
-        onConfirm={() => leaving.answer(true)}
-        onCancel={() => leaving.answer(false)}
-      />
+      <ShownOnceGuard showing={codesUnsaved} what="your backup codes" />
     </div>
   );
 }

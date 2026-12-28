@@ -3,13 +3,15 @@
 //
 // The server keeps only the key's hash, so this is the person's only chance
 // to copy it. Escape and the close button do nothing here; Done is the way
-// out, so a stray key press cannot throw the key away.
+// out, so a stray key press cannot throw the key away. Leaving the page asks
+// first.
 // ============================================
 
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle, Copy, KeyRound } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
+import ShownOnceGuard from '@/components/common/ShownOnceGuard';
 import { copyText } from '@/utils/clipboard';
 
 interface ApiKeyRevealProps {
@@ -37,6 +39,7 @@ export default function ApiKeyReveal({ secret, name, replaced = false, onDone }:
   };
 
   return (
+    <>
     <Modal
       open={secret !== null}
       onClose={() => undefined}
@@ -93,5 +96,7 @@ export default function ApiKeyReveal({ secret, name, replaced = false, onDone }:
         </p>
       </div>
     </Modal>
+    <ShownOnceGuard showing={secret !== null} what="the API key" />
+    </>
   );
 }

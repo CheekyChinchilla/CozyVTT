@@ -11,7 +11,7 @@ import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRe
 import { useDebounce } from '@/hooks/useDebounce';
 import { useAssetDelete } from '@/hooks/useAssetDelete';
 import { useLiveConnectionCheck } from '@/hooks/useLiveConnectionCheck';
-import { useNavigate } from 'react-router';
+import { useLeavePage } from '@/hooks/useLeaveGuard';
 import {
   Users,
   Settings,
@@ -84,6 +84,7 @@ import {
 import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import ShownOnceGuard from '@/components/common/ShownOnceGuard';
 import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
@@ -172,7 +173,7 @@ const GameSystemsTab = lazy(() => import('@/components/admin/GameSystemsTab'));
 
 export default function AdminPage() {
   const { user } = useAuth();
-  const navigate = useNavigate();
+  const leavePage = useLeavePage();
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
@@ -1020,7 +1021,7 @@ export default function AdminPage() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               <button
-                onClick={() => navigate('/dashboard')}
+                onClick={() => leavePage('/dashboard')}
                 aria-label="Back to Dashboard"
                 className="flex items-center gap-1 text-sm text-warm-gray hover:text-brand-ink transition-colors"
               >
@@ -3082,6 +3083,9 @@ export default function AdminPage() {
         onConfirm={handleRestoreBackupConfirmed}
         onCancel={() => setShowRestoreConfirm(false)}
       />
+
+      {/* A user's new temporary password, in Create User or under their row */}
+      <ShownOnceGuard showing={newUserPassword !== '' || tempPassword !== ''} what="the temporary password" />
     </div>
   );
 }

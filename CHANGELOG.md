@@ -227,7 +227,9 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Edit Template asks before it drops a name or description you typed.** Only changes to its sheet made it ask.
 
-- **The browser's Back and a reload ask before a document you are writing is lost.** Only closing its window did. The page that shows your two-factor backup codes, which asked on a reload alone, now asks on Back too.
+- **The browser's Back and a reload ask before a document you are writing is lost.** Only closing its window did.
+
+- **Leaving the page asks before something shown once is lost.** A new API key, new backup codes on your Profile page and a user's temporary password in the Admin Panel were gone at once on the browser's Back, a reload or the page's own way back. The page that sets up two-factor authentication asked on a reload alone, and now on Back too.
 
 - **A character card's menu opens from the keyboard.** **Enter** or **Space** on its three dots opened the character's sheet instead of the menu. A screen reader now finds two buttons, the card's and its menu's, where it could read the whole card as one.
 

@@ -23,6 +23,7 @@ import {
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import ShownOnceGuard from '@/components/common/ShownOnceGuard';
 import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
 import { BACKUP_CODE_COUNT } from '@/constants/accountLimits';
@@ -211,6 +212,7 @@ function RegenerateForm({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <Button onClick={onClose} variant="secondary" className="w-full text-sm">Done</Button>
+        <ShownOnceGuard showing what="your backup codes" />
       </div>
     );
   }
