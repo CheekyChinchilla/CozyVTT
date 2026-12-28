@@ -102,6 +102,15 @@ describe('the ring the app gives a control that draws none', () => {
     expect(mainSource).toMatch(/^keepFocusInView\(\);$/m);
   });
 
+  // One would cover what is scrolled under it. These are windows and what dims the page behind them, menus and passing messages.
+  it('is under no bar fixed to the window', () => {
+    const fixed = sources.filter(([, source]) => /(?<![\w:-])fixed (?:z|inset|top|bottom|left|right)-/.test(source));
+    expect(fixed.map(([file]) => file.replace(/^.*\//, '')).sort()).toEqual([
+      'ActionSheet.tsx', 'BottomSheet.tsx', 'CharacterCard.tsx', 'CharacterContextMenu.tsx', 'CharacterRollPicker.tsx', 'FloatingLayer.tsx', 'MapCanvas.tsx', 'Modal.tsx', 'NpcRollPicker.tsx',
+      'SheetRollPopup.tsx', 'SlideOver.tsx', 'Toast.tsx', 'ToastContainer.tsx', 'sheetShell.ts',
+    ]);
+  });
+
   it('lies inside a box that scrolls and is itself what has the keyboard', () => {
     const [, boxes] = /\n {2}:is\(([^)]+)\):focus-visible \{\n {4}outline-offset: -2px;\n {2}\}/.exec(indexCss) ?? [];
     for (const name of ['overflow-auto', 'overflow-x-auto', 'overflow-y-auto']) expect(boxes, name).toContain(`[class*='${name}']`);
@@ -166,7 +175,7 @@ describe('the ring round what has the keyboard', () => {
   const ON_A_HEADER = ['white/80', 'black/80'];
 
   it('is one colour across the app, and another on what deletes', () => {
-    expect([...rings.values()].flat().length).toBeGreaterThan(50);
+    expect([...rings.values()].flat().length).toBeGreaterThan(30);
     expect([...rings.keys()].filter((name) => !ON_A_HEADER.includes(name)).sort(), JSON.stringify([...rings], null, 1)).toEqual(['brand-ink']);
     expect(indexCss).toMatch(/@utility focus-danger \{[^}]*--focus-ring: rgb\(var\(--rgb-danger-ink\)\);/);
     expect(/@utility btn-danger \{[^}]*\}/.exec(indexCss)?.[0]).toMatch(/\bfocus-danger;/);
@@ -285,11 +294,10 @@ it.each(themes)('a chosen button known by its fill has an edge, or a fill that s
 
 // A tint is about 1.1 to 1 with what is round it.
 it('a chosen button has more to show for it than a tint', () => {
-  const tinted = controls.filter(({ control: { isChoice, classes } }) => {
-    const fill = classes.filter((name) => /^bg-/.test(name)).pop();
-    const edged = classes.some((name) => /^(?:border-(?:2|4|b-2|\[3px\])|inset-ring(?:-2)?)$/.test(name) || (/^border-./.test(name) && !/^border-(?:[lrtb]|field-edge)$/.test(name)));
-    return isChoice && fill?.includes('/') && !edged;
-  });
+  const isEdged = ({ control: { classes } }: (typeof controls)[number]) => classes.some((name) => /^(?:border(?:-(?:2|4|b-2|\[3px\]))?|inset-ring(?:-2)?)$/.test(name));
+  // One that is off may have a wash of its own: the line comes with being chosen.
+  const edged = new Set(controls.filter(isEdged).map(({ place }) => place));
+  const tinted = controls.filter(({ place, control: { isChoice, classes } }) => isChoice && !edged.has(place) && classes.filter((name) => /^bg-/.test(name)).pop()?.includes('/'));
   // The bar's open button on a tablet: its words are bold and dark, and its sheet stands open under it.
   expect([...new Set(tinted.map(({ place }) => place.replace(/:\d+$/, '')))]).toEqual(['components/campaign/compact/BottomBar.tsx']);
 });

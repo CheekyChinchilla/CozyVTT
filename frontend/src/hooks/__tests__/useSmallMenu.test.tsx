@@ -93,8 +93,10 @@ describe('a small menu', () => {
     await userEvent.keyboard('{Enter}');
     await userEvent.tab({ shift: true });
     expect(button('Two')).toHaveFocus();
+    fireEvent.pointerDown(button('After'));
     button('After').focus();
     await userEvent.tab();
+    expect(button('After')).not.toHaveFocus();
     expect(isOpen()).toBe(true);
     button('After').focus();
     expect(fireEvent.keyDown(button('After'), { key: 'Escape' })).toBe(true);

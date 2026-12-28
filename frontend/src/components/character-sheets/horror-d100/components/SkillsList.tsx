@@ -172,7 +172,7 @@ const SkillRow: React.FC<{
             aria-checked={ticked}
             aria-label={`Experience check for ${controlName}`}
             onClick={() => onChange?.({ experienceCheck: !ticked })}
-            className={`${COLUMN.tick} h-5 rounded border-2 flex items-center justify-center transition-all cursor-pointer hover:scale-110 focus:outline-hidden focus:ring-2 focus:ring-brand-ink ${boxClasses}`}
+            className={`${COLUMN.tick} h-5 rounded border-2 flex items-center justify-center transition-all cursor-pointer hover:scale-110 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink ${boxClasses}`}
             style={boxStyle}
           >
             {ticked && <Check className={`w-3.5 h-3.5 font-bold stroke-3 ${tickClass}`} />}
@@ -303,7 +303,7 @@ const SkillRow: React.FC<{
 };
 
 /** An add control: a finger wide on a touch screen. */
-const ADD_BUTTON = 'touch-target inline-flex items-center justify-center gap-1 px-3 py-1 text-xs font-medium text-ink bg-paper border border-ink/20 rounded-sm hover:bg-ink/5 focus:outline-hidden focus:ring-2 focus:ring-brand-ink disabled:opacity-50 disabled:cursor-not-allowed';
+const ADD_BUTTON = 'touch-target inline-flex items-center justify-center gap-1 px-3 py-1 text-xs font-medium text-ink bg-paper border border-ink/20 rounded-sm hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink disabled:opacity-50 disabled:cursor-not-allowed';
 
 /** One of a category's skills that come in specialties, as its add control offers it. */
 interface AddableList {
