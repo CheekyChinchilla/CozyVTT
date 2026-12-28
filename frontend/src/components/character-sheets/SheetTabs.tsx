@@ -68,7 +68,7 @@ export function SheetTabs<Id extends string>({ id, tabs, active, onSelect, under
             onClick={() => onSelect(tab)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={`flex items-center gap-2 px-4 py-3 font-medium transition-colors ${
-              isActive ? 'text-ink border-b-2 border-brand-ink -mb-0.5 bg-paper' : 'text-ink-secondary hover:text-ink hover:bg-ink/10'
+              isActive ? 'text-ink border-b-2 border-brand-ink -mb-0.5 bg-paper [--focus-offset:-8px]' : 'text-ink-secondary hover:text-ink hover:bg-ink/10'
             }`}
             style={isActive ? { boxShadow: `inset 0 -2px 0 0 ${underline}` } : undefined}
           >

@@ -62,6 +62,7 @@ it('says whose assets are shown', async () => {
   renderPage();
   const pressed = () => within(screen.getByRole('group', { name: 'Whose assets' })).getAllByRole('button', { pressed: true }).map((button) => button.textContent);
   expect(pressed()).toEqual(['All Assets']);
+  expect(screen.getByRole('button', { name: 'All Assets' })).toHaveClass('border', 'border-brand-ink');
   await userEvent.click(screen.getByRole('button', { name: 'Personal' }));
   expect(pressed()).toEqual(['Personal']);
 });

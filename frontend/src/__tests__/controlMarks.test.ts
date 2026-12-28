@@ -122,6 +122,10 @@ describe('the ring the app gives a control that draws none', () => {
     expect(sources.filter(([, source]) => /'ring-2 ring-[\w-]+'/.test(source)).map(([file]) => file)).toEqual([]);
     const under = controls.filter(({ control }) => isInside(control) && !control.draws && control.classes.some((name) => /^inset-ring(?:-2)?$/.test(name)));
     expect([...new Set(under.map(({ place }) => place))]).toEqual([]);
+    // The line under an open tab is 2 px, and its ring starts 2 px over it or more.
+    const lined = controls.filter(({ control }) => isInside(control) && !control.draws && control.classes.some((name) => /^border-[btlr]-2$/.test(name)));
+    expect(new Set(lined.map(({ place }) => place)).size).toBe(2);
+    expect(lined.filter(({ control }) => !control.classes.some((name) => /^\[--focus-offset:-[6-9]px\]$/.test(name))).map(({ place }) => place)).toEqual([]);
   });
 
   it.each(themes)('shows on what is round it in %s', (_name, theme) => {
@@ -256,6 +260,17 @@ describe('a button that is one of a few choices, or that is on or off', () => {
     });
     expect([...new Set(faint)]).toEqual([]);
   });
+});
+
+it.each(themes)('a chosen button known by its fill has an edge, or a fill that shows, in %s', (_name, theme) => {
+  const filled = controls.filter(({ control }) => control.isChoice && !control.classes.some((name) => /^(?:border(?:-.*)?|inset-ring(?:-2)?)$/.test(name) && !/^border-[lrtb]$/.test(name)));
+  const faint = filled.flatMap(({ path, place, control }) => {
+    const fill = control.classes.filter((name) => /^bg-/.test(name)).pop()?.slice(3);
+    if (!fill || fill === 'transparent' || fill.includes('/') || !isColour(fill) || !control.outside) return [];
+    const lowest = lowestOnFills(path, fill, control.outside, theme);
+    return lowest < AA_LARGE ? [`${place} ${fill}: ${lowest.toFixed(2)}`] : [];
+  });
+  expect([...new Set(faint)]).toEqual([]);
 });
 
 it('a button with the second line of a chosen one says that it is chosen', () => {

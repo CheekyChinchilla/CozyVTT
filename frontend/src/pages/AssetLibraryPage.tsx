@@ -228,7 +228,7 @@ export default function AssetLibraryPage() {
                   onClick={() => setFolderScope(key)}
                   aria-pressed={folderScope === key}
                   variant={folderScope === key ? 'primary' : 'secondary'}
-                  className="flex items-center gap-2 rounded-lg!"
+                  className={`flex items-center gap-2 rounded-lg! ${folderScope === key ? 'border border-brand-ink' : ''}`}
                 >
                   {icon}
                   <span className="max-sm:sr-only">{label}</span>

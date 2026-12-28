@@ -65,7 +65,7 @@ export default function SessionSidebar() {
                 'group flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-t-lg',
                 'text-xs font-medium transition-colors duration-150',
                 active
-                  ? 'text-brand-ink bg-surface-light/70 border-b-2 border-brand-ink -mb-px'
+                  ? 'text-brand-ink bg-surface-light/70 border-b-2 border-brand-ink -mb-px [--focus-offset:-6px]'
                   : `${TAB_AT_REST.icon} hover:text-ink hover:bg-surface/60`
               )}
             >

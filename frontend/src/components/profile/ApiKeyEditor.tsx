@@ -88,10 +88,10 @@ function LevelPicker({
             onClick={() => onChange(level)}
             className={cn(
               // 44 px on a touch screen, as the compact layout's other controls are; a mouse keeps it small.
-              'touch-target px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
-              selected ? 'bg-brand text-brand-text shadow-sm'
-                : belowFloor ? 'text-stone-gray opacity-40 cursor-not-allowed'
-                  : 'text-stone-gray hover:bg-moss-green/10'
+              'touch-target px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap',
+              selected ? 'border-brand-ink bg-brand text-brand-text shadow-sm'
+                : belowFloor ? 'border-transparent text-stone-gray opacity-40 cursor-not-allowed'
+                  : 'border-transparent text-stone-gray hover:bg-moss-green/10'
             )}
           >
             {LEVEL_LABELS[level]}
