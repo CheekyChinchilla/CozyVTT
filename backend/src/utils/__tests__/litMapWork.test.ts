@@ -131,7 +131,7 @@ describe('what a player is sent past the most that is looked at for them', () =>
     const all = { tokens: tokensOf({ tokens, lights }), lights: lightsOf({ tokens, lights }) };
     // What one of the first sees of an open room: a polygon of a few corners each.
     for (const corners of [1, 30, 100, 200]) {
-      jest.replaceProperty(LOOKED_AT_MOST, 'corners', corners);
+      jest.replaceProperty(LOOKED_AT_MOST, 'cornersOfMember', corners);
       const cut = { tokens: tokensOf({ tokens, lights }), lights: lightsOf({ tokens, lights }) };
       expect(cut.tokens).toEqual([...crowd(20).map((t) => t.id), 'spy']);
       expect(all.tokens).toEqual(expect.arrayContaining(cut.tokens));
@@ -141,7 +141,7 @@ describe('what a player is sent past the most that is looked at for them', () =>
   });
 
   it('casts rays from no more of them than that', () => {
-    jest.replaceProperty(LOOKED_AT_MOST, 'corners', 1);
+    jest.replaceProperty(LOOKED_AT_MOST, 'cornersOfMember', 1);
     tokensOf({ tokens, lights: [], walls: wallsShort(1) });
     expect(visibilityInSteps).toHaveBeenCalledTimes(1);
   });
@@ -157,7 +157,7 @@ describe('what a player is sent past the most that is looked at for them', () =>
   // Or one would come or go as the GM changed another in a room nobody has been in.
   it('does not turn on a light or a creature they are not sent', () => {
     jest.replaceProperty(LOOKED_AT_MOST, 'crossings', 600_000);
-    jest.replaceProperty(LOOKED_AT_MOST, 'corners', 60);
+    jest.replaceProperty(LOOKED_AT_MOST, 'cornersOfMember', 60);
     const theirs = tokens.filter((t) => t !== rat);
     const few = lightsOf({ tokens: theirs, lights: [near, light('far', 7 * CELL, 50 * CELL)] });
     expect(few).toEqual(['near', 'far']);

@@ -10442,9 +10442,9 @@ paths:
 
 
         What a player's tokens see is looked at up to a limit, which only a
-        player with dozens of tokens on a map with thousands of walls comes
-        to. Their tokens are looked through in the order `tokens` has them, at
-        least the first 20 and more than a hundred on most maps; another token
+        player with many tokens on a map with thousands of walls comes to.
+        Their tokens are looked through in the order `tokens` has them, at
+        least the first 6 and more than a hundred on most maps; another token
         or a light that only the later ones see is not sent, here or anywhere.
         One token's look, and one light's reach, have a limit too: a token or
         a light with thousands of walls heaped on one spot near it sees or

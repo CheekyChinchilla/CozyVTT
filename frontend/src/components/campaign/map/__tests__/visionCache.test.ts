@@ -9,8 +9,9 @@
  * a new one.
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { createVisionCache, computeVisionState } from '../vision';
+import { SIGHT_LIMITS } from '@/utils/raycasting';
 import { lightsThatShine } from '@/utils/storedGeometry';
 import type { Viewport } from '../layers/types';
 import type { Token } from '@/types';
@@ -156,5 +157,44 @@ describe('a token or a light with no place on the map', () => {
     expect(lightsThatShine(held)).toMatchObject([
       { x: 30, y: 0, brightRadius: 1, dimRadius: 6 }, { brightRadius: 2, dimRadius: 2 }, { brightRadius: 0, dimRadius: 3 },
     ]);
+  });
+});
+
+// The server sends a player nothing a cast that costs too much would have
+// shown them. The page goes by the same limits, or it would draw as seen what
+// they are not sent, and show the GM's preview of them more than they have.
+describe('what casting may cost', () => {
+  const limits = { ...SIGHT_LIMITS };
+  afterEach(() => { Object.assign(SIGHT_LIMITS, limits); });
+
+  const corners = ({ tokenSight, tokenVision, lightVision }: ReturnType<typeof computeVisionState>) =>
+    [tokenSight, tokenVision, lightVision].map((of) => of.map(({ poly }) => poly.points.length > 0));
+
+  it('is what the server lets it: a token past it sees nothing, near or far, and a light past it lights nothing', () => {
+    Object.assign(SIGHT_LIMITS, { testsOfToken: 1 });
+    expect(corners(computeVisionState([token('a', 1, 1)], [light], [wall], viewport))).toEqual([[false], [false], [true]]);
+    Object.assign(SIGHT_LIMITS, { testsOfToken: limits.testsOfToken, testsOfLight: 1 });
+    expect(corners(computeVisionState([token('a', 1, 1)], [light], [wall], viewport))).toEqual([[true], [true], [false]]);
+  });
+
+  it.each(['testsOfMember', 'cornersOfMember'] as const)('ends at a member’s %s: the tokens after it in the map’s order see nothing', (limit) => {
+    Object.assign(SIGHT_LIMITS, { [limit]: 1 });
+    const [first, second] = [token('a', 1, 1), token('b', 5, 5)];
+    expect(corners(computeVisionState([first, second], [], [wall], viewport))).toEqual([[true, false], [true, false], []]);
+    expect(corners(computeVisionState([second, first], [], [wall], viewport))).toEqual([[true, false], [true, false], []]);
+  });
+
+  it('is spent once on tokens that stand on one spot, which see alike', () => {
+    Object.assign(SIGHT_LIMITS, { testsOfMember: 1 });
+    const out = createVisionCache().compute([token('a', 1, 1), token('b', 1, 1), token('c', 5, 5)], [], [wall], viewport);
+    expect(corners(out)[0]).toEqual([true, true, false]);
+    expect(out.tokenSight[1].poly).toBe(out.tokenSight[0].poly);
+  });
+
+  it('counts a cast that is kept as much as one made now', () => {
+    const [cache, walls, tokens] = [createVisionCache(), [wall], [token('a', 1, 1), token('b', 5, 5)]];
+    expect(corners(cache.compute(tokens, [], walls, viewport))[0]).toEqual([true, true]);
+    Object.assign(SIGHT_LIMITS, { testsOfMember: 1 });
+    expect(corners(cache.compute(tokens, [], walls, viewport))[0]).toEqual([true, false]);
   });
 });

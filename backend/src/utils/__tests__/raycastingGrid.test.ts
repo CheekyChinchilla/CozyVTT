@@ -5,7 +5,8 @@
  * testing every wall.
  *
  * `reference` below is the sight calculation as it was when every ray tested
- * every wall. Keep it as it is: it is what the fast one is held to.
+ * every wall, near walls found as they were then. Keep it as it is: it is what
+ * the fast one is held to.
  */
 
 import { readFileSync } from 'fs';
@@ -13,6 +14,7 @@ import path from 'path';
 import { computeVisibility, type Point, type VisibilityPolygon } from '../raycasting';
 import { WallGrid } from '../spatialIndex';
 import type { WallSegment, WallType } from '../../types/walls';
+import { WallsByCell } from '../../__tests__/helpers/wallsByCell';
 
 interface Seg { ax: number; ay: number; bx: number; by: number }
 
@@ -54,7 +56,7 @@ function reference(viewerPos: Point, walls: WallSegment[], mapWidth: number, map
     { ax: 0, ay: mapHeight, bx: 0, by: 0 },
   ];
   const candidateWalls = walls.length > 200
-    ? new WallGrid(walls, 256, mapWidth, mapHeight).query(ox, oy, maxDist)
+    ? new WallsByCell(walls, 256, mapWidth, mapHeight).query(ox, oy, maxDist)
     : walls;
   for (const w of candidateWalls) {
     if (w.type === 'wall' || w.type === 'door-closed' || w.type === 'door-locked') {
@@ -169,6 +171,29 @@ describe('sight through the ray grid gives the polygon testing every wall gives'
     for (const view of views) {
       for (const radius of [0, 350, 1200]) {
         expect(computeVisibility(view, walls, width, height, radius)).toEqual(reference(view, walls, width, height, radius));
+      }
+    }
+  });
+
+  // What a map made to cost a lot holds: every wall in the one cell, or each in all the cells along the map.
+  const [SIDE, HEAPED] = [4000, 400];
+  const heaps: Array<[string, (rnd: () => number, i: number) => [number, number, number, number]]> = [
+    ['heaped on one spot', (rnd) => [1986 + rnd() * 57, 1986 + rnd() * 57, 1986 + rnd() * 57, 1986 + rnd() * 57]],
+    ['all in one place', () => [1990, 1990, 2030, 2040]],
+    ['of no length', () => [2000, 2000, 2000, 2000]],
+    ['side by side along the whole map', (rnd, i) => [100 * rnd(), 1000 + i * 0.02, SIDE - 50 - i, 1000 + i * 0.02]],
+  ];
+
+  it.each(heaps)('400 walls %s', (name, at) => {
+    const rnd = seeded(name.length);
+    const walls = Array.from({ length: HEAPED }, (_, i): WallSegment => {
+      const [x1, y1, x2, y2] = at(rnd, i);
+      return { id: `w${i}`, x1, y1, x2, y2, type: TYPES[Math.floor(rnd() * TYPES.length)] };
+    });
+    const views: Point[] = [{ x: 2000, y: 2000 }, { x: 60, y: 1002 }, { x: 1985, y: 2100 }, ...Array.from({ length: 3 }, () => ({ x: rnd() * SIDE, y: rnd() * SIDE }))];
+    for (const view of views) {
+      for (const radius of [0, 350]) {
+        expect(computeVisibility(view, walls, SIDE, SIDE, radius)).toEqual(reference(view, walls, SIDE, SIDE, radius));
       }
     }
   });

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'util';
 // Aliased: `Map` is also JavaScript's own, which this file uses.
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { visibilityInSteps, type Point } from './raycasting';
+import { SIGHT_LIMITS, visibilityInSteps, type Point } from './raycasting';
 import { cornersOf, outlineOf, type Outline } from './outline';
 import { fileSides, isPointInSight } from './pointInSight';
 import { isSeen, type Viewer as ViewerOf, type Lit as LitBy } from './visibilityRule';
@@ -401,9 +401,10 @@ interface Reach { outline: Outline; tests: number }
  * was most of what a move cost on a lit map; and a page that opens a map asks
  * for each picture on it, which is answered by its player's sight. Keyed by
  * everything the reach is worked out from: every wall's type and ends, in
- * order, the map's size in cells and pixels, and the point and radius it is taken from, so a
- * changed wall or a moved light or token is worked out again. The
- * REACHES_KEPT used most recently are kept, and fewer when together they pass
+ * order, the map's size in cells and pixels, the point and radius it is taken
+ * from, and what it may cost, which is more for a token than for a light. So a
+ * changed wall or a moved light or token is worked out again. The REACHES_KEPT
+ * used most recently are kept, and fewer when together they pass
  * REACH_CORNERS_KEPT corners, at up to 24 bytes each (outline.ts, and
  * pointInSight.ts for its sides): near 75 MB. That is room for two hundred
  * lights that reach 100 cells each past thousands of walls, two million
@@ -433,16 +434,17 @@ function wallsFingerprint(stored: unknown, walls: WallSegment[]): string {
 /**
  * What is in line of sight of a point, as far as `radiusPx`, or without end
  * for 0: kept (reaches), or cast a few rays at a time, and nothing where that
- * takes more than it may (LOOKED_AT_MOST).
+ * takes more than `testsAtMost` (LOOKED_AT_MOST).
  */
 function* reachFrom(
   from: { x: number; y: number },
   radiusPx: number,
+  testsAtMost: number,
   wallsKey: string,
   wallSegs: WallSegment[],
   { width, height, gridSize }: MapSize
 ): InSteps<Reach> {
-  const key = JSON.stringify([wallsKey, width, height, gridSize, from.x, from.y, radiusPx]);
+  const key = JSON.stringify([wallsKey, width, height, gridSize, from.x, from.y, radiusPx, testsAtMost]);
   const kept = reaches.get(key);
   if (kept) {
     // Most recently used goes last, so the first is the one to let go.
@@ -450,7 +452,7 @@ function* reachFrom(
     reaches.set(key, kept);
     return kept;
   }
-  const { polygon, tests } = yield* visibilityInSteps({ x: from.x, y: from.y }, wallSegs, width * gridSize, height * gridSize, radiusPx, LOOKED_AT_MOST.testsEach);
+  const { polygon, tests } = yield* visibilityInSteps({ x: from.x, y: from.y }, wallSegs, width * gridSize, height * gridSize, radiusPx, testsAtMost);
   // Somebody else's work may have come to it between two steps of this.
   const meanwhile = reaches.get(key);
   if (meanwhile) return meanwhile;
@@ -498,7 +500,7 @@ function* litsFor(
   const lits: Lit[] = [];
   for (const light of enabledLights) {
     const dimRadiusPx = light.dimRadius * gridSize;
-    const { outline: reach } = yield* reachFrom(light, dimRadiusPx, wallsKey, wallSegs, map);
+    const { outline: reach } = yield* reachFrom(light, dimRadiusPx, LOOKED_AT_MOST.testsOfLight, wallsKey, wallSegs, map);
     lits.push({
       cx: light.x,
       cy: light.y,
@@ -546,17 +548,8 @@ export interface PlayerSight {
  * has a say in which of the others they are.
  */
 export const LOOKED_AT_MOST = {
-  /** The corners of what all their tokens look out on, at up to 24 bytes each: they are looked through in the order the map has them, until they come to this many. */
-  corners: 1_000_000,
-  /**
-   * What casting the rays from one place may cost, a token's or a light's, as
-   * SightCast counts it: one that costs more sees or lights nothing. Thousands
-   * of walls heaped on one spot, or laid beside each other the length of the
-   * map, are each tested against every ray that goes near.
-   */
-  testsEach: 10_000_000,
-  /** What casting all their tokens' may: they are looked through in the same order until it comes to this much. */
-  tests: 220_000_000,
+  /** What casting may cost and come to, which the page goes by too. The corners of one member's tokens are up to 24 bytes each. */
+  ...SIGHT_LIMITS,
   /** How often the outlines of that cross the lines each light is asked about along (linesAsked), and what is counted for each token on top, for the light's own. */
   crossings: 10_000_000,
   crossingsEach: 50_000,
@@ -606,8 +599,8 @@ function* viewersAmong(
       viewers.set(spot, { ...there, darkvisionPx: Math.max(there.darkvisionPx, darkvisionPx), selfPx: Math.max(there.selfPx, selfPx) });
       continue;
     }
-    if (corners >= LOOKED_AT_MOST.corners || cost >= LOOKED_AT_MOST.tests) continue;
-    const { outline: sight, tests } = yield* reachFrom(centre, 0, wallsKey, wallSegs, map);
+    if (corners >= LOOKED_AT_MOST.cornersOfMember || cost >= LOOKED_AT_MOST.testsOfMember) continue;
+    const { outline: sight, tests } = yield* reachFrom(centre, 0, LOOKED_AT_MOST.testsOfToken, wallsKey, wallSegs, map);
     corners += cornersOf(sight);
     cost += tests;
     viewers.set(spot, { cx: centre.x, cy: centre.y, sight, darkvisionPx, selfPx });

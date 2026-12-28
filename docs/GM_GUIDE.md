@@ -1911,7 +1911,7 @@ Three practical consequences when you are building a map:
   wall a little to the side it should light.
 
 A player who controls very many tokens on a map with thousands of walls sees by
-the first of them. The server looks through at least 20 of one player's tokens,
+the first of them. The server looks through at least 6 of one player's tokens,
 in the order they were put on the map, and through more than a hundred on most
 maps. The others stay on that player's screen and move as before, but a creature
 or a lamp that only they could see is missing there. You still see all of it.

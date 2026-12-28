@@ -210,13 +210,42 @@ export interface SightCast {
   isCutShort: boolean;
 }
 
+/**
+ * How much is looked at to tell what one member sees of a lit map: far more
+ * than a table comes to, and there for a map made to hold everybody up. The
+ * server and each page go by the same numbers, so a page draws as unseen what
+ * its member is not sent for want of a cast, and the GM's preview of a player
+ * shows what that player has.
+ */
+export const SIGHT_LIMITS = {
+  /**
+   * What casting the rays from one token may cost, as SightCast counts it: one
+   * that costs more sees nothing. Thousands of walls heaped on one spot, or laid
+   * beside each other the length of the map, are each tested against every ray
+   * that goes near.
+   */
+  testsOfToken: 40_000_000,
+  /** What casting them from one light may: one that costs more lights nothing. */
+  testsOfLight: 10_000_000,
+  /** What casting them from all of one member's tokens may: they are looked through in the order the map has them, until it comes to this much. */
+  testsOfMember: 220_000_000,
+  /** The corners of what all those look out on, up to which they are looked through in the same way. */
+  cornersOfMember: 1_000_000,
+};
+
 /** About how much of a cast is done between two of its steps, counted as Rays counts it: a millisecond or two. */
 const TESTS_A_STEP = 250_000;
 
-/**
- * Compute the visibility polygon from `viewerPos` given `walls`
- * (visibilityInSteps), all of it at once.
- */
+/** visibilityInSteps, all of it at once. */
+export function castSight(...asked: Parameters<typeof visibilityInSteps>): SightCast {
+  const cast = visibilityInSteps(...asked);
+  for (;;) {
+    const step = cast.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Compute the visibility polygon from `viewerPos` given `walls`, whatever it costs (castSight). */
 export function computeVisibility(
   viewerPos: Point,
   walls: WallSegment[],
@@ -224,11 +253,7 @@ export function computeVisibility(
   mapHeight: number,
   sightRadius = 0
 ): VisibilityPolygon {
-  const cast = visibilityInSteps(viewerPos, walls, mapWidth, mapHeight, sightRadius);
-  for (;;) {
-    const step = cast.next();
-    if (step.done) return step.value.polygon;
-  }
+  return castSight(viewerPos, walls, mapWidth, mapHeight, sightRadius).polygon;
 }
 
 /**
@@ -246,8 +271,7 @@ export function computeVisibility(
  * @param mapWidth    Map image width in pixels (bounding box)
  * @param mapHeight   Map image height in pixels
  * @param sightRadius How far the viewer can see in pixels (0 = full map)
- * @param testsAtMost The cast is given up once its rays have cost more than this. Thousands of walls
- *                    heaped on one spot are tested against every ray that comes near it, however few points it comes to.
+ * @param testsAtMost The cast is given up once its rays have cost more than this (SIGHT_LIMITS)
  * @returns A polygon with sorted points, or polygon of whole map if no blockers
  */
 export function* visibilityInSteps(

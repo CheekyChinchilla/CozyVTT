@@ -9,8 +9,9 @@
 import type { LightSource, WallSegment } from '../../types/walls';
 import type { Token } from '../../websocket/shared';
 import { atOnce } from '../inSteps';
+import { cornersOf } from '../outline';
 import * as raycasting from '../raycasting';
-import { lightsSentTo, LOOKED_AT_MOST, tokensAndLightsSentTo, tokensSentTo } from '../spirit-layer';
+import { lightsSentTo, LOOKED_AT_MOST, playerSightInSteps, tokensAndLightsSentTo, tokensSentTo } from '../spirit-layer';
 
 /** What each cast came to, in the order they were done. */
 const mockCasts: raycasting.SightCast[] = [];
@@ -69,12 +70,32 @@ describe.each(Object.entries(heaps))('five thousand walls %s', (_, walls) => {
 
     const costs = mockCasts.map(({ tests }) => tests);
     const [ofTokens, ofLights] = [costs.slice(0, -lights.length), costs.slice(-lights.length)];
-    expect(ofTokens.length).toBeGreaterThanOrEqual(20);
-    expect(Math.max(...costs)).toBeLessThanOrEqual(LOOKED_AT_MOST.testsEach + A_STEP);
-    expect(ofTokens.reduce((sum, tests) => sum + tests, 0)).toBeLessThanOrEqual(LOOKED_AT_MOST.tests + LOOKED_AT_MOST.testsEach + A_STEP);
+    expect(ofTokens.length).toBeGreaterThanOrEqual(6);
+    // Each of these heaps is more than one token may cost, so every limit is met here.
+    expect(mockCasts.slice(0, -lights.length).every(({ isCutShort }) => isCutShort)).toBe(true);
+    expect(Math.min(...ofTokens)).toBeGreaterThan(LOOKED_AT_MOST.testsOfToken);
+    expect(Math.max(...ofTokens)).toBeLessThanOrEqual(LOOKED_AT_MOST.testsOfToken + A_STEP);
+    expect(ofTokens.reduce((sum, tests) => sum + tests, 0)).toBeLessThanOrEqual(LOOKED_AT_MOST.testsOfMember + LOOKED_AT_MOST.testsOfToken + A_STEP);
     expect(ofLights).toHaveLength(lights.length);
+    expect(Math.max(...ofLights)).toBeLessThanOrEqual(LOOKED_AT_MOST.testsOfLight + A_STEP);
     // The thread may be had again within each cast.
     expect(steps).toBeGreaterThanOrEqual(costs.reduce((sum, tests) => sum + tests, 0) / A_STEP);
+  });
+});
+
+describe('what a token and a light may each cost', () => {
+  it('is more for the token, and what one was let see is not taken for the other', () => {
+    expect(LOOKED_AT_MOST.testsOfToken).toBeGreaterThan(LOOKED_AT_MOST.testsOfLight);
+    // A light that reaches the whole map from the token's own middle, on a map where that costs more than a light may.
+    const from = { x: 6.5 * CELL, y: SIDE - 6.5 * CELL };
+    const wide = { ...light('wide', from.x, from.y), brightRadius: 1, dimRadius: 0 };
+    jest.replaceProperty(LOOKED_AT_MOST, 'testsOfLight', 1);
+    jest.replaceProperty(LOOKED_AT_MOST, 'testsOfToken', Infinity);
+    const few = Array.from({ length: 300 }, (_, i) => wall(i, 3000 + i, 300, 3000 + i, 360));
+    const sight = atOnce(playerSightInSteps([token('mine', 6, 6)], 'user-a', few, CELLS, CELLS, CELL, [wide], false));
+    expect(mockCasts.map(({ isCutShort }) => isCutShort)).toEqual([false, true]);
+    expect(cornersOf(sight.viewers[0].sight)).toBeGreaterThan(0);
+    expect(cornersOf(sight.lits[0].reach)).toBe(0);
   });
 });
 
@@ -100,7 +121,8 @@ describe('a cast that costs more than it may', () => {
     const lights = [lamp, { ...light('candle', 5 * CELL, 12 * CELL), brightRadius: 2, dimRadius: 4 }];
     /** What they are sent, on a map of its own for each limit, so that nothing is kept from another. */
     const sent = (limit: number, at: number) => {
-      jest.replaceProperty(LOOKED_AT_MOST, 'testsEach', limit);
+      jest.replaceProperty(LOOKED_AT_MOST, 'testsOfToken', limit);
+      jest.replaceProperty(LOOKED_AT_MOST, 'testsOfLight', limit);
       const table = map(tokens, lights, [...few, wall(1000 + at, 3900, 3900 + at, 3950, 3900 + at)]);
       return [...tokensSentTo(table, 'PLAYER', false, 'user-a'), ...atOnce(lightsSentTo(table, 'PLAYER', false, 'user-a'))].map(({ id }) => id);
     };

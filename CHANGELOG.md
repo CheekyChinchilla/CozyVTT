@@ -67,7 +67,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The spell area presets follow the map's scale.** At 10 ft a square they are 20 to 120 ft, where they were 10 to 60 ft, and the tool starts at 40 ft instead of 20 ft; at 5 ft a square nothing changes. A size can now hold a decimal, such as 7.5 ft. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
 
-- **A player with very many tokens sees by the first of them.** On a map with dynamic lighting and thousands of walls, the server looks through at least 20 of one player's tokens, and more than a hundred on most maps. What only the others could see is missing for that player. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
+- **A player with very many tokens sees by the first of them.** On a map with dynamic lighting and thousands of walls, the server looks through at least 6 of one player's tokens, and more than a hundred on most maps. What only the others could see is missing for that player, and one token with thousands of walls drawn on one spot by it sees nothing. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
 
 - **Two of your tabs on one map you are preparing show the same thing.** An **Edit Map** save, and a token placed, changed or removed, shows in the other tab at once. You had to open the map again there before. See [Preparing a map while the table plays](docs/GM_GUIDE.md#preparing-a-map-while-the-table-plays).
 
