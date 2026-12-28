@@ -19,7 +19,7 @@ import { tellInMapTurn, withMapsLocked, positionOnMap, type MapTurn } from '../.
 import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { asPage, bestEffort, campaignSockets, oncePerMemberInSteps, stillInCampaign, workOutAhead } from '../utils';
-import { isRefused, NOT_IN_CAMPAIGN, oneForMember, roleIn, roleNow, roleSince, type MapMember } from '../mapAccess';
+import { isRefused, NOT_IN_CAMPAIGN, oneForMember, roleIn, roleNow, roleSince, TOO_MANY_WAITING, type MapMember } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
 import { orderCrossedBy, tokenNews, tokensAsTold } from '../fogTokens';
 import { noteSightChange, noteTokensGiven, sightChangesOf, sightIsToTell, tokensGivenTo } from '../sightChanges';
@@ -139,6 +139,11 @@ export const DRAG_LIMITS = { decideMs: 5_000, corners: 1_500_000 };
 /** The one such decision that takes long, of the whole process, and those waiting for it, by whose campaign they are of: each keeps what all its players see. */
 const longDecisions = campaignLine();
 
+/** Who sees a dragged token was not decided: the drag is over, or its sender has too many of these and other work waiting, and is told so (`refused`). */
+class NotDecided extends Error {
+  constructor(readonly refused: string | null) { super('Who sees a token being dragged was not decided'); }
+}
+
 /**
  * How often who may see a token being dragged is decided for one frame, where
  * what players are sent of the map changes each time before that is done. A
@@ -223,12 +228,18 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     // change of the fog, which goes by where the token is stored, so either
     // may be true of a page then.
     const before = sameSight ? cached.left : Promise.resolve(null);
-    // Its reads are given that long. What the members see is worked out besides, in as long as it takes.
-    const place = placeIn(longDecisions, campaignId);
-    const { inRoom: inItsRoom, spentMs } = longWork(place.enter);
-    const decided = inItsRoom((workOut) => decideDragAudience(campaignId, mapId, token.id, changes, workOut)).finally(place.leave);
-    const read = within(DRAG_LIMITS.decideMs, 'Deciding who sees a token being dragged', decided, spentMs);
-    const deciding = read.then(async (audience) => {
+    const isOver = () => !drags.has(token.id) || socket.connected === false;
+    // One of the carrier's at a time, with nothing read before its turn: a drag
+    // of one token after another, thirty a second, would else keep a map for each.
+    const decided = oneForMember(socket.userId, () => {
+      // Its reads are given that long. What the members see is worked out besides, in as long as it takes.
+      const place = placeIn(longDecisions, campaignId);
+      const { inRoom: inItsRoom, spentMs } = longWork(place.enter);
+      const work = inItsRoom((workOut) => decideDragAudience(campaignId, mapId, token.id, changes, workOut, isOver)).finally(place.leave);
+      return within(DRAG_LIMITS.decideMs, 'Deciding who sees a token being dragged', work, spentMs);
+    }, isOver);
+    const deciding = decided.then(async (audience) => {
+      if (isRefused(audience)) throw new NotDecided(audience === TOO_MANY_WAITING ? audience.refused : null);
       const left = await before;
       if (left) audience.lost = left.lost;
       if (left && left.changes === changes) {
@@ -242,7 +253,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       return audience;
     });
     const left = deciding.then(leftOf, (err: unknown) => {
-      logger.warn('Who sees a token being dragged could not be decided', { err, mapId });
+      if (!(err instanceof NotDecided)) logger.warn('Who sees a token being dragged could not be decided', { err, mapId });
       return before;
     });
     const decision: DragDecision = { seenAs: seenAs(token), at: now, mapId, changes, deciding, left, undecided: true, keptUntil: 0 };
@@ -257,11 +268,11 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     });
     return deciding;
   }
-  async function decideDragAudience(campaignId: string, mapId: string, tokenId: string, changes: number, workOut: WorkOut): Promise<DragAudience> {
+  async function decideDragAudience(campaignId: string, mapId: string, tokenId: string, changes: number, workOut: WorkOut, isOver: () => boolean): Promise<DragAudience> {
     const audience = nobodyYet(changes);
     const members = await campaignSockets(io, campaignId);
     const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: PLANES_SELECT } } });
-    if (!map || map.campaignId !== campaignId) return audience;
+    if (!map || map.campaignId !== campaignId || isOver()) return audience;
     const tokens = readTokens(map.tokens);
     const token = tokens.find((t) => t.id === tokenId);
     if (!token) return audience;
@@ -718,9 +729,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // are the same: a session resumed mid-drag lets the rest through.
       const drag: Drag = { taken: 0, sent: 0, named: false };
       carrying.set(tokenId, drag);
-      forgetUnlessFound = () => {
+      const forget = () => {
         if (carrying.get(tokenId) === drag) carrying.delete(tokenId);
       };
+      forgetUnlessFound = forget;
 
       // After this token's last drop has been judged, which reads the drag.
       done = await moveTurns.turnFor(tokenId);
@@ -765,7 +777,17 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // The table it has left meanwhile has the token put back (releaseHeldTokens).
       if (roleIn(socket, campaignId) === undefined) return;
-      await emitDragStart(campaignId, token, readAt, mapId);
+      try {
+        await emitDragStart(campaignId, token, readAt, mapId);
+      } catch (error) {
+        if (!(error instanceof NotDecided)) throw error;
+        if (error.refused === null) return;
+        // Nobody has been sent anything of it, or is sent its frames.
+        forgetUnlessFound = forget;
+        drags.delete(tokenId);
+        socket.emit('error', { message: error.refused });
+        return;
+      }
 
       logger.debug('token.move.start', { tokenId, userId, mapId });
     } catch (error) {
@@ -875,6 +897,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // carrying a player's token about reveals nothing on the way.
       await emitDragFrame(campaignId, movingToken, readAt, mapId, map.campaign.currentMapId, x, y, drag, turn);
     } catch (error) {
+      // The next frame has it decided again.
+      if (error instanceof NotDecided) return;
       logger.error('token.move failed', { err: error });
     }
   }, 16); // 16ms = ~60fps (1000ms / 60fps = 16.67ms)

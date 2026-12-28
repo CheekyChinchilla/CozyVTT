@@ -233,6 +233,88 @@ describe('a token that is another’s by the time the map is locked for its play
   });
 });
 
+describe('who sees the tokens one carrier picks up', () => {
+  const picked = (...ids: string[]) => { for (const tokenId of ids) say('gm', 'token.move.start', { tokenId }); };
+  /** Has the first read of who sees a token held until it is let go. */
+  function firstHeld() {
+    let letGo = () => { /* set below */ };
+    const held = new Promise<void>((resolve) => { letGo = resolve; });
+    let isFirst = true;
+    const reads = whenPagesAreRead(async (read) => {
+      if (isFirst) {
+        isFirst = false;
+        await held;
+      }
+      return read();
+    });
+    return { reads, letGo };
+  }
+
+  it('is worked out for one of them at a time, with nothing read for the others', async () => {
+    await open();
+    const { reads, letGo } = firstHeld();
+    picked(RAT, SCOUT, BAT);
+    await soon(() => reads.calls > 0);
+    // Long enough for the others to be read, were they to be.
+    say('gm', 'ping');
+    await table.gm.came(1, 'pong');
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    expect(reads.calls).toBe(1);
+    const seen = castsWatched();
+    letGo();
+    await table.player.came(2, 'token.move.start');
+    await soon(() => reads.calls === 3);
+    expect(seen.most).toBeLessThanOrEqual(1);
+    // The bat is in the other room.
+    expect([RAT, SCOUT, BAT].map((id) => table.player.storyOf(id))).toEqual([['start'], ['start'], []]);
+  });
+
+  it('is not worked out past so many that wait: they are told so, and nobody is sent the frames', async () => {
+    await open();
+    let [found, onPlane] = [() => { /* set below */ }, () => { /* set below */ }];
+    const known = spiritLayer.tokenNamed;
+    const named = jest.spyOn(spiritLayer, 'tokenNamed')
+      .mockImplementationOnce(known)
+      .mockReturnValueOnce(new Promise((resolve) => { found = () => { resolve(undefined); }; }));
+    const plane = jest.spyOn(spiritLayer, 'canActOnTokenPlane').mockReturnValueOnce(new Promise((resolve) => { onPlane = () => { resolve(true); }; }));
+    picked(RAT);
+    await soon(() => plane.mock.calls.length > 0);
+    // The first of these has the turn, and as many as may wait do.
+    picked(...Array.from({ length: WAITING_AT_MOST + 1 }, (_, i) => `none-${i}`));
+    await soon(() => named.mock.calls.length > 1);
+    say('gm', 'ping');
+    await table.gm.came(1, 'pong');
+    onPlane();
+    await table.gm.came(1, 'error');
+    expect(table.gm.events('error').map(({ data }) => data)).toEqual([{ message: TOO_MANY_WAITING.refused }]);
+    say('gm', 'token.move', { tokenId: RAT, x: 4, y: 5 });
+    found();
+    await table.gm.came(WAITING_AT_MOST + 2, 'error');
+    expect(table.player.storyOf(RAT)).toEqual([]);
+    // It is put down where they carried it all the same.
+    await table.told(() => say('gm', 'token.move.end', { tokenId: RAT, x: 4, y: 5 }), 1);
+    expect(table.player.storyOf(RAT)).toEqual(['moved 4,5', 'appeared 4,5']);
+  });
+
+  it('is not worked out for a carrier who has gone', async () => {
+    await open();
+    const { reads, letGo } = firstHeld();
+    const carrier = await table.connect('gm');
+    carrier.client.emit('token.move.start', { mapId: table.mapId, tokenId: RAT });
+    carrier.client.emit('token.move.start', { mapId: table.mapId, tokenId: SCOUT });
+    await soon(() => reads.calls > 0);
+    carrier.client.emit('ping');
+    await carrier.came(1, 'pong');
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    carrier.client.disconnect();
+    const cast = castsWatched();
+    letGo();
+    await table.settled();
+    expect(cast.made).toBe(0);
+    expect(table.player.storyOf(RAT)).toEqual([]);
+  });
+});
+
 describe('the frames of a drag', () => {
   const carry = async (...xs: number[]) => {
     for (const x of xs) {
