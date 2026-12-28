@@ -12,6 +12,7 @@ import type { Server } from 'socket.io';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import type { LightSource } from '../types/walls';
+import { inBackground } from '../utils/backgroundWork';
 import { tellInMapTurn, type MapTelling } from '../utils/mapTokens';
 import { lightsSentTo, planesOn, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
 import logger from '../utils/logger';
@@ -24,7 +25,7 @@ import { sendAsRead, tableOf, tellAsRead } from './readAgain';
 import { keepNews, pagesOf, tellingOr, type MapNews } from './shared';
 import { noteSightChange, sightChangesOf } from './sightChanges';
 import { resendSightAfterChange } from './sightResend';
-import { asPage, campaignSockets, stillInCampaign, workOutAhead } from './utils';
+import { asPage, bestEffort, campaignSockets, stillInCampaign, workOutAhead } from './utils';
 
 /**
  * How those who may read a map are told that the GM changed its lights, which
@@ -96,8 +97,36 @@ export async function answerLightsAsked(io: Server, campaignId: string, mapId: s
   if (isAnswered !== true && !isGone()) keepNews(io, campaignId, mapId, { lightsAsked: [userId] });
 }
 
-/** The lights a member's request over REST was answered with, and the map's count of changes (sightChangesOf) from before it was read. */
-export interface LightsAnswered { lights: readonly LightSource[]; readAt: number }
+/** The lights a member's request over REST was answered with, null for several that were answered with different ones, and the map's count of changes (sightChangesOf) from before it was read. */
+export interface LightsAnswered { lights: readonly LightSource[] | null; readAt: number }
+
+/** What each member's requests for a map were answered with since their pages were last told of it, by both: null where that is nothing, while they are being told. */
+const answeredSince = new Map<string, LightsAnswered | null>();
+
+/**
+ * A member's request over REST was just answered with `answered`: their pages
+ * are told what is theirs by now (tellLightsSince), in the background, since it
+ * waits for the map's turn and their next request would wait with it. It is
+ * done once at a time for a member and a map, and once more for all that was
+ * answered meanwhile, so that however often they ask, one waits.
+ */
+export function noteLightsAnswered(io: Server, campaignId: string, mapId: string, userId: string, answered: LightsAnswered): void {
+  const theirs = `${userId} ${mapId}`;
+  const waiting = answeredSince.get(theirs);
+  answeredSince.set(theirs, waiting ? {
+    lights: waiting.lights && answered.lights && sameLights(waiting.lights, answered.lights) ? answered.lights : null,
+    readAt: Math.min(waiting.readAt, answered.readAt),
+  } : answered);
+  if (waiting !== undefined) return;
+  inBackground('Telling a page of lights that changed since its request', async () => {
+    for (let next = answeredSince.get(theirs); next; next = answeredSince.get(theirs)) {
+      const since = next;
+      answeredSince.set(theirs, null);
+      await bestEffort('Telling a page of lights that changed since its request', () => tellLightsSince(io, campaignId, mapId, userId, since));
+    }
+    answeredSince.delete(theirs);
+  });
+}
 
 /**
  * Tell a member's pages the lights they have now, where a request of theirs
@@ -106,11 +135,13 @@ export interface LightsAnswered { lights: readonly LightSource[]; readAt: number
  * which may be nothing, and whoever goes by the answer would keep one that is
  * no longer theirs. Asked where the map has changed since it was read, or where
  * the answer is not what a page was last sent, and told in the map's turn.
+ * Nobody knows which of several different answers a page goes by, so all of
+ * them are told then.
  */
 export async function tellLightsSince(io: Server, campaignId: string, mapId: string, userId: string, { lights, readAt }: LightsAnswered): Promise<void> {
   const theirs = async () => stillInCampaign(await campaignSockets(io, campaignId), campaignId).map(asPage).filter((page) => page.userId === userId && page.role !== 'GM');
   const pages = await theirs();
-  const isAsAnswered = (page: AuthenticatedSocket) => sameLights(lightsHeldBy(page, mapId) ?? lights, lights);
+  const isAsAnswered = (page: AuthenticatedSocket) => lights !== null && sameLights(lightsHeldBy(page, mapId) ?? lights, lights);
   if (pages.length === 0 || (sightChangesOf(mapId) === readAt && pages.every(isAsAnswered))) return;
   await tellInMapTurn(mapId, {
     tell: (turn) => sendAsRead([tableOf(campaignId)], async () => {
@@ -126,7 +157,7 @@ export async function tellLightsSince(io: Server, campaignId: string, mapId: str
       for (const page of stillInCampaign(read.members, campaignId)) {
         if (page.role === 'GM' || !canReadMap(page.role, mapId, read.map.campaign.currentMapId)) continue;
         const now = read.has(page);
-        if (sameLights(lights, now) && isAsAnswered(page)) continue;
+        if (lights !== null && sameLights(lights, now) && isAsAnswered(page)) continue;
         answerLights(page, mapId, now);
         told.add(userId);
       }

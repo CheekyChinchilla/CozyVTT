@@ -71,7 +71,7 @@ import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, 
 import { noteSightChange, noteTokensGiven, sightChangesOf } from '../websocket/sightChanges';
 import { answerAsRead } from '../websocket/answerAsRead';
 import { resendSightAfterChange } from '../websocket/sightResend';
-import { tellingLights, tellLightsSince } from '../websocket/lightNews';
+import { noteLightsAnswered, tellingLights } from '../websocket/lightNews';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
@@ -209,10 +209,9 @@ function toPages(telling: (io: Server) => MapTelling): MapTelling | null {
   return hasSocketInstance() ? telling(getSocketInstance()) : null;
 }
 
-/** Put right the pages of a member whose request was answered with `lights` of a map that are not theirs any more (tellLightsSince); null where it was not answered with any. */
-async function tellLightsAnswered(campaignId: string, mapId: string, userId: string, lights: readonly LightSource[] | null, readAt: number): Promise<void> {
-  if (!lights || !hasSocketInstance()) return;
-  await bestEffort('Telling a page of lights that changed since its request', () => tellLightsSince(getSocketInstance(), campaignId, mapId, userId, { lights, readAt }));
+/** Have the pages of a member put right whose request was answered with `lights` of a map that are not theirs any more (noteLightsAnswered); null where it was not answered with any. */
+function tellLightsAnswered(campaignId: string, mapId: string, userId: string, lights: readonly LightSource[] | null, readAt: number): void {
+  if (lights && hasSocketInstance()) noteLightsAnswered(getSocketInstance(), campaignId, mapId, userId, { lights, readAt });
 }
 
 /** Tell the pages of a map that was just made of it: the GM's other pages list it from now on. */
@@ -1019,7 +1018,7 @@ router.get('/:id', campaignMember, oneAfterAnother(async (req, res) => {
       lights = answer.map.lights;
     });
     if (!isAnswered) sendRefusal(res, MAP_NOT_READ);
-    await tellLightsAnswered(campaignId, id, userId, lights, readAt);
+    tellLightsAnswered(campaignId, id, userId, lights, readAt);
     return;
   } catch (error) {
     logger.error('Error fetching map', { err: error });
@@ -2724,7 +2723,7 @@ router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res) => {
       answered = lights;
     });
     if (!isAnswered) sendRefusal(res, MAP_NOT_READ);
-    await tellLightsAnswered(campaignId, id, userId, answered, readAt);
+    tellLightsAnswered(campaignId, id, userId, answered, readAt);
     return;
   } catch (error) {
     logger.error('Error fetching light sources:', error);

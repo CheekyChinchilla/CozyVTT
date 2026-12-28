@@ -15,6 +15,10 @@
 import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 import { foggedTable, Listener, sightSentLater, square, token, type FoggedTable, type Sent, type Who } from '../../__tests__/helpers/foggedTable';
 import type { LightSource, WallSegment } from '../../types/walls';
+import { prisma } from '../../config/database';
+import { backgroundWork } from '../../utils/backgroundWork';
+import * as mapTokens from '../../utils/mapTokens';
+import { inMapTurn } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
 import { forgetLights, lightsHeldBy } from '../lightsHeld';
@@ -400,6 +404,61 @@ describe('a page of a member whose request over REST is answered', () => {
     expect(await answered([HEARTH, VAULT], 1)).toEqual({ ...nobody, player: ['all hearth'] });
     expect(await answered([HEARTH], 1)).toEqual(nobody);
     expect(await answered([HEARTH], 0)).toEqual(nobody);
+  });
+});
+
+describe('a member whose pages wait to be told of lights they were just answered with', () => {
+  const NEW = light(8, 350);
+  /** Stored without a word to anyone, so that a request is answered with what no page was told. */
+  const storeLights = (lights: LightSource[]) => prisma.map.update({ where: { id: table.mapId }, data: { lights: toJson(lights) } });
+  const ask = async () => {
+    const res = await table.rest.player.get(maps('/lights'));
+    ok(res);
+    return (res.body as { lights: LightSource[] }).lights.map((l) => nameOf(l.id)).join(' ');
+  };
+  /** `work`, done while the map's turn is somebody else's. */
+  async function whileItsTurnIsHeld(work: () => Promise<void>): Promise<void> {
+    let over = () => { /* set below */ };
+    const held = inMapTurn(table.mapId, () => new Promise<void>((done) => { over = done; }));
+    try {
+      await work();
+    } finally {
+      over();
+      await held;
+    }
+  }
+
+  it('is answered again meanwhile, and told once for all that was the same', async () => {
+    await open();
+    const turns = jest.spyOn(mapTokens, 'tellInMapTurn');
+    await storeLights([HEARTH, NEW]);
+    await whileItsTurnIsHeld(async () => {
+      for (let i = 0; i < 25; i += 1) expect(await ask()).toBe('hearth new');
+      expect(told(table.player)).toEqual([]);
+      expect(turns).toHaveBeenCalledTimes(1);
+    });
+    await table.player.came(1, 'lights:replaced');
+    await backgroundWork.finished();
+    expect(told(table.player)).toEqual(['all hearth new']);
+    expect(turns.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+
+  it('is told what is theirs once more where a later answer was another', async () => {
+    await open();
+    await storeLights([HEARTH, NEW]);
+    await whileItsTurnIsHeld(async () => {
+      expect(await ask()).toBe('hearth new');
+      await storeLights([NEW]);
+      expect(await ask()).toBe('new');
+      expect(await ask()).toBe('new');
+      await storeLights([HEARTH]);
+      expect(await ask()).toBe('hearth');
+      expect(told(table.player)).toEqual([]);
+    });
+    await table.player.came(2, 'lights:replaced');
+    await backgroundWork.finished();
+    // Its page goes by whichever answer it took last, so it is told though it was last sent these.
+    expect(told(table.player)).toEqual(['all hearth', 'all hearth']);
   });
 });
 
