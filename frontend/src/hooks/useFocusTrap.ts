@@ -73,6 +73,17 @@ function tabStop(container: HTMLElement, end: 'first' | 'last'): HTMLElement | u
   return (end === 'first' ? found : found.reverse()).find(isTabStop);
 }
 
+/**
+ * Whether Tab leaves `active` as it leaves `stop`: they are one control, or
+ * two radio buttons of a question with no answer yet, which Tab passes
+ * together.
+ */
+function sameStop(active: Element | null, stop: HTMLElement): boolean {
+  if (active === stop) return true;
+  const radio = (el: Element | null): el is HTMLInputElement => el instanceof HTMLInputElement && el.type === 'radio' && el.name !== '';
+  return radio(active) && radio(stop) && active.name === stop.name && active.form === stop.form;
+}
+
 /** The last element that took focus, which a dialog opened with nothing focused returns to. */
 let lastFocused: HTMLElement | null = null;
 if (typeof document !== 'undefined') {
@@ -236,13 +247,13 @@ export function useFocusTrap(isOpen: boolean, onClose?: () => void, options: Foc
 
       if (e.shiftKey) {
         // Shift+Tab: wrap from first → last
-        if (active === first || active === container || !container.contains(active)) {
+        if (sameStop(active, first) || active === container || !container.contains(active)) {
           e.preventDefault();
           last.focus();
         }
       } else {
         // Tab: wrap from last → first
-        if (active === last || !container.contains(active)) {
+        if (sameStop(active, last) || !container.contains(active)) {
           e.preventDefault();
           first.focus();
         }

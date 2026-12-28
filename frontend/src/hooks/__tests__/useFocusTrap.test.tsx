@@ -316,6 +316,19 @@ describe('controls that take no focus', () => {
     expect(screen.getByRole('button', { name: 'First' })).toHaveFocus();
   });
 
+  it('goes round from either radio button of a question not answered yet, which Tab passes together', async () => {
+    const question = (name: string) => <><input type="radio" name={name} aria-label={`${name} one`} /><input type="radio" name={name} aria-label={`${name} two`} /></>;
+    render(<Bare>{question('first')}{question('last')}</Bare>);
+    await nextFrame();
+    const radio = (name: string) => screen.getByRole('radio', { name });
+    radio('last one').focus();
+    expect(tab()).toBe(false);
+    expect(radio('first one')).toHaveFocus();
+    radio('first two').focus();
+    expect(tab(true)).toBe(false);
+    expect(radio('last two')).toHaveFocus();
+  });
+
   it('keeps the focus on a dialog with nothing in it to take it', async () => {
     render(<Bare><p>Working</p></Bare>);
     await nextFrame();

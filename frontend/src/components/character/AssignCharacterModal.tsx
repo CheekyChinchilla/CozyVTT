@@ -3,7 +3,7 @@
 // Assign or reassign character to a campaign
 // ============================================
 
-import { useState, useEffect } from 'react';
+import { useId, useState, useEffect } from 'react';
 import { Loader2, Link2, AlertCircle } from 'lucide-react';
 import type { CharacterSummary, Campaign } from '@/types';
 import api from '@/services/api';
@@ -35,6 +35,7 @@ export default function AssignCharacterModal({
   const [loading, setLoading] = useState(false);
   const [loadingCampaigns, setLoadingCampaigns] = useState(false);
   const [error, setError] = useState('');
+  const choiceId = useId();
 
   // Fetch campaigns when modal opens
   useEffect(() => {
@@ -149,12 +150,9 @@ export default function AssignCharacterModal({
 
                 {/* Campaign Selection */}
                 <div>
-                  <label
-                    htmlFor="campaign"
-                    className="block text-sm font-semibold text-ink mb-2"
-                  >
+                  <p id={choiceId} className="text-sm font-semibold text-ink mb-2">
                     Select Campaign
-                  </label>
+                  </p>
 
                   {loadingCampaigns ? (
                     <div className="flex items-center justify-center py-8">
@@ -173,7 +171,7 @@ export default function AssignCharacterModal({
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-2 max-h-64 overflow-y-auto">
+                    <div role="radiogroup" aria-labelledby={choiceId} className="space-y-2 max-h-64 overflow-y-auto">
                       {/* Unassign Option */}
                       <label
                         className={`flex items-start p-4 rounded-lg border-2 cursor-pointer transition-all ${
