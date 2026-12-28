@@ -44,6 +44,8 @@ const UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 process.env.BACKUP_DIR = BACKUP_DIR;
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 
+import http from 'http';
+import net from 'net';
 import { PassThrough } from 'stream';
 import request from 'supertest';
 import { PlatformRole } from '@prisma/client';
@@ -1058,6 +1060,52 @@ describe('while a restore runs', () => {
       begin.mockRestore();
     }
   });
+
+  /**
+   * Ask for a restore over a connection of its own and hang up part way through the backup, while the server
+   * is reading the sign-in; the server goes on with it once it knows the caller has gone.
+   */
+  async function hangUpWhileTheSignInIsRead(cookie: string): Promise<void> {
+    const { store } = sessionConfig;
+    if (!store) throw new Error('The server names no session store');
+    const read = store.get.bind(store);
+    let goOn = () => {};
+    const reading = new Promise<void>((arrived) => {
+      jest.spyOn(store, 'get').mockImplementationOnce((sid, done) => { goOn = () => read(sid, done); arrived(); });
+    });
+    const server = http.createServer(servedApp);
+    try {
+      await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+      const gone = new Promise<void>((resolve) => { server.once('connection', (socket) => { socket.once('close', () => { resolve(); }); }); });
+      const caller = net.connect((server.address() as net.AddressInfo).port, '127.0.0.1');
+      caller.write([
+        'POST /api/admin/backups/restore HTTP/1.1', 'Host: 127.0.0.1', `Cookie: ${cookie}`, 'Content-Length: 5000',
+        'Content-Type: multipart/form-data; boundary=edge', '', '--edge', '',
+      ].join('\r\n'));
+      await reading;
+      caller.destroy();
+      await gone;
+      goOn();
+      // As long as the guards, which ask the database once, may need to let it on.
+      for (let tries = 0; tries < 30 && !restoreRunning(); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+    } finally {
+      jest.mocked(store.get).mockRestore();
+      server.close();
+    }
+  }
+
+  it('does not hold off the next one for a caller who had hung up before it began', () => withAsker(async ({ email }) => {
+    const signedIn = await request(servedApp).post('/api/auth/login').send({ email, password: TEST_PASSWORD });
+    const [cookie] = signedIn.get('Set-Cookie') ?? [];
+    stubTools();
+    try {
+      await hangUpWhileTheSignInIsRead(cookie.split(';')[0]);
+      expect(restoreRunning()).toBe(false);
+      expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(200);
+    } finally {
+      restoreState.endRestore();
+    }
+  }));
 
   it('says every refusal at this point replaced nothing and kept the safety copy', () => {
     for (const message of Object.values(NOT_RESTORED)) {

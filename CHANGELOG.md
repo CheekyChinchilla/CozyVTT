@@ -271,6 +271,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Files nothing uses are no longer deleted while a backup is being restored.** The backup can bring back what uses them. The Admin Panel now asks you to check again once the restore has finished.
 
+- **A restore whose sender leaves just as it begins no longer blocks the next one.** Every restore, and every **Create Backup**, was then refused as though one were running, until the backend was restarted.
+
 - **Changes that wait for one another no longer stop the whole server.** While a large campaign was being deleted, ten changes to it were enough to leave every table without an answer until it was gone. One that waits too long, or while too many wait already, is now given up, and its sender is told that nothing was changed.
 
 - **A picture taken out of a handout is gone for players as soon as the handout is saved.** They could still open it for as long as the server waited for another change of the same files.

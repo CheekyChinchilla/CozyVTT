@@ -1307,12 +1307,15 @@ const takeRestoreUpload: RequestHandler = (req, res, next) => {
  * upload is taken: two at once each loaded their dump in turn and copied
  * their uploaded files over each other's. Released when the restore ends,
  * by takeRestoreUpload when the upload is refused and by the route otherwise.
+ * Neither would hear of a caller who had hung up before the claim, so that
+ * request is let go here, with nobody left to answer.
  *
  * The sign-in it is asked with is asked for again before anything is replaced,
  * and the upload alone may take the hour a sign-in lasts with no other
  * request, so it is kept from running out until the restore ends.
  */
 const oneRestoreAtATime: RequestHandler = (req, res, next) => {
+  if (res.destroyed) return;
   if (!startRestore()) {
     return res.status(409).json({
       error: 'Conflict',
