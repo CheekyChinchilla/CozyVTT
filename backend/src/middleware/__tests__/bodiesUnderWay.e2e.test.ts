@@ -127,7 +127,7 @@ function send(method: string, path: string, { body = '', headers = {}, chunked =
 }
 
 const REFUSED = { status: 429, body: { error: 'Too Many Requests', message: TOO_MANY.change } };
-/** A body whose text is this long, and which takes twice that once it is read. */
+/** A body whose text is this long, and which takes four times that once it is read: two bytes a character, and its checked copy. */
 const bodyOf = (length: number) => JSON.stringify({ name: 'x'.repeat(length) });
 
 /** Sends them all together to a server that looks nobody up yet: how many wait to be looked up, and what the rest were answered. */
@@ -145,10 +145,10 @@ async function together(count: number, one: () => Promise<Answer>): Promise<{ wa
 
 describe('bodies that come together, before anybody is looked up', () => {
   it('are read for so many bytes and no more, and the rest are refused', async () => {
-    jest.replaceProperty(UNDER_WAY, 'ofOne', 4_000_000);
+    jest.replaceProperty(UNDER_WAY, 'ofOne', 8_000_000);
     const cookie = cookieOf(randomUUID());
     const { waiting, refused, rest } = await together(12, () => send('POST', '/api/campaigns', { body: bodyOf(900_000), headers: { cookie } }));
-    // Each takes 1.8 million once it is read.
+    // Each takes 3.6 million once it is read.
     expect(waiting).toBeGreaterThanOrEqual(1);
     expect(waiting).toBeLessThanOrEqual(2);
     expect(refused).toHaveLength(12 - waiting);
@@ -159,10 +159,20 @@ describe('bodies that come together, before anybody is looked up', () => {
 
   it('are counted by what they became once they are read', async () => {
     const cookie = cookieOf(randomUUID());
-    // Under 300 KB of text, and over 6 MB once it is read.
+    // Under 300 KB of text, and over 12 MB with its copy once it is read.
     const body = `{"list":[${Array.from({ length: 95_000 }, () => '{}').join(',')}]}`;
     const { waiting, refused } = await together(6, () => send('POST', '/api/campaigns', { body, headers: { cookie } }));
     expect([waiting, refused.length]).toEqual([1, 5]);
+  });
+
+  it.each([
+    ['a key as long as the text', `{"${'k'.repeat(900_000)}":1}`],
+    ['keys no two of which are the same', `{"list":[${Array.from({ length: 30_000 }, (_, i) => `{"${i.toString(36)}":1}`).join(',')}]}`],
+  ])('are counted by the keys in them too: %s', async (_what, body) => {
+    const cookie = cookieOf(randomUUID());
+    const { waiting, refused } = await together(6, () => send('POST', '/api/campaigns', { body, headers: { cookie } }));
+    expect(waiting).toBeLessThanOrEqual(2);
+    expect(waiting + refused.length).toBe(6);
   });
 
   it.each<[string, Sent]>([
@@ -181,7 +191,7 @@ describe('bodies that come together, before anybody is looked up', () => {
   });
 
   it('a GET’s is counted as any other, and it is refused as a read', async () => {
-    jest.replaceProperty(UNDER_WAY, 'ofOne', 4_000_000);
+    jest.replaceProperty(UNDER_WAY, 'ofOne', 8_000_000);
     const cookie = cookieOf(randomUUID());
     const { waiting, refused } = await together(12, () => send('GET', '/api/campaigns', { body: bodyOf(900_000), headers: { cookie } }));
     expect(waiting).toBeGreaterThanOrEqual(1);
@@ -194,7 +204,7 @@ describe('bodies that come together, before anybody is looked up', () => {
   });
 
   it('are the person’s once their session is found, and leave their address’s room to others', async () => {
-    jest.replaceProperty(UNDER_WAY, 'ofOne', 2_000_000);
+    jest.replaceProperty(UNDER_WAY, 'ofOne', 4_000_000);
     const [cookie, other] = [await signedIn('ash'), await signedIn('elm')];
     store.held = 'destroy';
     const first = send('POST', '/api/auth/logout', { body: bodyOf(900_000), headers: { cookie } });

@@ -1,4 +1,4 @@
-import { bytesHeld } from '../utils/bytesHeld';
+import { bytesHeldByChange } from '../utils/bytesHeld';
 import { beginUnderWay } from '../utils/underWay';
 import { ackFrom } from './ack';
 import type { AuthenticatedSocket } from './auth';
@@ -23,7 +23,7 @@ type Listener = (...args: unknown[]) => unknown;
 export function countMessagesUnderWay(socket: AuthenticatedSocket): void {
   const on = socket.on;
   const counted = (event: string, listener: Listener): Listener => (...args) => {
-    const isOver = beginUnderWay(socket.userId ?? socket.id, bytesHeld(args), { urgent: URGENT.has(event) });
+    const isOver = beginUnderWay(socket.userId ?? socket.id, bytesHeldByChange(args), { urgent: URGENT.has(event) });
     if (!isOver) {
       refuseOncePerNotice(socket, ackFrom(args[args.length - 1]), 'under way', TOO_MANY_WAITING.refused);
       return undefined;

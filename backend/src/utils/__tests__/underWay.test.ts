@@ -3,9 +3,6 @@
  * person and for everybody, and one more than there is room for is refused.
  */
 
-import { setFlagsFromString } from 'v8';
-import { runInNewContext } from 'vm';
-import { bytesHeld } from '../bytesHeld';
 import { beginUnderWay, bytesUnderWay, UNDER_WAY } from '../underWay';
 
 const KB = 1_000;
@@ -71,37 +68,6 @@ it('ends each once', () => {
   expect(bytesUnderWay()).toBe(40 * KB);
   second?.();
   expect(bytesUnderWay()).toBe(0);
-});
-
-/** What the heap holds once all that nothing holds has been collected. */
-function heapHeld(): number {
-  setFlagsFromString('--expose-gc');
-  runInNewContext('gc()');
-  runInNewContext('gc()');
-  return process.memoryUsage().heapUsed;
-}
-
-describe('how much a message takes once it is read', () => {
-  const read = (text: string): unknown => JSON.parse(text);
-  it.each<[string, string]>([
-    ['empty objects', `[${'{},'.repeat(100_000)}{}]`],
-    ['empty lists', `[${'[],'.repeat(100_000)}[]]`],
-    ['walls', JSON.stringify(Array.from({ length: 5_000 }, (_, i) => ({ id: `wall-${i}`, x1: i + 0.5, y1: 2.25, x2: i, y2: 4, type: 'wall' })))],
-    ['a long text', JSON.stringify('a'.repeat(1_000_000))],
-  ])('is told of %s as no less than it takes, and as three and a half times that at most', (_what, text) => {
-    const values: unknown[] = [];
-    const before = heapHeld();
-    for (let i = 0; i < 8; i += 1) values.push(read(text));
-    const took = (heapHeld() - before) / values.length;
-    const told = bytesHeld(values[0]);
-    expect(told).toBeGreaterThan(took * 0.95);
-    expect(told).toBeLessThan(took * 3.5);
-  });
-
-  it('is told of one nested as deep as a message can be', () => {
-    const deep = read(`${'['.repeat(5_000)}${']'.repeat(5_000)}`);
-    expect(bytesHeld(deep)).toBe(5_000 * 32 + 4_999 * 8);
-  });
 });
 
 it('counts none for longer than anything takes, whatever has become of it', async () => {

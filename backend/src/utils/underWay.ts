@@ -3,7 +3,7 @@
  *
  * A change waits for its turn on a map, and for the database, and keeps what
  * it was sent until it is made: up to a megabyte each, which is more once it is
- * read (bytesHeld), and a person may send dozens a second. So all that is under
+ * read (bytesHeldByChange), and a person may send dozens a second. So all that is under
  * way is counted, a request's body and a live message alike, for each person
  * and for everybody together, and one more than there is room for is refused as
  * it comes, with nothing done.

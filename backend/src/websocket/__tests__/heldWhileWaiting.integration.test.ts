@@ -14,7 +14,7 @@ import { soon } from '../../__tests__/helpers/foggedTable';
 import { prisma } from '../../__tests__/helpers/db';
 import { TOO_MANY } from '../../middleware/oneAfterAnother';
 import { backgroundWork } from '../../utils/backgroundWork';
-import { bytesHeld } from '../../utils/bytesHeld';
+import { bytesHeldByChange } from '../../utils/bytesHeld';
 import { THREAD_HELD } from '../../utils/inSteps';
 import { inRoom, LONG_WORK_LIMITS, piecesWaiting, READING, ROOMS } from '../../utils/longWork';
 import { inMapTurn, writersWaitingFor } from '../../utils/mapTokens';
@@ -261,7 +261,7 @@ it('what one person has sent and is not answered yet is limited, and one more is
   const turn = inMapTurn(table.campaignId, table.mapId, () => held);
   const before = bytesUnderWay();
   const walls = (y: number) => ({ segments: Array.from({ length: 1000 }, () => ({ id: randomUUID(), x1: 10, y1: y, x2: 200, y2: y, type: 'wall' })) });
-  const one = bytesHeld(walls(10));
+  const one = bytesHeldByChange(walls(10));
   jest.replaceProperty(UNDER_WAY, 'ofOne', 2.5 * one);
   const send = (y: number) => many.rest.gm.put(maps(table, '/walls')).send(walls(y));
   const waiting = [10, 20].map((y) => send(y).then(({ status }) => status));

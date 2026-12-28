@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { bytesHeld } from '../utils/bytesHeld';
+import { bytesHeld, bytesHeldByChange } from '../utils/bytesHeld';
 import { beginUnderWay } from '../utils/underWay';
 import { MAX_REQUEST_BODY_BYTES } from './bodyParsers';
 import { TOO_MANY } from './oneAfterAnother';
@@ -22,6 +22,17 @@ const counted = new WeakMap<Request, () => void>();
 
 const isRead = (req: Request): boolean => ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
 
+/**
+ * What a request keeps once its body is read, worked out once: the body, its
+ * checked copy, and its headers, which Node keeps as a list and as an object.
+ */
+const kept = new WeakMap<Request, number>();
+function bytesKept(req: Request): number {
+  const bytes = kept.get(req) ?? bytesHeldByChange(req.body) + 2 * bytesHeld(req.rawHeaders);
+  kept.set(req, bytes);
+  return bytes;
+}
+
 const addressOf = (req: Request): string => `address ${req.ip ?? 'unknown'}`;
 
 /**
@@ -35,6 +46,8 @@ function takesRoom(req: Request, res: Response, who: string, bytes: number): boo
   before?.();
   const isOver = beginUnderWay(who, bytes);
   if (!isOver) {
+    // Nothing reads it now, and the request is kept until its answer has gone.
+    req.body = undefined;
     res.status(429).json({ error: 'Too Many Requests', message: isRead(req) ? TOO_MANY.read : TOO_MANY.change });
     return false;
   }
@@ -70,11 +83,11 @@ export function countBodyToCome(req: Request, res: Response, next: NextFunction)
 
 /** Mounted once it is read, before anything waits. */
 export function countBodyRead(req: Request, res: Response, next: NextFunction): void {
-  if (!counted.has(req) || takesRoom(req, res, addressOf(req), bytesHeld(req.body))) next();
+  if (!counted.has(req) || takesRoom(req, res, addressOf(req), bytesKept(req))) next();
 }
 
 /** Mounted once the sender is known; one who is not signed in goes on counting by their address. */
 export function countChangesUnderWay(req: Request, res: Response, next: NextFunction): void {
   if (isRead(req) && !counted.has(req)) next();
-  else if (takesRoom(req, res, req.session?.userId ?? addressOf(req), bytesHeld(req.body))) next();
+  else if (takesRoom(req, res, req.session?.userId ?? addressOf(req), bytesKept(req))) next();
 }
