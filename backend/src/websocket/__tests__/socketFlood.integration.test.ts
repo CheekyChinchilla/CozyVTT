@@ -327,6 +327,25 @@ describe('what was handed to the network and has not gone', () => {
     expect(queuedBytesOfUser(user.id)).toBe(0);
   });
 
+  it('leaves nothing on the connection once it has gone', async () => {
+    const user = await newUser(null);
+    const client = await server.connectClient(user.cookie);
+    const socket = serverEnd(client);
+    const received = collect(client, 'probe-reply');
+    const { transport } = socket.conn;
+    const listening = () => ['drain', 'close'].map((event) => transport.listenerCount(event));
+    await settle(() => queuedBytesOfUser(user.id) === 0);
+    const before = listening();
+    for (let i = 0; i < 20; i += 1) {
+      socket.emit('probe-reply', i);
+      await settle(() => received.length > i);
+    }
+    await settle(() => queuedBytesOfUser(user.id) === 0);
+    expect(received).toHaveLength(20);
+    expect(listening()).toEqual(before);
+    client.disconnect();
+  });
+
   it('counts two bytes for a character, and something for a packet with none', async () => {
     const user = await newUser(null);
     const client = await server.connectClient(user.cookie);

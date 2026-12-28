@@ -162,8 +162,14 @@ function followBatch(conn: Connection, over: () => void): () => void {
     answer.once('close', over);
     return () => { answer.destroy(); };
   }
-  transport.once('drain', over);
-  transport.once('close', over);
+  // Both let go of with the first: a connection is handed thousands of batches in an evening.
+  const isOver = () => {
+    transport.off('drain', isOver);
+    transport.off('close', isOver);
+    over();
+  };
+  transport.on('drain', isOver);
+  transport.on('close', isOver);
   return () => {
     const webSocket: unknown = 'socket' in transport ? transport.socket : undefined;
     if (has(webSocket, 'terminate')) webSocket.terminate();
