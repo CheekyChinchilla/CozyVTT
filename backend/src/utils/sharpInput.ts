@@ -41,6 +41,8 @@ export const ALLOWED_LIBVIPS_READERS: readonly string[] = [
 
 sharp.block({ operation: ['VipsForeignLoad'] });
 sharp.unblock({ operation: [...ALLOWED_LIBVIPS_READERS] });
+// The library keeps up to 50 MB of what it unpacked for whoever reads the same picture next, and nobody does.
+sharp.cache(false);
 
 /** What sharp is allowed to read: the formats a map, token or avatar picture can be. */
 export const SHARP_INPUT_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];

@@ -81,13 +81,13 @@ async function gifSize(input: Buffer | string, stated: PictureSize): Promise<Pic
  * answers at once when the bytes are at hand, so a walk over many small
  * chunks does not wait once per chunk.
  */
-type ReadAt = (offset: number, length: number) => Buffer | Promise<Buffer>;
+export type ReadAt = (offset: number, length: number) => Buffer | Promise<Buffer>;
 
 /**
  * Calls `use` with a way to read `input` (bytes, or the path of a file) and
  * its length. A file is read through a window of 64 KiB.
  */
-async function withReader<T>(input: Buffer | string, use: (readAt: ReadAt, length: number) => Promise<T>): Promise<T> {
+export async function withReader<T>(input: Buffer | string, use: (readAt: ReadAt, length: number) => Promise<T>): Promise<T> {
   if (typeof input !== 'string') {
     return use((offset, length) => input.subarray(offset, offset + length), input.length);
   }

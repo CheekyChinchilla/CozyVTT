@@ -589,7 +589,7 @@ router.post(
       // Generate thumbnail for images (MAP and TOKEN types)
       thumbnailPath =
         (req.assetType === 'MAP' || req.assetType === 'TOKEN') && mimeType.startsWith('image/')
-          ? await generateThumbnail(file.path)
+          ? await generateThumbnail(file.path, userId)
           : null;
 
       // Create asset record in database
@@ -1170,7 +1170,7 @@ router.put(
         }];
       }
 
-      making ??= generateThumbnail(upload);
+      making ??= generateThumbnail(upload, req.session.userId!);
       const thumbnail = await turn.onDisk(making);
       // The thumbnail's name as stored, or one beside the picture for a picture that had none.
       const thumbnailPath = thumbnail

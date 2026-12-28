@@ -188,7 +188,7 @@ it('a save of a picture whose thumbnail the disk never gives ends with its write
   let free!: () => void;
   const freed = new Promise<void>((resolve) => { free = resolve; });
   const make = thumbnails.generateThumbnail;
-  const making = jest.spyOn(thumbnails, 'generateThumbnail').mockImplementationOnce(async (path) => { await freed; return make(path); });
+  const making = jest.spyOn(thumbnails, 'generateThumbnail').mockImplementationOnce(async (...asked) => { await freed; return make(...asked); });
   const stuck = agent.put(`/api/assets/${its.id}/picture`).attach('file', PNG, 'cellar.png').timeout(8_000).then((res) => res);
   try {
     await until(() => making.mock.calls.length === 1, 'the first thumbnail');

@@ -7439,9 +7439,15 @@ paths:
         Every MAP or TOKEN upload, whose bytes have to be a picture, also gets
         a thumbnail stored beside the file, scaled to fit inside 512×512 with
         its aspect ratio kept and never enlarged. A
-        thumbnail that cannot be made does not fail the upload. No route
-        serves thumbnails and no response mentions them; deleting the asset
-        deletes its thumbnail.
+        thumbnail that cannot be made does not fail the upload, and neither
+        does one that is not made: of a picture that takes more than 64 MB
+        unpacked and can only be unpacked whole (an interlaced PNG, a
+        progressive JPEG, a GIF, a WebP that is lossless or has see-through
+        parts), or where the thumbnails of other uploads took more than 20
+        seconds before it. No response mentions it;
+        `GET /api/assets/maps/{id}/thumbnail` and
+        `GET /api/assets/tokens/{id}/thumbnail` serve it, or the full picture
+        where there is none. Deleting the asset deletes its thumbnail.
 
         **Rate limit**: 30 uploads per minute per user (configurable via
         `ASSET_UPLOAD_RATE_LIMIT`), one budget shared with
@@ -8592,7 +8598,8 @@ paths:
         `nosniff` and caching as `GET /api/assets/maps/{id}`, with an ETag
         of its own (`"<asset id>-thumbnail"`, or for a drawn picture
         `"<asset id>-thumbnail-<size>-<modified time>"`). An asset with no thumbnail (one imported from a campaign
-        archive, or uploaded before thumbnails were made) is sent its full
+        archive, uploaded before thumbnails were made, or too large to make
+        one of, see `POST /api/assets/upload`) is sent its full
         picture, with the full picture's ETag.
       operationId: serveMapThumbnail
       security:
@@ -8638,7 +8645,8 @@ paths:
         pickers. The same read rule, 404 for a refused read, content types,
         `nosniff` and caching as `GET /api/assets/tokens/{id}`, with an ETag
         of its own. An asset with no thumbnail (one imported from a campaign
-        archive, or uploaded before thumbnails were made) is sent its full
+        archive, uploaded before thumbnails were made, or too large to make
+        one of, see `POST /api/assets/upload`) is sent its full
         picture, with the full picture's ETag.
       operationId: serveTokenThumbnail
       security:

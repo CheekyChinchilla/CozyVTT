@@ -285,6 +285,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A small damaged or hand-made campaign archive can no longer stop the server.** A few kilobytes could unpack to more than the server has memory for. Such a file is now left out or refused with the reason, and archives are read one after another, whoever sends them.
 
+- **One uploaded picture can no longer stop the server.** A small file can hold an enormous picture, and unpacking one to make its preview could take more memory than the server has. Previews are now made one at a time, and a very large picture of a kind that can only be unpacked whole is shown itself where its preview would be.
+
 - **Only someone signed in can open a connection to the live table.** Anyone could open one before the server looked at their sign-in, and leave long messages half sent on it until the backend ran out of memory. The sign-in is now checked first, and what may wait half sent is limited.
 
 - **A connection to the live table that breaks off as it opens can no longer stop the backend.** One reset while the server was still looking up its sign-in ended the whole process, and every table with it until it had started again. Only that connection ends now.

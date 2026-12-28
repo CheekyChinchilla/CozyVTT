@@ -239,7 +239,8 @@ src/
 │   ├── fileUtils.ts      Upload paths + MAX_*_SIZE_MB limit resolution
 │   ├── sharpInput.ts     The only module that imports sharp: PNG, JPEG, WebP and GIF
 │   │                     readers only (see Decoding pictures)
-│   ├── thumbnails.ts     Map and token thumbnails, through sharpInput.ts
+│   ├── thumbnails.ts     Map and token thumbnails, through sharpInput.ts, one at a time; not of a
+│   │                     picture that takes too much memory (pictureUnpacked.ts)
 │   ├── zipWriter.ts      Writes a backup or a campaign export ZIP, streamed, over yazl
 │   ├── archive.ts        Reads a backup or campaign archive safely over yauzl (paths, entry and size caps)
 │   ├── mapTokens.ts      withMapsLocked: a map's JSON columns written under its advisory lock,
@@ -1265,7 +1266,7 @@ start, and when the backup list is read with no restore running.
 3. **Size limit check**: the asset type's own limit, configurable per asset type via environment variables
 4. **Content check** (`file-type` library, `middleware/fileValidation.ts`): the file's own bytes decide its type, and that type must be one the asset's kind allows (a map picture is PNG, JPEG or WebP, whatever the browser declared or the name says). Only a file `file-type` cannot identify falls through to a per-format check, and that check is positive rather than by extension: an audio upload named `.mp3` must start with an ID3 tag or an MPEG frame sync, and a document named `.txt` or `.md` must decode as UTF-8 with no NUL or control bytes. Anything else it cannot identify is refused, so an executable renamed `.md` fails here. The stored file's extension is changed to match the detected type, and must be one the asset's kind allows too: MPEG layer 1 and 2 audio is `audio/mpeg` like an MP3, but would be stored as `.mp1` or `.mp2`, which the audio route does not serve, so it is refused. The detected type is the MIME type the `Asset` row records. A map, token or avatar picture is then held to the picture limits read from its header (`utils/pictureLimits.ts`).
 5. The file is moved to the folder its type and scope call for (`relocateUpload` in `utils/fileUtils.ts`; a move that fails leaves it where it is)
-6. **Sharp** makes a thumbnail beside it in the picture's own format (for maps and tokens), through `openPicture` (see [Decoding pictures](#decoding-pictures)). `GET /api/assets/maps|tokens/:id/thumbnail` serves it to the Asset Library's cards, the pickers and the Map Manager, by the full picture's read rule, and sends the full picture for an asset that has none
+6. **Sharp** makes a thumbnail beside it in the picture's own format (for maps and tokens), through `openPicture` (see [Decoding pictures](#decoding-pictures)). `GET /api/assets/maps|tokens/:id/thumbnail` serves it to the Asset Library's cards, the pickers and the Map Manager, by the full picture's read rule, and sends the full picture for an asset that has none, such as a very large one of a kind that is only unpacked whole
 7. The `Asset` row is created in the database; if that fails, the file and its thumbnail are removed
 
 Editing a text or Markdown document never writes over the file. The new text
@@ -1435,6 +1436,18 @@ in two ways:
 The checks sit where the bytes are read because a stored row can name any
 file, a map stored before the rule above included. The export answers such a
 map 422; a thumbnail that cannot be made is left out, as before.
+
+libvips reads most pictures a few rows at a time, however large they are.
+Some can only be unpacked whole, and a file of a megabyte may come to a
+gigabyte: an interlaced PNG, a progressive JPEG (or any other whose picture
+comes in several passes), a GIF, and a WebP that is lossless or has
+see-through parts. `bytesUnpackedWhole` (`utils/pictureUnpacked.ts`) works out
+from the header what one comes to, and `generateThumbnail` makes none past
+64 MB (`THUMBNAILS.unpackedAtMost`): the thumbnail route then sends the full
+picture. Thumbnails are made one at a time in the whole process, by turns
+among those who upload. One that waits longer than 20 seconds, or takes longer
+than that to make, is left out too, so that an upload is answered inside the
+time the proxy waits. sharp's cache of what it has unpacked is off.
 
 ### Universal VTT imports
 

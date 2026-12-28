@@ -750,7 +750,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       let asset;
       try {
         await fs.writeFile(filePath, imageBuffer);
-        thumbnailPath = await generateThumbnail(filePath);
+        thumbnailPath = await generateThumbnail(filePath, userId);
         signal.throwIfAborted();
 
         // Create asset record
