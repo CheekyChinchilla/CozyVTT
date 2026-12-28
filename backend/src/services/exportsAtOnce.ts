@@ -15,7 +15,7 @@ export const EXPORTS: { data: HowMany; inAll: HowMany; waitMs: number; dataMs: n
   /** At their campaign's data: of one person, and of everybody. */
   data: { ofOwner: 1, inAll: 2 },
   /** Under way at all, their pictures' part included. Each has the names of up to 1,000 files in hand. */
-  inAll: { ofOwner: 1, inAll: 20 },
+  inAll: { ofOwner: 1, inAll: 10 },
   /** How long one waits for its place, in milliseconds, before it is refused with nothing sent. */
   waitMs: 20_000,
   /** How long the campaign's data may take to be written and taken, in milliseconds, before the download is ended. */

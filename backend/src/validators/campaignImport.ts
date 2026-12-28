@@ -37,7 +37,7 @@ export const IMPORT_LIMITS = {
   // counted on its text before it is (utils/bytesOnceRead.ts): 10 MB of
   // brackets comes to 270 MB. The largest file an export writes, of a map
   // with all the fog, walls, drawing and stat blocks 10 MB holds, counts for
-  // about 25 MB.
+  // about 30 MB.
   MAX_JSON_BYTES_ONCE_READ: 40 * 1000 * 1000,
   MAX_FILE_COUNT: 1000,
   MAX_CREATURES: 2000,

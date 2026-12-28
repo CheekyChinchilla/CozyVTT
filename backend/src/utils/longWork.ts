@@ -17,9 +17,9 @@ import { TURN_KEPT } from './turnQueue';
 import { NotInTime, within } from './within';
 
 /** How many long pieces wait, or are under way, at once with a map in hand: of the campaigns one person owns, and in all. */
-export const ROOMS: HowMany = { ofOwner: 2, inAll: 8 };
+export const ROOMS: HowMany = { ofOwner: 2, inAll: 2 };
 /** How many pieces are read, and done as far as a short one goes, at once besides those: more than are done at a time, as each waits for the database. */
-export const READING: HowMany = { ofOwner: 2, inAll: 8 };
+export const READING: HowMany = { ofOwner: 2, inAll: 3 };
 
 const rooms = placesFor(ROOMS);
 const reading = placesFor(READING);

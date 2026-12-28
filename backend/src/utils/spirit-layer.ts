@@ -6,6 +6,7 @@ import { prisma } from '../config/database';
 import { SIGHT_LIMITS, visibilityInSteps, type Point } from './raycasting';
 import { CORNER_BYTES, cornersOf, outlineOf, type Outline } from './outline';
 import { bytesHeld } from './bytesHeld';
+import { groundsMetKept, letMetGo, metBy } from './groundsMet';
 import { keptInBytes } from './keptInBytes';
 import { fileSides, isPointInSight } from './pointInSight';
 import { isSeen, type Viewer as ViewerOf, type Lit as LitBy } from './visibilityRule';
@@ -421,7 +422,8 @@ function noteCutShort(key: string): void {
  * Those worked out longest ago are let go where all of them take too much.
  */
 const leftOut = new Map<string, { of: string; tokens: ReadonlySet<string>; forget: () => void }>();
-const leftOutKept = keptInBytes({ atMostBytes: 2_000_000 });
+export const LEFT_OUT_KEPT = { atMostBytes: 2_000_000 };
+const leftOutKept = keptInBytes(LEFT_OUT_KEPT);
 const leftOutKey = (mapId: string, viewer: string): string => JSON.stringify([mapId, viewer]);
 /** What decides how much one token's look costs, besides where it stands. */
 const looksThrough = (map: Pick<MapTokenSight, 'width' | 'height' | 'gridSize' | 'wallSegments'>): string =>
@@ -482,6 +484,7 @@ function* reachFrom(
     reaches.delete(name);
     outlinesKept.delete(outline);
     letGroundGo(outline);
+    letMetGo(outline);
     reachCorners -= cornersOf(outline);
   }
   return reach;
@@ -797,18 +800,17 @@ export function wallsReplacedSentTo(
 
 /**
  * The ground of what each light reaches and each token looks out on
- * (litGround.ts), and which of the lights' share any with a token's, for as
- * long as the polygon each is of is kept (reaches): a token put down
- * changes what one player sees and what no light reaches. The ground of a
+ * (litGround.ts), for as long as the polygon each is of is kept (reaches), and
+ * which of the lights' share any with a token's (groundsMet.ts): a token put
+ * down changes what one player sees and what no light reaches. The ground of a
  * token's sight past thousands of walls is let go once it is asked of each
  * light, and those asked about longest ago where together they take more than
  * GROUNDS_KEPT: what one polygon's comes to is up to 400 KB, twice what it is
  * made with, as more of it is worked out while it is compared (groundBytes).
  */
-export const GROUNDS_KEPT = { atMostBytes: 24_000_000 };
+export const GROUNDS_KEPT = { atMostBytes: 16_000_000 };
 const groundsKept = keptInBytes(GROUNDS_KEPT);
 const grounds = new Map<Outline, { ground: Ground; forget: () => void }>();
-const groundsMet = new WeakMap<Outline, WeakMap<Outline, boolean>>();
 
 function groundWithin(outline: Outline, centre: Point, map: MapSize, of: GroundOf): Ground {
   const ground = grounds.get(outline)?.ground ?? groundOf(outline, centre, map, of);
@@ -838,7 +840,8 @@ function meet(a: Ground, part: Ground, of: Ground): boolean {
 }
 
 /** What the caches of this file hold, in bytes, but for their keys: for the tests, and for whoever sets how much each may. */
-export const sightsKept = (): { reaches: number; grounds: number } => ({ reaches: reachCorners * CORNER_BYTES, grounds: groundsKept.bytes() });
+export const sightsKept = (): { reaches: number; grounds: number; met: number } =>
+  ({ reaches: reachCorners * CORNER_BYTES, grounds: groundsKept.bytes(), met: groundsMetKept() });
 
 /** One place a player looks out from, to be asked about one light after another. */
 interface Lookout {
@@ -855,15 +858,14 @@ function lookoutsAmong(viewers: readonly Viewer[], map: MapSize): Lookout[] {
   for (const { cx, cy, sight } of viewers) {
     if (crossings >= LOOKED_AT_MOST.crossings) break;
     crossings += linesAsked(sight, map, 'sight').times + LOOKED_AT_MOST.crossingsEach;
-    const answers = groundsMet.get(sight) ?? new WeakMap<Outline, boolean>();
-    groundsMet.set(sight, answers);
+    const met = metBy(sight, outlinesKept.has(sight));
     let made: Ground | undefined;
     const ground = () => (made ??= groundWithin(sight, { x: cx, y: cy }, map, 'sight'));
     lookouts.push({
-      known: (lit) => answers.get(lit.reach),
+      known: (lit) => met.known(lit.reach),
       looksOn: (lit, reached) => {
         const isShared = meet(ground(), reached, reached);
-        answers.set(lit.reach, isShared);
+        met.note(lit.reach, isShared);
         return isShared;
       },
       ground,

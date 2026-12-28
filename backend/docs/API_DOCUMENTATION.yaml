@@ -293,7 +293,7 @@ info:
       a change is made from: four to six times the length of the JSON for text,
       a sheet or a list of walls, and up to fifty times for a list of empty
       objects. Everybody's together may come to 16 MB, of which one user has at
-      most half of what the others leave, with 8 MB besides for those who have
+      most half of what the others leave, with 6 MB besides for those who have
       no more than 256 KB under way. Changes sent one after another never come
       to it. A JSON body is counted once it has arrived. Until the server has
       looked up who sent it, it counts towards the 8 MB of its address (of its
@@ -12325,7 +12325,7 @@ paths:
         '503':
           description: >-
             The server is at as many exports as it takes at once, and stayed so
-            while this one waited: two are at their campaign's data and 20 under
+            while this one waited: two are at their campaign's data and 10 under
             way in all. Nothing was sent.
           content:
             application/json:
@@ -12760,7 +12760,7 @@ paths:
         with none.`; for any other, that it is not one this server knows. A data file nested more than 32 levels deep, or one that
         would come to more than 40 MB in the server's memory once it is read
         (10 MB of nothing but brackets would; the largest an export writes comes to
-        about 25 MB), leaves out its map, or its creatures or templates, and refuses the import when it is the
+        about 30 MB), leaves out its map, or its creatures or templates, and refuses the import when it is the
         manifest, campaign settings or asset manifest. Tokens are moved until
         their footprint is on the map, and on a `square` map to whole
         squares. Walls and lights get new ids. Each item the app

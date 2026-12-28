@@ -42,7 +42,7 @@ interface Room {
 export const UNDER_WAY = {
   ofOne: 8_000_000,
   inAll: 16_000_000,
-  forLittle: 8_000_000,
+  forLittle: 6_000_000,
   little: 256_000,
   forUrgent: 2_000_000,
   eachAtLeast: 10_000,

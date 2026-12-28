@@ -248,7 +248,7 @@ import { RESTORE_TRAILER } from '../utils/pgRestore';
 import { sessionSecretProblem } from '../config/sessionSecret';
 import { OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
 import { SOCKET_CEILINGS, SOCKET_EVENTS_PER_SECOND, type CeilingWindow } from '../websocket/shared';
-import { MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER } from '../websocket/outgoingQueue';
+import { MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER, QUEUED_IN_ALL } from '../websocket/outgoingQueue';
 import { REVEALS_PER_SECOND } from '../websocket/handlers/exploration';
 import { THEME_IDS, FONT_IDS } from '../validators/appearance';
 import { sheetTypeMismatches } from './helpers/sheetTypeParity';
@@ -991,6 +991,7 @@ describe('the socket flood ceilings in the WebSocket guide', () => {
       `more than ${MAX_QUEUED_PACKETS.toLocaleString('en-US')} packets, or ${MAX_QUEUED_BYTES / (1024 * 1024)} MiB of them, wait`
     );
     expect(guide).toContain(`more than ${MAX_QUEUED_BYTES_PER_USER / (1024 * 1024)} MiB waiting over all its connections`);
+    expect(guide).toContain(`more than ${QUEUED_IN_ALL.atMostBytes / (1024 * 1024)} MiB wait for everybody together`);
   });
 });
 

@@ -669,7 +669,7 @@ function bothTokenNews(older: TokenNews, news: TokenNews): TokenNews {
  * large, but a map can miss any number of changes, and there can be any number
  * of maps.
  */
-export const UNTOLD_KEPT = { ofMap: 1_000_000, inAll: 8_000_000 };
+export const UNTOLD_KEPT = { ofMap: 1_000_000, inAll: 4_000_000 };
 
 const audienceTokens = ({ map }: MapNews): readonly TokenChanged[] => (typeof map === 'object' ? map.tokens : []);
 

@@ -33,12 +33,22 @@ export function placesFor(howMany: Readonly<HowMany>): Places {
   const takenInAll = (): number => [...taken.values()].reduce((sum, theirs) => sum + theirs, 0);
   const line = waitingByTurns();
   let waiting = 0;
-  /** What each has of the places, for whose turn it is: nobody's who has all that one owner may have. */
-  const had = (whose: string): number => (takenBy(whose) < howMany.ofOwner ? takenBy(whose) : Infinity);
+  /** When each was given a place last, by the number of those given so far. */
+  const given = new Map<string, number>();
+  let givenSoFar = 0;
+  /**
+   * What each has of the places, for whose turn it is: nobody's who has all that
+   * one owner may have. Of those with as many, whoever was given one longest ago
+   * has least, or somebody's third would come before another's first.
+   */
+  const had = (whose: string): number =>
+    (takenBy(whose) < howMany.ofOwner ? takenBy(whose) + (given.get(whose) ?? 0) / (givenSoFar + 1) : Infinity);
 
   const take = (owner: string): (() => void) | null => {
     if (takenBy(owner) >= howMany.ofOwner || takenInAll() >= howMany.inAll) return null;
     taken.set(owner, takenBy(owner) + 1);
+    givenSoFar += 1;
+    given.set(owner, givenSoFar);
     let isGivenBack = false;
     return () => {
       if (isGivenBack) return;
@@ -48,6 +58,8 @@ export function placesFor(howMany: Readonly<HowMany>): Places {
       else taken.delete(owner);
       // Of those with a place left for one of theirs, whoever has fewest.
       while (takenInAll() < howMany.inAll && line.callNext(had));
+      // Whose turn it was matters to nobody once nobody waits.
+      if (waiting === 0 && left === 0) given.delete(owner);
     };
   };
 

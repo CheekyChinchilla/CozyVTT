@@ -33,14 +33,14 @@ export const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
  * together, of which it may hold MAX_SOCKETS_PER_USER: a page that has just
  * opened the largest map on a slow link, and a second tab beside it.
  */
-export const MAX_QUEUED_BYTES_PER_USER = 1.5 * MAX_QUEUED_BYTES;
+export const MAX_QUEUED_BYTES_PER_USER = 1.25 * MAX_QUEUED_BYTES;
 
 /**
  * The most bytes that may wait for everybody together. Past it the fullest
  * connection of whichever account has most waiting is ended, and the next,
  * until there is room: accounts that read what they are sent keep theirs.
  */
-export const QUEUED_IN_ALL = { atMostBytes: 2 * MAX_QUEUED_BYTES };
+export const QUEUED_IN_ALL = { atMostBytes: 1.5 * MAX_QUEUED_BYTES };
 
 /** What a packet takes besides its text, waiting or on its way: measured at 200 to 600 bytes of the heap, and more outside it. */
 export const PACKET = 1_000;

@@ -171,7 +171,7 @@ const longDecisions = campaignLine();
  * decides again. A page drags one token at a time, and one more of a map of
  * ordinary size takes tens of kilobytes.
  */
-export const DRAG_SIGHTS_KEPT = { atMostBytes: 24_000_000 };
+export const DRAG_SIGHTS_KEPT = { atMostBytes: 12_000_000 };
 const dragSights = keptInBytes(DRAG_SIGHTS_KEPT);
 /** What they take now, for the tests. */
 export const dragSightsKept = (): number => dragSights.bytes();
