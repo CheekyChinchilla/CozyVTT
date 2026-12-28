@@ -12,10 +12,10 @@ import type { LightSource } from '@/types/walls';
 import type { LightToolMode, LightPlacementDefaults } from '@/components/campaign/GmLightControls';
 import { randomId } from '@/utils/uuid';
 import { TOO_MANY_LIGHTS_MESSAGE } from '@/constants/mapLimits';
-import type { OwnEdits } from '../ownEdits';
-import { answeredWithin, atLightCap, refusalIn, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
+import type { MapEdits } from '../useMapEdits';
+import { atLightCap } from '../wallLightCaps';
 import type { MapLayer } from '../useRenderLoop';
-import type { MapControls, MapTool, PointerAt, ToolSocketSource } from './types';
+import type { MapControls, MapTool, PointerAt } from './types';
 
 interface UseLightToolArgs {
   isGM: boolean;
@@ -28,8 +28,7 @@ interface UseLightToolArgs {
   setLightSources: Dispatch<SetStateAction<LightSource[]>>;
   /** The lights as they are now, for the release that ends a drag. */
   lightSourcesRef: RefObject<LightSource[]>;
-  socket: ToolSocketSource | null | undefined;
-  ownEdits: OwnEdits;
+  edits: MapEdits;
   mapControls: MapControls;
   /** Set while the right button pans the map under a GM tool. */
   rightPanActiveRef: RefObject<boolean>;
@@ -40,7 +39,7 @@ interface UseLightToolArgs {
 
 export function useLightTool({
   isGM, previewing, mapId, lightMode, setLightMode, lightSources, setLightSources, lightSourcesRef,
-  socket, ownEdits, mapControls, rightPanActiveRef, markDirty, refuse,
+  edits, mapControls, rightPanActiveRef, markDirty, refuse,
 }: UseLightToolArgs) {
   const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
   const [lightPlacementDefaults, setLightPlacementDefaults] = useState<LightPlacementDefaults>({
@@ -80,15 +79,14 @@ export function useLightTool({
         // Drawn at once and sent; a refusal takes it back and says why.
         setLightSources((prev) => [...prev, newLight]);
         setSelectedLightId(newLight.id);
-        const socketInstance = socket?.getSocket();
-        if (socketInstance && mapId) {
-          socketInstance.emit('light:add', ownEdits.tag({ mapId, light: newLight }), answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
-            const why = refusalIn(reply);
-            if (why === null || mapIdRef.current !== mapId) return;
+        if (mapId) {
+          edits.send('lights', 'light:add', { mapId, light: newLight }, (why) => {
+            if (why === null || mapIdRef.current !== mapId) return true;
             setLightSources((prev) => prev.filter((l) => l.id !== newLight.id));
             setSelectedLightId((selected) => (selected === newLight.id ? null : selected));
             refuse(why);
-          }));
+            return true;
+          });
         }
         return true;
       }
@@ -133,12 +131,7 @@ export function useLightTool({
       const dragId = draggingLightRef.current.id;
       draggingLightRef.current = null;
       const movedLight = lightSourcesRef.current.find((l) => l.id === dragId);
-      if (movedLight) {
-        const socketInstance = socket?.getSocket();
-        if (socketInstance && mapId) {
-          socketInstance.emit('light:update', ownEdits.tag({ mapId, light: movedLight }));
-        }
-      }
+      if (movedLight && mapId) edits.send('lights', 'light:update', { mapId, light: movedLight });
     },
     // A cancelled drag puts the light back where it was; nothing was sent.
     cancel() {

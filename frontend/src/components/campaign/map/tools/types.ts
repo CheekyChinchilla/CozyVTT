@@ -74,6 +74,7 @@ export interface MapTool {
  * acknowledgement), with what it did.
  */
 export interface ToolSocket {
+  readonly connected?: boolean;
   emit(event: string, data: unknown, answer?: (reply: unknown) => void): unknown;
 }
 

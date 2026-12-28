@@ -15,9 +15,14 @@ import { canReadMap } from '../../services/permissions';
 import { tellInMapTurn } from '../../utils/mapTokens';
 import { sendMapToGm } from '../mapNews';
 import { roleIn, withMapLockedFor } from '../mapAccess';
+import { ackFrom, refuseRequest } from '../ack';
 
 /** What anyone but the GM is answered. */
 const GM_ONLY = 'Only GMs can modify fog of war';
+/** What an operation past the ceiling is answered, when it came with an acknowledgement. */
+const TOO_MANY_FOG_EDITS_MESSAGE = 'Too many fog changes at once. Wait a moment, then try again.';
+/** And one drawn on the map as it was before an edit of it. */
+const FOG_OF_ANOTHER_MAP = 'The map has changed since you drew that, so the fog is as it was. Draw it again.';
 
 export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): void {
   /** Answer a request for a map's fog, or say that it is a player's, who is answered in the map's turn: by itself, so that nothing of the map is kept for the wait. */
@@ -48,32 +53,39 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
    * GM receives full fogState; players receive only revealed cell indices.
    * It may say which map the GM's page drew, as exploration:reveal does; one
    * of a map that has changed is not applied, and answered with the fog and
-   * the map as they are.
+   * the map as they are. Sent with an acknowledgement, it is answered once,
+   * `{ ok: true }` once it is stored or `{ ok: false, error }`, so that the
+   * GM's page, which has drawn it, never goes on showing ground as covered that
+   * the players see.
    */
-  socket.on('fog:operation', async (data: { mapId: string; operation: unknown }) => {
+  socket.on('fog:operation', async (data: { mapId: string; operation: unknown }, ackArg?: unknown) => {
+    const ack = ackFrom(ackArg);
+    const refuse = (message: string) => refuseRequest(socket, ack, message);
     try {
       if (!socket.campaignId) return;
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: GM_ONLY });
+        refuse(GM_ONLY);
         return;
       }
 
       // Throttle: max 10 fog ops/second per user
       if (!fogOperationLimiter.check(limiterKey(socket), 10, 1000)) {
-        return; // Silently drop — brush strokes fire fast, flooding is expected
+        // Dropped without a word unless it asked for an answer.
+        ack?.({ ok: false, error: TOO_MANY_FOG_EDITS_MESSAGE });
+        return;
       }
 
       const { mapId, operation } = data;
-      if (!mapId) { socket.emit('error', { message: 'mapId required' }); return; }
+      if (!mapId) { refuse('mapId required'); return; }
 
       const parsed = FogOperationSchema.safeParse(operation);
       if (!parsed.success) {
-        socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid fog operation' });
+        refuse(parsed.error.issues[0]?.message ?? 'Invalid fog operation');
         return;
       }
       const seen = SeenMapSchema.safeParse(data);
       if (!seen.success) {
-        socket.emit('error', { message: seen.error.issues[0]?.message ?? 'Invalid fog operation' });
+        refuse(seen.error.issues[0]?.message ?? 'Invalid fog operation');
         return;
       }
 
@@ -109,20 +121,25 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         return { crossings: fogCrossings(map, fog) };
       }, {
         gmOnly: GM_ONLY,
+        // Stored: answered now, whatever becomes of telling the table.
+        saved: (edit) => { if ('crossings' in edit) ack?.({ ok: true }); },
         telling: (edit) => 'crossings' in edit ? tellingFogChange(io, campaignId, mapId, edit.crossings) : null,
       });
       if ('refused' in outcome) {
-        socket.emit('error', { message: outcome.refused });
-      } else if ('crossings' in outcome && orderCrosses(campaignId, outcome.crossings)) {
+        refuse(outcome.refused);
+      } else if ('stale' in outcome) {
+        // Without an acknowledgement nothing is said: the fog and the map as they are have been sent.
+        ack?.({ ok: false, error: FOG_OF_ANOTHER_MAP });
+      } else if (orderCrosses(campaignId, outcome.crossings)) {
         resendInitiativeSoon(campaignId);
       }
     } catch (error) {
       if (error instanceof FogTooLargeError) {
-        socket.emit('error', { message: error.message });
+        refuse(error.message);
         return;
       }
       logger.error('fog:operation failed', { err: error });
-      socket.emit('error', { message: 'Failed to apply fog operation' });
+      refuse('Failed to apply fog operation');
     }
   });
 

@@ -1096,12 +1096,12 @@ where its own read began after the join.
 A request sent with an acknowledgement is answered through it, once, with
 `{ ok: true, ... }` or `{ ok: false, error }` (`websocket/ack.ts`), and then
 sends no `error` event: `chat.message`, `dice.roll`, `dice.clearHistory`,
-`wall:add`, `walls:replace`, `light:add`, `drawing:add`, `drawing:remove`,
+the nine edits of walls, lights and fog, `drawing:add`, `drawing:remove`,
 `drawing:clear_mine` and `drawing:clear` take one, and the web client shows the answer where the request was made
 (the chat row's **Not sent**, the Dice panel's banner, `hooks/useTableRoll.ts`
 for rolls from a sheet or a menu, which sends none the shared dice parser
 refuses and gives its reason in the same message, the draw tool, which takes back a
-refused stroke, erase or clear and shows the reason, and the wall and light tools, which take back a wall or light the server refused, `map/wallLightCaps.ts`). Every other refusal is an `error` event,
+refused stroke, erase or clear and shows the reason, and the wall, light, fog and door tools and their panels, which send every edit through `map/useMapEdits.ts`: a wall or light that was added is taken back, `map/wallLightCaps.ts`, and after any other edit that is refused, or gets no answer, what is stored is asked for until it comes, `map/editsUnderWay.ts`). Every other refusal is an `error` event,
 and the campaign page shows each one as a message (`TableRefusals.tsx`), once
 the page has joined the campaign. No panel listens to `error` for itself.
 

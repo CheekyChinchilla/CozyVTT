@@ -18,8 +18,8 @@ import { useWallSelection } from '../useWallSelection';
 import { cornersApartPx, gridExtentPx, hasGridLines, isHex, mapGrid, snapPx, wholePx } from '../coords';
 import { pictureArea, sizeOfPicture, type PicturePlacement } from '../picturePlacement';
 import { distToSegment, translateWallSegments, gridSquaresToPx } from '../mapGeometry';
-import type { OwnEdits } from '../ownEdits';
-import { answeredWithin, pastWallCap, refusalIn, WallSendLog, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
+import type { MapEdits } from '../useMapEdits';
+import { pastWallCap, WallSendLog } from '../wallLightCaps';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapControls, MapTool, PointerAt, ToolSocketSource } from './types';
 import { DOUBLE_TAP_PX } from '../mapPointer';
@@ -42,7 +42,7 @@ interface UseWallToolArgs {
   canUndoWalls: boolean;
   canRedoWalls: boolean;
   socket: ToolSocketSource | null | undefined;
-  ownEdits: OwnEdits;
+  edits: MapEdits;
   mapControls: MapControls;
   /** Set while the right button pans the map under a GM tool. */
   rightPanActiveRef: RefObject<boolean>;
@@ -100,7 +100,7 @@ function withEndpointsAt(
 export function useWallTool({
   isGM, currentMap, wallMode, setWallMode, wallSegments,
   pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
-  socket, ownEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement, markDirty, refuse,
+  socket, edits, mapControls, rightPanActiveRef, mapImage, picturePlacement, markDirty, refuse,
 }: UseWallToolArgs) {
   // Wall tool state (GM only)
   const [wallType, setWallType] = useState<WallType>('wall');
@@ -157,44 +157,42 @@ export function useWallTool({
    * since, so the next Ctrl+Z tries again.
    */
   const sendWalls = useCallback((segments: WallSegment[], before: WallSegment[], step?: { from: number; to: number }) => {
-    const socketInstance = socket?.getSocket();
-    if (!socketInstance || !currentMap) return;
+    if (!socket?.getSocket() || !currentMap) return;
     const mapId = currentMap.id;
     const seq = sendLog.sent(true);
-    socketInstance.emit('walls:replace', ownEdits.tag({ mapId, segments }), answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
-      if (mapIdRef.current !== mapId) return;
-      const why = refusalIn(reply);
+    edits.send('walls', 'walls:replace', { mapId, segments }, (why) => {
+      if (mapIdRef.current !== mapId) return true;
       if (why === null) {
         sendLog.stored(seq);
-        return;
+        return true;
       }
       sendLog.refused(seq, () => {
         if (step && historyIndexRef.current === step.from) stepWallHistoryBack(step.from, step.to);
         else takeBackRef.current((walls) => carryChange(segments, before, walls));
         refuse(why);
       });
-    }));
-  }, [socket, currentMap, ownEdits, refuse, sendLog, stepWallHistoryBack]);
+      return true;
+    });
+  }, [socket, currentMap, edits, refuse, sendLog, stepWallHistoryBack]);
 
   /** Send one new wall; if the server refuses it, it is taken back and the GM told why, as a list is. */
   const sendWallAdd = useCallback((segment: WallSegment) => {
-    const socketInstance = socket?.getSocket();
-    if (!socketInstance || !currentMap) return;
+    if (!socket?.getSocket() || !currentMap) return;
     const mapId = currentMap.id;
     const seq = sendLog.sent(false);
-    socketInstance.emit('wall:add', ownEdits.tag({ mapId, segment }), answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
-      if (mapIdRef.current !== mapId) return;
-      const why = refusalIn(reply);
+    edits.send('walls', 'wall:add', { mapId, segment }, (why) => {
+      if (mapIdRef.current !== mapId) return true;
       if (why === null) {
         sendLog.stored(seq);
-        return;
+        return true;
       }
       sendLog.refused(seq, () => {
         takeBackRef.current((walls) => walls.filter((w) => w.id !== segment.id));
         refuse(why);
       });
-    }));
-  }, [socket, currentMap, ownEdits, refuse, sendLog]);
+      return true;
+    });
+  }, [socket, currentMap, edits, refuse, sendLog]);
 
   /**
    * Whether an edit that takes the walls from `before` to `after` in number
@@ -500,11 +498,8 @@ export function useWallTool({
               if (!roomFor(wallSegments.length, newSegs.length)) return true;
               pushWallHistory(newSegs);
 
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                for (const id of replace.remove) {
-                  socketInstance.emit('wall:remove', ownEdits.tag({ mapId: currentMap.id, segmentId: id }));
-                }
+              if (currentMap) {
+                for (const id of replace.remove) edits.send('walls', 'wall:remove', { mapId: currentMap.id, segmentId: id });
                 for (const seg of replace.add) sendWallAdd(seg);
               }
 
@@ -640,9 +635,8 @@ export function useWallTool({
           const newSegs = wallSegments.filter((s) => s.id !== hit.id).concat(segA, segB);
           if (!roomFor(wallSegments.length, newSegs.length)) return true;
           pushWallHistory(newSegs);
-          const socketInstance = socket?.getSocket();
-          if (socketInstance && currentMap) {
-            socketInstance.emit('wall:remove', ownEdits.tag({ mapId: currentMap.id, segmentId: hit.id }));
+          if (currentMap) {
+            edits.send('walls', 'wall:remove', { mapId: currentMap.id, segmentId: hit.id });
             sendWallAdd(segA);
             sendWallAdd(segB);
           }

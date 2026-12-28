@@ -117,6 +117,7 @@ import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
 import { ownReach, placeOf, tokenCentre } from '@/utils/tokenCentre';
 import { createOwnEdits } from './map/ownEdits';
+import { useMapEdits } from './map/useMapEdits';
 import mapService from '@/services/map.service';
 import { isHexColor, isSafeVibeFilter, parseSpiritStyle } from '@/utils/styleAllowlists';
 import { isSeen, type Viewer, type Lit, type InsideFn } from '@/utils/visibilityRule';
@@ -586,8 +587,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // Right-mouse button panning while a GM tool is active (left-click is reserved for tools)
   const rightPanActiveRef = useRef(false);
   const { toast, showToast, hideToast } = useToast();
-  // Why a wall or light tool drew nothing, or took back what the server refused.
+  // Why a wall, light or fog edit was not drawn, or was not made.
   const refuseMapEdit = useCallback((message: string) => showToast(message, 'error'), [showToast]);
+  const mapEdits = useMapEdits({ socket, mapId: currentMap?.id, fogEnabled, ownEdits, refuse: refuseMapEdit });
   /** GM "Preview player view" toggle — when true, GM sees lighting as players do. */
   const [gmPreviewPlayerView, setGmPreviewPlayerView] = useState(false);
   const [previewSelection, setPreviewSelection] = useState<PreviewSelection | null>(null);
@@ -748,12 +750,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     draggingLightRef,
   } = useLightTool({
     isGM, previewing, mapId: currentMap?.id, lightMode, setLightMode, lightSources, setLightSources, lightSourcesRef,
-    socket, ownEdits, mapControls, rightPanActiveRef, markDirty, refuse: refuseMapEdit,
+    edits: mapEdits, mapControls, rightPanActiveRef, markDirty, refuse: refuseMapEdit,
   });
 
   // The fog boxes (map/tools/useFogTool.ts).
   const { tool: fogTool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag } = useFogTool({
-    isGM, map: currentMap, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty,
+    isGM, map: currentMap, fogMode, fogState, setFogState, edits: mapEdits, mapControls, rightPanActiveRef, markDirty,
   });
 
   // The map's drawings and the strokes on their way (map/useMapDrawings.ts),
@@ -990,7 +992,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   } = useWallTool({
     isGM, currentMap, wallMode, setWallMode, wallSegments,
     pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
-    socket, ownEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement: shownPlacement, markDirty, refuse: refuseMapEdit,
+    socket, edits: mapEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement: shownPlacement, markDirty, refuse: refuseMapEdit,
   });
 
   // Player's own token on the current map — used as ruler origin for non-GM users
@@ -1625,6 +1627,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (!currentMapId || data.mapId !== currentMapId) return;
       // The full stored list, from another page, the API or walls:request.
       carryIncoming(() => data.segments);
+      mapEdits.tookWhole('walls');
     };
 
     const handleFogUpdated = (data: { mapId: string; fogState: FogState }) => {
@@ -1640,6 +1643,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         }
         return data.fogState;
       });
+      mapEdits.tookWhole('fog');
     };
 
     const handleFogCells = (data: { mapId: string; revealedCells: number[] }) => {
@@ -1652,6 +1656,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         });
         return newSet;
       });
+      mapEdits.tookWhole('fog');
     };
 
     // A token came into this player's sight or out of the fog (or moved while
@@ -1723,6 +1728,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
       setLightSources(data.lights);
+      mapEdits.tookWhole('lights');
     };
 
     socketInstance.on('wall:added', handleWallAdded);
@@ -1751,7 +1757,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       socketInstance.off('light:updated', handleLightUpdated);
       socketInstance.off('lights:replaced', handleLightsReplaced);
     };
-  }, [socket, currentMapId, joinedEpoch, ownEdits, updateMap, carryWallHistory, carryIntoDrags, revealOpacityRef, tokenTurns]);
+  }, [socket, currentMapId, joinedEpoch, ownEdits, mapEdits, updateMap, carryWallHistory, carryIntoDrags, revealOpacityRef, tokenTurns]);
 
   // ============================================
   // Map pings — receive, name, and expire
@@ -1962,7 +1968,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     mapId: currentMap?.id, wallSegments, doorViewer, zoom: mapControls.zoom,
     wallMode, fogMode, lightMode, holdingToken: draggedToken !== null,
     tokenTakesClick: ({ gridCoords }) => draggedToken !== null || getMovableTokenAtPosition(gridCoords.x, gridCoords.y) !== null,
-    carryWallHistory, socket, ownEdits, showToast, markDirty,
+    carryWallHistory, edits: mapEdits, showToast, markDirty,
   });
 
   /**
@@ -4985,17 +4991,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               }
             }}
             onRevealAll={() => {
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('fog:operation', { mapId: currentMap.id, operation: { op: 'reveal_all' }, ...drawnMapOf(currentMap) });
-              }
+              if (currentMap) mapEdits.send('fog', 'fog:operation', { mapId: currentMap.id, operation: { op: 'reveal_all' }, ...drawnMapOf(currentMap) });
               setFogState((prev) => prev ? { ...prev, revealed: new Array(prev.revealed.length).fill(true) } : prev);
             }}
             onHideAll={() => {
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('fog:operation', { mapId: currentMap.id, operation: { op: 'hide_all' }, ...drawnMapOf(currentMap) });
-              }
+              if (currentMap) mapEdits.send('fog', 'fog:operation', { mapId: currentMap.id, operation: { op: 'hide_all' }, ...drawnMapOf(currentMap) });
               setFogState((prev) => prev ? { ...prev, revealed: new Array(prev.revealed.length).fill(false) } : prev);
             }}
           />
@@ -5023,26 +5023,17 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             onClearAll={() => {
               setLightSources([]);
               setSelectedLightId(null);
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('lights:replace', ownEdits.tag({ mapId: currentMap.id, lights: [] }));
-              }
+              if (currentMap) mapEdits.send('lights', 'lights:replace', { mapId: currentMap.id, lights: [] });
             }}
             selectedLight={selectedLightId ? lightSources.find((l) => l.id === selectedLightId) ?? null : null}
             onSelectedLightChange={(updated) => {
               setLightSources((prev) => prev.map((l) => l.id === updated.id ? updated : l));
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('light:update', ownEdits.tag({ mapId: currentMap.id, light: updated }));
-              }
+              if (currentMap) mapEdits.send('lights', 'light:update', { mapId: currentMap.id, light: updated });
             }}
             onDeleteSelected={() => {
               if (!selectedLightId || !currentMap) return;
               setLightSources((prev) => prev.filter((l) => l.id !== selectedLightId));
-              const socketInstance = socket?.getSocket();
-              if (socketInstance) {
-                socketInstance.emit('light:remove', ownEdits.tag({ mapId: currentMap.id, lightId: selectedLightId }));
-              }
+              mapEdits.send('lights', 'light:remove', { mapId: currentMap.id, lightId: selectedLightId });
               setSelectedLightId(null);
             }}
             lightingEnabled={currentMap.lightingEnabled ?? false}

@@ -10,7 +10,8 @@ import type { FogToolMode } from '@/components/campaign/GmFogControls';
 import { fogRectFromDrag, fogCellsInRect, type FogRect } from '../fogSelection';
 import { fogOperationsForBox } from '../fogSends';
 import type { MapLayer } from '../useRenderLoop';
-import type { MapControls, MapTool, PointerAt, ToolSocketSource } from './types';
+import type { MapControls, MapTool, PointerAt } from './types';
+import type { MapEdits } from '../useMapEdits';
 import { drawnMapOf, type DrawnMap } from '../picturePlacement';
 
 interface UseFogToolArgs {
@@ -19,14 +20,14 @@ interface UseFogToolArgs {
   fogMode: FogToolMode;
   fogState: FogState | null;
   setFogState: Dispatch<SetStateAction<FogState | null>>;
-  socket: ToolSocketSource | null | undefined;
+  edits: MapEdits;
   mapControls: MapControls;
   /** True while the right button pans the map under a GM tool (MapCanvas starts it). */
   rightPanActiveRef: RefObject<boolean>;
   markDirty: (...layers: MapLayer[]) => void;
 }
 
-export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty }: UseFogToolArgs) {
+export function useFogTool({ isGM, map, fogMode, fogState, setFogState, edits, mapControls, rightPanActiveRef, markDirty }: UseFogToolArgs) {
   const mapId = map?.id;
   // Fog selection drag: anchor is fixed on mousedown, current follows the
   // cursor. Both in map pixels — the fog raster is top-left origin like map
@@ -43,8 +44,8 @@ export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, 
   }, []);
 
   /**
-   * Apply a fog box: optimistic local update, then its operations: one for
-   * an ordinary box, reveal_all or hide_all for the whole map, and parts for
+   * Apply a fog box: optimistic local update, put right where the server
+   * does not make it (useMapEdits.ts), then its operations: one for an ordinary box, reveal_all or hide_all for the whole map, and parts for
    * one too long for a single message (map/fogSends.ts).
    *
    * A rectangle drag produces exactly one call here, which is why the old
@@ -66,14 +67,13 @@ export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, 
       return { ...prev, revealed };
     });
 
-    const sock = socket?.getSocket();
     // The squares are numbered on the grid held here. The server drops them
     // when the map has another, or its picture has moved, since.
     const drawn = { ...drawnMapOf(map), width: fog.fogCols, height: fog.fogRows };
     for (const operation of fogOperationsForBox(fog, rect, reveal)) {
-      sock?.emit('fog:operation', { mapId: map.id, operation, ...drawn });
+      edits.send('fog', 'fog:operation', { mapId: map.id, operation, ...drawn });
     }
-  }, [map, fogMode, socket, setFogState]);
+  }, [map, fogMode, edits, setFogState]);
 
   /** Finish a fog drag: compute the snapped rectangle once and apply it. */
   const commitFogDrag = useCallback((endX: number, endY: number) => {

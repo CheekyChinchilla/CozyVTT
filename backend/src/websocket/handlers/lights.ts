@@ -43,8 +43,8 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
   const asked = new Set<string>();
 
   /**
-   * light:add — GM places a single light source. Sent with an
-   * acknowledgement, it is answered once, `{ ok: true }` or
+   * light:add — GM places a single light source. This and the edits below,
+   * sent with an acknowledgement, are answered once, `{ ok: true }` or
    * `{ ok: false, error }`, as wall:add is.
    */
   socket.on('light:add', async (data: { mapId: string; light: unknown; opId?: unknown }, ackArg?: unknown) => {
@@ -104,17 +104,22 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
   /**
    * light:remove — GM removes a light source by id.
    */
-  socket.on('light:remove', async (data: { mapId: string; lightId: string; opId?: unknown }) => {
+  socket.on('light:remove', async (data: { mapId: string; lightId: string; opId?: unknown }, ackArg?: unknown) => {
+    const ack = ackFrom(ackArg);
+    const refuse = (message: string) => refuseRequest(socket, ack, message);
     try {
       if (!socket.campaignId) return;
-      if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) return; // flood ceiling, per user
+      if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) {
+        ack?.({ ok: false, error: TOO_MANY_MAP_EDITS_MESSAGE });
+        return;
+      }
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: GM_ONLY.remove });
+        refuse(GM_ONLY.remove);
         return;
       }
 
       const { mapId, lightId } = data;
-      if (!mapId || !lightId) { socket.emit('error', { message: 'mapId and lightId required' }); return; }
+      if (!mapId || !lightId) { refuse('mapId and lightId required'); return; }
 
       const campaignId = socket.campaignId;
       const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked> => {
@@ -125,37 +130,43 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         return { list: map.lights };
       }, {
         gmOnly: GM_ONLY.remove,
+        saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
         telling: (edit) => 'refused' in edit ? null : tellingLights(io, campaignId, mapId, edit.list, {
           event: 'light:removed', data: { mapId, lightId },
         }, echoedOpId(data)),
       });
       if ('refused' in outcome) {
-        socket.emit('error', { message: outcome.refused });
+        refuse(outcome.refused);
       }
     } catch (error) {
       logger.error('light:remove failed', { err: error });
-      socket.emit('error', { message: 'Failed to remove light source' });
+      refuse('Failed to remove light source');
     }
   });
 
   /**
    * light:update — GM updates a light source (position, radius, color, enabled, etc.).
    */
-  socket.on('light:update', async (data: { mapId: string; light: unknown; opId?: unknown }) => {
+  socket.on('light:update', async (data: { mapId: string; light: unknown; opId?: unknown }, ackArg?: unknown) => {
+    const ack = ackFrom(ackArg);
+    const refuse = (message: string) => refuseRequest(socket, ack, message);
     try {
       if (!socket.campaignId) return;
-      if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) return; // flood ceiling, per user
+      if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) {
+        ack?.({ ok: false, error: TOO_MANY_MAP_EDITS_MESSAGE });
+        return;
+      }
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: GM_ONLY.update });
+        refuse(GM_ONLY.update);
         return;
       }
 
       const { mapId, light } = data;
-      if (!mapId) { socket.emit('error', { message: 'mapId required' }); return; }
+      if (!mapId) { refuse('mapId required'); return; }
 
       const parsed = LightSourceSchema.safeParse(light);
       if (!parsed.success) {
-        socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid light source' });
+        refuse(parsed.error.issues[0]?.message ?? 'Invalid light source');
         return;
       }
 
@@ -176,37 +187,43 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         return { list: map.lights };
       }, {
         gmOnly: GM_ONLY.update,
+        saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
         telling: (edit) => 'refused' in edit ? null : tellingLights(io, campaignId, mapId, edit.list, {
           event: 'light:updated', data: { mapId, light: updated },
         }, echoedOpId(data)),
       });
       if ('refused' in outcome) {
-        socket.emit('error', { message: outcome.refused });
+        refuse(outcome.refused);
       }
     } catch (error) {
       logger.error('light:update failed', { err: error });
-      socket.emit('error', { message: 'Failed to update light source' });
+      refuse('Failed to update light source');
     }
   });
 
   /**
    * lights:replace — GM bulk-replaces all light sources.
    */
-  socket.on('lights:replace', async (data: { mapId: string; lights: unknown; opId?: unknown }) => {
+  socket.on('lights:replace', async (data: { mapId: string; lights: unknown; opId?: unknown }, ackArg?: unknown) => {
+    const ack = ackFrom(ackArg);
+    const refuse = (message: string) => refuseRequest(socket, ack, message);
     try {
       if (!socket.campaignId) return;
-      if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) return; // flood ceiling, per user
+      if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) {
+        ack?.({ ok: false, error: TOO_MANY_MAP_EDITS_MESSAGE });
+        return;
+      }
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: GM_ONLY.replace });
+        refuse(GM_ONLY.replace);
         return;
       }
 
       const { mapId, lights } = data;
-      if (!mapId) { socket.emit('error', { message: 'mapId required' }); return; }
+      if (!mapId) { refuse('mapId required'); return; }
 
       const parsed = LightSourcesArraySchema.safeParse(lights);
       if (!parsed.success) {
-        socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid lights array' });
+        refuse(parsed.error.issues[0]?.message ?? 'Invalid lights array');
         return;
       }
 
@@ -221,16 +238,17 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         return { list: map.lights };
       }, {
         gmOnly: GM_ONLY.replace,
+        saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
         telling: (edit) => 'refused' in edit ? null : tellingLights(io, campaignId, mapId, edit.list, {
           event: 'lights:replaced', data: { mapId, lights: next },
         }, echoedOpId(data)),
       });
       if ('refused' in outcome) {
-        socket.emit('error', { message: outcome.refused });
+        refuse(outcome.refused);
       }
     } catch (error) {
       logger.error('lights:replace failed', { err: error });
-      socket.emit('error', { message: 'Failed to replace light sources' });
+      refuse('Failed to replace light sources');
     }
   });
 

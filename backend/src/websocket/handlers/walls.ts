@@ -117,7 +117,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
    * wall:add — GM adds a single wall segment. Sent with an acknowledgement,
    * it is answered once, `{ ok: true }` or `{ ok: false, error }`, the edit
    * ceiling included, so the page can take back a wall it drew and the
-   * server refused.
+   * server refused. So is every other edit below.
    */
   socket.on('wall:add', async (data: { mapId: string; segment: unknown; opId?: unknown }, ackArg?: unknown) => {
     const ack = ackFrom(ackArg);
@@ -179,17 +179,22 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
   /**
    * wall:remove — GM removes a wall segment by id.
    */
-  socket.on('wall:remove', async (data: { mapId: string; segmentId: string; opId?: unknown }) => {
+  socket.on('wall:remove', async (data: { mapId: string; segmentId: string; opId?: unknown }, ackArg?: unknown) => {
+    const ack = ackFrom(ackArg);
+    const refuse = (message: string) => refuseRequest(socket, ack, message);
     try {
       if (!socket.campaignId) return;
-      if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) return; // flood ceiling, per user
+      if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) {
+        ack?.({ ok: false, error: TOO_MANY_MAP_EDITS_MESSAGE });
+        return;
+      }
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: GM_ONLY.remove });
+        refuse(GM_ONLY.remove);
         return;
       }
 
       const { mapId, segmentId } = data;
-      if (!mapId || !segmentId) { socket.emit('error', { message: 'mapId and segmentId required' }); return; }
+      if (!mapId || !segmentId) { refuse('mapId and segmentId required'); return; }
 
       const campaignId = socket.campaignId;
       const opId = echoedOpId(data);
@@ -205,19 +210,20 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         return { walls: { before: playersWallsMark(map.wallSegments) } };
       }, {
         gmOnly: GM_ONLY.remove,
+        saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
         telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'wall:removed', () => ({
           event: 'wall:removed', data: { mapId, segmentId, ...opId },
         }), { walls: edit.walls }),
       });
       if ('refused' in outcome) {
-        socket.emit('error', { message: outcome.refused });
+        refuse(outcome.refused);
         return;
       }
 
       resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
       logger.error('wall:remove failed', { err: error });
-      socket.emit('error', { message: 'Failed to remove wall segment' });
+      refuse('Failed to remove wall segment');
     }
   });
 
@@ -225,21 +231,26 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
    * wall:update — Update a wall segment; a player may only open or close an unlocked door, and cannot move it.
    * Players may only toggle unlocked doors.
    */
-  socket.on('wall:update', async (data: { mapId: string; segment: unknown; opId?: unknown }) => {
+  socket.on('wall:update', async (data: { mapId: string; segment: unknown; opId?: unknown }, ackArg?: unknown) => {
+    const ack = ackFrom(ackArg);
+    const refuse = (message: string) => refuseRequest(socket, ack, message);
     try {
       if (!socket.campaignId) return;
       if (!canToggleDoor(socket.role)) {
-        socket.emit('error', { message: SPECTATORS_LEAVE_DOORS });
+        refuse(SPECTATORS_LEAVE_DOORS);
         return;
       }
-      if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) return; // flood ceiling, per user
+      if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) {
+        ack?.({ ok: false, error: TOO_MANY_MAP_EDITS_MESSAGE });
+        return;
+      }
 
       const { mapId, segment } = data;
-      if (!mapId) { socket.emit('error', { message: 'mapId required' }); return; }
+      if (!mapId) { refuse('mapId required'); return; }
 
       const parsed = WallSegmentSchema.safeParse(segment);
       if (!parsed.success) {
-        socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid wall segment' });
+        refuse(parsed.error.issues[0]?.message ?? 'Invalid wall segment');
         return;
       }
 
@@ -318,6 +329,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
           await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson(replaceStored(map.wallSegments, updated)) } });
           return { walls: { before: playersWallsMark(map.wallSegments) }, before: existing[idx], after: updated };
         }, {
+          saved: (edit) => { if ('walls' in edit) ack?.({ ok: true }); },
           // A member whose copy of the wall is unchanged, a player's of a closed
           // door locked or unlocked, is told nothing, and is not sent the map again.
           telling: (edit) => 'refused' in edit || 'nowA' in edit ? null : tellingChange(io, campaignId, mapId, 'wall:updated', (reader) =>
@@ -329,7 +341,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       for (let again = 1; 'nowA' in outcome; again += 1) {
         role = outcome.nowA;
         if (!canToggleDoor(role)) {
-          socket.emit('error', { message: SPECTATORS_LEAVE_DOORS });
+          refuse(SPECTATORS_LEAVE_DOORS);
           return;
         }
         // Moved, or the member's role changed, each time it was to be stored.
@@ -337,7 +349,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         else outcome = await updateAs(role);
       }
       if ('refused' in outcome) {
-        socket.emit('error', { message: outcome.refused });
+        refuse(outcome.refused);
         // The wall as this socket may see it, with no operation id, so its page
         // takes it in place of what it drew; a locked door stays closed to
         // anyone but the GM. Not to a connection that has joined another campaign.
@@ -349,13 +361,12 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       if (wallChangeReachesPlayers(before, after)) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
       logger.error('wall:update failed', { err: error });
-      socket.emit('error', { message: 'Failed to update wall segment' });
+      refuse('Failed to update wall segment');
     }
   });
 
   /**
-   * walls:replace — GM bulk-replaces all wall segments. Answered through an
-   * acknowledgement as wall:add is.
+   * walls:replace — GM bulk-replaces all wall segments.
    */
   socket.on('walls:replace', async (data: { mapId: string; segments: unknown; opId?: unknown }, ackArg?: unknown) => {
     const ack = ackFrom(ackArg);
