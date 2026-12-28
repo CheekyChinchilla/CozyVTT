@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest';
 import type { Token } from '@/types';
 import { TokenDisposition, TokenLayer, TokenType } from '@/types';
 import { recordDrawing, recordingContext, type Call } from '@/test/recordingCanvas';
+import { tokenSentTo } from '@/utils/tokenMask';
 import { tokensShown } from '../tokenHitTest';
 import { drawTokens, type TokenDrawState } from '../layers/drawTokens';
 import { drawTokensOverFog } from '../layers/drawTokensOverFog';
@@ -88,6 +89,15 @@ describe('a creature whose middle is under a Full Art picture', () => {
     ['someone else is carrying off it', over, { heldAt: { B: { x: 9, y: 9 } } }],
   ])('is drawn under a token %s', (_what, other, more) => {
     expect(letters(draw([under, other], more))).toEqual(expect.arrayContaining(['A', 'PO']));
+  });
+
+  // The GM's page has the picture at zero and faded. The player's is not sent
+  // the hit points, and a picture that hid nobody would say what they are.
+  it('is hidden by a fallen picture whose hit points the player is not sent, as by one that stands', () => {
+    const fallen = tokenSentTo({ ...over, hp: { current: 0, max: 9, temp: 0 }, showHpBar: false }, false);
+    expect(fallen.hp).toBeUndefined();
+    expect(draw([under, fallen])).toEqual(draw([over]));
+    expect(found([under, fallen])).toEqual(['B']);
   });
 
   it.each(['{"x":null,"y":4}', '{}', 'null'])('is not one with no place on the map, which stays among those shown (%s)', (position) => {
