@@ -64,6 +64,12 @@ it('scrolls the row of tabs in its own strip below 1024 px, so the page does not
   for (const tab of screen.getAllByRole('tab')) expect(classes(tab)).toContain('shrink-0');
 });
 
+// Drawn over the foot of the row, it lay on the ring of the open tab.
+it('shows no scrollbar in the strip, as the tool rows on a phone show none', () => {
+  renderPage();
+  expect(classes(screen.getByRole('tablist', { name: 'Admin tabs' }))).toContain('max-lg:[scrollbar-width:none]');
+});
+
 it('wraps the row from 1024 px, so eight tabs in a narrow window never widen the page', () => {
   renderPage();
   expect(classes(screen.getByRole('tablist', { name: 'Admin tabs' }))).toContain('lg:flex-wrap');

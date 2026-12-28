@@ -1050,15 +1050,16 @@ export default function AdminPage() {
                 edges, so the page never does; from 1024 px they wrap onto
                 a second row where the strip is too narrow for all eight.
                 The strip's padding keeps a focus
-                ring and the open tab's lower edge inside it, and an end
-                with more tabs past it fades under a chevron that is only
-                for the eye (ScrollCue.tsx). */}
+                ring and the open tab's lower edge inside it. It shows no
+                scrollbar, which would lie over that ring: an end with
+                more tabs past it fades under a chevron that is only for
+                the eye (ScrollCue.tsx). */}
             <div
               ref={tabStripCue}
               role="tablist"
               aria-label="Admin tabs"
               className={cn(
-                'flex gap-1 mt-4 lg:flex-wrap max-lg:-mx-4 max-lg:px-4 max-lg:pt-1 max-lg:pb-1.5 max-lg:overflow-x-auto max-lg:overscroll-x-contain',
+                'flex gap-1 mt-4 lg:flex-wrap max-lg:-mx-4 max-lg:px-4 max-lg:pt-1 max-lg:pb-1.5 max-lg:overflow-x-auto max-lg:overscroll-x-contain max-lg:[scrollbar-width:none]',
                 scrollFade(tabStripMore, { belowLg: true })
               )}
             >
