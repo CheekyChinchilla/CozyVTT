@@ -183,7 +183,7 @@ export default function GmLightControls({
   const displayColor = isEditing ? selectedLight.color : placementDefaults.color;
 
   return (
-    <div className="flex flex-col gap-0 bg-stone-800/90 rounded-lg border border-amber-400/20 min-w-[200px] overflow-hidden">
+    <div className="focus-inside flex flex-col gap-0 text-stone-300 bg-stone-800/90 rounded-lg border border-amber-400/20 min-w-[200px] overflow-hidden">
       {/* Header with collapse toggle */}
       <button
         type="button"
@@ -375,7 +375,7 @@ export default function GmLightControls({
               {/* Color presets */}
               <div>
                 <span className="text-[10px] text-stone-300 block mb-1">Color</span>
-                <div className="flex flex-wrap gap-1">
+                <div className="focus-on-dark flex flex-wrap gap-1">
                   {LIGHT_COLOR_PRESETS.map((c) => (
                     <button
                       key={c.value}

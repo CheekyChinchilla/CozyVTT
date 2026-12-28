@@ -402,7 +402,7 @@ export default function MFASetupPage() {
                 type="checkbox"
                 checked={codesAcknowledged}
                 onChange={(e) => setCodesAcknowledged(e.target.checked)}
-                className="mt-0.5 w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink focus:ring-brand-ink"
+                className="mt-0.5 w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink"
               />
               <span className="text-sm text-stone-gray">
                 I have saved my backup codes in a secure location.

@@ -715,7 +715,7 @@ export default function DiceRoller() {
       checked={isSecret}
       onChange={(e) => setIsSecret(e.target.checked)}
       disabled={isRolling}
-      className="w-3 h-3 rounded-sm border-ink-muted/30 text-brand-ink focus:ring-brand-ink disabled:opacity-50 disabled:cursor-not-allowed"
+      className="w-3 h-3 rounded-sm border-ink-muted/30 text-brand-ink disabled:opacity-50 disabled:cursor-not-allowed"
     />
   );
   // Not "only you": the server sends every secret roll to the GM as well,

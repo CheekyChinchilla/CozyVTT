@@ -12,7 +12,7 @@ import indexCss from '../index.css?raw';
 import { PRESET_THEMES, pageEnd, themeVariables, type ThemeColors } from '@/themes';
 import { AA_LARGE, contrastRatioChannels, over } from '@/utils/color';
 import { DARK_TOOL_PANELS, colourNamed, isColour } from '@/test/classColours';
-import { contrastOfDrawn, drawnSwatches } from '@/test/nestedColours';
+import { contrastOfDrawn, drawnControls, drawnSwatches, type DrawnControl } from '@/test/nestedColours';
 
 const sources = Object.entries(import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/__tests__/**', '!/src/test/**'], { query: '?raw', import: 'default', eager: true }));
 const themes = PRESET_THEMES.map(({ name, colors }): [string, ThemeColors] => [name, colors]);
@@ -35,13 +35,84 @@ const namedBy = (pattern: RegExp) => {
   return places;
 };
 
+/** Class lists that more than one file wears. */
+const shared = ['campaign/compact/SheetMenuRows.tsx', 'campaign/compact/ToolStrip.tsx', 'common/swatch.ts', 'common/choice.ts', 'campaign/map/toolOn.ts']
+  .map((end) => sources.find(([file]) => file.endsWith(`/${end}`))?.[1] ?? '').join('\n');
+const controls = sources.filter(([file]) => file.endsWith('.tsx'))
+  .flatMap(([path, source]) => drawnControls(source, shared).map((control) => ({ path, place: `${path.replace('/src/', '')}:${control.line}`, control })));
+
+/** The least contrast of a colour with the fills under it, on any page of the theme or, in a dark tool panel, over any map. */
+const lowestOnFills = (path: string, colour: string, fills: string[], theme: ThemeColors) => {
+  const inPanel = DARK_TOOL_PANELS.includes(path);
+  const all = inPanel && !fills[0]?.startsWith('stone-') ? ['stone-800/90', ...fills] : fills;
+  return Math.min(...(inPanel ? ['255 255 255', '0 0 0'] : pages(theme)).map((ground) => contrastOfDrawn({ colour, fills: all }, ground, theme)));
+};
+
+describe('the ring the app gives a control that draws none', () => {
+  const onTheMap = ({ control }: { control: DrawnControl }) => control.classes.includes('focus-on-map');
+  const given = controls.filter(({ control }) => !control.hides && !control.draws);
+  const isInside = ({ ring, isTick }: DrawnControl) => ring.inside && !isTick;
+
+  it('is one rule for all of them', () => {
+    expect(indexCss).toMatch(/\n {2}:focus-visible \{\n {4}outline: 2px solid var\(--focus-ring, rgb\(var\(--rgb-brand-ink\)\)\);\n {4}outline-offset: var\(--focus-offset, 2px\);\n {2}\}/);
+    expect(indexCss.match(/^\s*outline:/gm)).toHaveLength(1);
+    expect(new Set(given.map(({ place }) => place)).size).toBeGreaterThan(400);
+  });
+
+  it('is on every control but those that draw their own, which are not ringed twice', () => {
+    const wrong = controls.filter(({ control: { hides, draws } }) => hides !== draws).map(({ place, control }) => `${place} ${control.draws ? 'has two' : 'has none'}`);
+    expect([...new Set(wrong)]).toEqual([]);
+    // A box that is ringed for the control in it takes the control's own away.
+    const boxes = sources.flatMap(([file, source]) => source.split('\n').filter((line) => line.includes('has-[:focus-visible]:ring-2')).map((line) => ({ file, line })));
+    expect(boxes.length).toBeGreaterThan(2);
+    expect(boxes.filter(({ line }) => !line.includes('[&_:focus-visible]:outline-hidden'))).toEqual([]);
+  });
+
+  it("is not cut off by the box round the control, nor is a control's own", () => {
+    const staysIn = (control: DrawnControl) => (control.draws ? control.classes.includes('focus-visible:ring-inset') : isInside(control));
+    const cut = controls.filter(({ control }) => control.cutBy && !staysIn(control)).map(({ place, control }) => `${place} by ${control.cutBy}`);
+    expect([...new Set(cut)]).toEqual([]);
+  });
+
+  it.each(themes)('shows on what is round it in %s', (_name, theme) => {
+    const measured = given.filter((one) => !onTheMap(one)).flatMap(({ path, place, control }) => {
+      const [colour, fills] = [control.ring.colour ?? control.colour ?? 'ink', isInside(control) ? control.inside : control.outside];
+      return fills ? [{ place, colour, fills, lowest: lowestOnFills(path, colour, fills, theme) }] : [];
+    });
+    expect([...new Set(measured.filter(({ lowest }) => lowest < AA_LARGE).map(({ place, colour, fills, lowest }) => `${place} ${colour} on ${fills.join(' on ')}: ${lowest.toFixed(2)}`))]).toEqual([]);
+  });
+
+  // Two text boxes stand on the map's own picture. They had no ring, so an empty one was a faint dashed line.
+  it('is a black one and a white one on a map, of which one shows on any picture', () => {
+    expect(new Set(given.filter(onTheMap).map(({ place }) => place.replace(/:\d+$/, '')))).toEqual(new Set(['components/campaign/MapCanvas.tsx']));
+    expect(new Set(given.filter(onTheMap).map(({ place }) => place)).size).toBe(2);
+    expect(indexCss).toMatch(/@utility focus-on-map \{[^}]*--focus-ring: rgb\(255 255 255\);[^}]*&:focus-visible \{\s*box-shadow: 0 0 0 2px rgb\(0 0 0\);/);
+    for (let grey = 0; grey < 256; grey++) {
+      const ground = `${grey} ${grey} ${grey}`;
+      expect(Math.max(contrastRatioChannels('255 255 255', ground), contrastRatioChannels('0 0 0', ground)), ground).toBeGreaterThanOrEqual(AA_LARGE);
+    }
+  });
+
+  // The colour of a header is the player's, so the ring is the header's text's: themeColor.test.ts holds that to any colour.
+  it("is the colour of the header's text on a sheet's header, and the theme's again in the box that opens over it", () => {
+    const unknown = [...new Set(given.filter(({ control }) => !(isInside(control) ? control.inside : control.outside)).map(({ place }) => place.replace(/:\d+$/, '')))];
+    const headers = sources.filter(([, source]) => source.includes('data-sheet-header')).map(([file]) => file.replace('/src/', ''));
+    expect(headers).toHaveLength(6);
+    expect(unknown.filter((file) => !headers.includes(file))).toEqual([]);
+    for (const [file, source] of sources.filter(([, text]) => text.includes('data-sheet-header'))) {
+      expect(source.match(/\$\{ink\.ring\} p-3 sm:p-6/g), file).toHaveLength(2);
+      if (source.includes('id={colorPickerId}')) expect(source, file).toContain('<div id={colorPickerId} className="focus-on-page ');
+    }
+  });
+});
+
 describe('the ring round what has the keyboard', () => {
   const rings = namedBy(/(?:focus|focus-visible|focus-within|has-\[:focus-visible\]):(?:ring|outline)-([a-z][\w-]*(?:\/\d+)?)/g);
   /** On a sheet's header, whose colour the player chooses: themeColor.test.ts holds these to 3:1 on any. */
   const ON_A_HEADER = ['white/80', 'black/80'];
 
   it('is one colour across the app, and another on what deletes', () => {
-    expect([...rings.values()].flat().length).toBeGreaterThan(80);
+    expect([...rings.values()].flat().length).toBeGreaterThan(50);
     expect([...rings.keys()].filter((name) => !ON_A_HEADER.includes(name)).sort(), JSON.stringify([...rings], null, 1)).toEqual(['brand-ink', 'danger-ink']);
   });
 
@@ -49,9 +120,6 @@ describe('the ring round what has the keyboard', () => {
     for (const name of ['brand-ink', 'danger-ink']) expect(lowestOf(colourNamed(name, theme), theme), name).toBeGreaterThanOrEqual(AA_LARGE);
   });
 
-  it('is the same colour on the bar between two panels', () => {
-    expect(/\[data-separator\]:focus-visible \{\s*outline: 2px solid rgb\(var\((--rgb-[\w-]+)\)\);/.exec(indexCss)?.[1]).toBe('--rgb-brand-ink');
-  });
 });
 
 describe('ticks, radios and sliders', () => {
@@ -75,8 +143,8 @@ describe('ticks, radios and sliders', () => {
 });
 
 describe('a spot of colour to pick', () => {
-  const shared = sources.find(([file]) => file.endsWith('/common/swatch.ts'))?.[1] ?? '';
-  const spots = sources.filter(([file]) => file.endsWith('.tsx')).flatMap(([path, source]) => drawnSwatches(source, shared).map((spot) => ({ path, file: path.replace('/src/', ''), spot })));
+  const swatches = sources.find(([file]) => file.endsWith('/common/swatch.ts'))?.[1] ?? '';
+  const spots = sources.filter(([file]) => file.endsWith('.tsx')).flatMap(([path, source]) => drawnSwatches(source, swatches).map((spot) => ({ path, file: path.replace('/src/', ''), spot })));
 
   /** What is filled by a style and is no spot to find, or has an edge this check does not read, by file, with how many and why. */
   const OTHER_FILLS: { why: string; at: Record<string, number> }[] = [
@@ -117,6 +185,6 @@ describe('a spot of colour to pick', () => {
   });
 
   it('is told from the rest by a ring as well as its colour when it is the one chosen', () => {
-    expect(/SWATCH_CHOSEN = '([^']+)'/.exec(shared)?.[1].split(' ')).toEqual(expect.arrayContaining(['ring-2', 'ring-brand-ink']));
+    expect(/SWATCH_CHOSEN = '([^']+)'/.exec(swatches)?.[1].split(' ')).toEqual(expect.arrayContaining(['ring-2', 'ring-brand-ink']));
   });
 });

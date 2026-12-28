@@ -132,7 +132,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
   return (
     <section
       aria-label="Mapmaker"
-      className="flex flex-col gap-2 p-2 bg-stone-800/90 rounded-lg border border-amber-400/20 w-full text-stone-300"
+      className="focus-on-dark flex flex-col gap-2 p-2 bg-stone-800/90 rounded-lg border border-amber-400/20 w-full text-stone-300"
     >
       {/* Save and Done head the panel, as the phone's strip has them: at the
           foot, under every tool's settings, Save scrolled out of sight. */}

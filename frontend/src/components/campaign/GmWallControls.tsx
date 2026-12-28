@@ -145,7 +145,7 @@ export default function GmWallControls({
   };
 
   return (
-    <div className="flex flex-col gap-0 bg-stone-800/90 rounded-lg border border-warm-amber/20 min-w-[200px] overflow-hidden">
+    <div className="focus-inside flex flex-col gap-0 text-stone-300 bg-stone-800/90 rounded-lg border border-warm-amber/20 min-w-[200px] overflow-hidden">
       {/* Header with collapse toggle */}
       <button
         type="button"
@@ -421,7 +421,7 @@ export default function GmWallControls({
           {/* Wall color picker */}
           <div className="flex flex-col gap-1">
             <span className="text-xs text-stone-300 px-1">Wall color</span>
-            <div className="flex gap-1 flex-wrap px-1">
+            <div className="focus-on-dark flex gap-1 flex-wrap px-1">
               {WALL_PRESET_COLORS.map((c) => (
                 <button
                   key={c.value}

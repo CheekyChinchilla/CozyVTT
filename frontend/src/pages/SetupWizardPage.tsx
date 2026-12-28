@@ -661,7 +661,7 @@ function Step3SystemConfig({ data, setData, fieldErrors }: Step3Props) {
               onChange={(e) =>
                 setData({ ...data, enableRegistration: e.target.checked })
               }
-              className="mt-1 h-4 w-4 text-accent-ink focus:ring-brand-ink border-warm-gray/30 rounded-sm"
+              className="mt-1 h-4 w-4 text-accent-ink border-warm-gray/30 rounded-sm"
             />
             <div className="flex-1">
               <label

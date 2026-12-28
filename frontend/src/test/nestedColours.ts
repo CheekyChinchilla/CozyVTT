@@ -22,7 +22,7 @@ export interface DrawnColour {
   line: number;
 }
 
-/** The classes each of the app's own utilities stands for (index.css). */
+/** The classes each of the app's own utilities stands for (index.css), none for one that has styles of its own. */
 const UTILITIES = new Map([...indexCss.matchAll(/@utility ([\w-]+) \{([\s\S]*?)\n\}/g)].map(([, name, body]): [string, string] =>
   [name, [...body.matchAll(/@apply ([^;]+);/g)].map(([, classes]) => classes.replace(/\s+/g, ' ')).join(' ')]));
 
@@ -30,7 +30,7 @@ const UTILITIES = new Map([...indexCss.matchAll(/@utility ([\w-]+) \{([\s\S]*?)\
 const BUTTON = new Map([['primary', 'btn-primary'], ['secondary', 'btn-secondary'], ['danger', 'btn-danger'], ['ghost', 'text-ink hover:bg-surface']]);
 
 const spelledOut = (classes: string): string[] =>
-  classes.split(/\s+/).flatMap((name) => (UTILITIES.has(name) ? spelledOut(UTILITIES.get(name) ?? '') : name ? [name] : []));
+  classes.split(/\s+/).flatMap((name) => (UTILITIES.get(name) ? spelledOut(UTILITIES.get(name) ?? '') : name ? [name] : []));
 
 /** What the choices of the code came to on the way here, by the words of each: `on` true, `picked === id` false. */
 type Choices = ReadonlyMap<string, boolean>;
@@ -176,7 +176,36 @@ interface Around {
   /** Whether the pointer is on the nearest element that changes under it; undefined with none. */
   pointer: boolean | undefined;
   inGroup: boolean;
+  focus: FocusRing;
+  /** The nearest box a ring may not reach past, cut off there or drawn on what is under the box, with nothing on the way to it that leaves room for a ring; null with none. */
+  cutBy: string | null;
 }
+
+/** The ring the app gives what has the keyboard, as the boxes round it change it (`focus-inside` and its like, index.css). */
+export interface FocusRing {
+  /** A colour by its name; null for each control's own text colour. */
+  colour: string | null;
+  inside: boolean;
+}
+
+/** What each of the app's utilities for the ring sets, as it is written there. */
+const RINGS = new Map([...indexCss.matchAll(/@utility (focus-[\w-]+) \{([\s\S]*?)\n\}/g)].map(([, name, body]): [string, Partial<FocusRing>] => {
+  const [colour, offset] = [/--focus-ring: ([^;]+);/.exec(body)?.[1], /--focus-offset: (-?)/.exec(body)];
+  const named = colour === 'currentcolor' ? null : /--rgb-([\w-]+)/.exec(colour ?? '')?.[1] ?? (colour === 'rgb(255 255 255)' ? 'white' : 'black');
+  return [name, { ...(colour ? { colour: named } : {}), ...(offset ? { inside: offset[1] === '-' } : {}) }];
+}));
+
+const focusIn = (names: string[], around: FocusRing): FocusRing => names.reduce((ring, name) => ({ ...ring, ...RINGS.get(name) }), around);
+
+/** Whether a box holds what is in it 4 px or more from its edge, which a ring 2 px wide and 2 px out needs. */
+function leavesRoom(names: string[]): boolean {
+  const has = (side: string) => names.some((name) => new RegExp(`^p${side}-(?:[1-9]|\\[)`).test(name));
+  return has('') || (has('x') && has('y'));
+}
+
+/** Whether what is drawn past a box's edge is cut off, or lies on whatever the box floats over, as past a menu's. */
+const endsAtItsEdge = (names: string[]): boolean =>
+  names.some((one) => /^overflow-(?:x-|y-)?(?:hidden|auto|scroll|clip)$/.test(one)) || (names.some((one) => one === 'fixed' || one === 'absolute') && names.some((one) => /^shadow-(?:lg|xl|2xl)$/.test(one)));
 
 const attributeOf = (tag: ts.JsxOpeningLikeElement, name: string): ts.Expression | undefined => {
   for (const attribute of tag.attributes.properties) {
@@ -205,7 +234,7 @@ function isWords(child: ts.JsxChild): boolean {
 interface Met { tag: ts.JsxOpeningLikeElement; name: string; names: string[]; look: Look; around: Around; line: number }
 
 /** The words and icons `source` draws, each with the fills around it. */
-export const drawnColours = (source: string): DrawnColour[] => walk(source, () => undefined);
+export const drawnColours = (source: string, shared = ''): DrawnColour[] => walk(source, () => undefined, shared);
 
 /** Goes down the elements of `source`, which may use the names `shared` gives, telling `met` of each. */
 function walk(source: string, met: (element: Met) => void, shared = ''): DrawnColour[] {
@@ -263,6 +292,8 @@ function walk(source: string, met: (element: Met) => void, shared = ''): DrawnCo
           pointer,
           inGroup: names.includes('group') ? pointer === true : around.inGroup,
           colour: paints ? null : look.colour ?? around.colour,
+          focus: focusIn(names, around.focus),
+          cutBy: leavesRoom(names) ? null : endsAtItsEdge(names) ? names.join(' ') : around.cutBy,
           fills: fillsIn ? null : !look.fill || look.fill === 'transparent' ? around.fills : look.fill.includes('/') || look.fill === 'glass' ? around.fills && [...around.fills, look.fill] : [look.fill],
         };
         if (isIcon && names.some((one) => /^(?:w|h|size)-/.test(one))) draws('icon', here, node);
@@ -275,7 +306,7 @@ function walk(source: string, met: (element: Met) => void, shared = ''): DrawnCo
       }
     }
   };
-  down(file, { colour: null, fills: [], choices: new Map(), pointer: undefined, inGroup: false });
+  down(file, { colour: null, fills: [], choices: new Map(), pointer: undefined, inGroup: false, focus: { colour: 'brand-ink', inside: false }, cutBy: null });
   return [...found.values()];
 }
 
@@ -357,6 +388,58 @@ export function drawnSwatches(source: string, shared = ''): DrawnSwatch[] {
   return found;
 }
 
+/** A control the keyboard goes to, for each way its classes can come out. */
+export interface DrawnControl {
+  line: number;
+  name: string;
+  classes: string[];
+  /** Whether it is a tick, a radio button or a slider. */
+  isTick: boolean;
+  /** Whether it says that it is chosen, on or open. */
+  isChoice: boolean;
+  /** Whether it takes the app's ring away, and whether it draws one of its own. */
+  hides: boolean;
+  draws: boolean;
+  /** The app's ring as it is drawn here. */
+  ring: FocusRing;
+  /** The colour of its own text, null where that is chosen elsewhere. */
+  colour: string | null;
+  /** The fills round it, and those with its own, from the page up. Null where they are chosen elsewhere. */
+  outside: string[] | null;
+  inside: string[] | null;
+  /** The box that cuts off a ring drawn round it, null where none does. */
+  cutBy: string | null;
+}
+
+const CONTROLS = /^(?:button|a|input|select|textarea|summary|Link|NavLink)$/;
+
+const RING_OF_ITS_OWN = /^(?:focus|focus-visible):ring-2$/;
+
+/** Every control of `source` that the keyboard goes to. */
+export function drawnControls(source: string, shared = ''): DrawnControl[] {
+  const found: DrawnControl[] = [];
+  walk(source, ({ tag, name, names, look, around, line }) => {
+    const [type, stop] = [attributeOf(tag, 'type'), attributeOf(tag, 'tabIndex')];
+    const kind = type && ts.isStringLiteralLike(type) ? type.text : '';
+    if (!(CONTROLS.test(name) || (/^[a-z]/.test(name) && stop && stop.getText() !== '-1')) || kind === 'hidden') return;
+    if (names.some((one) => one === 'sr-only' || one === 'hidden')) return;
+    const fill = look.fill === 'transparent' ? null : look.fill;
+    found.push({
+      line, name, classes: names,
+      isTick: /^(?:checkbox|radio|range)$/.test(kind),
+      isChoice: ['aria-pressed', 'aria-checked', 'aria-selected', 'aria-current'].some((state) => attributeOf(tag, state) !== undefined),
+      hides: names.some((one) => /^(?:(?:focus|focus-visible):)?outline-(?:hidden|none)$/.test(one)),
+      draws: names.some((one) => RING_OF_ITS_OWN.test(one)),
+      ring: focusIn(names, around.focus),
+      colour: look.colour?.split('/')[0] ?? around.colour,
+      outside: around.fills,
+      inside: /\bbackground/.test(attributeOf(tag, 'style')?.getText() ?? '') ? null : !fill ? around.fills : fill.includes('/') ? around.fills && [...around.fills, fill] : [fill],
+      cutBy: names.some((one) => /^m-[1-9]/.test(one)) ? null : around.cutBy,
+    });
+  }, shared);
+  return found;
+}
+
 /** A fill, whole or in part, as it is drawn over `ground`; the glass is as clear as its theme says. */
 function laidOver(fill: string, ground: string, theme: ThemeColors): string {
   if (fill === BROWSERS_BOX) return relativeLuminance(parseRgb(theme.paper)) < 0.18 ? BROWSER_DARK_BOX : '255 255 255';
@@ -366,9 +449,11 @@ function laidOver(fill: string, ground: string, theme: ThemeColors): string {
   return share < 1 ? over(channels, ground, share) : channels;
 }
 
-/** The contrast of what is drawn with the fills under it, over `ground`. */
-export const contrastOfDrawn = ({ colour, fills }: Pick<DrawnColour, 'colour' | 'fills'>, ground: string, theme: ThemeColors): number =>
-  contrastRatioChannels(colourNamed(colour, theme), fills.reduce((under, fill) => laidOver(fill, under, theme), ground));
+/** The contrast of what is drawn, in a colour or a part of one, with the fills under it, over `ground`. */
+export function contrastOfDrawn({ colour, fills }: Pick<DrawnColour, 'colour' | 'fills'>, ground: string, theme: ThemeColors): number {
+  const under = fills.reduce((so, fill) => laidOver(fill, so, theme), ground);
+  return contrastRatioChannels(laidOver(colour, under, theme), under);
+}
 
 /** The least contrast each kind may have: 4.5:1 for words, 3:1 for an icon. */
 export const LEAST = { words: AA_TEXT, icon: AA_LARGE } as const;

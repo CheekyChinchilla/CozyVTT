@@ -32,8 +32,7 @@ it('makes every item tall enough for a finger on a touch screen', () => {
   }
 });
 
-// Only on a touch screen, whose items are 44 pixels: a scrolling menu would
-// cut the sides off a keyboard's focus ring, and a mouse's menu fits.
+// Only on a touch screen, whose items are 44 pixels: a mouse's menu fits.
 it('stays within the screen on a touch screen, scrolling inside, however tall it is', () => {
   render(
     <CharacterContextMenu

@@ -211,6 +211,22 @@
     accent-color: rgb(var(--rgb-brand-ink));
   }
 
+  /* ── The ring round what has the keyboard ──
+     Every control has this one, unless it has `focus:outline-hidden` and draws
+     a ring of its own; a browser's own ring is a pale blue that most themes
+     lose. A control on a ground that is not the theme's page takes its color
+     or its place from the box round it: `focus-inside`, `focus-on-dark` and
+     `focus-on-light` below. controlMarks.test.ts holds every one to 3:1. */
+  :focus-visible {
+    outline: 2px solid var(--focus-ring, rgb(var(--rgb-brand-ink)));
+    outline-offset: var(--focus-offset, 2px);
+  }
+
+  /* A tick has no room for a ring inside it. */
+  input:is([type='checkbox'], [type='radio'], [type='range']):focus-visible {
+    outline-offset: 2px;
+  }
+
   /* Dice notation is drawn as typed: a monospace font that joins >= into one
      sign leads a player to type that sign, which no roll takes. Every
      monospace surface has it, and ligatures-none is the class for text in
@@ -246,6 +262,48 @@
   min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 
+@utility focus-inside {
+  /* ── Where the ring round a control goes ──
+     Each goes on the box round the controls and reaches all of them.
+
+     Inside: for a box that cuts off what is drawn past its edge and leaves its
+     controls less than 4 px of room, as a menu, a list of full rows or a row
+     of joined buttons does. The ring is in the control's own text color, which
+     reads on whatever the control is filled with. */
+  --focus-ring: currentcolor;
+  --focus-offset: -2px;
+}
+
+@utility focus-on-dark {
+  /* On a fill that stays dark in every theme, or a sheet's header under white
+     text (headerInk in themeColor.ts). */
+  --focus-ring: rgb(255 255 255);
+  --focus-offset: 2px;
+}
+
+@utility focus-on-light {
+  --focus-ring: rgb(0 0 0);
+  --focus-offset: 2px;
+}
+
+@utility focus-on-page {
+  /* The theme's ring again, for a box of the theme's paper inside one of the
+     others. */
+  --focus-ring: rgb(var(--rgb-brand-ink));
+  --focus-offset: 2px;
+}
+
+@utility focus-on-map {
+  /* Straight on a map's picture, which may be any color: a black ring with a
+     white one round it, since any ground is 4.5:1 or more from one of them. */
+  --focus-ring: rgb(255 255 255);
+  --focus-offset: 2px;
+
+  &:focus-visible {
+    box-shadow: 0 0 0 2px rgb(0 0 0);
+  }
+}
+
 @utility glass-panel {
   /* Glassmorphism Panel. The glass is a wash of white in a light theme and
      the paper in a dark one (themes.ts, deriveReadableTokens), so text reads
@@ -266,7 +324,7 @@
 }
 
 @utility btn-secondary {
-  @apply bg-transparent border border-brand text-brand-ink px-4 py-2 rounded-cozy font-medium
+  @apply bg-transparent border border-brand-ink text-brand-ink px-4 py-2 rounded-cozy font-medium
            hover:bg-brand hover:text-brand-text transition-colors duration-200
            focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2;
 }
@@ -586,14 +644,9 @@
   -ms-user-select: none;
 }
 
-/* Only suppress tap-highlight; keep focus-visible outline for keyboard users */
+/* Only the tap highlight goes: the bar keeps the ring every control has. */
 [data-separator]:active {
   -webkit-tap-highlight-color: transparent;
-}
-
-[data-separator]:focus-visible {
-  outline: 2px solid rgb(var(--rgb-brand-ink));
-  outline-offset: 2px;
 }
 
 /* ── Reduced motion ──────────────────────────────────────────────

@@ -186,7 +186,7 @@ export default function AssetGrid({
   const checkSize = columns >= 5 ? 'w-3 h-3' : columns === 4 ? 'w-4 h-4' : 'w-6 h-6';
 
   return (
-    <div className={`${maxHeightClass} overflow-y-auto p-0.5`}>
+    <div className={`${maxHeightClass} overflow-y-auto p-1`}>
       <div className={`grid ${COLUMN_CLASS[columns]} ${gapClass}`}>
         {leadingItem}
         {filtered.map((asset) => {

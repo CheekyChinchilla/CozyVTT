@@ -132,7 +132,7 @@ function CharacterCardInner({
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={menuExit}
                 transition={{ duration: 0.15 }}
-                className="absolute right-0 mt-2 w-48 rounded-lg shadow-xl z-50
+                className="focus-inside absolute right-0 mt-2 w-48 rounded-lg shadow-xl z-50
                            bg-surface-light/95 backdrop-blur-cozy border border-brand/20"
               >
                 <div className="py-1">

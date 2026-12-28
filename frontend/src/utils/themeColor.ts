@@ -89,8 +89,8 @@ function boxOn(header: string, white: boolean): { fill: string; part: number; hi
 
 /**
  * The classes for what sits on a sheet's header of this `#rrggbb` colour: its
- * text, the translucent fills and borders of its buttons, chips and picture,
- * and the boxes an editor has there. The fills under a label move the header
+ * text, the ring round what has the keyboard, the translucent fills and
+ * borders of its buttons, chips and picture, and the boxes an editor has there. The fills under a label move the header
  * away from the label's colour (darker under white text, lighter under black),
  * so a label on a button, a chip or in a box is never harder to read than on
  * the header itself. There is one colour for words: some headers leave it
@@ -113,6 +113,7 @@ export function headerInk(hexColor: string) {
   const softEdge = over('0 0 0', over('255 255 255', header, part), 0.5);
   return {
     text: white ? 'text-white' : 'text-black',
+    ring: white ? 'focus-on-dark' : 'focus-on-light',
     button: white ? 'bg-black/20 hover:bg-black/30' : 'bg-white/30 hover:bg-white/45',
     chip: white ? 'bg-black/20' : 'bg-white/30',
     chipFaint: white ? 'bg-black/10' : 'bg-white/15',

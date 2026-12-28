@@ -46,7 +46,7 @@ const OF_THEIR_OWN: { why: string; at: Record<string, number> }[] = [
     },
   },
   {
-    why: "A label being typed on the map's own picture, in the dashed outline it is placed with. It has the focus for as long as it is there.",
+    why: "A label being typed on the map's own picture, in a dashed outline. It has the focus for as long as it is there, so its edge is the ring, which shows on any picture.",
     at: { 'components/campaign/MapCanvas.tsx': 2 },
   },
 ];

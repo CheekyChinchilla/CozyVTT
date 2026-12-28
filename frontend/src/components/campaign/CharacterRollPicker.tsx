@@ -443,7 +443,7 @@ export default function CharacterRollPicker({
               <ChevronDown className="w-3.5 h-3.5 text-warm-gray" />
             </button>
             {modeOpen && (
-              <div id={modeMenuId} className="absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
+              <div id={modeMenuId} className="focus-inside absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
                 {ROLL_MODES.map((m) => (
                   <button
                     key={m}
@@ -473,7 +473,7 @@ export default function CharacterRollPicker({
       )}
 
       {/* Content */}
-      <div className={`flex-1 min-h-0 overflow-y-auto${compact ? ' overscroll-contain' : ''}`}>
+      <div className={`focus-inside flex-1 min-h-0 overflow-y-auto${compact ? ' overscroll-contain' : ''}`}>
         {loading && (
           <div className="flex items-center justify-center py-8 text-warm-gray text-sm">
             Loading rolls…

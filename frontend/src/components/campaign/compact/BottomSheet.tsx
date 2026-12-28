@@ -363,7 +363,7 @@ export function BottomSheet({ open, title, height, onClose, onHeightChange, edge
                 }}
                 aria-label={height === 'half' ? `Make ${title} full height` : `Make ${title} half height`}
                 title="Drag down to close"
-                className={cn(handleClass, 'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink')}
+                className={cn(handleClass, 'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-ink')}
               >
                 {handleBar}
               </button>
@@ -387,7 +387,7 @@ export function BottomSheet({ open, title, height, onClose, onHeightChange, edge
               type="button"
               onClick={onClose}
               aria-label={`Close ${title}`}
-              className="inline-flex size-11 shrink-0 items-center justify-center rounded-cozy text-ink-muted transition-colors hover:bg-ink/10 hover:text-ink focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-cozy text-ink-muted transition-colors hover:bg-ink/10 hover:text-ink focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-ink"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>

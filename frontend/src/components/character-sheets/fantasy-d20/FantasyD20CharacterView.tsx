@@ -120,8 +120,8 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
     const ink = headerInk(isCustomColor ? customColorHex : selectedColor.hex);
 
     const headerClasses = isCustomColor
-      ? `${ink.text} p-3 sm:p-6 rounded-t-lg relative`
-      : `bg-linear-to-r/srgb ${selectedColor.from} ${selectedColor.to} ${ink.text} p-3 sm:p-6 rounded-t-lg relative`;
+      ? `${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative`
+      : `bg-linear-to-r/srgb ${selectedColor.from} ${selectedColor.to} ${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative`;
 
     return (
       <div data-sheet-header className={headerClasses} style={headerStyle}>

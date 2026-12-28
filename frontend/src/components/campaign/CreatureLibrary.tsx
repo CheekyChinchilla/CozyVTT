@@ -664,7 +664,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         )}
       </div>
 
-      <div ref={listRef} style={listStyle} className="flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
+      <div ref={listRef} style={listStyle} className="focus-inside flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
       {/* ── Favorites Section ── */}
       {favoriteCreatures.length > 0 && (
         <div className="border-b border-moss-green/20">

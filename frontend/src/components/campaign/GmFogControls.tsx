@@ -73,7 +73,7 @@ export default function GmFogControls({
   };
 
   return (
-    <div className="flex flex-col gap-0 bg-stone-800/90 rounded-lg border border-warm-amber/20 min-w-[160px] overflow-hidden">
+    <div className="focus-inside flex flex-col gap-0 text-stone-300 bg-stone-800/90 rounded-lg border border-warm-amber/20 min-w-[160px] overflow-hidden">
       {/* Header with collapse toggle */}
       <button
         type="button"

@@ -24,7 +24,7 @@ export function RollModeControl({ mode, onChange, gameSystem, className = '' }: 
   return (
     <div role="group" aria-labelledby={labelId} className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${className}`}>
       <span id={labelId} className="text-xs text-warm-gray">Roll mode</span>
-      <div className="inline-flex rounded-lg border border-moss-green/30 bg-paper/60 overflow-hidden">
+      <div className="focus-inside inline-flex rounded-lg border border-field-edge bg-paper/60 overflow-hidden">
         {ROLL_MODES.map((option) => {
           const pressed = option === mode;
           const look = !pressed

@@ -7,6 +7,7 @@ import { COLOR_PRESETS as FANTASY_D20 } from '@/components/character-sheets/fant
 import { COLOR_PRESETS as HORROR_D100 } from '@/components/character-sheets/horror-d100/colorPresets';
 import { colourNamed } from '@/test/classColours';
 import { PRESET_THEMES, themeVariables } from '@/themes';
+import indexCss from '../../index.css?raw';
 
 describe('shouldUseWhiteText', () => {
   it('puts white text on a dark header and dark text on a light one', () => {
@@ -55,6 +56,15 @@ describe('headerInk fills', () => {
     for (const fill of fills(ink.button)) {
       expect(contrastRatio(labelOf(forest.hex), under(rgb('#166534'), fill))).toBeGreaterThanOrEqual(AA_TEXT);
     }
+  });
+
+  // The browser's own ring was pale blue, 1.3:1 on a header of a middling colour.
+  it('come with a ring round what has the keyboard in the colour of the text', () => {
+    for (const hex of headers) {
+      expect(headerInk(hex).ring, hex).toBe(headerInk(hex).text === 'text-white' ? 'focus-on-dark' : 'focus-on-light');
+    }
+    expect(indexCss).toMatch(/@utility focus-on-dark \{[^}]*--focus-ring: rgb\(255 255 255\);/);
+    expect(indexCss).toMatch(/@utility focus-on-light \{[^}]*--focus-ring: rgb\(0 0 0\);/);
   });
 
   // On the bare header even nine tenths of white falls to 4.39:1 on Forest Green.

@@ -334,7 +334,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
         onClick={() => setIsCollapsed(!isCollapsed)}
         aria-expanded={!isCollapsed}
         aria-controls={listId}
-        className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-moss-green/5 transition-colors"
+        className="focus-inside w-full flex items-center justify-between px-3 py-2.5 hover:bg-moss-green/5 transition-colors"
       >
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold text-brand-ink">Token Roster</span>

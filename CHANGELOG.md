@@ -139,7 +139,9 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The words in a dropdown are easy to read in dark themes.** The lists of a character sheet's editor, most of all Fantasy d20's, stood on a grey that took the words away.
 
-- **You can see where the keyboard is in every theme.** The ring round a button, a tick box or a link was faint, on **Shadow Realm** most of all, and round the main buttons in most themes. Sliders, ticks and the outline of each colour you can pick, as in the theme picker and **Configure Vibe Periods**, now show as well.
+- **You can see where the keyboard is in every theme.** The ring round a button, a tick box or a link was faint, and many controls had only the browser's, which some themes, a sheet's header and the map's dark tool panels hid. Every control now has a clear one. Sliders, ticks and the outline of each colour you can pick show as well.
+
+- **The box you type a map's label in shows on any picture.** An empty one was a faint dashed line. It now has a black and a white ring, in the drawing tools and **Mapmaker**.
 
 - **The open tab beside the map stands out in dark themes.** The icons of the other tabs were as light as its own. They are softer now, on the bar at the foot of a phone's screen too.
 

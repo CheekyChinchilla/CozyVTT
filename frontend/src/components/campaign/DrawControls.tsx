@@ -149,7 +149,7 @@ export default function DrawControls({
   return (
     <section
       aria-label="Drawing tools"
-      className="flex flex-col gap-2 p-2 bg-stone-800/90 rounded-lg border border-amber-400/20 w-full text-stone-300"
+      className="focus-on-dark flex flex-col gap-2 p-2 bg-stone-800/90 rounded-lg border border-amber-400/20 w-full text-stone-300"
     >
       <div className="flex items-center justify-between">
         <h2 className="text-xs text-amber-300 font-medium uppercase tracking-wide">Draw</h2>

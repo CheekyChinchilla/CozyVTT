@@ -5094,7 +5094,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             }
           }}
           onBlur={() => drawTool.commitText()}
-          className="absolute z-20 m-0 p-0 min-w-24 bg-parchment/40 border border-dashed border-brand rounded-sm outline-hidden"
+          className="absolute z-20 m-0 p-0 min-w-24 bg-parchment/40 border border-dashed border-brand-ink rounded-sm focus-on-map"
           style={{
             left: drawTool.textBox.at[0] * mapControls.zoom + mapControls.panOffset.x,
             top: drawTool.textBox.at[1] * mapControls.zoom + mapControls.panOffset.y,
@@ -5131,7 +5131,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             }
           }}
           onBlur={() => paint.commitText()}
-          className="absolute z-20 m-0 p-0 min-w-24 bg-parchment/40 border border-dashed border-brand rounded-sm outline-hidden"
+          className="absolute z-20 m-0 p-0 min-w-24 bg-parchment/40 border border-dashed border-brand-ink rounded-sm focus-on-map"
           style={{
             left: paint.textBox.at[0] * mapControls.zoom + mapControls.panOffset.x,
             top: paint.textBox.at[1] * mapControls.zoom + mapControls.panOffset.y,
@@ -5457,7 +5457,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <FloatingLayer>
           <div
             ref={contextMenuRef}
-            className="fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
+            className="focus-inside fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
             style={{
               left: `${contextMenuPos ? contextMenuPos.x : contextMenu.x}px`,
               top: `${contextMenuPos ? contextMenuPos.y : contextMenu.y}px`,
@@ -5670,7 +5670,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <FloatingLayer>
           <div
             ref={doorMenuRef}
-            className="fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
+            className="focus-inside fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
             style={{
               left: `${doorMenuPos ? doorMenuPos.x : doorContextMenu.x}px`,
               top: `${doorMenuPos ? doorMenuPos.y : doorContextMenu.y}px`,

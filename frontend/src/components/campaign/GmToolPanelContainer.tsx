@@ -166,7 +166,7 @@ export default function GmToolPanelContainer({ children, containerRef, band = nu
           screen the bar then grows to hold the button's 44 pixels, which
           stood out of it, cut off above and over the first panel below. */}
       <div
-        className={`sticky top-0 z-10 flex items-center justify-center py-0.5 ${onHide ? 'min-h-11' : position ? 'pointer-coarse:min-h-6' : 'pointer-coarse:h-6'} touch-none cursor-grab active:cursor-grabbing select-none rounded-t bg-stone-700 border border-stone-600/30 hover:bg-stone-600 transition-colors`}
+        className={`focus-inside sticky top-0 z-10 flex items-center justify-center py-0.5 ${onHide ? 'min-h-11' : position ? 'pointer-coarse:min-h-6' : 'pointer-coarse:h-6'} touch-none cursor-grab active:cursor-grabbing select-none rounded-t bg-stone-700 border border-stone-600/30 hover:bg-stone-600 transition-colors`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

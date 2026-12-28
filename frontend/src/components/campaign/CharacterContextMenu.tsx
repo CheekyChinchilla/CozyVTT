@@ -127,9 +127,8 @@ export default function CharacterContextMenu({
         ref={menuRef}
         // Never taller than the screen on a touch screen: with a finger's
         // 44-pixel items a long menu scrolls inside, where it would run off the
-        // bottom. A mouse's menu fits, and keeps the sides of a keyboard's
-        // focus ring, which a scrolling box would cut off.
-        className="fixed z-50 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl py-2 min-w-[200px] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
+        // bottom. A mouse's menu fits, and stays a box that does not scroll.
+        className="focus-inside fixed z-50 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl py-2 min-w-[200px] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
         style={{
           left: pos ? pos.x : x,
           top: pos ? pos.y : y,

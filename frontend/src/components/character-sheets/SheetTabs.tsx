@@ -52,7 +52,7 @@ export function SheetTabs<Id extends string>({ id, tabs, active, onSelect, under
   };
 
   return (
-    <div data-sheet-tabs role="tablist" aria-label="Sheet sections" className="flex flex-wrap gap-1 border-b-2 border-ink/10 bg-ink/5 px-4">
+    <div data-sheet-tabs role="tablist" aria-label="Sheet sections" className="focus-inside flex flex-wrap gap-1 border-b-2 border-ink/10 bg-ink/5 px-4">
       {tabs.map(({ id: tab, label, icon: Icon }, index) => {
         const isActive = tab === active;
         return (

@@ -410,8 +410,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
     const ink = headerInk(isCustomColor ? customColorHex : themeColor.hex);
     const age = splitStoredAge(formData.age);
     const headerClasses = isCustomColor
-      ? `${ink.text} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${ink.border}`
-      : `bg-linear-to-r/srgb ${themeColor.from} ${themeColor.via} ${themeColor.to} ${ink.text} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${themeColor.border}`;
+      ? `${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${ink.border}`
+      : `bg-linear-to-r/srgb ${themeColor.from} ${themeColor.via} ${themeColor.to} ${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${themeColor.border}`;
 
     return (
       <div data-sheet-header className={headerClasses} style={headerStyle}>
@@ -428,7 +428,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
 
         {/* Color Picker Dropdown */}
         {showColorPicker && (
-          <div id={colorPickerId} className="absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
+          <div id={colorPickerId} className="focus-on-page absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
             <h4 className="font-semibold mb-3">Theme Color</h4>
 
             {/* Preset Colors */}
@@ -689,7 +689,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               const edu = droppedEduRef.current;
               setFormData((prev) => withHorrorD100Edu(prev, e.target.checked, edu));
             }}
-            className="rounded-sm border-ink/20 focus:ring-brand-ink"
+            className="rounded-sm border-ink/20"
           />
           Use EDU, the optional characteristic for education
         </label>
@@ -826,7 +826,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 type="checkbox"
                 checked={formData.conditions?.[key] ?? false}
                 onChange={(e) => setFormData((prev) => ({ ...prev, conditions: { ...prev.conditions, [key]: e.target.checked } }))}
-                className="rounded-sm border-ink/20 accent-danger-ink focus:ring-brand-ink"
+                className="rounded-sm border-ink/20 accent-danger-ink"
               />
               {label}
             </label>

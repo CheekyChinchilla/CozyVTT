@@ -102,7 +102,7 @@ function AddCombatantModal({ open, tokens, combatantIds, onAdd, onClose }: AddCo
 
   return (
     <Modal open={open} onClose={onClose} title="Add Combatant" size="sm">
-      <div className="space-y-2 max-h-80 overflow-y-auto">
+      <div className="focus-inside space-y-2 max-h-80 overflow-y-auto">
         {available.length === 0 ? (
           <p className="text-sm text-stone-gray text-center py-4">
             All visible tokens are already in initiative.
@@ -864,7 +864,7 @@ export default function InitiativeTracker() {
           onClick={() => setCollapsed((c) => !c)}
           aria-expanded={!collapsed}
           aria-controls={bodyId}
-          className="w-full flex items-center justify-between px-4 py-3 bg-parchment/40 hover:bg-parchment/60 transition-colors"
+          className="focus-inside w-full flex items-center justify-between px-4 py-3 bg-parchment/40 hover:bg-parchment/60 transition-colors"
         >
           <div className="flex items-center gap-2">
             <Swords className="w-4 h-4 text-brand-ink" />

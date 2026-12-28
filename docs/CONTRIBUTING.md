@@ -102,11 +102,18 @@ that an entry is refused with `aria-invalid`; no class for it is needed.
 inside in every theme, and lists the few that have an edge of their own, with the reason. What an
 empty box says is slanted and in the softer `--rgb-hint` with no class at all.
 
-Any other control that draws its own focus takes `focus-visible:ring-2 focus-visible:ring-brand-ink`,
-`ring-danger-ink` where it deletes, and a spot of color to pick takes its edge from
-`components/common/swatch.ts`. Ticks and sliders get their color from `index.css`.
-`src/__tests__/controlMarks.test.ts` measures all three. A button that stays pressed needs a sign of
-it that remains under the pointer, as the ring of `components/campaign/map/toolOn.ts` does.
+Every other control gets the ring of the focus from `index.css` with no class at all. What it needs
+is a hint of where it stands, given once on the box around the controls: `focus-inside` where a menu,
+a list of full rows or a scrolling panel leaves no room for a ring around them, `focus-on-dark` on a
+fill that is dark in every theme, `focus-on-page` on a box of the theme's paper inside one of those,
+and `focus-on-map` on a control that stands straight on a map's picture. A control with a ring of its
+own takes `focus:outline-hidden` with `focus-visible:ring-2 focus-visible:ring-brand-ink`
+(`ring-danger-ink` where it deletes), or it would have two.
+
+A spot of color to pick takes its edge from `components/common/swatch.ts`. Ticks and sliders get their color from
+`index.css`. `src/__tests__/controlMarks.test.ts` finds and measures all of these. A button that stays
+pressed needs a sign of it that remains under the pointer, as the ring of
+`components/campaign/map/toolOn.ts` does.
 
 Two areas are deliberately exempt from the first rule and listed in that test: the dark tool panels
 that float over the map, the GM's, the drawing tools and the Mapmaker's, and each character sheet's

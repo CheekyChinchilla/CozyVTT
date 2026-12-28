@@ -351,7 +351,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
       </div>
 
       {/* Template List: keeps room for two rows while the form is under it */}
-      <div ref={listRef} style={listStyle} className="flex-1 overflow-y-auto">
+      <div ref={listRef} style={listStyle} className="focus-inside flex-1 overflow-y-auto">
         {isLoading && templates.length === 0 ? (
           <div className="flex items-center justify-center py-12 text-stone-gray">
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
@@ -545,7 +545,7 @@ function TemplateRow({
                 <Copy className="w-3 h-3" /> Copy
               </button>
               {showCopyMenu && gmCampaigns.length > 0 && (
-                <div id={copyMenuId} className="absolute left-0 top-full mt-1 z-20 bg-paper-white border border-moss-green/20 rounded-cozy shadow-lg py-1 min-w-[180px] max-h-48 overflow-y-auto">
+                <div id={copyMenuId} className="focus-inside absolute left-0 top-full mt-1 z-20 bg-paper-white border border-moss-green/20 rounded-cozy shadow-lg py-1 min-w-[180px] max-h-48 overflow-y-auto">
                   <div className="px-2 py-1 text-[9px] text-stone-gray uppercase tracking-wide font-semibold">
                     Copy to campaign
                   </div>

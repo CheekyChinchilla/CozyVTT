@@ -25,7 +25,7 @@ export interface SheetMenuRowsProps {
 
 /** A row's classes: 52 px or more, the width of the sheet, a rule under all but the last. */
 export const SHEET_ROW =
-  'flex w-full min-h-13 items-center gap-3 px-4 text-left text-base border-b border-ink/10 last:border-b-0 transition-colors focus:outline-hidden focus-visible:bg-ink/5 disabled:cursor-not-allowed';
+  'focus-inside flex w-full min-h-13 items-center gap-3 px-4 text-left text-base border-b border-ink/10 last:border-b-0 transition-colors disabled:cursor-not-allowed';
 
 function commandClass(item: MenuCommand): string {
   const { text, hover, dims } = commandLook(item);

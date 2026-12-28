@@ -220,7 +220,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
         <label
           title="Another colour"
           className={cn(
-            'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-ink',
+            'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-ink [&_:focus-visible]:outline-hidden',
             custom && 'ring-2 ring-brand-ink'
           )}
         >
