@@ -15,7 +15,7 @@ import { PRESET_THEMES, pageEnd, themeVariables, type ThemeColors } from '@/them
 import { AA_LARGE, contrastRatioChannels, over } from '@/utils/color';
 import { DARK_TOOL_PANELS, colourNamed, isColour } from '@/test/classColours';
 import { choicesUnsaid, contrastOfDrawn, drawnControls, drawnSwatches, type DrawnControl } from '@/test/nestedColours';
-import { ringsCut, ringsOnANeighbour } from '@/test/ringRoom';
+import { ringsCut, ringsOnANeighbour, ringsTwice } from '@/test/ringRoom';
 
 const sources = Object.entries(import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/__tests__/**', '!/src/test/**'], { query: '?raw', import: 'default', eager: true }));
 const themes = PRESET_THEMES.map(({ name, colors }): [string, ThemeColors] => [name, colors]);
@@ -69,6 +69,16 @@ describe('the ring the app gives a control that draws none', () => {
     const boxes = sources.flatMap(([file, source]) => source.split('\n').filter((line) => line.includes('has-[:focus-visible]:ring-2')).map((line) => ({ file, line })));
     expect(boxes.length).toBeGreaterThan(2);
     expect(boxes.filter(({ line }) => !line.includes('[&_:focus-visible]:outline-hidden'))).toEqual([]);
+  });
+
+  it('is not drawn round a control and the label it is in both', () => {
+    const twice = sources.filter(([file]) => file.endsWith('.tsx')).flatMap(([file, source]) => ringsTwice(source, shared).map((line) => `${file.replace('/src/', '')}:${line}`));
+    expect(twice).toEqual([]);
+  });
+
+  // Tailwind fills the room between a control and such a ring in white, whatever the theme.
+  it('has the page between it and the control', () => {
+    expect([...sources, ['/src/index.css', indexCss]].filter(([, source]) => /\bring-offset-/.test(source)).map(([file]) => file)).toEqual([]);
   });
 
   it("is not cut off by the box round the control, nor is a control's own", () => {
@@ -153,7 +163,9 @@ describe('the ring round what has the keyboard', () => {
 
   it('is one colour across the app, and another on what deletes', () => {
     expect([...rings.values()].flat().length).toBeGreaterThan(50);
-    expect([...rings.keys()].filter((name) => !ON_A_HEADER.includes(name)).sort(), JSON.stringify([...rings], null, 1)).toEqual(['brand-ink', 'danger-ink']);
+    expect([...rings.keys()].filter((name) => !ON_A_HEADER.includes(name)).sort(), JSON.stringify([...rings], null, 1)).toEqual(['brand-ink']);
+    expect(indexCss).toMatch(/@utility focus-danger \{[^}]*--focus-ring: rgb\(var\(--rgb-danger-ink\)\);/);
+    expect(/@utility btn-danger \{[^}]*\}/.exec(indexCss)?.[0]).toMatch(/\bfocus-danger;/);
   });
 
   it.each(themes)('shows on every surface in %s', (_name, theme) => {

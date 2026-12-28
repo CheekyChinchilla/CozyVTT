@@ -306,6 +306,12 @@
   --focus-offset: 2px;
 }
 
+@utility focus-danger {
+  /* Round what deletes, with the page between the button and its ring. */
+  --focus-ring: rgb(var(--rgb-danger-ink));
+  --focus-offset: 2px;
+}
+
 @utility focus-on-map {
   /* Straight on a map's picture, which may be any color: a black ring with a
      white one round it, since any ground is 4.5:1 or more from one of them. */
@@ -332,22 +338,19 @@
      for link-as-button cases (<a>, <Link>, <label>) where a real <button>
      is semantically wrong. */
   @apply bg-accent text-accent-text px-4 py-2 rounded-cozy font-medium
-           hover:bg-accent-hover transition-colors duration-200
-           focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2;
+           hover:bg-accent-hover transition-colors duration-200;
 }
 
 @utility btn-secondary {
   @apply bg-transparent border border-brand-ink text-brand-ink px-4 py-2 rounded-cozy font-medium
-           hover:bg-brand hover:text-brand-text transition-colors duration-200
-           focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2;
+           hover:bg-brand hover:text-brand-text transition-colors duration-200;
 }
 
 @utility btn-danger {
   /* danger-fill is the theme's danger colour, darkened where white would not
      read on it (themes.ts, deriveReadableTokens). */
   @apply bg-danger-fill text-white px-4 py-2 rounded-cozy font-medium
-           hover:bg-danger-hover transition-colors duration-200
-           focus:outline-hidden focus:ring-2 focus:ring-danger-ink focus:ring-offset-2;
+           hover:bg-danger-hover transition-colors duration-200 focus-danger;
 }
 
 @utility field-states {

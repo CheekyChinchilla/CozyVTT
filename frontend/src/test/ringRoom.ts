@@ -182,3 +182,15 @@ export function ringsOnANeighbour(source: string, shared: string): number[] {
   }, shared);
   return [...rows.values()].filter(({ close, inside, buttons, filled }) => close && !inside && buttons > 1 && filled).map(({ line }) => line);
 }
+
+/** The lines of the controls that draw a ring of their own inside a label or a box ringed for them. */
+export function ringsTwice(source: string, shared: string): number[] {
+  const ringed = new Set<ts.Node>();
+  const lines = new Set<number>();
+  walk(source, ({ tag, name, names, line }) => {
+    if (names.includes('has-[:focus-visible]:ring-2')) ringed.add(tag.parent);
+    if (!CONTROLS.test(name) || !names.some((one) => RING_OF_ITS_OWN.test(one))) return;
+    for (let at: ts.Node = tag; at.parent; at = at.parent) if (at !== tag && at !== tag.parent && ringed.has(at)) lines.add(line);
+  }, shared);
+  return [...lines];
+}

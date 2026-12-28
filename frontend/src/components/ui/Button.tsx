@@ -38,8 +38,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   // Theme tokens only, so it follows all 28 themes.
   ghost:
     'bg-transparent text-ink px-4 py-2 rounded-cozy font-medium ' +
-    'hover:bg-surface transition-colors duration-200 ' +
-    'focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2',
+    'hover:bg-surface transition-colors duration-200',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

@@ -33,7 +33,7 @@ export default function PortraitPicker({ inputId, onChange, disabled, labelClass
           type="button"
           disabled={disabled}
           onClick={() => inputRef.current?.click()}
-          className="pointer-events-none absolute inset-0 rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-2"
+          className="pointer-events-none absolute inset-0 rounded-full"
         >
           <span className="sr-only">Choose a portrait picture</span>
         </button>

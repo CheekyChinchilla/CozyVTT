@@ -32,7 +32,7 @@ export default function Switch({ checked, onChange, labelledBy, disabled = false
       onClick={() => onChange(!checked)}
       className={cn(
         'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors',
-        'focus:outline-hidden focus:ring-2 focus:ring-brand-ink disabled:opacity-50 disabled:cursor-not-allowed',
+        'disabled:opacity-50 disabled:cursor-not-allowed',
         TOUCH_PRESS,
         checked ? 'bg-moss-green inset-ring-2 inset-ring-brand-ink' : 'bg-field-edge',
       )}

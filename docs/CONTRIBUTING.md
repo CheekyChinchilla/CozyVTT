@@ -106,9 +106,9 @@ Every other control gets the ring of the focus from `index.css` with no class at
 is a hint of where it stands, given once on the box around the controls: `focus-inside` where a menu,
 a list of full rows or a scrolling panel leaves no room for a ring around them, `focus-on-dark` on a
 fill that is dark in every theme, `focus-on-page` on a box of the theme's paper inside one of those,
-and `focus-on-map` on a control that stands straight on a map's picture. A control with a ring of its
-own takes `focus:outline-hidden` with `focus-visible:ring-2 focus-visible:ring-brand-ink`
-(`ring-danger-ink` where it deletes), or it would have two.
+and `focus-on-map` on a control that stands straight on a map's picture. A button that deletes takes
+`focus-danger` itself, as `btn-danger` does. A control with a ring of its own takes
+`focus:outline-hidden` with `focus-visible:ring-2 focus-visible:ring-brand-ink`, or it would have two.
 
 What a key gives the focus is scrolled into view whole, with its ring and clear of a faded end
 (`src/utils/focusInView.ts`), so a row that scrolls needs nothing of its own for it.

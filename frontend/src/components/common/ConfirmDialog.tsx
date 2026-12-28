@@ -40,17 +40,17 @@ const VARIANT_CONFIG: Record<ConfirmVariant, {
   danger: {
     icon: <AlertTriangle className="w-6 h-6 text-danger-ink" aria-hidden="true" />,
     iconBg: 'bg-danger/10',
-    confirmClass: 'bg-danger-fill hover:bg-danger-hover focus:ring-danger-ink text-white',
+    confirmClass: 'bg-danger-fill hover:bg-danger-hover focus-danger text-white',
   },
   warning: {
     icon: <AlertCircle className="w-6 h-6 text-accent-ink" aria-hidden="true" />,
     iconBg: 'bg-warm-amber/10',
-    confirmClass: 'bg-accent hover:bg-accent-hover focus:ring-brand-ink text-accent-text',
+    confirmClass: 'bg-accent hover:bg-accent-hover text-accent-text',
   },
   info: {
     icon: <HelpCircle className="w-6 h-6 text-brand-ink" aria-hidden="true" />,
     iconBg: 'bg-brand/10',
-    confirmClass: 'bg-brand hover:bg-brand-hover focus:ring-brand-ink text-brand-text',
+    confirmClass: 'bg-brand hover:bg-brand-hover text-brand-text',
   },
 };
 
@@ -102,7 +102,6 @@ export default function ConfirmDialog({
             disabled={isLoading}
             aria-busy={isLoading}
             className={`px-4 py-2 rounded-cozy font-medium transition-[color,background-color,filter] duration-200
-                        focus:outline-hidden focus:ring-2 focus:ring-offset-2
                         disabled:opacity-50 disabled:cursor-not-allowed
                         flex items-center gap-2 ${confirmClass}`}
           >

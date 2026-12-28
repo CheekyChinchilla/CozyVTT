@@ -24,7 +24,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { Download, Loader2, Redo2, Undo2 } from 'lucide-react';
-import ToolStrip, { CHIP, HEADER_BUTTON, squareButton } from '@/components/campaign/compact/ToolStrip';
+import ToolStrip, { CHIP, CHIP_ROUND_A_BOX, HEADER_BUTTON, squareButton } from '@/components/campaign/compact/ToolStrip';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { cn } from '@/utils/cn';
@@ -264,7 +264,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
       </div>
 
       {TEXTURED_TOOLS.has(tool) && (
-        <label className={CHIP}>
+        <label className={CHIP_ROUND_A_BOX}>
           Texture
           <select value={settings.texture ?? ''} onChange={(e) => onSettingsChange({ texture: textureOf(e.target.value) })} className="min-h-9 rounded-cozy field-edge bg-paper px-2 text-sm text-ink">
             <option value="">None</option>

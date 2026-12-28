@@ -37,8 +37,11 @@ export const squareButton = (on: boolean) => cn(
 /** A header's text button. */
 export const HEADER_BUTTON = 'inline-flex min-h-11 shrink-0 items-center justify-center rounded-cozy px-3 text-sm font-semibold transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink disabled:opacity-40 disabled:cursor-not-allowed';
 
-/** A box that reads as a chip: the label 44 pixels tall, its box ticked inside it. */
-export const CHIP = 'inline-flex min-h-11 cursor-pointer select-none items-center gap-2 rounded-full border border-field-edge bg-paper px-3.5 text-sm text-ink has-[:checked]:border-brand-ink has-[:checked]:bg-brand/15 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-ink [&_:focus-visible]:outline-hidden';
+/** How a chip looks: a label 44 pixels tall, with its box inside it. For one whose box has a ring of its own, as a dropdown has. */
+export const CHIP_ROUND_A_BOX = 'inline-flex min-h-11 cursor-pointer select-none items-center gap-2 rounded-full border border-field-edge bg-paper px-3.5 text-sm text-ink';
+
+/** A tick or a button that reads as a chip, ringed as one. */
+export const CHIP = `${CHIP_ROUND_A_BOX} has-[:checked]:border-brand-ink has-[:checked]:bg-brand/15 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-ink [&_:focus-visible]:outline-hidden`;
 
 export interface ToolStripProps {
   /** The region's name. */

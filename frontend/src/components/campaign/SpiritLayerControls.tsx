@@ -296,7 +296,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
               className={`relative flex shrink-0 items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
                 enabled
                   ? 'bg-spirit/15 border border-spirit-ink text-spirit-ink hover:bg-spirit/25'
-                  : 'bg-transparent border border-brand-ink text-brand-ink hover:bg-brand hover:text-brand-text focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2'
+                  : 'bg-transparent border border-brand-ink text-brand-ink hover:bg-brand hover:text-brand-text'
               }`}
               title={enabled ? 'Close the veil' : 'Open the veil'}
             >
@@ -326,7 +326,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
               className={`flex shrink-0 items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
                 gmViewBothPlanes
                   ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/30'
-                  : 'bg-transparent border border-brand-ink text-brand-ink hover:bg-brand hover:text-brand-text focus:outline-hidden focus:ring-2 focus:ring-brand-ink focus:ring-offset-2'
+                  : 'bg-transparent border border-brand-ink text-brand-ink hover:bg-brand hover:text-brand-text'
               }`}
               title={gmViewBothPlanes ? 'Switch to single-plane view' : 'Switch to dual-plane view'}
             >
