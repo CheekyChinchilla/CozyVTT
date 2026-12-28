@@ -14,9 +14,9 @@ import { viewportGrid, type TokenAnimation, type Viewport } from './types';
 import { tokenRectPx } from '../coords';
 import { conditionAbbreviation, MAX_CONDITION_BADGES } from '@/utils/conditions';
 import type { SystemEntry } from '@/game-systems/registry';
-import { isTokenDowned, isTokenVisibleTo, visibleTokenHp } from '../tokenHitTest';
+import { coveredTokens, isMiddleUnder, isTokenDowned, isTokenVisibleTo, visibleTokenHp, type StandingToken } from '../tokenHitTest';
 import { cachedTokenImage, isWholePicture, type TokenImages } from '../tokenPicture';
-import { facing, isOnTurned, turnOf, type Turn } from '@/utils/tokenRotation';
+import { facing, turnOf } from '@/utils/tokenRotation';
 
 /** A badge code of one or two plain letters, digits or signs, drawn in the fixed width. */
 const PLAIN_CODE = /^[\x21-\x7e]{1,2}$/;
@@ -85,6 +85,12 @@ export interface TokenDrawState {
    * once the page holds its definition. Left out, the built-in systems' codes.
    */
   conditionSystem?: SystemEntry;
+  /**
+   * The tokens a picture hides from this viewer (coveredTokens), where only
+   * some of the map's are given and the picture may not be among them. Left
+   * out, worked out from `tokens`.
+   */
+  covered?: ReadonlySet<string>;
 }
 
 // ── Turn highlight ──────────────────────────────────────────────────────────
@@ -224,15 +230,50 @@ export function tokenDrawnAt(token: Token, state: TokenDrawState): { x: number; 
 }
 
 /** A token drawn this frame, and where. */
-interface DrawnToken {
-  token: Token;
+interface DrawnToken extends StandingToken {
   displayMode: string;
   geom: TokenGeometry;
-  /** The turn its whole picture is drawn with (isWholePicture); null for a circle, which is the same any way round. */
-  turn: Turn | null;
   /** Whether it is the held token, on its own square. */
   heldHere: boolean;
 }
+
+/** Every token this viewer can see, where it is drawn; the held one only while it is on its own square. */
+function placedTokens(state: TokenDrawState, viewport: Viewport): DrawnToken[] {
+  const grid = viewportGrid(viewport);
+  // Who can see what — shared with hit testing, so the lower-left panel can no
+  // longer name a token this viewer cannot see.
+  const view = {
+    isGM: state.isGM,
+    revealedCells: state.revealedCells,
+    isOwnToken: state.isOwnToken,
+    gmShowSpiritTokens: state.gmShowSpiritTokens,
+    mapWidth: viewport.mapWidth,
+    mapHeight: viewport.mapHeight,
+  };
+  const placed: DrawnToken[] = [];
+  for (const token of state.tokens) {
+    if (!isTokenVisibleTo(token, view)) continue;
+
+    // The held token is drawn here while it sits on its own square, faded,
+    // with its rings, bar and badges; carried elsewhere it is the ghost.
+    const heldHere = state.draggedToken?.id === token.id && heldOnOwnSquare(token, state.heldDrawnAt);
+    if (state.draggedToken?.id === token.id && !heldHere) continue;
+
+    // Grid coordinates → world coordinates. position is the bottom-left grid
+    // cell; the token extends upward in grid-Y. See map/coords.ts.
+    const { x: tokenX, y: tokenY, w: tokenWidth, h: tokenHeight } = tokenRectPx(grid, drawnPlace(token, state), token.size);
+    const centerX = tokenX + tokenWidth / 2;
+    const centerY = tokenY + tokenHeight / 2;
+    const radius = Math.min(tokenWidth, tokenHeight) / 2;
+    // Worked out here once: it is asked for every token drawn before this one.
+    const turn = isWholePicture(token, state.tokenImages) ? turnOf(token.rotation) : null;
+    placed.push({ token, displayMode: token.displayMode || 'pog', turn, geom: { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius }, heldHere });
+  }
+  return placed;
+}
+
+/** The tokens a picture hides from this viewer, as they are drawn this frame. */
+export const tokensCoveredNow = (state: TokenDrawState, viewport: Viewport): ReadonlySet<string> => coveredTokens(placedTokens(state, viewport), state);
 
 /**
  * Whether the middle of a token is under one drawn after it, as that one is
@@ -247,9 +288,7 @@ function isStoodOn(drawn: readonly DrawnToken[], index: number): boolean {
     const { turn, geom } = drawn[i];
     const across = centerX - geom.centerX;
     const down = centerY - geom.centerY;
-    if (turn
-      ? isOnTurned({ width: geom.tokenWidth, height: geom.tokenHeight }, turn, across, down)
-      : across * across + down * down < geom.radius * geom.radius) return true;
+    if (turn ? isMiddleUnder(drawn[index], drawn[i]) : across * across + down * down < geom.radius * geom.radius) return true;
   }
   return false;
 }
@@ -474,50 +513,22 @@ function drawTokenMarks(ctx: CanvasRenderingContext2D, { token, displayMode, geo
  * Draws every token the viewer is shown, one over another in the map's order,
  * and then the marks of each, so those of a token stay readable where a later
  * one beside it reaches over its rim. The marks of a token another stands on
- * are drawn with it, and covered like the rest of it.
+ * are drawn with it, and covered like the rest of it. For a player a token
+ * under a whole picture is not drawn at all (coveredTokens).
  */
 export function drawTokens(
   ctx: CanvasRenderingContext2D,
   state: TokenDrawState,
   viewport: Viewport
 ): void {
-  const { zoom, mapWidth, mapHeight } = viewport;
+  const { zoom } = viewport;
   const grid = viewportGrid(viewport);
   const { isGM } = state;
 
-  // Who can see what — shared with hit testing, so the lower-left panel can no
-  // longer name a token this viewer cannot see.
-  const view = {
-    isGM,
-    revealedCells: state.revealedCells,
-    isOwnToken: state.isOwnToken,
-    gmShowSpiritTokens: state.gmShowSpiritTokens,
-    mapWidth,
-    mapHeight,
-  };
-
-  /** Whether the held token is drawn here, on its own square. */
-  let heldDrawn = false;
-  const drawn: DrawnToken[] = [];
-  for (const token of state.tokens) {
-    if (!isTokenVisibleTo(token, view)) continue;
-
-    // The held token is drawn here while it sits on its own square, faded,
-    // with its rings, bar and badges; carried elsewhere it is the ghost below.
-    const heldHere = state.draggedToken?.id === token.id && heldOnOwnSquare(token, state.heldDrawnAt);
-    if (state.draggedToken?.id === token.id && !heldHere) continue;
-    if (heldHere) heldDrawn = true;
-
-    // Grid coordinates → world coordinates. position is the bottom-left grid
-    // cell; the token extends upward in grid-Y. See map/coords.ts.
-    const { x: tokenX, y: tokenY, w: tokenWidth, h: tokenHeight } = tokenRectPx(grid, drawnPlace(token, state), token.size);
-    const centerX = tokenX + tokenWidth / 2;
-    const centerY = tokenY + tokenHeight / 2;
-    const radius = Math.min(tokenWidth, tokenHeight) / 2;
-    // Worked out here once: isStoodOn asks it of every token drawn before this one.
-    const turn = isWholePicture(token, state.tokenImages) ? turnOf(token.rotation) : null;
-    drawn.push({ token, displayMode: token.displayMode || 'pog', turn, geom: { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius }, heldHere });
-  }
+  const placed = placedTokens(state, viewport);
+  const covered = state.covered ?? coveredTokens(placed, state);
+  const drawn = placed.filter(({ token }) => !covered.has(token.id));
+  const heldDrawn = placed.some(({ heldHere }) => heldHere);
 
   const beside: DrawnToken[] = [];
   drawn.forEach((one, index) => {

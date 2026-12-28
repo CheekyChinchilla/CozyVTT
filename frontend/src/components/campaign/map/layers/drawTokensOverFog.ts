@@ -24,7 +24,7 @@ import { applyViewport, clearLayer, drawSaved, pixelsUnder } from '../layerCanva
 import { isTokenVisibleTo } from '../tokenHitTest';
 import { ensureCanvas, type CanvasHolder } from './drawLights';
 import { drawnBox } from '../tokenPicture';
-import { drawTokens, tokenDrawnAt, type TokenDrawState } from './drawTokens';
+import { drawTokens, tokenDrawnAt, tokensCoveredNow, type TokenDrawState } from './drawTokens';
 import { fogColour, type FogDrawState } from './drawFog';
 import { mapSizePx, viewportGrid, type Viewport } from './types';
 
@@ -85,9 +85,12 @@ export function drawTokensOverFog(
   const view = { ...state.tokens, mapWidth: viewport.mapWidth, mapHeight: viewport.mapHeight };
   const reach = Math.min(MAX_REACH_CELLS, Math.max(1, pxToGridSquares(DECORATION_REACH_PX / viewport.zoom, viewport.gridSize)));
 
+  // Worked out from every token: a picture on clear ground hides one this layer draws.
+  const covered = tokensCoveredNow(state.tokens, viewport);
+
   const pictures: Picture[] = [];
   for (const token of state.tokens.tokens) {
-    if (!isTokenVisibleTo(token, view)) continue;
+    if (!isTokenVisibleTo(token, view) || covered.has(token.id)) continue;
     const at = tokenDrawnAt(token, state.tokens);
     if (!at) continue;
     const centre = tokenFogCell(grid, at, token.size);
@@ -132,6 +135,7 @@ export function drawTokensOverFog(
       drawTokens(scratchCtx, {
         ...state.tokens,
         tokens,
+        covered,
         draggedToken: draggedToken && tokens.some((token) => token.id === draggedToken.id) ? draggedToken : null,
       }, viewport);
 

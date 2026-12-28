@@ -441,7 +441,7 @@ Each token has:
 - **Hidden** or **Obscured** — Hidden tokens are not sent to players at all; an obscured one shows only as a grey shape with a question mark
 - **Stat Block** — NPC tokens can carry a stat block with AC, HP, speed, attacks, and abilities
 
-A token's HP bar and badges lie over the pictures of the tokens beside it. A token standing on another covers what is under it.
+A token's HP bar and badges lie over the pictures of the tokens beside it. A token standing on another covers what is under it, and players see nothing at all of a token under a **Full-Art** picture as large as it or larger. That is not a way to keep a creature secret: see [Managing Token Visibility](GM_GUIDE.md#managing-token-visibility).
 
 **Colored-letter placeholders:** Tokens without an assigned image display a colored circle with the first letter of their name. Player tokens are blue; for creatures the color reflects the disposition, and objects are grey.
 

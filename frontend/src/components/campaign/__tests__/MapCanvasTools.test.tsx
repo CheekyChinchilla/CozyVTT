@@ -1382,6 +1382,60 @@ describe('Preview Player View', () => {
   });
 });
 
+// Its ring, bar and badges reached out from under the picture. The GM who looks
+// at the map as a player does must not see more than that player.
+describe('a creature under a Full Art picture', () => {
+  const drawing = recordDrawing();
+  /** Of 3 squares by 3, its middle under the dragon and its last column beside it. */
+  const lurker = () => token('tok-lurker', 'Lurker', 10, 9, { size: { width: 3, height: 3 }, conditions: ['POISONED'] });
+  const dragon = () => token('tok-dragon', 'Dragon', 9, 9, { size: { width: 3, height: 3 }, displayMode: 'full-art', imageUrl: '/dragon.png' });
+  const hero = () => token('tok-hero', 'Hero', 5, 10, { type: TokenType.PLAYER, controlledBy: 'me' });
+  const letters = async () => {
+    for (const canvas of drawing.recorded.keys()) drawing.take(canvas);
+    show(hero(), lurker(), dragon());
+    await nextFrame();
+    return [...drawing.recorded.keys()].flatMap((canvas) => drawing.take(canvas)).filter((call) => call.method === 'fillText').map((call) => call.args[0]);
+  };
+  /** Whether the details of the creature come up with the pointer on the column beside the picture. */
+  const named = () => {
+    move(square(12, 10), 0);
+    return screen.queryByText('Lurker', { selector: 'span' }) !== null;
+  };
+  const open = (userRole: string) => {
+    h.set({ userRole, currentMap: mapWith({ wallSegments: [], lightingEnabled: true }) });
+    render(<MapCanvas />);
+    pictures.find((picture) => picture.src === '/api/assets/maps/x')?.load();
+    show(hero(), lurker(), dragon());
+    pictures.find((picture) => picture.src === '/dragon.png')?.load();
+  };
+
+  it.each([['PLAYER'], ['SPECTATOR']])('is not drawn or named for a %s', async (role) => {
+    open(role);
+    const drawn = await letters();
+    expect(drawn).toContain('H');
+    expect(drawn).not.toContain('L');
+    expect(drawn).not.toContain('PO');
+    expect(named()).toBe(false);
+  });
+
+  it('is drawn and named for the GM, and not while the GM previews a player\'s view', async () => {
+    open('GM');
+    expect(await letters()).toEqual(expect.arrayContaining(['H', 'L', 'PO']));
+    expect(named()).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Player View' }));
+    const previewed = await letters();
+    expect(previewed).toContain('H');
+    expect(previewed).not.toContain('L');
+    expect(previewed).not.toContain('PO');
+    expect(named()).toBe(false);
+
+    // Seen as the creature itself, which knows where it is.
+    fireEvent.change(screen.getByLabelText('Player or token to preview as'), { target: { value: 'token:tok-lurker' } });
+    expect(await letters()).toEqual(expect.arrayContaining(['L', 'PO']));
+  });
+});
+
 describe("the token menu's Hide, Obscure and Spirit Realm actions", () => {
   const refused = (message?: string) => Object.assign(new Error('refused'), { response: { status: 409, data: message ? { message } : {} } });
 

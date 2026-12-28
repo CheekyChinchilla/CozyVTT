@@ -1,7 +1,8 @@
 /**
  * A token's hit point bar and badges lie over the pictures of the tokens
  * beside it, whichever was put on the map first. A token stood on another
- * covers what is under it, marks and all.
+ * covers what is under it, marks and all. Whom a picture hides it from
+ * altogether is in coveredTokens.test.ts.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -92,7 +93,7 @@ describe("a token's bar and badges", () => {
     ['level, over its last square', 0, [4, 5], [8, 5]],
     ['upside down', 180, [4, 5], [8, 5]],
   ])('stay under a long picture turned %s', (_how, rotation, [bx, by], [ax, ay]) => {
-    const calls = draw([token('A', ax, ay, 1), long(rotation, bx, by)], { tokenImages: images });
+    const calls = draw([token('A', ax, ay, 1), long(rotation, bx, by)], { tokenImages: images, isGM: true });
     expect(aAndB(calls)).toEqual(['A', 'bar', 'PO', 'picture']);
   });
 
@@ -122,8 +123,8 @@ describe("a token's bar and badges", () => {
   });
 
   it('stay under two pictures edge to edge over it, neither past its middle', () => {
-    const half = (id: string, x: number) => token(id, x, 8, 1, { displayMode: 'full-art', imageUrl: '/b.png', showHpBar: false, conditions: [] });
-    const calls = draw([token('A', 5.5, 8, 1), half('B', 5), half('C', 6)], { tokenImages: new Map([['B', document.createElement('img')], ['C', document.createElement('img')]]) });
+    const half = (id: string, x: number) => token(id, x, 8, 1, { displayMode: 'full-art', imageUrl: '/b.png', hp: null, conditions: [] });
+    const calls = draw([token('A', 5.5, 8, 1), half('B', 5), half('C', 6)], { tokenImages: new Map([['B', document.createElement('img')], ['C', document.createElement('img')]]), isGM: true });
     expect(aAndB(calls)).toEqual(['A', 'bar', 'PO', 'picture', 'picture']);
   });
 

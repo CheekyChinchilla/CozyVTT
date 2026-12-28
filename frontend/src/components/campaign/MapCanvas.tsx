@@ -68,7 +68,7 @@ import {
 } from './map/layers';
 import { createVisionCache } from './map/vision';
 import { lightsThatShine, sightRadiusInCells } from '@/utils/storedGeometry';
-import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, isPointerOn, type TokenPointer } from './map/tokenHitTest';
+import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, tokensShown, isPointerOn, type TokenPointer } from './map/tokenHitTest';
 import { dropHexLines, type HexLinesCache } from './map/layers/drawHexGrid';
 import { cachedTokenImage } from './map/tokenPicture';
 import { revealedSetFromFogState } from './map/fogSelection';
@@ -2504,34 +2504,37 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       isGM: userRole === 'GM',
       revealedCells: effectiveRevealedCells,
       isOwnToken,
+      characterHpCache,
       gmShowSpiritTokens,
       mapWidth: currentMap?.width ?? 0,
       mapHeight: currentMap?.height ?? 0,
     }),
-    [userRole, effectiveRevealedCells, isOwnToken, gmShowSpiritTokens, currentMap?.width, currentMap?.height]
+    [userRole, effectiveRevealedCells, isOwnToken, characterHpCache, gmShowSpiritTokens, currentMap?.width, currentMap?.height]
   );
 
   /**
    * The tokens the map draws for this viewer, as the token layer decides it:
    * in Player Preview what the preview shows, else every token this viewer
-   * can see. A selection is made, said and acted on only among these, so it
-   * never lands on a token the screen does not show.
+   * can see, and for a player none that a picture covers. A selection is made,
+   * said and acted on only among these, so it never lands on a token the
+   * screen does not show.
    */
   const drawnTokens = useMemo((): Token[] => {
     if (!currentMap) return [];
-    if (!previewing) return tokens.filter((t) => isTokenVisibleTo(t, tokenView));
+    if (!previewing) return tokensShown(tokens, tokenView, tokenImages);
     const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
     const rule = (currentMap.lightingEnabled ?? false) ? ruleFor(tokens.filter(viewerOwn), viewport) : null;
     const shown = previewTokens(tokens, viewerOwn, previewControls, rule?.canSee ?? null, viewport, previewedPlane);
-    return shown.filter((t) => isTokenVisibleTo(t, {
+    return tokensShown(shown, {
       isGM: false,
       revealedCells: viewerRevealed,
       isOwnToken: viewerOwn,
+      characterHpCache,
       gmShowSpiritTokens,
       mapWidth: currentMap.width,
       mapHeight: currentMap.height,
-    }));
-  }, [currentMap, previewing, tokens, tokenView, mapControls.zoom, mapControls.panOffset, ruleFor, viewerOwn, previewControls, previewedPlane, viewerRevealed, gmShowSpiritTokens]);
+    }, tokenImages);
+  }, [currentMap, previewing, tokens, tokenView, tokenImages, characterHpCache, mapControls.zoom, mapControls.panOffset, ruleFor, viewerOwn, previewControls, previewedPlane, viewerRevealed, gmShowSpiritTokens]);
   const drawnIds = useMemo(() => new Set(drawnTokens.map((t) => t.id)), [drawnTokens]);
 
   /** A pointer on a map, as the tokens under it are looked for (map/tokenHitTest.ts). */
@@ -2542,37 +2545,25 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   );
 
   /**
-   * The token the hover panel may name. In a preview that is only what the
-   * preview draws, by the same shown-token rule and the previewed fog: the
-   * GM's own lookup would name a hidden, unlit or fogged creature to a table
-   * watching the projector.
+   * The token the hover panel may name: only one the map draws. In a preview
+   * the GM's own lookup would name a hidden, unlit or fogged creature to a
+   * table watching the projector.
    */
   const getHoverTokenAt = useCallback(
     (at: PointerOnMap): Token | null => {
       if (!currentMap) return null;
       const pointer = tokenPointer(currentMap, at);
-      if (!previewing) return pickTokenAt(tokens, pointer, currentMap, tokenView);
-      const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
-      const rule = (currentMap.lightingEnabled ?? false) ? ruleFor(tokens.filter(viewerOwn), viewport) : null;
-      const shown = previewTokens(tokens, viewerOwn, previewControls, rule?.canSee ?? null, viewport, previewedPlane);
-      return pickTokenAt(shown, pointer, currentMap, {
-        isGM: false,
-        revealedCells: viewerRevealed,
-        isOwnToken: viewerOwn,
-        gmShowSpiritTokens,
-        mapWidth: currentMap.width,
-        mapHeight: currentMap.height,
-      });
+      return previewing ? pickTokenAt(drawnTokens, pointer, currentMap) : pickTokenAt(drawnTokens, pointer, currentMap, tokenView);
     },
-    [tokens, currentMap, tokenPointer, tokenView, previewing, previewedPlane, mapControls.zoom, mapControls.panOffset, ruleFor, viewerOwn, viewerRevealed, gmShowSpiritTokens, previewControls]
+    [currentMap, tokenPointer, tokenView, previewing, drawnTokens]
   );
 
   const getTokenAt = useCallback(
     (at: PointerOnMap): Token | null => {
       if (!currentMap) return null;
-      return pickTokenAt(tokens, tokenPointer(currentMap, at), currentMap, tokenView);
+      return pickTokenAt(previewing ? tokens : drawnTokens, tokenPointer(currentMap, at), currentMap, tokenView);
     },
-    [tokens, currentMap, tokenPointer, tokenView]
+    [tokens, drawnTokens, previewing, currentMap, tokenPointer, tokenView]
   );
 
   /**
