@@ -100,6 +100,7 @@ import { LogActor, LogChanges } from '@/components/admin/AdminLogDetails';
 import { formatDuration, formatFileSize, formatRelativeTime, type FileSizeOptions } from '@/utils/format';
 import { tabKeyTarget } from '@/utils/tabKeys';
 import { CHOICE, CHOICE_FILLED, CHOICE_ON } from '@/components/common/choice';
+import { bringInto } from '@/utils/focusInView';
 
 /** The four colours the appearance form edits. */
 interface AppearanceColors {
@@ -135,21 +136,6 @@ function formatDate(dateStr: string | null): string {
     month: 'short',
     day: 'numeric',
   });
-}
-
-/**
- * Scroll a strip that scrolls sideways, as the row of tabs does on a narrow
- * screen, just far enough to show `item` inside its padding. Only the strip
- * moves: scrollIntoView would scroll the page too.
- */
-function keepInStrip(strip: HTMLElement, item: HTMLElement) {
-  const style = getComputedStyle(strip);
-  const box = strip.getBoundingClientRect();
-  const left = box.left + (parseFloat(style.paddingLeft) || 0);
-  const right = box.right - (parseFloat(style.paddingRight) || 0);
-  const shown = item.getBoundingClientRect();
-  if (shown.left < left) strip.scrollLeft -= left - shown.left;
-  else if (shown.right > right) strip.scrollLeft += shown.right - right;
 }
 
 /** The time of day a sign-in lock ends, as the user list shows it. */
@@ -200,7 +186,7 @@ export default function AdminPage() {
   useEffect(() => {
     const strip = tabStripRef.current;
     const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    if (strip && tab) keepInStrip(strip, tab);
+    if (strip && tab) bringInto(strip, tab);
     if (tab && focusOpenedTab.current) tab.focus();
     focusOpenedTab.current = false;
   }, [activeTab]);
@@ -1072,7 +1058,7 @@ export default function AdminPage() {
               role="tablist"
               aria-label="Admin tabs"
               className={cn(
-                'flex gap-1 mt-4 lg:flex-wrap max-lg:-mx-4 max-lg:px-4 max-lg:py-1 max-lg:overflow-x-auto max-lg:overscroll-x-contain',
+                'flex gap-1 mt-4 lg:flex-wrap max-lg:-mx-4 max-lg:px-4 max-lg:pt-1 max-lg:pb-1.5 max-lg:overflow-x-auto max-lg:overscroll-x-contain',
                 scrollFade(tabStripMore, { belowLg: true })
               )}
             >
@@ -1086,9 +1072,6 @@ export default function AdminPage() {
                   tabIndex={activeTab === tab.id ? 0 : -1}
                   onClick={() => setActiveTab(tab.id)}
                   onKeyDown={(event) => onTabKeyDown(event, index)}
-                  // A tab reached with the keyboard comes wholly into view;
-                  // the browser stops at one partly shown.
-                  onFocus={(e) => { if (tabStripRef.current) keepInStrip(tabStripRef.current, e.currentTarget); }}
                   className={`flex items-center gap-2 shrink-0 px-4 py-2 pointer-coarse:min-h-11 rounded-t-lg text-sm font-medium transition-colors ${
                     activeTab === tab.id
                       ? 'bg-paper text-brand-ink border border-b-paper border-field-edge -mb-px'

@@ -10,6 +10,7 @@
 
 import { describe, it, expect } from 'vitest';
 import indexCss from '../index.css?raw';
+import mainSource from '../main.tsx?raw';
 import { PRESET_THEMES, pageEnd, themeVariables, type ThemeColors } from '@/themes';
 import { AA_LARGE, contrastRatioChannels, over } from '@/utils/color';
 import { DARK_TOOL_PANELS, colourNamed, isColour } from '@/test/classColours';
@@ -87,6 +88,8 @@ describe('the ring the app gives a control that draws none', () => {
     const [, named, room] = /\n {2}:where\(([^)]+)\) \{\n {4}scroll-margin: (\d+)px;\n {2}\}/.exec(indexCss) ?? [];
     expect(named?.split(', ')).toEqual(['a', 'button', 'input', 'select', 'textarea', 'summary', '[tabindex]']);
     expect(Number(room)).toBeGreaterThan(4);
+    // One half past the edge is left there by the browser: focusInView.ts.
+    expect(mainSource).toMatch(/^keepFocusInView\(\);$/m);
   });
 
   it('lies inside a box that scrolls and is itself what has the keyboard', () => {

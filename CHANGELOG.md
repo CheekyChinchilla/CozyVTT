@@ -141,6 +141,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **You can see where the keyboard is in every theme.** The ring round a button, a tick box or a link was faint, or lost on a sheet's header and the map's dark tool panels. Every control now has a clear one, whole at the edge of a list that scrolls. Sliders, ticks and the outline of each colour you can pick show as well.
 
+- **What you reach with Tab comes wholly into view.** In a row that scrolls, as the drawing tools on a phone, the Admin Panel's tabs or its list of users, it could stay half past the edge or under the fade there.
+
 - **The token editor opens to the keyboard.** The focus stayed on the button behind it, and **Tab** did nothing. **Tab** also stays inside a window whose last control is hidden or is an option you have not picked.
 
 - **A button's tip no longer makes the page scroll.** The one of **Hide session panel** ran past the window's edge, and the whole campaign page moved.

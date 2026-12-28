@@ -5,9 +5,10 @@
  * each tab is at least 44 px tall. A long name in the header breaks.
  */
 import { it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import AdminPage from '../AdminPage';
+import { keepFocusInView } from '@/utils/focusInView';
 
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'admin-1', displayName: 'Root', platformRole: 'ADMIN' } }),
@@ -87,21 +88,29 @@ it('scrolls the strip to show a tab opened past its edge, and back for one befor
 
   fireEvent.click(screen.getByRole('tab', { name: 'Activity' }));
   expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
-  // Activity is the seventh, 720 to 830: the strip scrolls 470 to end at it.
-  expect(scrollLeft).toBe(470);
+  // Activity is the seventh, 720 to 830: the strip scrolls 470 to end at it, and 6 for its ring.
+  expect(scrollLeft).toBe(476);
 
   fireEvent.click(screen.getByRole('tab', { name: 'Users' }));
   // Users is the second, 120 to 230, which is now left of the strip.
-  expect(scrollLeft).toBe(120);
+  expect(scrollLeft).toBe(114);
 
   // One already in view moves nothing.
   fireEvent.click(screen.getByRole('tab', { name: 'Assets' }));
-  expect(scrollLeft).toBe(120);
+  expect(scrollLeft).toBe(114);
 
   // Tab from the keyboard to one half past the edge brings it into view,
   // though it is not open until it is pressed.
-  fireEvent.focus(screen.getByRole('tab', { name: 'Backups' }));
-  expect(scrollLeft).toBe(350);
+  strip.style.overflowX = 'auto';
+  Object.defineProperty(strip, 'scrollWidth', { get: () => 960, configurable: true });
+  Object.defineProperty(strip, 'clientWidth', { get: () => 360, configurable: true });
+  Object.defineProperty(strip, 'offsetWidth', { get: () => 360, configurable: true });
+  const stop = keepFocusInView();
+  const backups = screen.getByRole('tab', { name: 'Backups' });
+  fireEvent.keyDown(document.body, { key: 'Tab' });
+  act(() => backups.focus());
+  stop();
+  expect(scrollLeft).toBe(356);
   expect(screen.getByRole('tab', { name: 'Assets' })).toHaveAttribute('aria-selected', 'true');
 });
 
