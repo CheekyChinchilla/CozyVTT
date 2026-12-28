@@ -31,7 +31,7 @@ import {
   canReadAsset, type AssetAccessFacts, canPlaceAssetAtScope, type ScopeDecision, mayChangeAsset, mapPictureAssetIdsHiddenFrom,
   assetChangeFactsFor, isAdminNow,
 } from '../services/permissions';
-import { within } from '../utils/mapTokens';
+import { within } from '../utils/within';
 import { FILE_SAVE_LIMITS, saveInTurn } from '../services/fileSaves';
 import { WAITING_TRANSACTION } from '../services/gmNow';
 import { changeAsJudged, groundsFor, noteOthersUses } from '../services/assetGrounds';

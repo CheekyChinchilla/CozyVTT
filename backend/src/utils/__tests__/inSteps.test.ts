@@ -100,6 +100,28 @@ it('gives the thread back between short pieces too, once they have held it that 
   expect(longest).toBeLessThanOrEqual(THREAD_HELD.atMostMs + THREAD_HELD.outOfLineMs);
 });
 
+it('is done in one go for as long as a short piece may take, so that of many asked for at once one is part done', async () => {
+  let clock = 0;
+  jest.spyOn(performance, 'now').mockImplementation(() => clock);
+  let [begun, most, inBetween] = [0, 0, 0];
+  const page = function* (): InSteps<void> {
+    begun += 1;
+    for (let i = 0; i < 20; i += 1) {
+      most = Math.max(most, begun);
+      clock += 1;
+      yield;
+    }
+    begun -= 1;
+  };
+  let going = true;
+  const other = () => { if (begun > 0) inBetween += 1; if (going) setImmediate(other); };
+  setImmediate(other);
+  // Two of them come to less than a hold, and what is left of it is not enough for a third.
+  await Promise.all(Array.from({ length: 10 }, () => givingWay(page(), 'table')));
+  going = false;
+  expect({ most, inBetween, clock }).toEqual({ most: 1, inBetween: 0, clock: 200 });
+});
+
 describe('beside a long piece that is part done', () => {
   /** A clock that a step moves on by a millisecond, and a piece of ten seconds, whose steps are counted. */
   function longPiece() {

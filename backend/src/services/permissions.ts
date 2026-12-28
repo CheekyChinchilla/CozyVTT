@@ -3,7 +3,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { tokenPictures } from '../utils/prisma-json';
 import { getSpiritVisibility, getSpiritVisibilityAcrossCampaigns, listedInOrder, planesOn, TOKEN_SIGHT_SELECT, tokensAndLightsSentTo, type MapSeen } from '../utils/spirit-layer';
-import { givingWay, type InSteps } from '../utils/inSteps';
+import type { InSteps } from '../utils/inSteps';
+import { inRoom } from '../utils/longWork';
 import { wasCarriedPicture } from '../utils/carriedPictures';
 import { oneReadAtATime } from '../utils/oneReadAtATime';
 import { getState as getCombatState } from '../websocket/initiativeState';
@@ -592,15 +593,18 @@ const readTables = oneReadAtATime<ReadonlySet<string>>();
  * The pictures of the tokens a member is sent of the maps their tables are
  * on. A map is read whole for it, tokens, fog and walls, and a page asks for
  * every token's picture as it opens one, so what a member asks for at once is
- * answered by one read.
+ * answered by one read, and their maps are read one after another: whoever sits
+ * at many tables would have all of them kept until the last is worked out.
  */
 function tokenPicturesSentTo(mapIds: readonly string[], userId: string): Promise<ReadonlySet<string>> {
   return readTables(JSON.stringify([userId, ...mapIds]), async () => {
-    const tables = await prisma.map.findMany({ where: { id: { in: [...mapIds] } }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true } });
     const sent = new Set<string>();
-    for (const map of tables) {
-      if (map.campaign.currentMapId !== map.id) continue;
-      for (const address of await givingWay(picturesOfTokensSent(map, userId), map.campaignId)) {
+    for (const mapId of mapIds) {
+      const addresses = await inRoom(async (workOut) => {
+        const map = await prisma.map.findUnique({ where: { id: mapId }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true } });
+        return map?.campaign.currentMapId === mapId ? workOut(picturesOfTokensSent(map, userId), map.campaignId) : [];
+      });
+      for (const address of addresses) {
         const assetId = extractAssetId(address);
         if (assetId) sent.add(assetId);
       }

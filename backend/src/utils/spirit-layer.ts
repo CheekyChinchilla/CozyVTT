@@ -12,7 +12,8 @@ import { CROSSINGS_AT_MOST, crossingsOf, groundOf, groundOn, groundsMeet, linesA
 import type { FogState, LightSource, WallSegment } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { readFog, readLights, readTokens, readWalls, revealedSquares } from './prisma-json';
-import { givingWay, type InSteps, timed } from './inSteps';
+import { type InSteps, timed } from './inSteps';
+import type { WorkOut } from './longWork';
 import { roundPosition, scaleInStep } from './rules/mapGrid';
 import { lightsThatShine, sightRadiusInCells } from './storedGeometry';
 import logger from './logger';
@@ -1248,7 +1249,7 @@ function tokenSentBefore(
  * other, so that a request naming it is answered as one naming no token is.
  * `spiritVisible` is whether they see the spirit plane.
  */
-export function* tokenKnownTo(map: MapTokenSight, userRole: string | undefined, spiritVisible: boolean, userId: string | undefined, tokenId: string): InSteps<Token | undefined> {
+function* tokenKnownTo(map: MapTokenSight, userRole: string | undefined, spiritVisible: boolean, userId: string | undefined, tokenId: string): InSteps<Token | undefined> {
   const theirs = tokenOfTheirs(map, userRole, userId, tokenId);
   if (theirs) return theirs;
   const { tokens } = yield* tokensAndLightsSentTo(map, userRole, spiritVisible, userId);
@@ -1270,19 +1271,20 @@ export function tokenOfTheirs(map: Pick<MapRow, 'tokens'>, userRole: string | un
  * tokenKnownTo, asking the database which plane they see: for every token but
  * one of theirs, so that a request naming one they may not know of takes the
  * same reads as one naming none. Worked out with the thread given back now
- * and then, so whoever asks has it done one at a time (oneForMember in
- * websocket/mapAccess.ts, or middleware/oneAfterAnother.ts).
+ * and then (`workOut`, longWork.ts), so whoever asks has it done one at a time
+ * (oneForMember in websocket/mapAccess.ts, or middleware/oneAfterAnother.ts).
  */
 export async function tokenNamed(
   map: MapTokenSight & Pick<MapRow, 'campaignId'>,
   userRole: string | undefined,
   userId: string | undefined,
-  tokenId: string
+  tokenId: string,
+  workOut: WorkOut
 ): Promise<Token | undefined> {
   const theirs = tokenOfTheirs(map, userRole, userId, tokenId);
   if (theirs || userRole === 'GM') return theirs;
   const spiritVisible = userId !== undefined && await getSpiritVisibility(map.campaignId, userId);
-  return givingWay(tokenKnownTo(map, userRole, spiritVisible, userId, tokenId), map.campaignId);
+  return workOut(tokenKnownTo(map, userRole, spiritVisible, userId, tokenId), map.campaignId);
 }
 
 /**

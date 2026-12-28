@@ -9674,7 +9674,10 @@ paths:
         that they may see (see the Token schema), and `token` is null when the
         map would not send them the updated token (hidden, or on the other plane); `fogData` is null for them, and
         `spiritLayerUrl` too unless they can see the spirit layer (crossed over, or
-        revealed campaign-wide).
+        revealed campaign-wide). A player's is made from the map as it is once
+        what they see of it is worked out. One who has left the campaign by
+        then is answered 403, and one whose table has gone to another map 404
+        (`Map not found`), though the change is made.
 
         A request carrying `layer`, `visible` or `controlledBy` can move a
         token's controller between planes, or change what they see. So for a

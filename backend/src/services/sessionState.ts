@@ -15,7 +15,7 @@ import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import type { Token } from '../websocket/shared';
 import { readJsonArray, readTokens } from '../utils/prisma-json';
-import { within } from '../utils/mapTokens';
+import { within } from '../utils/within';
 import { createTurnQueue } from '../utils/turnQueue';
 
 /**

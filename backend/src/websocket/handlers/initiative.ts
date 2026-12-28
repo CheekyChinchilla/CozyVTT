@@ -39,7 +39,8 @@ import {
   type CombatState,
 } from '../initiativeState';
 import { bestEffort, campaignSockets, getSocketInstance, hasSocketInstance, oncePerMemberInSteps, stillInCampaign } from '../utils';
-import { givingWay, unlessGone, type InSteps } from '../../utils/inSteps';
+import { unlessGone, type InSteps } from '../../utils/inSteps';
+import { inRoom, type WorkOut } from '../../utils/longWork';
 import { inBackground } from '../../utils/backgroundWork';
 import { refuseOncePerNotice, stateRequestAllowed, withinCeiling } from '../shared';
 import { playersToldOfRoll, storedForTold } from '../tokenRolls';
@@ -88,7 +89,11 @@ const lastOrders = new WeakMap<Recipient, { campaignId: string; order: string | 
  * they are not sent the order they have again (lastOrders) unless they asked.
  * The stored state is the GM's view and is not changed.
  */
-export async function sendInitiativeState(io: Server, campaignId: string, only?: Recipient[]): Promise<void> {
+export function sendInitiativeState(io: Server, campaignId: string, only?: Recipient[]): Promise<void> {
+  return inRoom((workOut) => sendOrder(io, campaignId, only, workOut));
+}
+
+async function sendOrder(io: Server, campaignId: string, only: Recipient[] | undefined, workOut: WorkOut): Promise<void> {
   const state = getCombatState(campaignId);
   const version = getVersion(campaignId);
   // A send to everyone is numbered; a reply to one socket takes the number
@@ -160,7 +165,7 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
   // and then all of them sent in one step.
   for (const r of recipients) {
     const isInVain = () => overtaken() || stillInCampaign([r], campaignId).length === 0;
-    if (r.role !== 'GM') await givingWay(unlessGone(forMember.ahead(r), isInVain), campaignId);
+    if (r.role !== 'GM') await workOut(unlessGone(forMember.ahead(r), isInVain), campaignId);
     if (overtaken()) return;
   }
   for (const r of stillInCampaign(recipients, campaignId)) {
@@ -529,11 +534,11 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     // a prepared map is the GM's until they switch to it (canReadMap).
     // One under the fog, out of their sight or hidden is no token to a
     // player who does not control it (tokenNamed).
-    const found = await oneForMember(userId, async () => {
+    const found = await oneForMember(userId, () => inRoom(async (workOut) => {
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: { currentMapId: true } } } });
       if (!map || map.campaignId !== campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) return null;
-      return { token: await tokenNamed(map, role, userId, tokenId) };
-    });
+      return { token: await tokenNamed(map, role, userId, tokenId, workOut) };
+    }));
     if (!found || 'refused' in found) {
       socket.emit('error', { message: found?.refused ?? 'Map not found' });
       return;

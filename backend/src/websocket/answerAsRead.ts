@@ -6,9 +6,10 @@
 // and comes before it. Their page would have the older one put it back.
 // ============================================
 
-import { givingWay, LEFT_OFF, unlessGone, type InSteps } from '../utils/inSteps';
+import { LEFT_OFF, unlessGone, type InSteps } from '../utils/inSteps';
 import logger from '../utils/logger';
-import { inMapTurn, type MapTurn } from '../utils/mapTokens';
+import { inRoom, type WorkOut } from '../utils/longWork';
+import { inMapTurn } from '../utils/mapTokens';
 import { readOf, tableOf, turnOf, type ToldApart } from './readAgain';
 
 /** Whose request is to be answered, by their user id, for which map of which campaign, and whether they have gone without waiting for it. */
@@ -20,7 +21,8 @@ const READS_FOR_AN_ANSWER = 3;
 /**
  * `answer` a request for a map with what `work` makes of what was read, done a
  * step at a time (givingWay). It is read again as soon as the asker is told
- * something of the map, and what was worked out of it so far is dropped.
+ * something of the map, and what was worked out of it so far is dropped; and
+ * where what was read has no room to wait (longWork.ts), which is no read more.
  *
  * The last time it is read and answered in the map's turn, where nobody is told
  * anything of it meanwhile. Any player can send dozens of changes a second that
@@ -38,7 +40,7 @@ export async function answerAsRead<R, T>(
   { userId, campaignId, mapId, isGone }: Asker, read: () => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
 ): Promise<boolean> {
   /** One read, answered unless something of `holds` was told the asker meanwhile, or the turn it is made in was over. Whether there is nothing left to do for them. */
-  const isDoneWith = async (holds: readonly ToldApart[], workOut: MapTurn['workOut'], isOver = () => false): Promise<boolean> => {
+  const isDoneWith = async (holds: readonly ToldApart[], workOut: WorkOut, isOver = () => false): Promise<boolean> => {
     if (isGone()) return true;
     const made = readOf(holds, userId);
     try {
@@ -53,7 +55,7 @@ export async function answerAsRead<R, T>(
     }
   };
   for (let reads = 1; reads < READS_FOR_AN_ANSWER; reads += 1) {
-    if (await isDoneWith([tableOf(campaignId), turnOf(mapId)], givingWay)) return true;
+    if (await inRoom((workOut) => isDoneWith([tableOf(campaignId), turnOf(mapId)], workOut))) return true;
   }
   try {
     return await inMapTurn(mapId, (turn) => isDoneWith([tableOf(campaignId)], turn.workOut, () => turn.over));

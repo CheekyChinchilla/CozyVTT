@@ -11,7 +11,7 @@ import type { FogState, WallSegment } from '../../types/walls';
 import { doorBesideRevealed } from '../../utils/doorFog';
 import { wallMiddle } from '../../utils/storedGeometry';
 import logger from '../../utils/logger';
-import { givingWay } from '../../utils/inSteps';
+import { inRoom, type WorkOut } from '../../utils/longWork';
 import {
   filterTokensByRole, getSpiritVisibility, playerSightInSteps, viewerIdFor, wallChangeReachesPlayers, wallChangeSentTo,
   wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo, type PlayerSight,
@@ -73,7 +73,8 @@ async function doorSightFor(
   mapId: string,
   campaignId: string,
   role: string | undefined,
-  userId: string
+  userId: string,
+  workOut: WorkOut
 ): Promise<PlayerSight | null> {
   const map = await prisma.map.findUnique({
     where: { id: mapId, campaignId },
@@ -85,7 +86,7 @@ async function doorSightFor(
   if (!map || map.campaignId !== campaignId || !map.lightingEnabled) return null;
   if (!canReadMap(role, mapId, map.campaign.currentMapId)) return null;
   const spiritVisible = await getSpiritVisibility(campaignId, userId);
-  return givingWay(playerSightInSteps(
+  return workOut(playerSightInSteps(
     filterTokensByRole(map.tokens, role ?? 'PLAYER', spiritVisible, userId), viewerIdFor(role, userId), map.wallSegments,
     map.width, map.height, map.gridSize, map.lights, map.globalIllumination
   ), campaignId);
@@ -235,7 +236,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         // A player's sight on a lit map, worked out before the lock is taken,
         // so no edit of this map waits on it; the door is judged against it
         // under the lock, where it is and as it is then.
-        const sight = role === 'GM' ? null : await oneForMember(userId, () => doorSightFor(mapId, campaignId, role, userId));
+        const sight = role === 'GM' ? null : await oneForMember(userId, () => inRoom((workOut) => doorSightFor(mapId, campaignId, role, userId, workOut)));
         return withMapLockedFor(mapId, { campaignId, userId, role }, async (tx, now): Promise<Locked<{ before: WallSegment; after: WallSegment }> | { nowA: string | undefined }> => {
           // No longer the GM, or a spectator by now: asked again as that, with
           // the sight that takes.

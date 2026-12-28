@@ -11,7 +11,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
-import { within } from '../utils/mapTokens';
+import { within } from '../utils/within';
 import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
 import { CAMPAIGN_DELETION_TIMEOUT_MS } from './campaignDeletion';

@@ -8,14 +8,14 @@ import { throttle } from '../../utils/throttle';
 import { AuthenticatedFields, AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import {
-  canActOnTokenPlane, EVERY_TOKEN, filterTokensByRole, planesOn, PLANES_SELECT, TOKEN_SIGHT_SELECT, tokenForRecipient, tokenKnownTo, tokenNamed,
+  canActOnTokenPlane, EVERY_TOKEN, filterTokensByRole, planesOn, PLANES_SELECT, TOKEN_SIGHT_SELECT, tokenForRecipient, tokenNamed,
   tokenOfTheirs, tokensAndLightsSentTo, tokenSight, viewerIdFor, type MapSeen, type TokenSight,
 } from '../../utils/spirit-layer';
-import { givingWay } from '../../utils/inSteps';
 import logger from '../../utils/logger';
+import { inRoom, longWork, type WorkOut } from '../../utils/longWork';
 import { broadcastMapData, pagesOf, tellingOr, type MapNews, type TokenNews, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
-import { tellInMapTurn, timedWork, within, withMapsLocked, positionOnMap, type MapTurn, type TimedWork } from '../../utils/mapTokens';
+import { tellInMapTurn, withMapsLocked, positionOnMap, type MapTurn } from '../../utils/mapTokens';
 import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { asPage, bestEffort, campaignSockets, oncePerMemberInSteps, stillInCampaign, workOutAhead } from '../utils';
@@ -30,6 +30,7 @@ import { lightsHeldBy, lightsOf, tellLights } from '../lightsHeld';
 import { tellAsRead } from '../readAgain';
 import { campaignLine, placeIn } from '../../utils/campaignLine';
 import { createTurnQueue } from '../../utils/turnQueue';
+import { within } from '../../utils/within';
 
 /** A drop that is saved: the token as it was and as it is, and the map as it was stored, which decides which of its readers see it. */
 interface Dropped { was: Token; written: Token; stored: Omit<MapSeen, 'tokens'> & { tokens: Token[] } }
@@ -224,8 +225,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const before = sameSight ? cached.left : Promise.resolve(null);
     // Its reads are given that long. What the members see is worked out besides, in as long as it takes.
     const place = placeIn(longDecisions, campaignId);
-    const { workOut, spentMs } = timedWork(place.enter);
-    const decided = decideDragAudience(campaignId, mapId, token.id, changes, workOut).finally(place.leave);
+    const { inRoom: inItsRoom, spentMs } = longWork(place.enter);
+    const decided = inItsRoom((workOut) => decideDragAudience(campaignId, mapId, token.id, changes, workOut)).finally(place.leave);
     const read = within(DRAG_LIMITS.decideMs, 'Deciding who sees a token being dragged', decided, spentMs);
     const deciding = read.then(async (audience) => {
       const left = await before;
@@ -256,7 +257,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     });
     return deciding;
   }
-  async function decideDragAudience(campaignId: string, mapId: string, tokenId: string, changes: number, workOut: TimedWork['workOut']): Promise<DragAudience> {
+  async function decideDragAudience(campaignId: string, mapId: string, tokenId: string, changes: number, workOut: WorkOut): Promise<DragAudience> {
     const audience = nobodyYet(changes);
     const members = await campaignSockets(io, campaignId);
     const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: PLANES_SELECT } } });
@@ -666,11 +667,12 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * player's to touch until it is shown (canReadMap, the rule its fetch
    * applies); the role its sender has by now; and the token, where they may
    * know of it: one a player is not sent and does not control is no token to
-   * them. `readAt` is the map's count of changes as it was read.
+   * them. `readAt` is the map's count of changes as it was read. The map itself
+   * is not among it: a drop waits its turn on the map, and each that did would keep one.
    */
   function tokenOfMove(sender: MapMember, mapId: string, tokenId: string, isGone?: () => boolean) {
     const { campaignId, userId } = sender;
-    return oneForMember(userId, async () => {
+    return oneForMember(userId, () => inRoom(async (workOut) => {
       const readAt = sightChangesOf(mapId);
       const map = await prisma.map.findUnique({
         where: { id: mapId, campaignId },
@@ -679,8 +681,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       const role = await roleSince(socket, sender);
       if (role === undefined) return { refused: NOT_IN_CAMPAIGN };
       if (!map || map.campaignId !== campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) return { refused: 'Map not found' };
-      return { map, role, readAt, token: await tokenNamed(map, role, userId, tokenId) };
-    }, isGone);
+      const token = await tokenNamed(map, role, userId, tokenId, workOut);
+      return { role, readAt, token, isThere: token !== undefined || readTokens(map.tokens).some((t) => t.id === tokenId), status: map.campaign.status };
+    }), isGone);
   }
 
   /**
@@ -733,7 +736,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         socket.emit('error', { message: named.refused });
         return;
       }
-      const { map, role, token, readAt } = named;
+      const { role, token, readAt, status } = named;
       if (!token) {
         socket.emit('error', { message: 'Token not found' });
         return;
@@ -755,7 +758,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       }
 
       // And the same session rule: a player's drag waits for the session.
-      if (!canMoveTokensNow(role, map.campaign.status)) {
+      if (!canMoveTokensNow(role, status)) {
         socket.emit('error', { message: PAUSED_MOVE_REFUSAL });
         return;
       }
@@ -926,8 +929,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         socket.emit('error', { message: named.refused });
         return;
       }
-      const { map, role, token } = named;
-      if (!token && !readTokens(map.tokens).some((t) => t.id === tokenId)) {
+      const { role, token, isThere, status } = named;
+      if (!isThere) {
         forgetAudience(tokenId, mapId);
         socket.emit('error', { message: 'Token not found' });
         return;
@@ -939,7 +942,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       const sawTheDrag = decided ? await decided.left : null;
       drags.delete(tokenId);
       /** Whom this is told to where it can only be told later, by the map: with whoever is sent the token, those whose pages the drag left it on. */
-      const toldLater = (on: Parameters<typeof tokenNews>[0], was: readonly Token[]): TokenNews => ({ ...tokenNews(on, was, [tokenId]), pages: sawTheDrag?.holding });
+      const pages = sawTheDrag?.holding;
 
       /**
        * A refused drop: the mover's screen has already drawn it, and if the
@@ -956,7 +959,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
        * so may one under the fog; each is put back in step. The map is read in
        * its turn, and told in it.
        */
-      const puttingBack = tellingOr(io, campaignId, mapId, { map: toldLater(map, []), tokens: [tokenId] }, async (turn) => {
+      const puttingBack = tellingOr(io, campaignId, mapId, { map: { gm: true, tokens: [{ id: tokenId, was: null }], pages }, tokens: [tokenId] }, async (turn) => {
         const members = await campaignSockets(io, campaignId);
         const now = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
         const tokens = readTokens(now?.tokens);
@@ -1010,7 +1013,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // And the same session rule: a player's move waits for the session.
       // A pause can land after the token was picked up.
-      if (!canMoveTokensNow(role, map.campaign.status)) {
+      if (!canMoveTokensNow(role, status)) {
         socket.emit('error', { message: PAUSED_MOVE_REFUSAL });
         await putBackAsItStands();
         return;
@@ -1049,7 +1052,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         if (refused) {
           // Whether they are sent one that is not theirs is worked out below, with the lock given back.
           const isTheirs = tokenOfTheirs(fresh, now, userId, tokenId) !== undefined;
-          return { refused, stands: index !== -1, unlessUnknown: refused === moveRefusal(now) && !isTheirs ? { map: fresh, role: now, seesSpirits } : null };
+          return { refused, stands: index !== -1, unlessUnknown: refused === moveRefusal(now) && !isTheirs ? { role: now } : null };
         }
         const { position, problem } = positionOnMap(fresh, { x: dropX, y: dropY }, tokens[index].size);
         if (problem) {
@@ -1075,16 +1078,17 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           const changes = sightChangesOf(mapId);
           // What its player sees goes with it, of a token somebody else is carrying too.
           if (result.stored.lightingEnabled && result.written.controlledBy) noteSightChange(mapId);
-          const orElse: MapNews = { map: toldLater(result.stored, [result.was]), tokens: [tokenId] };
+          const orElse: MapNews = { map: { ...tokenNews(result.stored, [result.was], [tokenId]), pages }, tokens: [tokenId] };
           return tellingOr(io, campaignId, mapId, orElse, (turn) => tellOfDrop(turn, campaignId, mapId, result, sawTheDrag, changes, orElse));
         },
       });
       if ('refused' in dropped) {
         const { refused, unlessUnknown: asked } = dropped;
         // One they are not sent any more is no token to them, and they are not told whose it is.
-        const known = asked && await oneForMember(
-          userId, () => givingWay(tokenKnownTo(asked.map, asked.role, asked.seesSpirits, userId, tokenId), campaignId), () => socket.connected === false
-        );
+        const known = asked && await oneForMember(userId, () => inRoom(async (workOut) => {
+          const now = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true } });
+          return now !== null && await tokenNamed(now, asked.role, userId, tokenId, workOut) !== undefined;
+        }), () => socket.connected === false);
         const answer = !asked ? refused : isRefused(known) ? known.refused : known ? refused : 'Token not found';
         socket.emit('error', { message: answer });
         return;

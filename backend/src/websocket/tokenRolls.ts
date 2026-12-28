@@ -3,7 +3,7 @@
  */
 
 import { prisma } from '../config/database';
-import { givingWay } from '../utils/inSteps';
+import { inRoom } from '../utils/longWork';
 import { listedInOrder, planesOn, tokensAndLightsSentTo, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
 import { readTokens } from '../utils/prisma-json';
 import { getState as getCombatState } from './initiativeState';
@@ -38,20 +38,22 @@ const NEWCOMER = { userId: 'nobody yet', role: 'PLAYER' } as const;
  * An initiative roll, a player's too, goes by the order whether or not the
  * token is still in it (`byOrder`).
  */
-export async function playersToldOfRoll(campaignId: string, mapId: string, tokenId: string, { byOrder = false } = {}): Promise<ToldOfRoll> {
-  const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
-  if (!map || map.campaign.currentMapId !== map.id) return { told: new Set(), everyone: false };
-  const players = map.campaign.memberships.filter((m) => m.role !== 'GM');
-  const asked = players.length > 0 ? players : [NEWCOMER];
-  const seesSpirits = planesOn(map.tokens, { ...map.campaign, memberships: [...asked] });
-  const fighting = byOrder || getCombatState(campaignId).combatants.some((c) => c.tokenId === tokenId && c.mapId === mapId);
-  const token = readTokens(map.tokens).filter((t) => t.id === tokenId);
-  const told: string[] = [];
-  for (const { role, userId } of asked) {
-    const has = fighting
-      ? listedInOrder(map, token, role, seesSpirits(userId), userId)
-      : (await givingWay(tokensAndLightsSentTo(map, role, seesSpirits(userId), userId), campaignId)).tokens;
-    if (has.some((t) => t.id === tokenId)) told.push(userId);
-  }
-  return { told: new Set(players.length > 0 ? told : []), everyone: told.length === asked.length };
+export function playersToldOfRoll(campaignId: string, mapId: string, tokenId: string, { byOrder = false } = {}): Promise<ToldOfRoll> {
+  return inRoom(async (workOut) => {
+    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
+    if (!map || map.campaign.currentMapId !== map.id) return { told: new Set(), everyone: false };
+    const players = map.campaign.memberships.filter((m) => m.role !== 'GM');
+    const asked = players.length > 0 ? players : [NEWCOMER];
+    const seesSpirits = planesOn(map.tokens, { ...map.campaign, memberships: [...asked] });
+    const fighting = byOrder || getCombatState(campaignId).combatants.some((c) => c.tokenId === tokenId && c.mapId === mapId);
+    const token = readTokens(map.tokens).filter((t) => t.id === tokenId);
+    const told: string[] = [];
+    for (const { role, userId } of asked) {
+      const has = fighting
+        ? listedInOrder(map, token, role, seesSpirits(userId), userId)
+        : (await workOut(tokensAndLightsSentTo(map, role, seesSpirits(userId), userId), campaignId)).tokens;
+      if (has.some((t) => t.id === tokenId)) told.push(userId);
+    }
+    return { told: new Set(players.length > 0 ? told : []), everyone: told.length === asked.length };
+  });
 }

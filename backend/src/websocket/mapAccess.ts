@@ -6,9 +6,10 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
-import { MAP_TURN_LIMITS, within, withMapsLocked, type MapChange } from '../utils/mapTokens';
+import { MAP_TURN_LIMITS, withMapsLocked, type MapChange } from '../utils/mapTokens';
 import { SERIALIZABLE_ATTEMPTS } from '../utils/serializable';
 import { createTurnQueue, TURN_KEPT, WAITING_AT_MOST } from '../utils/turnQueue';
+import { within } from '../utils/within';
 import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
 
 /** Who names a map: the campaign, the user and the role their connection has. */
