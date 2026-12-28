@@ -201,7 +201,7 @@ export interface TimeToWait {
   neverRefused?: true;
   /** When it gives up, for one of several changes with one limit between them. One whose time is over before it begins is not tried. */
   until?: number;
-  /** It begins something that no transaction undoes, such as a restore itself, so it is not asked once that is done whether a restore overtook it. */
+  /** It ends with something that no transaction undoes, such as beginning a restore or putting a file in place, so it is not asked once that is done whether a restore overtook it. */
   notUndone?: true;
   /** Each attempt is a serializable transaction (utils/serializable.ts), which has its own way with one refused for overlapping another. */
   serializable?: true;

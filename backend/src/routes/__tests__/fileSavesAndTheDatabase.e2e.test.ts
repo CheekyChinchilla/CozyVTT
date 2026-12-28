@@ -23,9 +23,12 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { sessionOf, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { restored } from '../../__tests__/helpers/restored';
 import { prisma as appPrisma } from '../../config/database';
 import { NOT_MADE, WAITING_AT_ONCE } from '../../services/changeThatWaits';
 import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
+import * as permissions from '../../services/permissions';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 import { readSomeUnreadDocuments } from '../../services/sharedDocumentPictures';
 import { getFilePath } from '../../utils/fileUtils';
 import * as thumbnails from '../../utils/thumbnails';
@@ -244,6 +247,61 @@ describe.each(SAVES)('a save of %s whose change cannot be stored once its file i
     // The document is read again for the pictures it shows by whoever asks next, which another test file's request may have been.
     await readSomeUnreadDocuments({ ownerId: gmId, campaignIds: [] });
     expect(await prisma.documentPicture.findMany({ where: { documentId: its.id }, select: { pictureId: true } })).toEqual(type === 'DOCUMENT' ? [{ pictureId: shown.id }] : []);
+  });
+});
+
+/** A restore that begins when `begins` is called, and has failed once `ends` has come back: the database is the one there was. */
+function restoreThatFails() {
+  let over!: () => void;
+  const isOver = new Promise<void>((resolve) => { over = resolve; });
+  let restore: Promise<void> | undefined;
+  return {
+    begins: () => { restore ??= restored(() => isOver, true); },
+    ends: async () => { over(); await restore; return restore !== undefined; },
+  };
+}
+
+describe.each(SAVES)('a save of %s that a restore overtakes, which then fails', (_what, type, _which, save) => {
+  const rowOf = async (its: File) => {
+    const { fileSize, thumbnailPath } = await prisma.asset.findUniqueOrThrow({ where: { id: its.id } });
+    return { fileSize, thumbnailPath };
+  };
+
+  it('is made where its file is in place by then, and the row says what the file is', async () => {
+    const its = await file(type);
+    const restore = restoreThatFails();
+    const rename = fs.promises.rename.bind(fs.promises);
+    jest.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      await rename(from, to);
+      if (String(from).endsWith('.tmp')) restore.begins();
+    });
+    const { status } = await save(its);
+    expect(await restore.ends()).toBe(true);
+
+    const row = await rowOf(its);
+    expect({ status, size: row.fileSize }).toEqual({ status: 200, size: fs.readFileSync(its.filePath).length });
+    expect(text(its)).not.toBe('as it was');
+    expect(row.thumbnailPath !== null && fs.existsSync(row.thumbnailPath)).toBe(type === 'MAP');
+    expect(leftBeside()).toEqual([]);
+  });
+
+  it('is refused where its file is not in place yet, which stays as it was', async () => {
+    const its = await file(type);
+    const restore = restoreThatFails();
+    const { isAdminNow } = permissions;
+    let asked = 0;
+    // Asked in each change of the file, a document's of which the second puts the new text in place.
+    jest.spyOn(permissions, 'isAdminNow').mockImplementation(async (db, ...who) => {
+      const answer = await isAdminNow(db, ...who);
+      if (db !== appPrisma && (asked += 1) === (type === 'DOCUMENT' ? 2 : 1)) restore.begins();
+      return answer;
+    });
+    const { status, body } = await save(its);
+    expect(await restore.ends()).toBe(true);
+
+    expect({ status, message: (body as { message: string }).message }).toEqual({ status: 503, message: RESTORING_MESSAGE });
+    expect({ text: text(its), row: await rowOf(its) }).toEqual({ text: 'as it was', row: { fileSize: 9, thumbnailPath: null } });
+    expect(leftBeside()).toEqual([]);
   });
 });
 

@@ -1219,7 +1219,9 @@ middleware, answers every request 503. A write waiting behind the load's locks
 would otherwise land on the restored rows. One that came before the load asks
 as it begins, and again once its work is done, whether the database it was
 asked of has been replaced (`services/changeThatWaits.ts`), and is undone and
-answered 503 where it has. Just before the load the restore asks again that
+answered 503 where it has. A save over a stored file asks just before the new
+one is in place, and not after, since its transaction does not undo that
+(`saveAsJudged` in `services/assetGrounds.ts`). Just before the load the restore asks again that
 whoever sent it is an administrator and that their sign-in is still in the
 session store (`services/signInOfRequest.ts`, which also renews that sign-in
 until the restore ends: an upload may take longer than one lasts without

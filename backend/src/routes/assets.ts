@@ -37,7 +37,7 @@ import { within } from '../utils/mapTokens';
 import { FILE_SAVE_LIMITS, saveInTurn } from '../services/fileSaves';
 import { changeThatWaits } from '../services/changeThatWaits';
 import { refusalOf } from '../services/gmNow';
-import { changeAsJudged, groundsFor, keepWhatIsThere, noteOthersUses } from '../services/assetGrounds';
+import { changeAsJudged, groundsFor, keepWhatIsThere, noteOthersUses, saveAsJudged } from '../services/assetGrounds';
 import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
 import { JUDGED_AGAIN_AT_MOST } from '../websocket/mapAccess';
 import { assetUsageFor, isUsedAnywhere, USED_OUT_OF_SIGHT, type AssetUsageView } from '../services/assetUsage';
@@ -1062,16 +1062,14 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
       // Players are shown nothing the text in place does not name from here on, whatever becomes of the rest.
       await changeAsJudged(judged, names.leaveUnread, time);
       // With its row held, so who may change it is as it was judged, and a delete waits and then removes what is put here.
-      return changeAsJudged(judged, async (tx) => {
+      return saveAsJudged(judged, async (tx) => {
         if (!(await names.keep(tx))) throw new JudgedByWhatWas();
-        const row = await tx.asset.update({
+        return tx.asset.update({
           where: { id: asset.id },
           data: { fileSize: text.size },
           select: ASSET_PUBLIC_SELECT,
         });
-        await text.place();
-        return row;
-      }, time).catch(async (error: unknown) => {
+      }, text.place, time).catch(async (error: unknown) => {
         // The new text is there all the same, and may be in the place of a newer one (saveInTurn).
         if (text.placed) {
           await keepWhatIsThere(judged.change, async (tx) => {
@@ -1208,17 +1206,15 @@ router.put(
       ]);
       // With its row held, so whose it is is as it was judged, and a delete waits and then removes what is put here.
       const time = { ...FILE_SAVE_LIMITS, until };
-      const updated = await changeAsJudged(judged, async (tx) => {
-        const saved = await tx.asset.update({
-          where: { id: asset.id },
-          data: { fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath },
-          select: ASSET_PUBLIC_SELECT,
-        });
+      const updated = await saveAsJudged(judged, (tx) => tx.asset.update({
+        where: { id: asset.id },
+        data: { fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath },
+        select: ASSET_PUBLIC_SELECT,
+      }), async () => {
         await painting.place();
         await small?.place();
         // One of the picture before would show it in the library: none is better.
         if (!thumbnailPath && asset.thumbnailPath) await deleteFile(storedFilePath(asset.thumbnailPath));
-        return saved;
       }, time).catch(async (error: unknown) => {
         if (painting.placed) {
           await keepWhatIsThere(judged.change, (tx) => tx.asset.updateMany({

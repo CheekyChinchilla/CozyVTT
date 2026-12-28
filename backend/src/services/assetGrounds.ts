@@ -20,7 +20,7 @@ import { extractAssetId } from '../utils/asset-urls';
 import logger from '../utils/logger';
 import { tokenPictures } from '../utils/prisma-json';
 import { documentsThatMayShow, findUses, usedByATemplate } from './assetUsage';
-import { changeThatWaits, type TimeToWait } from './changeThatWaits';
+import { changeThatWaits, refuseWhereARestoreOvertook, type TimeToWait } from './changeThatWaits';
 import { JudgedByWhatWas } from './judgedAgain';
 import { isAdminNow } from './permissions';
 
@@ -94,6 +94,21 @@ export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (t
     if (uses !== null && (await usesOf(tx, change.assetId)) !== uses) throw new JudgedByWhatWas();
     return make(tx);
   }, time);
+}
+
+/**
+ * changeAsJudged for one that ends with new contents in the file's place
+ * (`place`), which its transaction does not undo. So a restore that has begun
+ * by then stops it before that, and one that begins later stops nothing: where
+ * that fails, the row still says what the file is.
+ */
+export function saveAsJudged<T>(judged: AssetGrounds, make: (tx: Prisma.TransactionClient) => Promise<T>, place: () => Promise<void>, time: TimeToWait): Promise<T> {
+  return changeAsJudged(judged, async (tx) => {
+    const made = await make(tx);
+    refuseWhereARestoreOvertook();
+    await place();
+    return made;
+  }, { ...time, notUndone: true });
 }
 
 /** Write the row of a file whose new contents are in place, though the change that put them there was not stored. Counted as one of whose change it was, and never refused. Never throws. */
