@@ -11,7 +11,7 @@
 
 import { readFileSync } from 'fs';
 import path from 'path';
-import { computeVisibility, type Point, type VisibilityPolygon } from '../raycasting';
+import { castSight, computeVisibility, SIGHT_LIMITS, type Point, type VisibilityPolygon } from '../raycasting';
 import { WallGrid } from '../spatialIndex';
 import type { WallSegment, WallType } from '../../types/walls';
 import { WallsByCell } from '../../__tests__/helpers/wallsByCell';
@@ -263,6 +263,35 @@ describe('a wall with no place, and a viewer with none', () => {
   it.each([{ x: NaN, y: 5 }, { x: 5, y: Infinity }, JSON.parse('{"x":"100","y":100}') as Point, JSON.parse('{}') as Point])('sees nothing from %j', (view) => {
     expect(computeVisibility(view, [], 1400, 1400, 0).points).toEqual([]);
     expect(computeVisibility(view, [], 1400, 1400, 350).points).toEqual([]);
+  });
+});
+
+describe('the grid one cast keeps until its last ray', () => {
+  const [SIDE, MOST] = [10_000, 5_000];
+  const cast = (walls: WallSegment[], limit = SIGHT_LIMITS.testsOfToken) => castSight({ x: 5_025, y: 5_025 }, walls, SIDE, SIDE, 0, limit);
+  const many = (at: (i: number) => [number, number, number, number]) => Array.from({ length: MOST }, (_, i): WallSegment => {
+    const [x1, y1, x2, y2] = at(i);
+    return { id: `w${i}`, x1, y1, x2, y2, type: 'wall' };
+  });
+  /** From one side of the map to the other, no two the same. */
+  const across = many((i) => [0, i * 2, SIDE, SIDE - i * 2]);
+  /** Three squares of 50 pixels long, all over the map. */
+  const short = many((i) => [50 * (i % 190), 50 * (3 * Math.floor(i / 190) + (i % 3)), 50 * (i % 190) + (i % 2 ? 150 : 0), 50 * (3 * Math.floor(i / 190) + (i % 3)) + (i % 2 ? 0 : 150)]);
+
+  it('is given up on, and the cast with it, once the walls are filed in it more often than any table’s are', () => {
+    const { polygon, tests, isCutShort } = cast(across);
+    expect({ polygon, isCutShort }).toEqual({ polygon: { points: [] }, isCutShort: true });
+    // Before its first ray: what was filed is all it cost.
+    expect(tests).toBe(SIGHT_LIMITS.filedOfCast + 1);
+    expect(cast(across, SIGHT_LIMITS.testsOfLight)).toEqual({ polygon, tests, isCutShort });
+  });
+
+  it('holds the most walls a map may have, each a few squares long, with ten times the room', () => {
+    jest.replaceProperty(SIGHT_LIMITS, 'filedOfCast', SIGHT_LIMITS.filedOfCast / 10);
+    const made = cast(short);
+    expect(made.isCutShort).toBe(false);
+    expect(made.polygon.points.length).toBeGreaterThan(50);
+    jest.restoreAllMocks();
   });
 });
 

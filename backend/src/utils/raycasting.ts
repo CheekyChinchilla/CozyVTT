@@ -108,8 +108,11 @@ interface RayGrid {
  * a segment from a ray that meets it. Whatever lies past the map's edges is
  * filed under the edge cells nearest it, as WallGrid does, so the cost
  * depends on the map and never on how far a wall's coordinates reach.
+ *
+ * It is left part done once more than `filedAtMost` have been filed, which its
+ * `filed` tells.
  */
-function buildRayGrid(segments: Seg[], mapWidth: number, mapHeight: number): RayGrid {
+function buildRayGrid(segments: Seg[], mapWidth: number, mapHeight: number, filedAtMost: number): RayGrid {
   const cellSize = Math.max(RAY_GRID_MIN_CELL, Math.max(mapWidth, mapHeight) / RAY_GRID_MAX_CELLS_PER_SIDE);
   const cols = Math.max(1, Math.ceil(mapWidth / cellSize));
   const rows = Math.max(1, Math.ceil(mapHeight / cellSize));
@@ -143,6 +146,7 @@ function buildRayGrid(segments: Seg[], mapWidth: number, mapHeight: number): Ray
         if (bucket) bucket.push(seg);
         else cells[key] = [seg];
         filed += 1;
+        if (filed > filedAtMost) return { cellSize, cols, rows, cells, filed };
       }
     }
   }
@@ -227,6 +231,14 @@ export const SIGHT_LIMITS = {
   testsOfToken: 40_000_000,
   /** What casting them from one light may: one that costs more lights nothing. */
   testsOfLight: 10_000_000,
+  /**
+   * How often the walls may be filed in the grid the rays of one cast go
+   * through (RayGrid), which is kept in memory until the last of them: a cast
+   * past walls that come to more is given up before its first ray. Five
+   * thousand walls a few squares long come to a tenth of it, and as many from
+   * one end of the map to the other to several times as much.
+   */
+  filedOfCast: 300_000,
   /** What casting them from all of one member's tokens may: they are looked through in the order the map has them, until it comes to this much. */
   testsOfMember: 220_000_000,
   /** The corners of what all those look out on, up to which they are looked through in the same way. */
@@ -271,7 +283,8 @@ export function computeVisibility(
  * @param mapWidth    Map image width in pixels (bounding box)
  * @param mapHeight   Map image height in pixels
  * @param sightRadius How far the viewer can see in pixels (0 = full map)
- * @param testsAtMost The cast is given up once its rays have cost more than this (SIGHT_LIMITS)
+ * @param testsAtMost The cast is given up once its rays have cost more than this (SIGHT_LIMITS),
+ *   and where it is given, once its grid holds more than `filedOfCast`
  * @returns A polygon with sorted points, or polygon of whole map if no blockers
  */
 export function* visibilityInSteps(
@@ -341,11 +354,13 @@ export function* visibilityInSteps(
   // grid when many walls block (the four map edges aside), built once for all
   // the rays, and only from a viewer on the map, inside the grid; otherwise
   // every ray tests every segment.
+  const filedAtMost = testsAtMost === Infinity ? Infinity : SIGHT_LIMITS.filedOfCast;
   const grid = blockingSegs.length - 4 > RAY_GRID_FROM
     && Number.isFinite(mapWidth) && Number.isFinite(mapHeight) && mapWidth > 0 && mapHeight > 0
     && ox >= 0 && oy >= 0 && ox <= mapWidth && oy <= mapHeight
-    ? buildRayGrid(blockingSegs, mapWidth, mapHeight)
+    ? buildRayGrid(blockingSegs, mapWidth, mapHeight, filedAtMost)
     : null;
+  if (grid && grid.filed > filedAtMost) return { polygon: { points: [] }, tests: grid.filed, isCutShort: true };
   const rays: Rays = { ox, oy, segments: blockingSegs, grid, maxDist, tests: grid?.filed ?? 0 };
   const points: Array<{ angle: number; point: Point }> = [];
   while (points.length < angles.length) {
