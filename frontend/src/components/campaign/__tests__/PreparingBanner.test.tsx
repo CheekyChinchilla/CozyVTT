@@ -26,7 +26,7 @@ const h = vi.hoisted(() => ({
   moveTokens: vi.fn(),
   showToast: vi.fn(),
   asked: vi.fn(),
-  ended: null as { mapName: string; reason: 'deleted' | 'not-gm' } | null,
+  ended: null as { mapName: string; reason: 'deleted' | 'not-gm' | 'not-read' } | null,
   clearEnded: vi.fn(),
   TableKeptMovingError: class TableKeptMovingError extends Error {},
 }));
@@ -229,6 +229,13 @@ describe('what the banner says beyond the two buttons', () => {
     render(<PreparingBanner />);
     expect(h.showToast).toHaveBeenCalledWith("Crypt was deleted, so you are back on the table's map.", 'info');
     expect(h.clearEnded).toHaveBeenCalled();
+  });
+
+  it('says that a map could not be loaded, and where to open it again', () => {
+    h.preparing = false;
+    h.ended = { mapName: 'Crypt', reason: 'not-read' };
+    render(<PreparingBanner />);
+    expect(h.showToast).toHaveBeenCalledWith("Crypt could not be loaded, so you are on the table's map. Open it again from the Map Library.", 'info');
   });
 
   it('tells a screen reader when preparing starts and ends, and puts the keyboard on the map', () => {

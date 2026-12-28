@@ -68,7 +68,7 @@ import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client'
 import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type TokenNews, type Token, broadcastMapData, fogFits, FogTooLargeError } from '../websocket/shared';
 import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
 import { noteSightChange, noteTokensGiven } from '../websocket/sightChanges';
-import { answerAsRead, tableOf, turnOf } from '../websocket/readAgain';
+import { answerAsRead } from '../websocket/answerAsRead';
 import { resendSightAfterChange } from '../websocket/sightResend';
 import { tellingLights } from '../websocket/lightNews';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
@@ -946,7 +946,7 @@ router.get('/:id', campaignMember, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
-    const isAnswered = await answerAsRead([tableOf(campaignId), turnOf(id)], { userId, campaignId, isGone: () => res.destroyed }, async () => {
+    const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed }, async () => {
       // Before the read: what a drag took from their page may be in the answer.
       noteTokensGiven(userId);
 
@@ -1007,7 +1007,7 @@ router.get('/:id', campaignMember, oneAfterAnother(async (req, res) => {
       noteTokensGiven(userId);
       res.status(200).json(answer);
     });
-    if (!isAnswered) sendRefusal(res, MAP_KEPT_CHANGING);
+    if (!isAnswered) sendRefusal(res, MAP_NOT_READ);
     return;
   } catch (error) {
     logger.error('Error fetching map', { err: error });
@@ -2374,11 +2374,11 @@ async function withMapsLockedForGm<T>(
 /** Said of a token that is not on the map, and of one the sender may not know is there. */
 const NO_SUCH_TOKEN = { status: 404, error: 'Not Found', message: 'Token not found on this map' } as const;
 const MAP_GONE = { status: 404, error: 'Not Found', message: 'Map not found' } as const;
-/** What a read of a map answers when each reading of it was overtaken by a change its sender was told of. */
-const MAP_KEPT_CHANGING = {
+/** What a read of a map answers where it could not be made (answerAsRead). */
+const MAP_NOT_READ = {
   status: 503,
   error: 'Service Unavailable',
-  message: 'The map kept changing while it was read. Try again in a moment.',
+  message: 'The map could not be read just then. Try again in a moment.',
 } as const;
 /** What a change to a map's numbered squares answers when the caller read them on the map as it was. */
 const MAP_CHANGED = {
@@ -2704,7 +2704,7 @@ router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
-    const isAnswered = await answerAsRead([tableOf(campaignId), turnOf(id)], { userId, campaignId, isGone: () => res.destroyed }, async () => {
+    const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed }, async () => {
       const role = await roleNow(prisma, senderOf(req));
       if (role === undefined) {
         res.status(NOT_A_MEMBER.status).json({ error: NOT_A_MEMBER.error, message: NOT_A_MEMBER.message });
@@ -2715,7 +2715,7 @@ router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res) => {
       // The spirit plane decides which tokens anyone but the GM looks through.
       return { map, role, spiritVisible: role === 'GM' || await getSpiritVisibility(campaignId, userId) };
     }, ({ map, role, spiritVisible }) => lightsSentTo(map, role, spiritVisible, userId), (lights) => { res.status(200).json({ lights }); });
-    if (!isAnswered) sendRefusal(res, MAP_KEPT_CHANGING);
+    if (!isAnswered) sendRefusal(res, MAP_NOT_READ);
     return;
   } catch (error) {
     logger.error('Error fetching light sources:', error);

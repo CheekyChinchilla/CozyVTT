@@ -1157,7 +1157,7 @@ What a player's tokens see of a map with `lightingEnabled` on is looked at up to
 
 One user's requests to `GET /api/campaigns/:campaignId/maps/:id` and `GET .../maps/:id/lights` are answered one after another, in the order they came, whichever maps they name, and so, apart from those, are theirs to `PUT .../maps/:id/tokens/:tokenId`. Sending several at once brings no answer sooner. Up to 20 of each may wait, over all of the user's sign-ins and keys; the next answers `429`, a `GET` with "You have too many requests waiting already. Try again in a moment." and a `PUT`, which changed nothing, with "You have too many changes waiting already. This one was not made: try again in a moment." One whose sign-in ended while it waited, or whose key was taken away, answers `401`.
 
-The two `GET`s answer `503` "The map kept changing while it was read. Try again in a moment." where the server read the map three times and the user was told of a change of it each time. Ask again after a second.
+The two `GET`s answer `503` "The map could not be read just then. Try again in a moment." where the map could not be read in time, or the campaign's table (which map it is on, a role, who sees the spirit plane) changed each time it was read. Changes of the map itself do not lead to it. Ask again after a second.
 
 A combatant whose centre is on a covered square of a map with `fogEnabled` on, lit or not, is left off the `initiative.state` of everyone but the GM and its controller, as a hidden one is. While it has the turn, their `currentTokenId` is null. A roll the GM makes for its initiative is a secret roll, told to those whose order lists it. A player or a spectator is not sent the same order twice, unless they ask with `initiative.request_state`.
 
@@ -2226,7 +2226,7 @@ one, then `message`.
 | `429` | Rate limit exceeded |
 | `500` | Server error — check server logs |
 | `502` | Upstream failure — e.g., an invitation email could not be delivered |
-| `503` | Feature unavailable — e.g., an email-dependent endpoint with no SMTP configured, or an answer that could not be made just then, as of a map that kept changing while it was read. Every endpoint also answers `503` with `Retry-After: 60` while a backup restore replaces the database |
+| `503` | Feature unavailable — e.g., an email-dependent endpoint with no SMTP configured, or an answer that could not be made just then, as of a map. Every endpoint also answers `503` with `Retry-After: 60` while a backup restore replaces the database |
 
 ### Password change required
 

@@ -16,9 +16,10 @@ import { prisma } from '../../__tests__/helpers/db';
 import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 import type { LightSource, WallSegment } from '../../types/walls';
 import { THREAD_HELD, type InSteps } from '../../utils/inSteps';
-import { tellInMapTurn } from '../../utils/mapTokens';
+import { tellInMapTurn, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
+import { tableOf, toldApart } from '../readAgain';
 import { asPage, campaignSockets } from '../utils';
 
 jest.setTimeout(30000);
@@ -168,18 +169,32 @@ describe('an answer to a page that asks for the map, while something is told of 
     expect(reads.made).toBe(2);
   });
 
-  it.each(['', '/lights'])('is word to ask again where it was told something during each read, and holds nothing of the map: %s', async (path) => {
+  it.each(['', '/lights'])('is given though it is told something each time it is read, in the map’s turn the last time: %s', async (path) => {
     await open();
+    const moved = (read: number) => ({ ...HEARTH, x: 250 + 10 * read });
     const reads = toldMeanwhile(
-      (read) => say('gm', 'light:update', { light: { ...HEARTH, x: 250 + 10 * read } }), (read) => table.player.came(read, 'light:updated'), Infinity,
+      (read) => say('gm', 'light:update', { light: moved(read) }),
+      // What is sent during the last read waits for the turn it is made in.
+      (read) => (read < 3 ? table.player.came(read, 'light:updated') : soon(() => writersWaitingFor(table.mapId) > 0)), Infinity,
     );
     const res = await table.rest.player.get(mapPath(path));
+    expect(res.status).toBe(200);
+    expect(lightsIn(path, res.body)).toEqual([moved(2)]);
+    expect(reads.made).toBe(3);
+    await table.player.came(3, 'light:updated');
+    expect(table.player.events('light:updated').at(-1)?.data).toEqual({ mapId: table.mapId, light: moved(3) });
+  });
+
+  it.each(['', '/lights'])('is word to ask again where the campaign’s table changed each time it was read, and holds nothing of the map: %s', async (path) => {
+    await open();
+    const reads = toldMeanwhile(() => { toldApart(tableOf(table.campaignId)); }, () => Promise.resolve(), Infinity);
+    const res = await table.rest.player.get(mapPath(path));
     expect(res.status).toBe(503);
-    expect(res.body).toEqual({ error: 'Service Unavailable', message: 'The map kept changing while it was read. Try again in a moment.' });
+    expect(res.body).toEqual({ error: 'Service Unavailable', message: 'The map could not be read just then. Try again in a moment.' });
     expect(reads.made).toBe(3);
     jest.restoreAllMocks();
     const again = await table.rest.player.get(mapPath(path)).expect(200);
-    expect(lightsIn(path, again.body)).toEqual([{ ...HEARTH, x: 280 }]);
+    expect(lightsIn(path, again.body)).toEqual([HEARTH]);
   });
 
   // A longer wait for it would tell them that something they are not sent had changed.

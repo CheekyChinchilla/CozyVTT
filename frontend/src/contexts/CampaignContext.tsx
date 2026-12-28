@@ -71,7 +71,7 @@ export interface ViewedMapChange {
 /** Why preparing ended without the GM asking, for the page to say. */
 export interface PreparingEnded {
   mapName: string;
-  reason: 'deleted' | 'not-gm';
+  reason: 'deleted' | 'not-gm' | 'not-read';
 }
 
 /** Back to the table gave up: the table moved each time its map was read. */
@@ -133,6 +133,12 @@ interface CampaignContextState {
    */
   catchUpAfterReconnect: () => Promise<void>;
   /**
+   * Read the map on screen again after the page gave up reading it (the game
+   * store's isMapNotRead), with all else a reconnect reads. It never fails:
+   * the store says whether the map was read.
+   */
+  readMapAgain: () => Promise<void>;
+  /**
    * Switch to a map, or clear it. Given a function, changes the map already
    * showing from its latest value, as a listener registered once must: a
    * map it captured earlier may have been edited since. The function form
@@ -180,7 +186,8 @@ interface CampaignContextState {
   mayChangeViewedMap: (change: ViewedMapChange) => Promise<boolean>;
   /**
    * Why preparing last ended without the GM asking (the map deleted, the GM
-   * seat gone), until clearPreparingEnded: the page says so.
+   * seat gone, the map not to be read as the page loaded), until
+   * clearPreparingEnded: the page says so.
    */
   preparingEnded: PreparingEnded | null;
   clearPreparingEnded: () => void;
@@ -371,6 +378,8 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
   const stopExpecting = (mapId: string) => {
     if (useGameStore.getState().loadingTokensOf === mapId) useGameStore.getState().expectTokensOf(null);
   };
+  /** A read of the map on screen was given up on: the page says so, and offers to try again (MapLoadNotice). */
+  const tokensNotRead = (mapId: string) => useGameStore.getState().tokensNotRead(mapId);
 
   // The atmosphere and the vibe's tint, worked out from a campaign as the
   // server holds it: on the first load, and after a reconnect, when the GM
@@ -429,9 +438,8 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
           if (mapMeta) {
             putTableMap(mapMeta);
             useGameStore.getState().setTokens([], mapMeta.id);
-          } else {
-            stopExpecting(data.currentMapId);
           }
+          tokensNotRead(data.currentMapId);
         }
       }
 
@@ -460,9 +468,12 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
           }
           setPrepared(map);
           showTokensOf(map);
-        } catch {
+        } catch (err) {
           stopExpecting(kept);
-          if (isNewest()) optionalSessionStorage.removeItem(preparingMapKey(data.id));
+          if (!isNewest()) return;
+          console.error('Failed to load the map being prepared:', errorSummary(err));
+          optionalSessionStorage.removeItem(preparingMapKey(data.id));
+          setPreparingEnded({ mapName: data.maps?.find((m) => m.id === kept)?.name ?? 'The map', reason: 'not-read' });
         }
       }
     } catch (err) {
@@ -570,9 +581,10 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
       }
       showTokensOf(map);
     } catch (err) {
-      stopExpecting(shown.id);
       console.error('[CampaignContext] Failed to read the map on screen again:', errorSummary(err));
-      // Non-fatal: the live table's updates still arrive.
+      // Of another map by now, it says nothing of the one on screen.
+      if ((preparedRef.current ?? tableMapRef.current)?.id === shown.id && seq === viewSeq.current && shownCampaignId.current === campaign.id) tokensNotRead(shown.id);
+      else stopExpecting(shown.id);
     }
   }, [campaign?.id, setPrepared, putTableMap, readMapAfterEdits]);
 
@@ -662,8 +674,9 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
           setPlayerSpiritVisible(spiritVisible ?? false);
         }
       } catch (err) {
-        stopExpecting(mapId);
         console.error('[CampaignContext] Failed to refresh the current map after reconnect:', errorSummary(err));
+        if (keepPreparing || !stillShown() || seq !== viewSeq.current) stopExpecting(mapId);
+        else tokensNotRead(mapId);
       }
     }
     if (!keepPreparing || !prepared) return;
@@ -680,17 +693,30 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
       setPrepared(map);
       showTokensOf(map);
     } catch (err) {
-      stopExpecting(prepared.id);
-      if (!stillShown() || seq !== viewSeq.current) return;
+      if (!stillShown() || seq !== viewSeq.current) {
+        stopExpecting(prepared.id);
+        return;
+      }
       if (apiErrorStatus(err) === 404) {
+        stopExpecting(prepared.id);
         setPrepared(null, 'deleted');
         if (tableMap) showTokensOf(tableMap);
         else useGameStore.getState().setTokens([], null);
       } else {
         console.error('[CampaignContext] Failed to refresh the map being prepared after reconnect:', errorSummary(err));
+        tokensNotRead(prepared.id);
       }
     }
   }, [campaign?.id, campaign?.gameSystem, applyCampaignEffects, setPrepared, putTableMap, readMapAfterEdits, readCampaign]);
+
+  // The page gave up reading the map on screen and offers to try again: all
+  // that a reconnect reads again, or the campaign where it has no map yet.
+  const readMapAgain = useCallback(async () => {
+    const campaignId = shownCampaignId.current;
+    if (!campaignId) return;
+    if (preparedRef.current ?? tableMapRef.current) await catchUpAfterReconnect();
+    else await loadCampaign(campaignId);
+  }, [catchUpAfterReconnect, loadCampaign]);
 
   // Update currentVibe + activeVibeEffect when vibe.updated WS event arrives
   const updateVibe = useCallback((period: string, hue: string, filter: string) => {
@@ -839,9 +865,10 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
         setPlayerSpiritVisible(spiritVisible ?? false);
       })
       .catch((err: unknown) => {
-        // The table's map stays on screen with the tokens it was last read with.
-        stopExpecting(tableId);
         console.error('[CampaignContext] Failed to load the table\'s map:', errorSummary(err));
+        // The table's map stays on screen with the tokens it was last read with.
+        if (seq === viewSeq.current && shownCampaignId.current === campaignId && tSeq === tableSeq.current) tokensNotRead(tableId);
+        else stopExpecting(tableId);
       });
   }, [setPrepared, putTableMap]);
 
@@ -1226,6 +1253,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     refreshCampaign,
     refreshCurrentMap,
     catchUpAfterReconnect,
+    readMapAgain,
     setCurrentMap,
     updateMap,
     receiveTableMap,
@@ -1267,6 +1295,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     refreshCurrentMap,
     setCurrentMap,
     catchUpAfterReconnect,
+    readMapAgain,
     updateMap,
     receiveTableMap,
     showTableMap,

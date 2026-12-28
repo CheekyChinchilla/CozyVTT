@@ -8,11 +8,9 @@
 // what a player has explored, written and sent once a second.
 // Whoever sends either from a read says so here, and whoever tells of a map
 // from a read that holds them reads again. So does whoever answers a request
-// for a map, which takes no turn: all that is told in the map's is told apart
-// from that.
+// for a map outside its turn (answerAsRead.ts): all that is told in the turn is
+// told apart from that.
 // ============================================
-
-import { givingWay, LEFT_OFF, unlessGone, type InSteps } from '../utils/inSteps';
 
 /** What can be changed and told outside a map's turn: a campaign's table, by which map it is on and who sees what of it, and what the players have explored of a map; and, to a request, what is told of a map in its turn. */
 export type ToldApart = `table:${string}` | `explored:${string}` | `turn:${string}`;
@@ -56,7 +54,7 @@ export function pageJoined(campaignId: string, userId: string): void {
 }
 
 /** A read of `holds` begins, to answer `asker` where it is for one member: whether any of them has been changed or told since, or a page has joined that is to be told too, asked until it is `over`. */
-function readOf(holds: readonly ToldApart[], asker?: string): { isOutdated: () => boolean; missesAPage: () => boolean; over: () => void } {
+export function readOf(holds: readonly ToldApart[], asker?: string): { isOutdated: () => boolean; missesAPage: () => boolean; over: () => void } {
   const reader: Reader = { outdated: false, missesAPage: false, asker };
   for (const what of holds) {
     const others = readers.get(what);
@@ -105,42 +103,4 @@ export async function sendAsRead<T>(holds: readonly ToldApart[], read: (first: b
     }
   }
   throw new Error('What was to be sent changed each time it was read');
-}
-
-/** Whose request is to be answered, by their user id, in which campaign, and whether they have gone without waiting for it. */
-export interface Asker { userId: string; campaignId: string; isGone: () => boolean }
-
-/** Reads made for one answer, at most. */
-const READS_FOR_AN_ANSWER = 3;
-
-/**
- * `answer` a request with what `work` makes of what was read, done a step at
- * a time (givingWay). What the asker is told while it is, of anything in
- * `holds`, is newer than that answer and comes before it, so their page would
- * have the older one put it back: it is read again as soon as they are told
- * something, and what was worked out of it so far is dropped. Returns false
- * where they were told something during each of READS_FOR_AN_ANSWER, and
- * nothing was answered: they are to ask again. `read` answers a refusal
- * itself, and then returns null. Nothing is read, worked out or gone on with
- * for one who has gone.
- */
-export async function answerAsRead<R, T>(
-  holds: readonly ToldApart[], { userId, campaignId, isGone }: Asker, read: () => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
-): Promise<boolean> {
-  for (let reads = 0; reads < READS_FOR_AN_ANSWER; reads += 1) {
-    if (isGone()) return true;
-    const made = readOf(holds, userId);
-    try {
-      const value = await read();
-      if (value === null) return true;
-      const worked = await givingWay(unlessGone(work(value), () => isGone() || made.isOutdated()), campaignId);
-      if (worked !== LEFT_OFF && !made.isOutdated()) {
-        answer(worked);
-        return true;
-      }
-    } finally {
-      made.over();
-    }
-  }
-  return isGone();
 }

@@ -14,11 +14,12 @@ import { canReadMap } from '../services/permissions';
 import type { MapTelling } from '../utils/mapTokens';
 import { lightsSentTo, planesOn, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
 import logger from '../utils/logger';
+import { answerAsRead } from './answerAsRead';
 import type { AuthenticatedSocket } from './auth';
 import { answerLights, lightsOf, lightsToldTo, sameLights, tellLights } from './lightsHeld';
 import { oneForMember, roleIn } from './mapAccess';
 import { emitNewestState } from './outgoingQueue';
-import { answerAsRead, sendAsRead, tableOf, turnOf } from './readAgain';
+import { sendAsRead, tableOf } from './readAgain';
 import { keepNews, tellingOr } from './shared';
 import { noteSightChange } from './sightChanges';
 import { resendSightAfterChange } from './sightResend';
@@ -73,16 +74,17 @@ export function tellingLights(io: Server, campaignId: string, mapId: string, bef
  * Answer a page that asks for a map's lights, for anyone but the GM, with all
  * it is sent of them, whatever it was sent before, since a page asks when it
  * has just loaded or lost its connection. It is answered as a request for the
- * map is (answerAsRead), outside the map's turn: how long it waited there would
- * tell a player that the GM was changing something. Where it cannot be, it is
- * sent the list with the map's next news.
+ * map is (answerAsRead), outside the map's turn unless they were told of
+ * changes meanwhile: how long it waited there would tell a player that the GM
+ * was changing something. Where it cannot be, it is sent the list with the
+ * map's next news.
  */
 export async function answerLightsAsked(io: Server, campaignId: string, mapId: string, asker: AuthenticatedSocket): Promise<void> {
   const { userId } = asker;
   if (userId === undefined) return;
   await oneForMember(userId, async () => {
     const isGone = () => asker.connected === false || roleIn(asker, campaignId) === undefined;
-    const isAnswered = await answerAsRead([tableOf(campaignId), turnOf(mapId)], { userId, campaignId, isGone }, async () => {
+    const isAnswered = await answerAsRead({ userId, campaignId, mapId, isGone }, async () => {
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
       const role = roleIn(asker, campaignId);
       return map && role !== undefined && canReadMap(role, mapId, map.campaign.currentMapId) ? { map, role } : null;

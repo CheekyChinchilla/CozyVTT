@@ -87,7 +87,7 @@ export interface MapTurn {
    * given back meanwhile (MAP_TURN_LIMITS), newer news may have gone, so this
    * fails and nothing is sent. `emit` answers whom it sent anything, by their
    * user ids: a request of theirs for the map is answered from a newer read
-   * (answerAsRead), and one of anybody else is not kept waiting, which would
+   * (websocket/answerAsRead.ts), and one of anybody else is not kept waiting, which would
    * tell them of news that was not for them.
    */
   send(emit: () => ToldTo): void;
@@ -224,6 +224,25 @@ async function tellThenRelease(mapIds: readonly string[], { tell, missed }: MapT
  */
 export async function tellInMapTurn(mapId: string, telling: MapTelling): Promise<void> {
   await tellThenRelease([mapId], telling, await turnsFor([mapId]));
+}
+
+/**
+ * Do `work` in a map's turn, where its pages are told nothing of it meanwhile,
+ * and answer what it comes to: for whoever is answered from a read of the map,
+ * and sends nothing to anybody else. It fails once it has had the time that
+ * telling the pages has (MAP_TURN_LIMITS), and the turn is given back then: it
+ * asks whether that is `over` before it answers.
+ */
+export async function inMapTurn<T>(mapId: string, work: (turn: Pick<MapTurn, 'workOut' | 'over'>) => Promise<T>): Promise<T> {
+  const release = await turnsFor([mapId]);
+  let over = false;
+  const { workOut, spentMs } = timedWork();
+  try {
+    return await within(MAP_TURN_LIMITS.tellMs, 'Reading a map in its turn', work({ workOut, get over() { return over; } }), spentMs);
+  } finally {
+    over = true;
+    release();
+  }
 }
 
 /** What withMapsLocked may be given beside the change itself. */

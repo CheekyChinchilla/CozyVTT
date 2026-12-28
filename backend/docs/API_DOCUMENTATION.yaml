@@ -9085,7 +9085,7 @@ paths:
         '429':
           $ref: '#/components/responses/MapRequestsWaiting'
         '503':
-          $ref: '#/components/responses/MapKeptChanging'
+          $ref: '#/components/responses/MapNotRead'
 
     put:
       tags:
@@ -10480,7 +10480,7 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/MapKeptChanging'
+          $ref: '#/components/responses/MapNotRead'
     put:
       tags:
         - Walls & Lighting
@@ -19526,10 +19526,12 @@ components:
             error: Too Many Requests
             message: You have too many requests waiting already. Try again in a moment.
 
-    MapKeptChanging:
+    MapNotRead:
       description: >-
-        Service Unavailable - The server read the map three times to answer,
-        and the caller was told of a change of it each time. Ask again after a
+        Service Unavailable - The map could not be read in time, or the
+        campaign's table, which is the map it is on, the members' roles and who
+        sees the spirit plane, changed each time the server read it. Changes of
+        the map itself, however many, do not lead to it. Ask again after a
         second.
       content:
         application/json:
@@ -19537,7 +19539,7 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error: Service Unavailable
-            message: The map kept changing while it was read. Try again in a moment.
+            message: The map could not be read just then. Try again in a moment.
 
     ServerBusy:
       description: >-

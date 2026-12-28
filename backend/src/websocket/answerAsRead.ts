@@ -1,0 +1,64 @@
+// ============================================
+// The answer to a request for a map
+//
+// A map's pages are told of it in its turn, and a request for it takes none, so
+// what the asker is told while their answer is made is newer than the answer
+// and comes before it. Their page would have the older one put it back.
+// ============================================
+
+import { givingWay, LEFT_OFF, unlessGone, type InSteps } from '../utils/inSteps';
+import logger from '../utils/logger';
+import { inMapTurn, type MapTurn } from '../utils/mapTokens';
+import { readOf, tableOf, turnOf, type ToldApart } from './readAgain';
+
+/** Whose request is to be answered, by their user id, for which map of which campaign, and whether they have gone without waiting for it. */
+export interface Asker { userId: string; campaignId: string; mapId: string; isGone: () => boolean }
+
+/** Reads made for one answer, at most. The last is made in the map's turn. */
+const READS_FOR_AN_ANSWER = 3;
+
+/**
+ * `answer` a request for a map with what `work` makes of what was read, done a
+ * step at a time (givingWay). It is read again as soon as the asker is told
+ * something of the map, and what was worked out of it so far is dropped.
+ *
+ * The last time it is read and answered in the map's turn, where nobody is told
+ * anything of it meanwhile. Any player can send dozens of changes a second that
+ * everybody at the table is told of, such as drawings and doors, and would
+ * keep the others' pages from ever loading the map. It comes to that only for
+ * one who was told of a change during each read before, so the wait for the turn
+ * tells them no more than those did.
+ *
+ * Returns false where nothing was answered: the last read failed, or the
+ * campaign's table changed during it. They are to ask again. `read`
+ * answers a refusal itself, and then returns null. Nothing is read, worked out
+ * or gone on with for one who has gone.
+ */
+export async function answerAsRead<R, T>(
+  { userId, campaignId, mapId, isGone }: Asker, read: () => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
+): Promise<boolean> {
+  /** One read, answered unless something of `holds` was told the asker meanwhile, or the turn it is made in was over. Whether there is nothing left to do for them. */
+  const isDoneWith = async (holds: readonly ToldApart[], workOut: MapTurn['workOut'], isOver = () => false): Promise<boolean> => {
+    if (isGone()) return true;
+    const made = readOf(holds, userId);
+    try {
+      const value = await read();
+      if (value === null) return true;
+      const worked = await workOut(unlessGone(work(value), () => isGone() || made.isOutdated() || isOver()), campaignId);
+      if (worked === LEFT_OFF || made.isOutdated() || isOver()) return isGone();
+      answer(worked);
+      return true;
+    } finally {
+      made.over();
+    }
+  };
+  for (let reads = 1; reads < READS_FOR_AN_ANSWER; reads += 1) {
+    if (await isDoneWith([tableOf(campaignId), turnOf(mapId)], givingWay)) return true;
+  }
+  try {
+    return await inMapTurn(mapId, (turn) => isDoneWith([tableOf(campaignId)], turn.workOut, () => turn.over));
+  } catch (err) {
+    logger.warn('A map that was asked for could not be read in its turn', { err, mapId });
+    return false;
+  }
+}
