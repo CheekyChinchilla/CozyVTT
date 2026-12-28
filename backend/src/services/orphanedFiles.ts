@@ -27,6 +27,7 @@ import type { Dirent } from 'fs';
 import { prisma } from '../config/database';
 import { deleteFile, getUploadsDirectory } from '../utils/fileUtils';
 import { beginAsAdmin } from './platformAdmins';
+import { restoreRunning } from './restoreState';
 import logger from '../utils/logger';
 import { errorCode } from '../utils/errors';
 
@@ -118,6 +119,9 @@ async function namedFileNames(): Promise<Set<string>> {
   return names;
 }
 
+/** A backup is being restored, so which files are left over is not known until it has finished. Nothing was deleted. */
+export class RestoreUnderWay extends Error {}
+
 /** Files no row names, split into those old enough to judge and the count of those that are not. */
 async function scan(now: number): Promise<{ orphans: FoundFile[]; recent: number }> {
   // Files first: a row written after this read is then seen by the read below.
@@ -149,16 +153,30 @@ export async function findOrphanedFiles(now: number = Date.now()): Promise<Orpha
  * looked up in a fresh scan, so nothing outside the asset folders, and
  * nothing a row names, can be reached through them. `adminId`, who asked, is
  * asked for their role once more after the scan, which reads the whole folder.
+ *
+ * That question can wait for the account's row, and a restore can bring back
+ * the row of a file the scan found without one. So the rows are read again
+ * after it, and nothing is deleted while a restore runs: RestoreUnderWay
+ * before the first file, and the files still to come are left as `failed`
+ * when one starts later.
  */
 export async function deleteOrphanedFiles(paths: string[], adminId: string, now: number = Date.now()): Promise<OrphanDeletion> {
   const { orphans } = await scan(now);
   await beginAsAdmin(adminId);
-  const byPath = new Map(orphans.map((f) => [f.relative, f]));
+  const named = await namedFileNames();
+  if (restoreRunning()) throw new RestoreUnderWay('A backup is being restored');
+  const byPath = new Map(orphans.filter((f) => !named.has(path.basename(f.absolute))).map((f) => [f.relative, f]));
   const result: OrphanDeletion = { deleted: [], skipped: [], failed: [] };
+  let leftForRestore = 0;
   for (const requested of new Set(paths)) {
     const file = byPath.get(requested);
     if (!file) {
       result.skipped.push(requested);
+      continue;
+    }
+    if (restoreRunning()) {
+      leftForRestore += 1;
+      result.failed.push(requested);
       continue;
     }
     try {
@@ -169,5 +187,6 @@ export async function deleteOrphanedFiles(paths: string[], adminId: string, now:
       result.failed.push(requested);
     }
   }
+  if (leftForRestore > 0) logger.warn('Left leftover uploads in place, as a backup is being restored', { files: leftForRestore });
   return result;
 }

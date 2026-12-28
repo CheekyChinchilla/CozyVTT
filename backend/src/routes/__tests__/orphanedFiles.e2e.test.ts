@@ -30,6 +30,8 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import * as fileUtils from '../../utils/fileUtils';
 import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
+import { endRestore, startRestore } from '../../services/restoreState';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 
 const app = createTestApp();
 const userIds: string[] = [];
@@ -171,6 +173,55 @@ describe('an administrator who is none once the folder has been read', () => {
     expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } });
     expect(exists(left)).toBe(true);
     fs.unlinkSync(path.join(UPLOAD_DIR, left));
+  });
+});
+
+// The role is asked again on the account's row, which can take a while to
+// come free. A restore can end or begin in that time, and brings back rows.
+describe('a restore between the look through the folder and the delete', () => {
+  afterEach(() => {
+    endRestore();
+    jest.restoreAllMocks();
+  });
+  const remove = (paths: string[]) => admin.agent.delete('/api/admin/orphaned-files').send({ paths });
+
+  it('keeps a file an asset names by then', async () => {
+    const [back, left] = [plant(`maps/global/${randomUUID()}.png`), plant(`maps/global/${randomUUID()}.png`)];
+    const { status, body } = await askedWhileHeld(prisma, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${admin.user.id} FOR UPDATE`,
+      ask: () => remove([back, left]),
+      // Nobody's: a row that names the administrator would wait for theirs.
+      meanwhile: () => assetNaming(back, null, null),
+    });
+    expect({ status, body: body as unknown }).toEqual({ status: 200, body: { deleted: [left], skipped: [back], failed: [] } });
+    expect([exists(back), exists(left)]).toEqual([true, false]);
+  });
+
+  it('deletes nothing while one runs, and says so', async () => {
+    const left = plant(`maps/global/${randomUUID()}.png`);
+    expect(startRestore()).toBe(true);
+    const { status, body } = await remove([left]);
+    expect({ status, body: body as unknown }).toEqual({
+      status: 409, body: { error: 'Conflict', message: 'A restore is running, so nothing was deleted. Check again once it has finished.' },
+    });
+    expect(exists(left)).toBe(true);
+    endRestore();
+    expect((await remove([left])).body).toEqual({ deleted: [left], skipped: [], failed: [] });
+  });
+
+  it('leaves the rest of the files when one starts part way', async () => {
+    const [first, second] = [plant(`maps/global/${randomUUID()}.png`), plant(`maps/global/${randomUUID()}.png`)];
+    const unlink = fileUtils.deleteFile;
+    jest.spyOn(fileUtils, 'deleteFile').mockImplementationOnce(async (file) => {
+      const gone = await unlink(file);
+      startRestore();
+      return gone;
+    });
+    const { status, body } = await remove([first, second]);
+    expect({ status, body: body as unknown }).toEqual({ status: 200, body: { deleted: [first], skipped: [], failed: [second] } });
+    expect([exists(first), exists(second)]).toEqual([false, true]);
+    endRestore();
+    expect((await remove([second])).body).toEqual({ deleted: [second], skipped: [], failed: [] });
   });
 });
 

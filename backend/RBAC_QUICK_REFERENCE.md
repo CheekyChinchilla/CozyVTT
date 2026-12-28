@@ -902,7 +902,8 @@ Two things to get right when adding a check of this kind:
   `routes/adminStorage.ts`, mounted under `/api/admin` and guarded by
   `requireAuth` and `requireAdmin`, as every `/api/admin` route is. A player
   gets `403`, someone signed out `401`. Files changed in the last hour are left
-  out. The delete looks each name up in a fresh scan, so a name outside the
+  out. The delete is refused with `409` while a backup is being restored. It
+  looks each name up in a fresh scan, so a name outside the
   asset folders reaches nothing, asks after it that the sender still is an
   administrator (`403`), and writes what it deleted to the activity log.
 - **Game system packages.** The nine routes under `/api/admin/game-systems`

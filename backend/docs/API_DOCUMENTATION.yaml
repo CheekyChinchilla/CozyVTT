@@ -14157,7 +14157,10 @@ paths:
         no asset row, and unchanged for an hour. Every other name is skipped,
         including one outside the asset folders. Whether the caller still is
         an administrator is asked again once the folders are read: one who is
-        none by then is answered 403, and nothing is deleted. Logged to
+        none by then is answered 403, and nothing is deleted. What the asset
+        rows name is read again after that, and nothing is deleted while a
+        backup is being restored: 409 when one is, and where one starts part
+        way the files not reached yet are in `failed`. Logged to
         SystemLog when anything was deleted or failed.
       security:
         - cookieAuth: []
@@ -14198,7 +14201,7 @@ paths:
                       type: string
                   failed:
                     type: array
-                    description: Leftover files that could not be removed; the server log says why.
+                    description: Leftover files that could not be removed, or that a restore starting meanwhile left in place; the server log says why.
                     items:
                       type: string
         '400':
@@ -14219,6 +14222,26 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A backup is being restored. Nothing is deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                message: A restore is running, so nothing was deleted. Check again once it has finished.
+        '429':
+          description: >-
+            The administrator has too many changes waiting already to be asked
+            for their role again (see Changes that wait). Nothing is deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Too Many Requests
+                message: 'You have too many changes waiting already. This one was not made: try again in a moment.'
         '500':
           description: Unexpected server error.
           content:
@@ -14228,6 +14251,19 @@ paths:
               example:
                 error: Internal Server Error
                 message: Failed to delete the files
+        '503':
+          description: >-
+            Something else has had the administrator's own account for 18
+            seconds, or the server has too many changes waiting already (see
+            Changes that wait), and nothing is deleted; or a restore is
+            replacing the database, with `Retry-After`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: Someone else is changing this, so your change was not made. Try again in a moment.
 
 # WebSocket events are not described here. Their reference is
 # backend/docs/WEBSOCKET_DOCUMENTATION.md, whose event table is generated from

@@ -8,7 +8,7 @@
 
 import { Router } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth';
-import { findOrphanedFiles, deleteOrphanedFiles, ORPHAN_MIN_AGE_MS } from '../services/orphanedFiles';
+import { findOrphanedFiles, deleteOrphanedFiles, ORPHAN_MIN_AGE_MS, RestoreUnderWay } from '../services/orphanedFiles';
 import { DeleteOrphanedFilesSchema } from '../validators/orphanedFiles';
 import { answeredBusy } from '../services/auth';
 import { writeAdminLog } from '../services/systemLog';
@@ -38,7 +38,8 @@ router.get('/orphaned-files', async (_req, res) => {
 /**
  * DELETE /api/admin/orphaned-files
  * Body: { paths: string[] }, as the report listed them. Each one is deleted
- * only if it is still a file no asset names; the rest are skipped.
+ * only if it is still a file no asset names; the rest are skipped. Refused
+ * with 409 while a backup is being restored.
  */
 router.delete('/orphaned-files', async (req, res) => {
   const parsed = DeleteOrphanedFilesSchema.safeParse(req.body);
@@ -61,6 +62,9 @@ router.delete('/orphaned-files', async (req, res) => {
     return res.status(200).json(result);
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    if (error instanceof RestoreUnderWay) {
+      return res.status(409).json({ error: 'Conflict', message: 'A restore is running, so nothing was deleted. Check again once it has finished.' });
+    }
     logger.error('Error deleting leftover uploads', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete the files' });
   }

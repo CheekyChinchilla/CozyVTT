@@ -1249,7 +1249,11 @@ as a restored backup's rows can be. Files changed in the last hour are left
 out: an upload lands in `maps/global/` before its type is known and is moved
 and recorded after, and an import writes its files before its rows commit. Listing changes
 nothing; `DELETE /api/admin/orphaned-files` takes the paths the admin saw and
-deletes each one only if a fresh scan still lists it.
+deletes each one only if a fresh scan still lists it. Between the scan and the
+first delete it asks for the administrator's role again, which can wait for
+their account's row, so it reads what the rows name once more after that. It
+deletes nothing while a restore runs (`restoreRunning`), which it asks before
+each file, since a restore can bring back the row of a file that has none now.
 
 ### Security Headers
 
