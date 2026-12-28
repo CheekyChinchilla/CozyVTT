@@ -103,19 +103,46 @@ describe.each([
 });
 
 describe.each([
-  ['5E', <FifthEditionCharacterEditor character={fifthEditionCharacter({ themeColor: '#ffeecc', race: '' })} onSave={save} onCancel={vi.fn()} />, 'Race'],
-  ['Fantasy d20', <FantasyD20CharacterEditor character={fantasyD20Character({ themeColor: '#ffeecc', ancestry: '' })} onSave={save} onCancel={vi.fn()} />, 'Ancestry'],
-])('a box the %s editor refused', (_system, editor, label) => {
-  it('is marked in the header text colour, apart from the others', () => {
+  ['5E', <FifthEditionCharacterEditor character={fifthEditionCharacter({ themeColor: '#ffeecc', race: '' })} onSave={save} onCancel={vi.fn()} />, 'Race', 'Class'],
+  ['Fantasy d20', <FantasyD20CharacterEditor character={fantasyD20Character({ themeColor: '#ffeecc', ancestry: '' })} onSave={save} onCancel={vi.fn()} />, 'Ancestry', 'Class'],
+  ['Horror d100', <HorrorD100CharacterEditor character={horrorD100Character({ themeColor: '#ffeecc', profession: '' })} onSave={save} onCancel={vi.fn()} />, 'Profession', 'Era'],
+])('a box the %s editor refused', (_system, editor, label, taken) => {
+  it('is a box of paper in the colour of an error, apart from the others, and says it is invalid', () => {
     render(editor);
+    expect(screen.getByRole('textbox', { name: label })).toHaveAttribute('aria-invalid', 'false');
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
-    const refused = screen.getByRole('textbox', { name: label }).className.split(/\s+/);
-    const other = screen.getByRole('textbox', { name: 'Class' }).className.split(/\s+/);
-    const { boxEdge, boxRefused } = headerInk('#ffeecc');
-    expect(refused).toEqual(expect.arrayContaining(boxRefused.split(' ')));
-    expect(refused).not.toContain(boxEdge);
-    expect(other).toContain(boxEdge);
-    expect(other).not.toContain('outline-2');
+    const refused = screen.getByRole('textbox', { name: label });
+    const other = screen.getByRole('textbox', { name: taken });
+    const { box, boxEdge, boxRefused, text } = headerInk('#ffeecc');
+    const classes = refused.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(boxRefused.split(' ')));
+    // Nothing of the header's own box is left on it to argue with that.
+    expect(classes).not.toContain(boxEdge);
+    expect(classes).not.toContain(text);
+    expect(classes).not.toContain(box.split(' ')[0]);
+    expect(refused).toHaveAttribute('aria-invalid', 'true');
+    expect(other.className.split(/\s+/)).toEqual(expect.arrayContaining([boxEdge, text]));
+    expect(other.className).not.toContain('danger');
+    expect(other).toHaveAttribute('aria-invalid', 'false');
+  });
+});
+
+// With no gap between them the box for the name ran up against the experience
+// at 1280 px wide.
+describe.each([
+  ['5E', <FifthEditionCharacterEditor character={fifthEditionCharacter()} onSave={save} onCancel={vi.fn()} />, 'Character name'],
+  ['Fantasy d20', <FantasyD20CharacterEditor character={fantasyD20Character()} onSave={save} onCancel={vi.fn()} />, 'Character name'],
+])('the header row of the %s editor', (_system, editor, name) => {
+  it('keeps the name and the experience apart at every width', () => {
+    render(editor);
+    const points = screen.getByLabelText('Experience Points').parentElement!;
+    const row = points.parentElement!;
+    expect(row).toContainElement(screen.getByRole('textbox', { name }));
+    expect(row).toHaveClass('gap-4', 'sm:flex-row');
+    expect([...row.classList].filter((item) => /^(?:sm|md|lg|xl):gap/.test(item))).toEqual([]);
+    // The name gives way; the points keep their width.
+    expect(points).toHaveClass('shrink-0');
+    expect(row.firstElementChild).toHaveClass('min-w-0');
   });
 });
 

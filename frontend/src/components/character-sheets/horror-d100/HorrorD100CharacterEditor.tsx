@@ -564,7 +564,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Profession"
               aria-label="Profession"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className={`text-sm ${ink.box} ${errors.profession ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-1 ${ink.text}`}
+              aria-invalid={!!errors.profession}
+              className={`text-sm ${errors.profession ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${ink.text}`} rounded-sm px-2 py-1`}
             />
             <input
               type="text"
@@ -573,7 +574,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Era (e.g., 1920s)"
               aria-label="Era"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className={`text-sm ${ink.box} ${errors.era ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-1 ${ink.text}`}
+              aria-invalid={!!errors.era}
+              className={`text-sm ${errors.era ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${ink.text}`} rounded-sm px-2 py-1`}
             />
           </div>
 

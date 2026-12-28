@@ -4,7 +4,8 @@
  * It wraps: where six tabs do not fit on one row, as on a phone or an iPad
  * held upright, the rest go onto a second row, or a third, and every tab
  * stays where a finger reaches it. On a desktop they fit one row. The open
- * tab is underlined in the header colour and labelled in the theme's text
+ * tab is underlined in the header colour, with a hair line of the text's over
+ * it for a colour as pale as the paper, and labelled in the theme's text
  * colour.
  *
  * It is a row of tabs for a screen reader (`tablist`, `tab`, `aria-selected`)
@@ -67,7 +68,7 @@ export function SheetTabs<Id extends string>({ id, tabs, active, onSelect, under
             onClick={() => onSelect(tab)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={`flex items-center gap-2 px-4 py-3 font-medium transition-colors ${
-              isActive ? 'text-ink border-b-2 -mb-0.5 bg-paper' : 'text-ink-secondary hover:text-ink hover:bg-ink/10'
+              isActive ? 'text-ink border-b-2 -mb-0.5 bg-paper shadow-[inset_0_-1px_0_0_rgb(var(--rgb-ink-secondary))]' : 'text-ink-secondary hover:text-ink hover:bg-ink/10'
             }`}
             style={isActive ? { borderBottomColor: underline } : undefined}
           >

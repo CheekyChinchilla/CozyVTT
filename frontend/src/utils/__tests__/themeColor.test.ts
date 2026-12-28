@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { headerGradient, headerInk, shouldUseWhiteText, toStoredHexColor } from '../themeColor';
-import { AA_LARGE, AA_TEXT, contrastRatio, contrastRatioChannels, parseRgb } from '../color';
+import { AA_LARGE, AA_TEXT, contrastRatio, contrastRatioChannels, over, parseRgb } from '../color';
 import { THEME_COLOR_PATTERN } from '../styleAllowlists';
 import { COLOR_PRESETS as FIFTH_EDITION } from '@/components/character-sheets/fifth-edition/colorPresets';
 import { COLOR_PRESETS as FANTASY_D20 } from '@/components/character-sheets/fantasy-d20/colorPresets';
 import { COLOR_PRESETS as HORROR_D100 } from '@/components/character-sheets/horror-d100/colorPresets';
 import { colourNamed } from '@/test/classColours';
-import { PRESET_THEMES } from '@/themes';
+import { PRESET_THEMES, themeVariables } from '@/themes';
 
 describe('shouldUseWhiteText', () => {
   it('puts white text on a dark header and dark text on a light one', () => {
@@ -60,8 +60,11 @@ describe('headerInk fills', () => {
   // On the bare header even nine tenths of white falls to 4.39:1 on Forest Green.
   it('come with no colour for words but the whole one', () => {
     for (const hex of headers) {
-      const colours = Object.values(headerInk(hex)).join(' ').match(/(?<![\w:-])text-\S+/g);
-      expect(colours, hex).toEqual([headerInk(hex).text]);
+      // A refused box is of the theme's paper, so its words are the theme's.
+      const { boxRefused, ...onTheHeader } = headerInk(hex);
+      const colours = (classes: string) => classes.match(/(?<![\w:-])text-\S+/g);
+      expect(colours(Object.values(onTheHeader).join(' ')), hex).toEqual([onTheHeader.text]);
+      expect(colours(boxRefused), hex).toEqual(['text-ink']);
     }
   });
 
@@ -88,13 +91,38 @@ describe('headerInk fills', () => {
   // White at a fifth drew no edge on a pale header, and 1.1:1 on a red one.
   it('give a box an edge that shows on any header, and a ring that does while it is focused', () => {
     for (const hex of any) {
-      const { box, boxEdge, boxRefused } = headerInk(hex);
+      const { box, boxEdge } = headerInk(hex);
       const header = rgb(hex);
       const edge = inPart(labelOf(hex), under(header, fills(box)[0]), Number(/^border-current\/(\d+)$/.exec(boxEdge)?.[1]));
       expect(contrastRatio(edge, header), `${hex} edge`).toBeGreaterThanOrEqual(AA_LARGE);
       const ring = inPart(labelOf(hex), header, Number(/focus:ring-current\/(\d+)/.exec(box)?.[1]));
       expect(contrastRatio(ring, header), `${hex} ring`).toBeGreaterThanOrEqual(AA_LARGE);
-      expect(boxRefused.split(' ')).toEqual(expect.arrayContaining(['border-current', 'outline-current']));
+    }
+  });
+
+  // At four fifths of black, seven boxes in a row were the heaviest thing on
+  // a white or cream header, and a box that was refused looked no different
+  // from the one with the focus.
+  it.each(['#ffffff', '#ffeecc', '#f5f5f5'])('draw a lighter edge on the pale header %s', (hex) => {
+    expect(headerInk(hex).boxEdge).toBe('border-current/50');
+  });
+
+  it.each(PRESET_THEMES.map((theme) => [theme.name, theme] as const))('show a refused box in the colour of an error on any header, in %s', (_name, theme) => {
+    const variables = themeVariables(theme.colors);
+    const [paper, ink, danger] = ['paper', 'ink', 'danger-ink'].map((name) => variables[`--rgb-${name}`]);
+    expect(contrastRatioChannels(danger, paper), 'its edge').toBeGreaterThanOrEqual(AA_LARGE);
+    expect(contrastRatioChannels(ink, paper), 'its words').toBeGreaterThanOrEqual(AA_TEXT);
+    expect(contrastRatioChannels(over(ink, paper, 0.8), paper), 'the name it shows while empty').toBeGreaterThanOrEqual(AA_TEXT);
+    for (const hex of any) {
+      const { box, boxEdge, boxRefused } = headerInk(hex);
+      const refused = boxRefused.split(' ');
+      expect(refused).toEqual(expect.arrayContaining(['bg-paper', 'text-ink', 'border-2', 'border-danger-ink', 'placeholder-current/80']));
+      expect(refused).not.toContain(boxEdge);
+      expect(refused.filter((name) => /^(?:bg|focus:border|focus:ring-current)/.test(name) && box.split(' ').includes(name))).toEqual([]);
+      // `ring-current` would be the theme's ink here, which a dark header hides.
+      const ring = /focus:ring-(white|black)\/(\d+)/.exec(boxRefused);
+      expect(ring?.[1] === 'white' ? 'text-white' : 'text-black', hex).toBe(headerInk(hex).text);
+      expect(contrastRatio(inPart(labelOf(hex), rgb(hex), Number(ring?.[2])), rgb(hex)), `${hex} ring`).toBeGreaterThanOrEqual(AA_LARGE);
     }
   });
 });

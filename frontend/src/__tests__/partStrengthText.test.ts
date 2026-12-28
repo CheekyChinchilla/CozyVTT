@@ -61,9 +61,9 @@ const MAY_BE_PALE: { why: string; at: Record<string, string[]> }[] = [
     },
   },
   {
-    why: "The name an empty box on a sheet's header shows, softer than what is typed there; themeColor.test.ts holds it to 4.5:1 on any header.",
+    why: "The name an empty box on a sheet's header shows, softer than what is typed there, and in a box that was refused; themeColor.test.ts holds both to 4.5:1.",
     at: {
-      'utils/themeColor.ts': ['placeholder-current/80'],
+      'utils/themeColor.ts': ['placeholder-current/80', 'placeholder-current/80'],
     },
   },
 ];
