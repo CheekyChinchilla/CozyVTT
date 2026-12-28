@@ -285,32 +285,35 @@ describe('a frame sent with the token put down', () => {
     const mover: Moved[] = [];
     player.on('token.moved', (moved: Moved) => { mover.push(moved); });
     await dropPastCeiling();
-    // Neither its frames nor any more drops past the ceiling are heard of again.
+    // Neither its frames nor any more drops past the ceiling are heard of by
+    // anybody else. The mover's own screen has drawn each of those drops, and is
+    // told each time where the token stands.
     for (let x = 2; x < 6; x++) {
       frame(x, 8);
       drop(x, 4);
       await pause(20);
     }
-    for (const moves of [...await screens.settled(), mover]) expect(moves).toEqual([expect.objectContaining(STORED)]);
+    for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining(STORED)]);
+    expect(mover).toEqual(Array.from({ length: 5 }, () => expect.objectContaining(STORED) as unknown));
     expect(readTokens((await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).tokens)[0].position).toEqual({ x: 1, y: 1 });
     await pause(1100);
   });
 
-  it('a drop past the ceiling with nothing carried tells nobody anything', async () => {
+  it('a drop past the ceiling with nothing carried tells nobody else anything', async () => {
     const screens = watching();
     await dropPastCeiling();
     expect(await screens.settled()).toEqual([[], []]);
     await pause(1100);
   });
 
-  it.each([['none', undefined], ['a number', 7], ['empty', '']])('is sent to nobody after a drop whose mapId is %s', async (_what, id) => {
+  it.each([['none', undefined], ['a number', 7], ['empty', '']])('is sent to nobody after a drop whose mapId is %s, which puts the token back', async (_what, id) => {
     await carry();
+    const screens = watching();
     const answered = waitForEvent(player, 'error');
     player.emit('token.move.end', { tokenId: HERO, mapId: id, x: 3, y: 4 });
     expect(await answered).toEqual({ message: 'Invalid token move data' });
-    const screens = watching();
     frame(8, 8);
-    expect(await screens.settled()).toEqual([[], []]);
+    for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining(STORED)]);
   });
 
   it('is sent to nobody when it was never picked up', async () => {

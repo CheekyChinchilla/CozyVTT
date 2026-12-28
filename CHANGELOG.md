@@ -95,6 +95,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token moved again straight away keeps up with you.** A second arrow key or drop within a moment of the first could leave the token drawn on its earlier square, before it jumped to the new one. See [Moving Your Token](docs/PLAYER_GUIDE.md#moving-your-token).
 
+- **A token goes back where it was when its move could not be saved.** While the server was too busy, or after many quick moves, your screen could keep it where you dropped it until you reloaded the page. It now returns to its place on every screen, and a message says so.
+
 - **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
 
 - **A token larger than its map one way is added beside the others.** On a map two squares high, **Add to Map** put each creature three squares wide where you were looking, on top of the last. It now goes on the nearest free squares along the map.

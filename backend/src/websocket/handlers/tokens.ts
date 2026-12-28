@@ -15,13 +15,13 @@ import logger from '../../utils/logger';
 import { inRoom, longWork, type WorkOut } from '../../utils/longWork';
 import { keptInBytes } from '../../utils/keptInBytes';
 import { CORNER_BYTES, cornersOf, type Outline } from '../../utils/outline';
-import { broadcastMapData, pagesOf, tellingOr, type MapNews, type TokenNews, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
+import { broadcastMapData, pagesOf, RateLimiter, tellingOr, type MapNews, type TokenNews, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { tellInMapTurn, withMapsLocked, positionOnMap, type MapTelling, type MapTurn } from '../../utils/mapTokens';
 import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { asPage, bestEffort, campaignSockets, oncePerMemberInSteps, stillInCampaign, workOutAhead } from '../utils';
-import { isRefused, NOT_IN_CAMPAIGN, oneForMember, roleIn, roleNow, roleSince, type MapMember } from '../mapAccess';
+import { isRefused, mayActOnMap, NOT_IN_CAMPAIGN, oneForMember, roleIn, roleNow, roleSince, type MapMember } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
 import { orderCrossedBy, tokenNews, tokensAsTold, withoutTheGms } from '../fogTokens';
 import { noteSightChange, noteTokensGiven, sightChangesOf, sightIsToTell, tokensGivenTo } from '../sightChanges';
@@ -178,6 +178,10 @@ export const dragSightsKept = (): number => dragSights.bytes();
 
 /** The tokens one connection may be dragging at once. A page drags one: of more, the one picked up longest ago is let go for it. */
 export const DRAGGED_AT_MOST = 20;
+
+/** How often a member's page is told where a token stands whose drop was refused before anything was read, with no drag of it to put back. */
+const PUT_BACKS = { limit: 10, windowMs: 1000 };
+const putBackLimiter = new RateLimiter();
 
 /** Who sees a dragged token was not decided: the drag is over, or its sender has too many of these and other work waiting, and is told so (`refused`). */
 class NotDecided extends Error {
@@ -763,17 +767,26 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
   /**
    * A drop past its ceiling, or past the 20 of its sender's events that may
-   * wait, is not judged and nothing is written, but its drag is over: the token
-   * goes back, after the pick-up that began the drag has been judged and before
-   * the next one is, so its caller has the token's turn. Only a recorded drag
-   * is put back, and one needs a pick-up inside both limits, so drops alone,
-   * however many, cost nothing past the refusal.
+   * wait, or that names no map, is not judged and nothing is written, but its
+   * drag is over: the token goes back, after the pick-up that began the drag has
+   * been judged and before the next one is, so its caller has the token's turn.
+   * With no drag recorded, as where its pick-up was refused as well, the mover's
+   * own screen alone is told where the token stands (`mapId`, the map the drop or
+   * its pick-up names).
    */
-  async function putBackUnjudged(campaignId: string, tokenId: string): Promise<void> {
+  async function putBackUnjudged(campaignId: string, tokenId: string, mapId: string | undefined): Promise<void> {
     const drag = drags.get(tokenId);
     drags.delete(tokenId);
-    if (drag) await bestEffort('token put back after a drop past its limits', () => putBackAfterDrag(campaignId, tokenId, drag));
+    await bestEffort('token put back after a drop past its limits', async () => {
+      if (drag) return putBackAfterDrag(campaignId, tokenId, drag);
+      // Another campaign's map is not waited for.
+      const role = roleIn(socket, campaignId);
+      if (mapId === undefined || !(await mayActOnMap(mapId, { campaignId, userId: socket.userId, role }))) return;
+      await tellInMapTurn(mapId, puttingBack(campaignId, mapId, tokenId, null));
+    });
   }
+  /** Whether a drop that no pick-up came before may be put back, of a member who sends more of them than are judged (PUT_BACKS). */
+  const mayPutBack = () => putBackLimiter.check(limiterKey(socket), PUT_BACKS.limit, PUT_BACKS.windowMs);
   // For the helpers that take the socket out of its campaign, each of which
   // calls it (clearCampaignFromLiveSockets, clearDeletedCampaignFromLiveSockets,
   // and `authenticate` into another one).
@@ -1045,6 +1058,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    */
   socket.on('token.move.end', async (data: { tokenId: unknown; mapId: unknown; x: unknown; y: unknown }) => {
     let done: (() => void) | undefined;
+    /** What puts the token back where it stands, once its turn has come, should the drop fail on its way. */
+    let putBack: (() => Promise<void>) | undefined;
     try {
       if (!socket.campaignId) {
         socket.emit('error', { message: 'Not authenticated to a campaign' });
@@ -1053,36 +1068,40 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // The drag ends here for its frames, whatever becomes of the drop: one
       // refused below has still put the token down.
-      const carried = typeof data?.tokenId === 'string' && carrying.delete(data.tokenId) ? data.tokenId : null;
+      const { tokenId, mapId, x: dropX, y: dropY } = data ?? {};
+      const carried = typeof tokenId === 'string' ? carrying.get(tokenId) : undefined;
+      if (typeof tokenId === 'string') carrying.delete(tokenId);
+      /** The map it is put back on where it is not judged: the one it names, or the one it was picked up on. */
+      const putBackOn = typeof mapId === 'string' && mapId ? mapId : carried?.mapId;
       const { campaignId, userId, role: sentAs } = socket;
 
       // Flood ceiling, before any work: each drop is a write under the
       // map's lock and, on a lit map, line of sight for every player. A drag
       // ends with one, so the drops have a budget of their own; the frames
       // keep theirs.
-      if (!withinCeiling(socket, 'token.move.end')) {
-        if (!carried) return;
-        done = await moveTurns.turnFor(carried);
-        await putBackUnjudged(campaignId, carried);
-        return;
-      }
-
-      const { tokenId, mapId, x: dropX, y: dropY } = data;
+      const isWithinCeiling = withinCeiling(socket, 'token.move.end');
 
       // Where it was dropped is judged under the map's lock, below, since the
       // map decides what it takes, and a refused drop is put back.
-      if (typeof tokenId !== 'string' || !tokenId || typeof mapId !== 'string' || !mapId) {
+      if (isWithinCeiling && (typeof tokenId !== 'string' || !tokenId || typeof mapId !== 'string' || !mapId)) {
         socket.emit('error', { message: 'Invalid token move data' });
+      }
+      if (typeof tokenId !== 'string' || !tokenId) return;
+      if (!isWithinCeiling || typeof mapId !== 'string' || !mapId) {
+        if (!carried && !mayPutBack()) return;
+        done = await moveTurns.turnFor(tokenId);
+        await putBackUnjudged(campaignId, tokenId, putBackOn);
         return;
       }
 
       // After this token's pick-up, so the drag it began is recorded.
       done = await moveTurns.turnFor(tokenId);
+      putBack = () => putBackUnjudged(campaignId, tokenId, mapId);
 
       const named = await tokenOfMove({ campaignId, userId, role: sentAs }, mapId, tokenId);
       if ('refused' in named) {
         socket.emit('error', { message: named.refused });
-        await putBackUnjudged(campaignId, tokenId);
+        await putBackUnjudged(campaignId, tokenId, mapId);
         return;
       }
       const { role, token, isThere, status } = named;
@@ -1102,6 +1121,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       /** A drop refused before the map's lock is asked for: put back by the map as it is now. */
       const putBackAsItStands = () => tellInMapTurn(mapId, puttingBack(campaignId, mapId, tokenId, sawTheDrag));
+      putBack = putBackAsItStands;
 
       // One a player is not sent and does not control is no token to them. A
       // drag they began while they did is put back on the others' screens.
@@ -1231,6 +1251,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     } catch (error) {
       logger.error('token.move.end failed', { err: error });
       socket.emit('error', { message: 'Failed to finalize token movement' });
+      // Where it is stored by now: a save that was given up on may have been made.
+      if (putBack) await bestEffort('token put back after a drop that failed', putBack);
     } finally {
       done?.();
     }
