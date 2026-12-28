@@ -2089,11 +2089,13 @@ Restore the instance from a backup archive. **Destructive: it replaces the whole
 (only the schema `DATABASE_URL` names, when it names one) and copies the archive's uploaded files over the existing ones. A backup of the database as
 it was is written to the backup list first, and the response names it as `safetyBackup`.
 Whoever asked is asked for their role and their sign-in again after that: one who is no
-administrator any more gets `403`, one whose sign-in has ended, by signing out or a new password for
-example, gets `401`, and nothing is replaced. Where that cannot be asked, because something else has
-had their account for 18 seconds, too many changes wait already or the server cannot read the
-sign-in, the answer is `503`, or `429` when the changes waiting are their own, and nothing is
-replaced either. The sign-in does not run out while its restore is under way.
+administrator any more gets `403`, one whose sign-in has ended, by signing out, a new password or its
+30-day limit for example, gets `401` with `code: "NOT_SIGNED_IN"`, and nothing is replaced. Where that
+cannot be asked, because something else has had their account for 18 seconds, too many changes wait
+already or the server cannot read the sign-in, the answer is `503`, or `429` when the changes waiting
+are their own, each with `Retry-After: 5`, and nothing is replaced either. Every one of these messages
+says that nothing was restored and that the safety backup is kept. The sign-in does not run out while
+its restore is under way.
 
 One restore runs at a time: a second sent while the first takes its upload or writes that
 backup answers `409`. A refused file answers `400` (not named `.zip`, not a ZIP archive,

@@ -13,9 +13,9 @@ import fs from 'fs/promises';
 import type { FileHandle } from 'fs/promises';
 import path from 'path';
 import multer from 'multer';
-import { Router, type RequestHandler } from 'express';
+import { Router, type RequestHandler, type Response } from 'express';
 import { Prisma } from '@prisma/client';
-import { requireAuth, requireAdmin } from '../middleware/auth';
+import { NOT_SIGNED_IN, requireAuth, requireAdmin } from '../middleware/auth';
 import { assertSignedInSession } from '../middleware/apiKeys';
 import { prisma } from '../config/database';
 import { errorCode, errorMessage, errorStderr } from '../utils/errors';
@@ -36,10 +36,9 @@ import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
 import * as loadedGameSystems from '../services/loadedGameSystems';
 import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
-import { LIVE_CHANGE, changeThatWaits } from '../services/changeThatWaits';
-import { beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
-import { SIGN_IN_UNREAD_MESSAGE, SignInEnded, SignInUnread, askForSignIn, keepSignInFromRunningOut } from '../services/signInOfRequest';
-import { notSignedInMessage } from '../services/signedIn';
+import { LIVE_CHANGE, changeThatWaits, notMadeAnswer } from '../services/changeThatWaits';
+import { NotAnAdminNow, beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
+import { SignInEnded, SignInUnread, askForSignIn, keepSignInFromRunningOut } from '../services/signInOfRequest';
 import { buildDumpArgs, buildRestoreArgs, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
 import { sessionMaxAge, rememberMeMaxAge } from '../config/sessionDurations';
@@ -1325,6 +1324,44 @@ const oneRestoreAtATime: RequestHandler = (req, res, next) => {
   return next();
 };
 
+/**
+ * The end of what a restore answers where it is refused once its safety copy
+ * is made. The copy is not named: whoever asked may be no administrator now,
+ * and nobody else is told of a backup.
+ */
+const SAFETY_COPY_KEPT = 'The backup of the current database that was made first is kept in the backup list.';
+/** Why, for each way it can be: every one says that nothing was restored. */
+export const NOT_RESTORED = {
+  role: `You are no longer an administrator, so nothing was restored. ${SAFETY_COPY_KEPT}`,
+  roleUnread: `The server could not check that you are still an administrator, so nothing was restored. Try again in a moment. ${SAFETY_COPY_KEPT}`,
+  tooManyWaiting: `You have too many changes waiting already, so nothing was restored. Try again in a moment. ${SAFETY_COPY_KEPT}`,
+  signIn: `Your sign-in ended before the database was replaced, so nothing was restored. Sign in again, then restore the backup. ${SAFETY_COPY_KEPT}`,
+  signInUnread: `The server could not check that you are still signed in, so nothing was restored. Try again in a moment. ${SAFETY_COPY_KEPT}`,
+} as const;
+/** The Retry-After of those that say to try again, in seconds. */
+const RESTORE_AGAIN_SECONDS = 5;
+
+/** Answer a restore that was stopped as it was to replace the database, and say whether `error` is what stops one. */
+function answeredNotRestored(res: Response, error: unknown): boolean {
+  if (error instanceof NotAnAdminNow) {
+    res.status(403).json({ error: 'Forbidden', message: NOT_RESTORED.role });
+    return true;
+  }
+  if (error instanceof SignInEnded) {
+    res.status(401).json({ error: 'Unauthorized', code: NOT_SIGNED_IN, message: NOT_RESTORED.signIn });
+    return true;
+  }
+  const unread = error instanceof SignInUnread;
+  const late = notMadeAnswer(error);
+  if (!unread && late === null) return false;
+  const yours = late?.status === 429;
+  res.status(yours ? 429 : 503).set('Retry-After', String(RESTORE_AGAIN_SECONDS)).json({
+    error: yours ? 'Too Many Requests' : 'Service Unavailable',
+    message: unread ? NOT_RESTORED.signInUnread : yours ? NOT_RESTORED.tooManyWaiting : NOT_RESTORED.roleUnread,
+  });
+  return true;
+}
+
 router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req, res) => {
   if (!req.file) {
     endRestore();
@@ -1333,6 +1370,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
 
   const uploadedZip = req.file.path;
   let tempDir: string | null = null;
+  let replaced = false;
 
   try {
     // The upload is a backup too, written by multer with the default mode;
@@ -1475,9 +1513,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
         startReplacingDatabase();
       });
     } catch (error) {
-      if (error instanceof SignInEnded) return res.status(401).json({ error: 'Unauthorized', message: notSignedInMessage(null) });
-      if (error instanceof SignInUnread) return res.status(503).json({ error: 'Service Unavailable', message: SIGN_IN_UNREAD_MESSAGE });
-      if (answeredBusy(res, error)) return;
+      if (answeredNotRestored(res, error)) return;
       throw error;
     }
     await endEveryLiveSocket('The instance is being restored from a backup. Sign in again once it has finished.');
@@ -1505,6 +1541,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // since such a socket would keep the identity and campaign role it cached
     // from the replaced database. The in-memory combat state belonged to the
     // old data.
+    replaced = true;
     await endEveryLiveSocket('The instance was restored from a backup. Sign in again.');
     clearAllCombatState();
     // The backup's API keys came with it: every answer from here on says so.
@@ -1654,7 +1691,9 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     });
   } catch (error) {
     logger.error('Restore error', { err: error });
-    return res.status(500).json({ error: 'Restore Failed', message: 'An unexpected error occurred during restore' });
+    return res.status(500).json(replaced
+      ? { error: 'Restore Incomplete', message: 'The database was replaced, but an unexpected error stopped the restore after that. Restart the backend (docker compose restart backend), then check the server logs.' }
+      : { error: 'Restore Failed', message: 'An unexpected error stopped the restore, so nothing was restored. The reason is in the server log.' });
   } finally {
     // The restore is over once it has answered; its files are removed after,
     // each under a name of its own.

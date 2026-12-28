@@ -16599,7 +16599,8 @@ paths:
         safetyBackup, so the restore can be undone. Whoever asked must still be
         an administrator by then (403), and the sign-in they asked with must not
         have ended (401): anyone else is refused, with the database
-        and the uploaded files as they were and that backup left in the list. That
+        and the uploaded files as they were and that backup left in the list, and
+        the message says both. That
         sign-in does not run out while the restore is under way. The instance's schema
         (`public`, or the one `?schema=` names) is dropped and recreated
         from the archive, every other schema left alone, in a single transaction that
@@ -16698,18 +16699,30 @@ paths:
           description: >-
             Nobody is signed in, as on every route (see Unauthorized); or the
             sign-in the request was made with had ended by the time the database
-            was to be replaced, by signing out, a new password or an
-            administrator. Nothing was restored; the safety backup stays in the
-            list.
+            was to be replaced, by signing out, a new password, an
+            administrator or its 30-day limit. The message of the second says
+            that nothing was restored and that the safety backup is kept.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Unauthorized
-                message: You must be logged in to access this resource
+                code: NOT_SIGNED_IN
+                message: Your sign-in ended before the database was replaced, so nothing was restored. Sign in again, then restore the backup. The backup of the current database that was made first is kept in the backup list.
         '403':
-          $ref: '#/components/responses/Forbidden'
+          description: >-
+            Not an administrator, as on every admin route (see Forbidden); or
+            an administrator no longer by the time the database was to be
+            replaced. The message of the second says that nothing was restored
+            and that the safety backup is kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+                message: You are no longer an administrator, so nothing was restored. The backup of the current database that was made first is kept in the backup list.
         '409':
           description: Another restore is running.
           content:
@@ -16733,35 +16746,9 @@ paths:
             The administrator has too many changes waiting already to be asked
             for their role again (see Changes that wait). Nothing was
             restored; the safety backup stays in the list.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error: Too Many Requests
-                message: 'You have too many changes waiting already. This one was not made: try again in a moment.'
-        '500':
-          description: >
-            Restore Failed (nothing changed), Restore Incomplete (the database was
-            restored but migrating it, converting its Horror d100 sheets,
-            loading its game system packages or copying its files failed), a
-            tool is not
-            available in the image, or Internal Server Error for a body that is cut
-            off or malformed (nothing changed)
-        '503':
-          description: >-
-            Another restore is replacing the database, and every API request is
-            refused until it ends; or something else had the administrator's own
-            account for 18 seconds, `Someone else is changing this, so your
-            change was not made. Try again in a moment.`, or the server has too
-            many changes waiting already (see Changes that wait), or the
-            session store could not be read to ask for the sign-in again, `The
-            server could not check that you are still signed in, so nothing was
-            restored. Try again in a moment.`, all three without
-            `Retry-After` and with nothing restored.
           headers:
             Retry-After:
-              description: Seconds to wait before trying again (60).
+              description: Seconds to wait before trying again (5).
               schema:
                 type: integer
           content:
@@ -16769,8 +16756,54 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                error: Service Unavailable
-                message: The instance is being restored from a backup. Try again in a minute; everyone signs in again once it has finished.
+                error: Too Many Requests
+                message: You have too many changes waiting already, so nothing was restored. Try again in a moment. The backup of the current database that was made first is kept in the backup list.
+        '500':
+          description: >
+            Restore Failed (nothing changed, as the message says), Restore
+            Incomplete (the database was
+            restored but migrating it, converting its Horror d100 sheets,
+            loading its game system packages or copying its files failed, or an
+            unexpected error stopped the restore after the load), a
+            tool is not
+            available in the image, or Internal Server Error for a body that is cut
+            off or malformed (nothing changed)
+        '503':
+          description: >-
+            Another restore is replacing the database, and every API request is
+            refused until it ends (`Retry-After: 60`). Or, once the safety
+            backup is made, the server could not ask again whether whoever asked
+            is an administrator, because something else had their
+            account for 18 seconds or too many changes wait already (see
+            Changes that wait), or whether they are signed in, because the
+            session store could not be read (`Retry-After: 5`). Nothing was
+            restored then, and the message says so and that the safety backup
+            is kept.
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again (60, or 5 where the server could not check who asked).
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                anotherRestore:
+                  summary: Another restore is replacing the database
+                  value:
+                    error: Service Unavailable
+                    message: The instance is being restored from a backup. Try again in a minute; everyone signs in again once it has finished.
+                roleUnread:
+                  summary: The administrator's account could not be read in time
+                  value:
+                    error: Service Unavailable
+                    message: The server could not check that you are still an administrator, so nothing was restored. Try again in a moment. The backup of the current database that was made first is kept in the backup list.
+                signInUnread:
+                  summary: The sign-in could not be read
+                  value:
+                    error: Service Unavailable
+                    message: The server could not check that you are still signed in, so nothing was restored. Try again in a moment. The backup of the current database that was made first is kept in the backup list.
 
 components:
   securitySchemes:

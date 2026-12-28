@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import type { SessionData } from 'express-session';
 import { sessionMaxAge } from '../config/sessionDurations';
 import logger from '../utils/logger';
-import { sessionIsSignedIn } from './signedIn';
+import { sessionHasAgedOut, sessionIsSignedIn } from './signedIn';
 
 /**
  * The sign-in a request came with, for one that takes long and ends in what
@@ -25,10 +25,11 @@ export class SignInUnread extends Error {
   }
 }
 
-/** What a restore answers for SignInUnread, with 503. */
-export const SIGN_IN_UNREAD_MESSAGE = 'The server could not check that you are still signed in, so nothing was restored. Try again in a moment.';
-
-/** Ask the session store that the sign-in `req` came with is still there and still its user's. Throws SignInEnded or SignInUnread otherwise. */
+/**
+ * Ask the session store that the sign-in `req` came with is still there, still
+ * its user's and within the limit from when it was made, as the guards ask of
+ * a request that arrives. Throws SignInEnded or SignInUnread otherwise.
+ */
 export async function askForSignIn(req: Request): Promise<void> {
   const stored = await new Promise<SessionData | null>((resolve, reject) => {
     req.sessionStore.get(req.sessionID, (err: unknown, found) => {
@@ -37,7 +38,7 @@ export async function askForSignIn(req: Request): Promise<void> {
       return reject(new SignInUnread());
     });
   });
-  if (!sessionIsSignedIn(stored) || stored.userId !== req.session.userId) throw new SignInEnded();
+  if (!sessionIsSignedIn(stored) || stored.userId !== req.session.userId || sessionHasAgedOut(stored)) throw new SignInEnded();
 }
 
 /** The longest a sign-in goes without being renewed below. */

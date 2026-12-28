@@ -7,6 +7,7 @@
 import express, { type Request } from 'express';
 import session, { MemoryStore } from 'express-session';
 import request from 'supertest';
+import { rememberMeMaxAge } from '../../config/sessionDurations';
 import { sessionOptions } from '../../config/sessionOptions';
 import { SignInEnded, askForSignIn, keepSignInFromRunningOut } from '../signInOfRequest';
 
@@ -43,6 +44,14 @@ it('is found while it lasts, and not once it has run out', async () => {
 it('is not found where the session has become someone else\'s', async () => {
   const { req, store } = await signedInRequest();
   store.set(req.sessionID, { ...req.session, userId: 'another' });
+  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+});
+
+it('is not found once it is older than the longest a sign-in lasts, however lately it was used', async () => {
+  const { req, store } = await signedInRequest();
+  store.set(req.sessionID, { ...req.session, signedInAt: Date.now() - rememberMeMaxAge });
+  await expect(askForSignIn(req)).resolves.toBeUndefined();
+  store.set(req.sessionID, { ...req.session, signedInAt: Date.now() - rememberMeMaxAge - 1 });
   await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
 });
 

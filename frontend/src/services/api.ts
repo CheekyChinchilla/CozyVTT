@@ -98,9 +98,10 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 declare module 'axios' {
   interface AxiosRequestConfig {
     /**
-     * A 401 to this request is the caller's to show, not a lost sign-in.
-     * Set on the calls that check the current password or a code while
-     * signed in, which the server answers 401 when it is wrong.
+     * A 401 to this request is the caller's to show, and does not open the
+     * sign-in page. Set on the calls that check the current password or a
+     * code while signed in, which the server answers 401 when it is wrong,
+     * and on the restore, whose answer says that nothing was restored.
      */
     skipAuthRedirect?: boolean;
   }
@@ -648,6 +649,7 @@ class ApiClient {
       // while the server went on restoring. nginx still ends a restore that
       // goes silent for ten minutes.
       timeout: 0,
+      skipAuthRedirect: true,
     });
     return response.data;
   }

@@ -64,17 +64,17 @@ import {
 } from '../../websocket/initiativeState';
 import logger from '../../utils/logger';
 import * as setupGate from '../../middleware/setup';
-import { API_KEYS_AFTER_RESTORE, LEFT_OUT_OF_BACKUP, NAME_LEFT_OUT_OF_BACKUP } from '../admin';
+import * as combatState from '../../websocket/initiativeState';
+import { API_KEYS_AFTER_RESTORE, LEFT_OUT_OF_BACKUP, NAME_LEFT_OUT_OF_BACKUP, NOT_RESTORED } from '../admin';
 import { getFilePath } from '../../utils/fileUtils';
 import { installPackage, storePackageRow, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { systemEntry, systemIsHeld } from '../../game-systems/registry';
 import * as loadedSystems from '../../services/loadedGameSystems';
 import * as liveTable from '../../websocket/utils';
 import * as restoreState from '../../services/restoreState';
-import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
 import { destroyUserLoginSessions } from '../../services/sessionStore';
-import { SIGN_IN_UNREAD_MESSAGE } from '../../services/signInOfRequest';
-import { NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { rememberMeMaxAge } from '../../config/sessionDurations';
+import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { takeRows, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 
 /**
@@ -928,18 +928,18 @@ describe('while a restore runs', () => {
   /**
    * Restore a backup as an administrator made for it, who has `meanwhile` done to them as the safety copy is
    * written, and `afterwards` once it was answered: nothing is replaced and nobody disconnected, the safety copy
-   * is all that is left of it, and the next restore goes through. What was answered.
+   * is all that is left of it, and the next restore goes through. What was answered, with its Retry-After.
    */
   const replacingNothing = (
     meanwhile: (asker: Asker) => Promise<unknown>, afterwards: () => Promise<unknown> = () => Promise.resolve(),
-  ): Promise<{ status: number; body: unknown }> => withAsker(async (asker) => {
+  ): Promise<{ status: number; body: unknown; again?: string }> => withAsker(async (asker) => {
     const ended = jest.spyOn(liveTable, 'endEveryLiveSocket');
     const map = 'maps/global/keep.png';
     await writeFiles(UPLOAD_DIR, { [map]: 'the picture there is' });
     const uploads = await filesIn(UPLOAD_DIR);
     const backups = await fs.readdir(BACKUP_DIR).catch((): string[] => []);
     try {
-      const { status, body } = await withSharedTmp(async (tmp) => {
+      const { status, body, headers } = await withSharedTmp(async (tmp) => {
         const calls = stubTools();
         const safetyCopy = holdTool('pg_dump');
         const zip = await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT, [`uploads/${map}`]: 'the picture in the backup' });
@@ -959,7 +959,7 @@ describe('while a restore runs', () => {
       // The next restore is an administrator's, and is not held off by this one.
       stubTools();
       expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(200);
-      return { status, body: body as unknown };
+      return { status, body: body as unknown, again: (headers as Record<string, string | undefined>)['retry-after'] };
     } finally {
       ended.mockRestore();
       await fs.rm(path.join(UPLOAD_DIR, map), { force: true });
@@ -968,7 +968,7 @@ describe('while a restore runs', () => {
 
   it('replaces nothing for one who is no administrator once the backup is unpacked and the safety copy made', async () => {
     const answer = await replacingNothing(({ id }) => prisma.user.update({ where: { id }, data: { platformRole: PlatformRole.USER } }));
-    expect(answer).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } });
+    expect(answer).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_RESTORED.role } });
   });
 
   it('replaces nothing where someone has the account of whoever asked for longer than the restore waits', async () => {
@@ -979,7 +979,7 @@ describe('while a restore runs', () => {
         hold = takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR UPDATE`);
         await hold.taken();
       }, async () => { await hold?.letGo(); });
-      expect(answer).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
+      expect(answer).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_RESTORED.roleUnread }, again: '5' });
     } finally {
       limit.restore();
       await hold?.letGo();
@@ -990,11 +990,17 @@ describe('while a restore runs', () => {
   const ENDINGS: [how: string, end: (asker: Asker) => Promise<request.Response>][] = [
     ['a new password was set in another browser', async ({ email }) => (await login(email, servedApp)).post('/api/auth/change-password').send(NEW_PASSWORD)],
     ['its owner signed out', ({ agent }) => agent.post('/api/auth/logout').then((res) => res)],
+    ['the sign-in went past the longest one lasts', async ({ id, agent }) => {
+      const answer = await agent.get('/api/auth/me').then((res) => res);
+      const made = Date.now() - rememberMeMaxAge - 1000;
+      await prisma.$executeRaw`UPDATE session SET sess = jsonb_set(sess::jsonb, '{signedInAt}', to_jsonb(${made}::float8))::json WHERE sess->>'userId' = ${id}`;
+      return answer;
+    }],
   ];
 
   it.each(ENDINGS)('replaces nothing where %s once the backup had been sent', async (_how, end) => {
     const answer = await replacingNothing(async (asker) => { expect((await end(asker)).status).toBe(200); });
-    expect(answer).toEqual({ status: 401, body: { error: 'Unauthorized', message: 'You must be logged in to access this resource' } });
+    expect(answer).toEqual({ status: 401, body: { error: 'Unauthorized', code: 'NOT_SIGNED_IN', message: NOT_RESTORED.signIn } });
   });
 
   it('replaces nothing where the server cannot read whether whoever asked still is signed in', async () => {
@@ -1004,7 +1010,7 @@ describe('while a restore runs', () => {
     const answer = await replacingNothing(async () => {
       unread = jest.spyOn(store, 'get').mockImplementation((_sid, done) => { done(new Error('Connection lost')); });
     }, async () => { unread?.mockRestore(); });
-    expect(answer).toEqual({ status: 503, body: { error: 'Service Unavailable', message: SIGN_IN_UNREAD_MESSAGE } });
+    expect(answer).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_RESTORED.signInUnread }, again: '5' });
   });
 
   it('goes through for one who set a new password in the same browser meanwhile', () => withAsker(async ({ agent }) => {
@@ -1044,11 +1050,33 @@ describe('while a restore runs', () => {
       throw new Error('the connection has gone');
     });
     try {
-      const { status } = await replacingNothing(() => Promise.resolve());
+      const { status, body } = await replacingNothing(() => Promise.resolve());
       expect({ status, turnedAway }).toEqual({ status: 500, turnedAway: [true] });
+      expect(body).toEqual({ error: 'Restore Failed', message: expect.stringContaining('nothing was restored') });
       expect((await user.get('/api/auth/me')).status).toBe(200);
     } finally {
       begin.mockRestore();
+    }
+  });
+
+  it('says every refusal at this point replaced nothing and kept the safety copy', () => {
+    for (const message of Object.values(NOT_RESTORED)) {
+      expect(message).toMatch(/nothing was restored\./);
+      expect(message).toMatch(/The backup of the current database that was made first is kept in the backup list\.$/);
+    }
+  });
+
+  it('says the database was replaced where something unexpected stops the restore after that', async () => {
+    const calls = stubTools();
+    const forget = jest.spyOn(combatState, 'clearAllState').mockImplementationOnce(() => { throw new Error('out of memory'); });
+    try {
+      const res = await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }));
+      expect(calls.map((c) => c.cmd)).toEqual(['pg_dump', 'psql']);
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({ error: 'Restore Incomplete', message: expect.stringMatching(/^The database was replaced, but .*docker compose restart backend/) });
+      expect([restoreRunning(), databaseBeingReplaced()]).toEqual([false, false]);
+    } finally {
+      forget.mockRestore();
     }
   });
 

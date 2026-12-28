@@ -87,7 +87,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
-import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers } from '@/utils/errors';
+import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers, signInHasEnded } from '@/utils/errors';
 import Modal from '@/components/ui/Modal';
 import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/ScrollCue';
 import { cn } from '@/utils/cn';
@@ -334,6 +334,8 @@ export default function AdminPage() {
   const [restoring, setRestoring] = useState(false);
   const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
   const [restoreError, setRestoreError] = useState('');
+  /** Whether the restore was refused because the administrator is signed out. */
+  const [restoreSignedOut, setRestoreSignedOut] = useState(false);
   const [restoreResult, setRestoreResult] = useState<RestoreReply | null>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
@@ -954,8 +956,8 @@ export default function AdminPage() {
       setRestoreResult(await adminService.restoreBackup(restoreFile));
       setRestoreFile(null);
     } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setRestoreError(apiErrorMessage(e) ?? 'Restore failed. Check server logs for details.');
+      setRestoreError(apiErrorMessage(err) ?? 'Restore failed. Check server logs for details.');
+      setRestoreSignedOut(signInHasEnded(err));
     } finally {
       setRestoring(false);
     }
@@ -2629,7 +2631,16 @@ export default function AdminPage() {
                     {restoreError && (
                       <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-xs flex items-start gap-2">
                         <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                        {restoreError}
+                        <div>
+                          {restoreError}
+                          {/* In a tab of its own: this one keeps the chosen file. */}
+                          {restoreSignedOut && (
+                            <>
+                              {' '}
+                              <a href="/auth/login" target="_blank" rel="noopener" className="underline font-medium">Open the sign-in page in a new tab</a>
+                            </>
+                          )}
+                        </div>
                       </div>
                     )}
 
