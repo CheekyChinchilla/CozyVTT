@@ -45,7 +45,7 @@ const server = vi.hoisted(() => {
     'get /api/character-templates': { templates: [], pagination: none },
     'get /api/users': { users: [state.user, kim] },
     'get /api/admin/stats': { assetBreakdown: [], totalStorageBytes: 0 },
-    'get /api/admin/config': { smtp: { configured: false } },
+    'get /api/admin/config': { smtp: { configured: false }, uploadLimits: { map: 1024 }, sessionTimeoutMs: 1000, rememberMeTimeoutMs: 1000 },
     'post /api/users/u-2/reset-password': { temporaryPassword: 'SHOWN-ONCE' },
     'post /api/auth/mfa/backup-codes': { message: 'ok', backupCodes: ['SHOWN-ONCE'] },
   });
@@ -99,26 +99,53 @@ afterEach(async () => {
   await act(historySettles);
 });
 
+/**
+ * The profile has a button for every theme and font, and each press draws the
+ * whole page again, so its walk is made in parts, a test each. A control in
+ * neither picker is in the last part, so a new one is always in some walk.
+ */
+type ProfilePart = 'the first themes' | 'the other themes' | 'the fonts' | 'everything else';
+const profilePart = (element: Element): ProfilePart => {
+  const section = element.closest('section');
+  const heading = section?.querySelector('h2, h3')?.textContent;
+  if (heading === 'Font Family') return 'the fonts';
+  if (heading !== 'Color Theme') return 'everything else';
+  return [...section!.querySelectorAll('button')].findIndex((button) => button === element) < 8 ? 'the first themes' : 'the other themes';
+};
+/** Ways out each part has to have asked about. A picker's buttons lead nowhere. */
+const PROFILE: Record<ProfilePart, string[]> = {
+  'everything else': ['Sign Out', 'Set it up now', 'Back to dashboard', 'Enable'],
+  'the first themes': [],
+  'the other themes': [],
+  'the fonts': [],
+};
+
+const everything = 'everything';
 const PAGES = [
   { path: '/dashboard', landmark: 'Your Campaigns', out: ['Log out of CozyVTT', 'Set it up now', 'Maren'] },
-  { path: '/profile', landmark: 'Profile & Settings', out: ['Sign Out', 'Set it up now', 'Back to dashboard', 'Enable'] },
   { path: '/admin', landmark: 'Admin Panel', out: ['Set it up now', 'Back to Dashboard'] },
   { path: '/characters', landmark: 'My Characters', out: ['Set it up now', 'Log out of CozyVTT'] },
   { path: '/documents', landmark: 'Documents', out: ['Set it up now'] },
   { path: '/assets', landmark: 'Asset Library', out: ['Set it up now'] },
   { path: '/character-templates', landmark: 'Character Templates', out: ['Set it up now'] },
+].map((page) => ({ ...page, part: everything }));
+const WALKS = [
+  ...PAGES,
+  ...Object.entries(PROFILE).map(([part, out]) => ({ path: '/profile', landmark: 'Profile & Settings', part, out })),
 ];
 
-describe.each(PAGES)('with work held on $path', ({ path, landmark, out }) => {
+describe.each(WALKS)('with work held on $path, pressing $part', ({ path, landmark, part, out }) => {
   it('leaves by no link, button or menu row without asking', async () => {
     await open(path, landmark);
+    if (path === '/profile') await screen.findByRole('heading', { name: 'Font Family' });
     let questions = 0;
     const release = registerLeaveGuard(async () => { questions += 1; return false; });
     const pressed = new Set<string>();
     const asked: string[] = [];
-    /** What a person can press now and has not pressed: what one press opens is pressed too. */
+    /** What a person can press now and has not pressed: what one press opens is pressed too. The tick on a chosen theme is no part of its name. */
     const next = () => [...document.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), [role="menuitem"], [role="tab"]')]
-      .map((element) => ({ element, name: `${element.tagName} ${element.getAttribute('aria-label') ?? element.textContent}` }))
+      .filter((element) => part === everything || profilePart(element) === part)
+      .map((element) => ({ element, name: `${element.tagName} ${element.getAttribute('aria-label') ?? element.textContent}`.replace(/✓$/, '') }))
       .find(({ element, name }) => !pressed.has(name) && element.getAttribute('target') !== '_blank' && !element.getAttribute('href')?.startsWith('#'));
     for (let way = next(); way; way = next()) {
       const { element, name } = way;
@@ -130,9 +157,11 @@ describe.each(PAGES)('with work held on $path', ({ path, landmark, out }) => {
       expect(signedOut(), name).toBe(false);
     }
     release();
+    // The page is still there, so the walk did not end early, and it had something to press.
+    expect(screen.getByRole('heading', { name: landmark, hidden: true })).toBeInTheDocument();
+    expect(pressed.size).toBeGreaterThan(5);
     for (const name of out) expect(asked.some((way) => way.includes(name)), `${name} in ${asked.join(', ')}`).toBe(true);
-    // The profile has a button for every theme, and each press draws it again.
-  }, 20_000);
+  });
 });
 
 describe('a secret shown once, and the ways out that used to lose it', () => {
