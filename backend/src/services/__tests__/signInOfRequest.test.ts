@@ -66,6 +66,17 @@ it.each([['an hour', HOUR], ['five minutes', 5 * MINUTE]])('is kept while the re
   await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
 });
 
+it('ends at the longest a sign-in lasts from when it was made, though it is kept', async () => {
+  const { req, store } = await signedInRequest();
+  store.set(req.sessionID, { ...req.session, signedInAt: Date.now() - rememberMeMaxAge + 2 * HOUR });
+  const stop = keepSignInFromRunningOut(req);
+  jest.advanceTimersByTime(2 * HOUR);
+  await expect(askForSignIn(req)).resolves.toBeUndefined();
+  jest.advanceTimersByTime(1);
+  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+  stop();
+});
+
 it('stays ended where it was ended while it was kept', async () => {
   const { req, store } = await signedInRequest();
   const stop = keepSignInFromRunningOut(req);

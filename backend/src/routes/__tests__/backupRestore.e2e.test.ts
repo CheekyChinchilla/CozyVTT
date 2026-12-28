@@ -1072,20 +1072,53 @@ describe('while a restore runs', () => {
   }));
 
   // An upload alone may take as long as a sign-in lasts with no other request.
-  it('goes through for one whose sign-in would have run out while the backup was sent', () => withAsker(async ({ id, agent }) => {
+  it('goes through for one whose sign-in would have run out while the backup was sent, and renews no other of theirs', () => withAsker(async ({ id, email, agent }) => {
+    await login(email, servedApp);
     const minutesLeft = async () => {
-      const [row] = await prisma.$queryRaw<{ left: number }[]>`SELECT (EXTRACT(EPOCH FROM expire - LOCALTIMESTAMP) / 60)::float8 AS "left" FROM session WHERE sess->>'userId' = ${id}`;
-      return row.left;
+      const rows = await prisma.$queryRaw<{ left: number }[]>`SELECT (EXTRACT(EPOCH FROM expire - LOCALTIMESTAMP) / 60)::float8 AS "left" FROM session WHERE sess->>'userId' = ${id} ORDER BY expire`;
+      return rows.map(({ left }) => left);
     };
     await prisma.$executeRaw`UPDATE session SET expire = LOCALTIMESTAMP + interval '1 minute' WHERE sess->>'userId' = ${id}`;
     stubTools();
     const safetyCopy = holdTool('pg_dump');
     const answer = restore(agent, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT })).then((res) => res);
     await safetyCopy.reached;
-    const left = await minutesLeft().finally(safetyCopy.release);
+    const [other, its, ...more] = await minutesLeft().finally(safetyCopy.release);
 
-    expect(left).toBeGreaterThan(50);
+    expect(other).toBeLessThan(1);
+    expect(its).toBeGreaterThan(50);
+    expect(more).toEqual([]);
     expect((await answer).status).toBe(200);
+  }));
+
+  it('brings back no sign-in that was ended by renewing it', () => withAsker(async ({ id, agent }) => {
+    const { store } = sessionConfig;
+    if (!store?.touch) throw new Error('The server names no session store that renews');
+    const touch = store.touch.bind(store);
+    const { keepSignInFromRunningOut } = signInOfRequest;
+    let renewAgain = (): Promise<unknown> => Promise.reject(new Error('No restore was asked for'));
+    const kept = jest.spyOn(signInOfRequest, 'keepSignInFromRunningOut').mockImplementationOnce((req) => {
+      renewAgain = () => new Promise((renewed) => {
+        jest.spyOn(store, 'touch').mockImplementationOnce((sid, sess) => { touch(sid, sess, () => { renewed(sid); }); });
+        keepSignInFromRunningOut(req)();
+      });
+      return keepSignInFromRunningOut(req);
+    });
+    stubTools();
+    const safetyCopy = holdTool('pg_dump');
+    try {
+      const answer = restore(agent, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT })).then((res) => res);
+      await safetyCopy.reached;
+      expect((await agent.post('/api/auth/logout')).status).toBe(200);
+      await renewAgain();
+      expect(await prisma.$queryRaw`SELECT sid FROM session WHERE sess->>'userId' = ${id}`).toEqual([]);
+      safetyCopy.release();
+      expect((await answer).status).toBe(401);
+    } finally {
+      safetyCopy.release();
+      kept.mockRestore();
+      jest.mocked(store.touch).mockRestore?.();
+    }
   }));
 
   it('answers requests again where the restore fails after they were turned away and before anything was replaced', async () => {
