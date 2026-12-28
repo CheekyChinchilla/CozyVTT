@@ -49,7 +49,10 @@ interface FrameRecipient {
  * `unsure` are those of `holding` who may not: what players are sent of the
  * map has changed under the drag, and what they were told of the token then
  * went by where it is stored. `taken` are the connections whose pages a frame
- * took it from, with what their member had been given by then (tokensGivenTo).
+ * took it from, with what their member had been given by then (tokensGivenTo),
+ * while what players are sent of the map stays as it was; `lost` are all it was
+ * taken from since the drag began, who are given it back where the drag comes
+ * to nothing, though they may not be followed any more.
  * `changes` is the map's count of such changes when this was decided
  * (sightChangesOf); once it has moved on, this is not to be sent by.
  */
@@ -58,6 +61,7 @@ interface DragAudience {
   holding: Set<string>;
   unsure: Set<string>;
   taken: Map<string, number>;
+  lost: Set<string>;
   changes: number;
   /** The token as it was read to decide this, or null where it is gone. */
   token: Token | null;
@@ -76,9 +80,11 @@ interface Drag {
 /** What a drag's frames have left behind: whom it was decided for, those who have the token since an earlier decision among them, and which of them have it. */
 type DragLeft = Omit<DragAudience, 'recipients'> & { recipients: ReadonlySet<string> };
 const leftOf = ({ recipients, ...left }: DragAudience): DragLeft => ({ ...left, recipients: new Set([...recipients.keys(), ...left.holding]) });
+/** Whether what a drag has left is to be put right on a page, by its connection's id: it was decided for it, or a frame took the token from it. */
+const wasReached = ({ recipients, lost }: DragLeft, id: string): boolean => recipients.has(id) || lost.has(id);
 
 /** A drag nobody is decided for. */
-const nobodyYet = (changes: number): DragAudience => ({ recipients: new Map(), holding: new Set(), unsure: new Set(), taken: new Map(), changes, token: null, stands: { gm: true, tokens: [] } });
+const nobodyYet = (changes: number): DragAudience => ({ recipients: new Map(), holding: new Set(), unsure: new Set(), taken: new Map(), lost: new Set(), changes, token: null, stands: { gm: true, tokens: [] } });
 
 /** Who sees the token of a drag, as last decided. */
 interface DragDecision {
@@ -223,6 +229,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const read = within(DRAG_LIMITS.decideMs, 'Deciding who sees a token being dragged', decided, spentMs);
     const deciding = read.then(async (audience) => {
       const left = await before;
+      if (left) audience.lost = left.lost;
       if (left && left.changes === changes) {
         audience.holding = left.holding;
         audience.unsure = left.unsure;
@@ -552,6 +559,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         s.emit('token.moved', { tokenId: token.id, mapId, x, y, dragging: true, movedBy: moverShownTo(token, member) });
       } else if (audience.holding.delete(s.id)) {
         s.emit('token:disappeared', { tokenId: token.id, mapId });
+        audience.lost.add(s.id);
         if (member.userId) audience.taken.set(s.id, tokensGivenTo(member.userId));
       }
     }
@@ -577,7 +585,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       const tokens = readTokens(map?.tokens);
       const token = tokens.find((t) => t.id === tokenId);
       if (!map || !token) return;
-      const seenBy = await whoSeesWhereItStands(turn, members.filter((s) => s.id === socket.id || audience.recipients.has(s.id)), campaignId, map, tokens, token);
+      const seenBy = await whoSeesWhereItStands(turn, members.filter((s) => s.id === socket.id || wasReached(audience, s.id)), campaignId, map, tokens, token);
       const back = { tokenId, mapId, x: token.position.x, y: token.position.y, movedBy: null };
       turn.send(() => {
         const told = new Set<string>();
@@ -587,7 +595,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         for (const s of stillInCampaign(members, campaignId)) {
           // The carrier's own screen drew the drag itself.
           const carrier = s.id === socket.id;
-          if (!carrier && !audience.recipients.has(s.id)) continue;
+          if (!carrier && !wasReached(audience, s.id)) continue;
           const member = asPage(s);
           // A map the table has left since is the GM's again: nothing of it,
           // the token going included, goes to anyone else.
@@ -954,13 +962,13 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         const tokens = readTokens(now?.tokens);
         const held = tokens.find((t) => t.id === tokenId);
         if (!now || !held) return;
-        const seenBy = await whoSeesWhereItStands(turn, members.filter((s) => s.id === socket.id || sawTheDrag?.recipients.has(s.id)), campaignId, now, tokens, held);
+        const seenBy = await whoSeesWhereItStands(turn, members.filter((s) => s.id === socket.id || (sawTheDrag && wasReached(sawTheDrag, s.id))), campaignId, now, tokens, held);
         const back = { tokenId, mapId, x: held.position.x, y: held.position.y, movedBy: null };
         turn.send(() => {
           const told = new Set<string>();
           for (const s of stillInCampaign(members, campaignId)) {
             const mover = s.id === socket.id;
-            if (!mover && !sawTheDrag?.recipients.has(s.id)) continue;
+            if (!mover && !(sawTheDrag && wasReached(sawTheDrag, s.id))) continue;
             const member = asPage(s);
             const seen = seenBy(s);
             if (seen?.isSeen) {

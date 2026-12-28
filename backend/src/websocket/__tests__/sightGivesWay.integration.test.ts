@@ -307,6 +307,30 @@ describe('the frames of a drag', () => {
     expect((await table.player.toldOf(RAT, 3)).at(-1)).toBe('moved 5,5');
   });
 
+  it.each([['its carrier left', false], ['it was put down off the map', true]])('are put back for a player a frame took it from, who was followed no more when %s', async (_how, isDropped) => {
+    jest.replaceProperty(DRAG_LIMITS, 'corners', 1);
+    const GUIDE = token('guide', 3, 5, { controlledBy: table.ids.other });
+    await open({ tokens: [token(SCOUT, 6, 4), GUIDE, token(RAT, 5, 5)] });
+    const carrier = await table.connect('gm');
+    const carried = (x: number) => { carrier.client.emit('token.move', { mapId: table.mapId, tokenId: RAT, x, y: 5 }); };
+    carrier.client.emit('token.move.start', { mapId: table.mapId, tokenId: RAT });
+    await table.other.toldOf(RAT, 1);
+    // Past the door, out of their sight.
+    carried(14);
+    expect(await table.other.toldOf(RAT, 2)).toEqual(['start', 'gone']);
+    // The player before them in the room is given a token of their own.
+    await table.told(() => table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/${SCOUT}`).send({ controlledBy: table.ids.player }), { player: 1 });
+    table.player.clear();
+    table.other.clear();
+    carried(7);
+    expect(await table.player.toldOf(RAT, 2)).toEqual(['appeared 7,5', 'moved 7,5']);
+    expect(table.other.storyOf(RAT)).toEqual([]);
+    if (isDropped) carrier.client.emit('token.move.end', { mapId: table.mapId, tokenId: RAT, x: 99, y: 5 });
+    else carrier.client.disconnect();
+    expect(await table.other.toldOf(RAT, 2)).toEqual(['appeared 5,5', 'moved 5,5']);
+    carrier.client.disconnect();
+  });
+
   it('are sent by what the players see for a second, and the token held for longer keeps none of it', async () => {
     const kept: Array<WeakRef<object>> = [];
     const sightOf = spiritLayer.tokenSight;
