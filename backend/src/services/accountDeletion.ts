@@ -34,12 +34,12 @@ import type { AssetType, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { FILES_IN_A_LOOK, findUsesOfEach, isAssetInUse, type FoundUse } from './assetUsage';
 import { writeSystemLog } from './systemLog';
-import { deleteFile } from '../utils/fileUtils';
 import logger from '../utils/logger';
 import { destroyUserLoginSessions } from './sessionStore';
 import { holdToAdmin, isOnlyAdmin } from './platformAdmins';
 import { holdToPassword, type ConfirmedAccount } from './confirmIdentity';
 import { changeThatWaits, theServerFor } from './changeThatWaits';
+import { deleteFilesOf } from './filesOfDeletedRows';
 
 /**
  * A campaign that stops a deletion, with the other members its GM seat could
@@ -284,8 +284,7 @@ export async function deleteAccount(userId: string, by: string = userId, confirm
 
 /**
  * Delete one of them, unless something has come to use it: its row, and then
- * its files. A file that cannot be removed is left for the Admin Panel's
- * leftover files check.
+ * its files.
  */
 async function removePersonalFile({ id, type }: PersonalAsset, until: number): Promise<void> {
   if (type !== 'AVATAR') {
@@ -297,13 +296,11 @@ async function removePersonalFile({ id, type }: PersonalAsset, until: number): P
   const files = await changeThatWaits(theServerFor(id), async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${id} FOR UPDATE`;
     const where = { id, uploadedById: null, scope: 'USER' as const };
-    const going = await tx.asset.findMany({ where, select: { filePath: true, thumbnailPath: true } });
+    const going = await tx.asset.findMany({ where, select: { id: true, filePath: true, thumbnailPath: true } });
     await tx.asset.deleteMany({ where });
     return going;
   }, { ...FILE_REMOVAL, until, neverRefused: true });
-  for (const file of files.flatMap((f) => [f.filePath, f.thumbnailPath])) {
-    if (file) await deleteFile(file).catch((error) => logger.error("Could not delete a deleted account's file", { err: error }));
-  }
+  for (const file of files) await deleteFilesOf(file);
 }
 
 /**

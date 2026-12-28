@@ -37,6 +37,7 @@ import { within } from '../utils/mapTokens';
 import { FILE_SAVE_LIMITS, saveInTurn } from '../services/fileSaves';
 import { changeThatWaits } from '../services/changeThatWaits';
 import { refusalOf } from '../services/gmNow';
+import { deleteFilesOf } from '../services/filesOfDeletedRows';
 import { changeAsJudged, groundsFor, keepWhatIsThere, noteOthersUses, saveAsJudged } from '../services/assetGrounds';
 import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
 import { JUDGED_AGAIN_AT_MOST } from '../websocket/mapAccess';
@@ -831,22 +832,7 @@ router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => 
       where: { id },
     }), { until });
 
-    // Delete file from filesystem
-    try {
-      await deleteFile(asset.filePath);
-    } catch (fileError) {
-      logger.error('Error deleting file', { err: fileError });
-      // Continue with database deletion even if file deletion fails
-    }
-
-    // Delete thumbnail if exists
-    if (asset.thumbnailPath) {
-      try {
-        await deleteFile(asset.thumbnailPath);
-      } catch (thumbError) {
-        logger.error('Error deleting thumbnail', { err: thumbError });
-      }
-    }
+    await deleteFilesOf(asset);
 
     // The last avatar picture gone leaves the profile with no avatar, so
     // nothing shows a broken picture for it.

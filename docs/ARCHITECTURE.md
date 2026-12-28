@@ -1263,7 +1263,8 @@ names a picture somebody is deleting waits for that too (`keepEveryName` in
 ### Leftover files
 
 A file can still end up with no row: an asset delete removes the row first and
-the file second, so a file that cannot be removed is left; a restore copies the
+the file second (`services/filesOfDeletedRows.ts`), so a file that cannot be
+removed is left, and so is one whose deletion a restore overtakes; a restore copies the
 backup's files over the uploads folder whatever the restored database names;
 a crash can fall between a file being written and its row. `services/orphanedFiles.ts`
 finds them for the Admin Panel (`GET /api/admin/orphaned-files`). It walks the

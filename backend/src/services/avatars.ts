@@ -10,17 +10,15 @@
  */
 
 import { prisma } from '../config/database';
-import { deleteFile } from '../utils/fileUtils';
 import { isAssetInUse } from './assetUsage';
 import { changeThatWaits, LIVE_CHANGE, theServerFor } from './changeThatWaits';
-import logger from '../utils/logger';
+import { deleteFilesOf } from './filesOfDeletedRows';
 
 /**
  * Delete a person's avatar pictures, rows first and then files, apart from
  * any picture something still uses: the ones before `keep`, or every one there
  * is now. One uploaded while this goes on is newer, and stays. Answers how
- * many went. A file that cannot be removed is logged and left for the Admin
- * Panel's leftover files check.
+ * many went.
  */
 export async function removeAvatars(userId: string, keep?: { id: string; createdAt: Date }): Promise<number> {
   const avatars = await prisma.asset.findMany({
@@ -33,10 +31,7 @@ export async function removeAvatars(userId: string, keep?: { id: string; created
     const gone = await changeThatWaits(theServerFor(userId), (tx) => tx.asset.deleteMany({ where: { id: avatar.id, uploadedById: userId } }), LIVE_CHANGE);
     if (gone.count === 0) continue;
     removed += 1;
-    for (const file of [avatar.filePath, avatar.thumbnailPath]) {
-      if (!file) continue;
-      await deleteFile(file).catch((error) => logger.error('Could not delete an earlier avatar file', { err: error }));
-    }
+    await deleteFilesOf(avatar);
   }
   return removed;
 }

@@ -271,7 +271,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Files nothing uses are no longer deleted while a backup is being restored.** The backup can bring back what uses them. The Admin Panel now asks you to check again once the restore has finished.
 
-- **A campaign deletion no longer goes on deleting files once a backup has been restored.** The backup may have brought the campaign back, with the files it uses. Those not deleted by then now stay, and the leftover files check in the Admin Panel finds any that nothing uses.
+- **Deleting a campaign, an account or a file no longer goes on deleting files once a backup is being restored.** The backup may bring back what uses them. Those not deleted by then now stay, and the leftover files check in the Admin Panel finds any that nothing uses.
 
 - **A restore whose sender leaves just as it begins no longer blocks the next one.** Every restore, and every **Create Backup**, was then refused as though one were running, until the backend was restarted.
 
