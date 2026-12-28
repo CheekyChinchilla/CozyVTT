@@ -13,6 +13,7 @@ import { validateEmail, sanitizeInput } from '../utils/validation';
 import { LINK_NOT_SENT, beforeAnEmail, isSmtpConfigured, sendPasswordResetEmail, sendEmailChangedNotice } from '../services/email';
 import { destroyUserLoginSessions } from '../services/sessionStore';
 import { voidOutstandingResetLinks, issueResetToken, RESET_LINK_TTL_MS } from '../services/passwordResetTokens';
+import { setPassword } from '../services/setPassword';
 import { changeAsAdmin, isOnlyAdmin } from '../services/platformAdmins';
 import { endLiveSockets, announceRosterChange } from '../websocket/utils';
 import { UpdateUserPreferencesSchema, type UserPreferences } from '../validators/userPreferences';
@@ -700,19 +701,7 @@ router.post('/:id/reset-password', requireAuth, requireAdmin, hashingPerAddress,
     // Hash the temporary password
     const passwordHash = await hashPassword(temporaryPassword);
 
-    // Update user's password and set mustChangePassword flag. A reset link
-    // issued before this would replace the temporary password, so it is void
-    // with it.
-    await changeAsAdmin(req.session.userId!, async (tx) => {
-      await tx.user.update({
-        where: { id },
-        data: {
-          passwordHash,
-          mustChangePassword: true,
-        },
-      });
-      await voidOutstandingResetLinks(id, tx);
-    });
+    await changeAsAdmin(req.session.userId!, (tx) => setPassword(tx, id, passwordHash, { mustChange: true }));
 
     // The wrong passwords counted against the account were guesses at the
     // old one; a locked account opens with the temporary password.

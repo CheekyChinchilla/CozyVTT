@@ -12,6 +12,7 @@ import { EMAIL_LIMITS, isSmtpConfigured, sendPasswordResetEmail } from '../servi
 import { destroyUserLoginSessions, capLoginSessions } from '../services/sessionStore';
 import { accountMayHoldKeys, apiKeysEnabledOnInstance } from '../services/apiKeys';
 import { voidOutstandingResetLinks, issueResetToken, findResetTokenRow, RESET_LINK_TTL_MS } from '../services/passwordResetTokens';
+import { setPassword } from '../services/setPassword';
 import { endLiveSockets, announceRosterChange } from '../websocket/utils';
 import { generateBackupCodes, hashBackupCodes, verifyBackupCode } from '../utils/backupCodes';
 import { destroySession, regenerateSession, saveSession } from '../utils/session';
@@ -711,10 +712,8 @@ router.post('/reset-password', hashingPerAddress, credentialLimiter, async (req:
 
     // Claim the link and set the password together. The claim is a
     // conditional write, so of two requests carrying the same link only one
-    // finds it unused; the other changes nothing. The account's other links
-    // are voided in the same step, since the password they would set is
-    // settled now. Yields the account's email, or false when the link had
-    // been claimed.
+    // finds it unused; the other changes nothing. Yields the account's
+    // email, or false when the link had been claimed.
     const account = await changeThatWaits(theServerFor(resetToken.userId), async (tx) => {
       const claim = await tx.passwordResetToken.updateMany({
         where: { id: resetToken.id, used: false, expiresAt: { gt: new Date() } },
@@ -722,16 +721,7 @@ router.post('/reset-password', hashingPerAddress, credentialLimiter, async (req:
       });
       if (claim.count === 0) return false;
 
-      const updated = await tx.user.update({
-        where: { id: resetToken.userId },
-        data: {
-          passwordHash,
-          mustChangePassword: false,
-        },
-        select: { email: true, platformRole: true, mfaEnabled: true, lastLoginAt: true },
-      });
-      await voidOutstandingResetLinks(resetToken.userId, tx);
-      return updated;
+      return setPassword(tx, resetToken.userId, passwordHash, { mustChange: false });
     });
 
     if (account === false) {
@@ -829,19 +819,10 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
       });
     }
 
-    // Hash and update. A reset link issued before the change would undo it,
-    // so it is void with it.
     const passwordHash = await hashPassword(newPassword);
     await changeThatWaits(user.id, async (tx) => {
       await holdToPassword(tx, user);
-      await tx.user.update({
-        where: { id: user.id },
-        data: {
-          passwordHash,
-          mustChangePassword: false,
-        },
-      });
-      await voidOutstandingResetLinks(user.id, tx);
+      await setPassword(tx, user.id, passwordHash, { mustChange: false });
     });
 
     // Lift the gate for this session immediately (see middleware/passwordChange.ts)

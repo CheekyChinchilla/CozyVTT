@@ -291,6 +291,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Nobody gets in without a code while you turn two-factor sign-in on.** Someone who knew your password and was signing in at that moment stayed signed in, and was never asked for one. Such a sign-in is now answered like a wrong password.
 
+- **A new password ends a two-factor setup that was not finished.** Someone who knew the old password, and was finishing a setup of their own as you replaced it, could leave your account asking for codes only they had. One you have open yourself then starts again from the beginning.
+
 - **A sign-in made with the old password ends when that password is replaced.** Someone signing in at the moment you changed or reset it could stay signed in, also where they still had their two-factor code to enter. Such a sign-in is now answered like a wrong password.
 
 - **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.

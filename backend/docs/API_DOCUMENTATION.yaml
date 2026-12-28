@@ -1455,7 +1455,7 @@ paths:
       tags:
         - MFA
       summary: Complete MFA setup
-      description: Verify TOTP code to complete MFA setup, which needs a pending secret from `/api/auth/mfa/setup`. Generates 10 backup codes (shown only once). Ends the user's other login sessions and their live WebSocket connections; the session making the request stays signed in. The code counts as used, so it cannot then sign in. A 503 that says the change was not made leaves the code unused, so the same one can be sent again while it is valid, or the next one. Rate limited (5 failures/15min, on its own allowance).
+      description: Verify TOTP code to complete MFA setup, which needs a pending secret from `/api/auth/mfa/setup`. A new password, set by its owner, by a reset link or by an administrator, takes a pending secret away, and the setup starts again. Generates 10 backup codes (shown only once). Ends the user's other login sessions and their live WebSocket connections; the session making the request stays signed in. The code counts as used, so it cannot then sign in. A 503 that says the change was not made leaves the code unused, so the same one can be sent again while it is valid, or the next one. Rate limited (5 failures/15min, on its own allowance).
       operationId: mfaVerifySetup
       security:
         - cookieAuth: []
@@ -1491,8 +1491,8 @@ paths:
           description: >-
             `Validation Error` when the code is missing, empty, not text or
             over 64 characters (`Verification code is required`); `Bad
-            Request` when no setup is in progress (call `/api/auth/mfa/setup`
-            first) or MFA is already enabled. Every answer of 400 or more
+            Request` when no setup is in progress, as after a new password
+            (call `/api/auth/mfa/setup` first), or MFA is already enabled. Every answer of 400 or more
             but a 429 and a 503 counts against this route's 5 failures.
           content:
             application/json:
@@ -1504,8 +1504,8 @@ paths:
         '401':
           description: >-
             Not authenticated, or the verification code is invalid or already
-            used, or of a secret that another `/api/auth/mfa/setup` replaced
-            before MFA was turned on.
+            used, or of a secret that another `/api/auth/mfa/setup` replaced,
+            or a new password took away, before MFA was turned on.
           content:
             application/json:
               schema:
