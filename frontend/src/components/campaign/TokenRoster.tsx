@@ -284,7 +284,7 @@ function TokenGroup({ label, tokens, campaignId, mapId, onEditToken, defaultOpen
         onClick={() => setIsOpen(!isOpen)}
         aria-expanded={isOpen}
         aria-controls={listId}
-        className="w-full flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold text-stone-gray uppercase tracking-wider hover:text-ink transition-colors"
+        className="focus-inside w-full flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold text-stone-gray uppercase tracking-wider hover:text-ink transition-colors"
       >
         {isOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
         {label} ({tokens.length})

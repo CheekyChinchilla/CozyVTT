@@ -175,7 +175,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, editing, maxR
     <SectionFrame title={section.title} gmOnly={section.gmOnly === true}>
       <div className="p-4 space-y-3">
         {showsTable ? (
-          <div className="relative overflow-x-auto">
+          <div className="relative -m-1 overflow-x-auto p-1">
             <table className={fixed ? PACKAGE_TABLE : `${PACKAGE_TABLE} block sm:table`}>
               <Head columns={section.columns} actions={!fixed} />
               {fixed ? <FixedRows section={section} editing={editing} /> : <FreeRows section={section} editing={editing} />}

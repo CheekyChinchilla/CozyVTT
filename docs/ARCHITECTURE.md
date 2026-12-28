@@ -518,7 +518,9 @@ surroundings adjust (`focus-inside`, `focus-on-dark`, `focus-on-light`, `focus-o
 `focus-on-map`) or a ring of the control's own, never both; ticks and sliders, whose color is set
 once in index.css; a switch; the edge of an outlined button, of one that offers a choice
 (`components/common/choice.ts`) and of every button in the dark tool panels; the line under an open
-tab; and the edge of each spot of color to pick (`components/common/swatch.ts`). A gray chip
+tab; and the edge of each spot of color to pick (`components/common/swatch.ts`). It also fails where
+a box that scrolls or clips cuts a ring off, in the control's own component or in one that draws it
+(`src/test/ringRoom.ts`). A gray chip
 is 10% of its text's color at most. A panel in the theme's colors over the map is solid.
 
 ### Data Flow (Campaign Page)

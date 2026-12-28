@@ -222,6 +222,19 @@
     outline-offset: var(--focus-offset, 2px);
   }
 
+  /* The browser brings what the keyboard reaches just inside the box that
+     scrolls, and its ring would be past the edge: it stops short of it by the
+     ring's 4 px and a little more. */
+  :where(a, button, input, select, textarea, summary, [tabindex]) {
+    scroll-margin: 6px;
+  }
+
+  /* A box that scrolls and holds no control is itself a stop for the keyboard
+     in some browsers. What stands above and below it covers a ring outside. */
+  :is([class*='overflow-auto'], [class*='overflow-x-auto'], [class*='overflow-y-auto']):focus-visible {
+    outline-offset: -2px;
+  }
+
   /* A tick has no room for a ring inside it. */
   input:is([type='checkbox'], [type='radio'], [type='range']):focus-visible {
     outline-offset: 2px;

@@ -14,6 +14,7 @@ import { PRESET_THEMES, pageEnd, themeVariables, type ThemeColors } from '@/them
 import { AA_LARGE, contrastRatioChannels, over } from '@/utils/color';
 import { DARK_TOOL_PANELS, colourNamed, isColour } from '@/test/classColours';
 import { contrastOfDrawn, drawnControls, drawnSwatches, type DrawnControl } from '@/test/nestedColours';
+import { ringsCut, ringsOnANeighbour } from '@/test/ringRoom';
 
 const sources = Object.entries(import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/__tests__/**', '!/src/test/**'], { query: '?raw', import: 'default', eager: true }));
 const themes = PRESET_THEMES.map(({ name, colors }): [string, ThemeColors] => [name, colors]);
@@ -73,6 +74,31 @@ describe('the ring the app gives a control that draws none', () => {
     const staysIn = (control: DrawnControl) => (control.draws ? control.classes.includes('focus-visible:ring-inset') : isInside(control));
     const cut = controls.filter(({ control }) => control.cutBy && !staysIn(control)).map(({ place, control }) => `${place} by ${control.cutBy}`);
     expect([...new Set(cut)]).toEqual([]);
+  });
+
+  // The box is often another component's: a row's list, a panel's column.
+  it('is not cut off by a box of another component either', () => {
+    expect(ringsCut(sources.filter(([file]) => file.endsWith('.tsx')), shared)).toEqual([]);
+  });
+
+  // The browser scrolls what Tab reaches to the very edge of the box, and the
+  // ring is 4 px past the control.
+  it('is brought into view with the control, in a box that scrolls', () => {
+    const [, named, room] = /\n {2}:where\(([^)]+)\) \{\n {4}scroll-margin: (\d+)px;\n {2}\}/.exec(indexCss) ?? [];
+    expect(named?.split(', ')).toEqual(['a', 'button', 'input', 'select', 'textarea', 'summary', '[tabindex]']);
+    expect(Number(room)).toBeGreaterThan(4);
+  });
+
+  it('lies inside a box that scrolls and is itself what has the keyboard', () => {
+    const [, boxes] = /\n {2}:is\(([^)]+)\):focus-visible \{\n {4}outline-offset: -2px;\n {2}\}/.exec(indexCss) ?? [];
+    for (const name of ['overflow-auto', 'overflow-x-auto', 'overflow-y-auto']) expect(boxes, name).toContain(`[class*='${name}']`);
+    // Every box that scrolls does so by one of those.
+    expect(sources.filter(([, source]) => /\boverflow-(?:[xy]-)?scroll\b/.test(source)).map(([file]) => file)).toEqual([]);
+  });
+
+  it('does not fall on the fill of the button next to it, in a row with no gap', () => {
+    const rows = sources.filter(([file]) => file.endsWith('.tsx')).flatMap(([file, source]) => ringsOnANeighbour(source, shared).map((line) => `${file.replace('/src/', '')}:${line}`));
+    expect(rows).toEqual([]);
   });
 
   it.each(themes)('shows on what is round it in %s', (_name, theme) => {

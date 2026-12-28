@@ -179,7 +179,20 @@ interface Around {
   focus: FocusRing;
   /** The nearest box a ring may not reach past, cut off there or drawn on what is under the box, with nothing on the way to it that leaves room for a ring; null with none. */
   cutBy: string | null;
+  place: Place;
 }
+
+/**
+ * Where an element stands, as far as its own file says: at the top of its
+ * component, wherever that is used; in a box that leaves room for a ring; in
+ * one that cuts a ring off; or in what is given to a component, which puts it
+ * in one of its own boxes.
+ */
+export type Place =
+  | { kind: 'top' }
+  | { kind: 'room' }
+  | { kind: 'cut'; by: string }
+  | { kind: 'given'; component: string; as: string; around: Place };
 
 /** The ring the app gives what has the keyboard, as the boxes round it change it (`focus-inside` and its like, index.css). */
 export interface FocusRing {
@@ -199,15 +212,15 @@ const focusIn = (names: string[], around: FocusRing): FocusRing => names.reduce(
 
 /** Whether a box holds what is in it 4 px or more from its edge, which a ring 2 px wide and 2 px out needs. */
 function leavesRoom(names: string[]): boolean {
-  const has = (side: string) => names.some((name) => new RegExp(`^p${side}-(?:[1-9]|\\[)`).test(name));
-  return has('') || (has('x') && has('y'));
+  const has = (side: string) => names.some((name) => new RegExp(`^(?:[\\w-]+:)?p${side}-(?:[1-9]|\\[)`).test(name));
+  return has('') || ((has('x') || (has('l') && has('r'))) && (has('y') || (has('t') && has('b'))));
 }
 
 /** Whether what is drawn past a box's edge is cut off, or lies on whatever the box floats over, as past a menu's. */
 const endsAtItsEdge = (names: string[]): boolean =>
-  names.some((one) => /^overflow-(?:x-|y-)?(?:hidden|auto|scroll|clip)$/.test(one)) || (names.some((one) => one === 'fixed' || one === 'absolute') && names.some((one) => /^shadow-(?:lg|xl|2xl)$/.test(one)));
+  names.some((one) => /^(?:[\w-]+:)?overflow-(?:x-|y-)?(?:hidden|auto|scroll|clip)$/.test(one)) || (names.some((one) => one === 'fixed' || one === 'absolute') && names.some((one) => /^shadow-(?:lg|xl|2xl)$/.test(one)));
 
-const attributeOf = (tag: ts.JsxOpeningLikeElement, name: string): ts.Expression | undefined => {
+export const attributeOf = (tag: ts.JsxOpeningLikeElement, name: string): ts.Expression | undefined => {
   for (const attribute of tag.attributes.properties) {
     if (!ts.isJsxAttribute(attribute) || attribute.name.getText() !== name) continue;
     const value = attribute.initializer;
@@ -231,13 +244,16 @@ function isWords(child: ts.JsxChild): boolean {
 }
 
 /** What the walk down a file tells of each element, for each way its classes can come out. */
-interface Met { tag: ts.JsxOpeningLikeElement; name: string; names: string[]; look: Look; around: Around; line: number }
+export interface Met { tag: ts.JsxOpeningLikeElement; name: string; names: string[]; look: Look; around: Around; line: number }
+
+/** A value shown between the tags by its name alone, as `{children}` is, and where. */
+export interface Shown { name: string; node: ts.Node; around: Around; line: number }
 
 /** The words and icons `source` draws, each with the fills around it. */
 export const drawnColours = (source: string, shared = ''): DrawnColour[] => walk(source, () => undefined, shared);
 
 /** Goes down the elements of `source`, which may use the names `shared` gives, telling `met` of each. */
-function walk(source: string, met: (element: Met) => void, shared = ''): DrawnColour[] {
+export function walk(source: string, met: (element: Met) => void, shared = '', shows: (what: Shown) => void = () => undefined): DrawnColour[] {
   const parsed = (text: string) => ts.createSourceFile('source.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const file = parsed(source);
   const named = new Map<string, ts.Expression>();
@@ -255,12 +271,42 @@ function walk(source: string, met: (element: Met) => void, shared = ''): DrawnCo
     found.set([what, line, colour, ...fills].join(' '), { what, colour, fills, line });
   };
 
+  const kept = new Map<string, ts.Expression>();
+  const drawsElements = (node: ts.Node): boolean => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node) || (!ts.isFunctionLike(node) || ts.isArrowFunction(node)) && (ts.forEachChild(node, (child) => drawsElements(child) || undefined) ?? false);
+  const keep = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && /^[a-z]/.test(node.name.text) && node.initializer && !ts.isFunctionLike(node.initializer) && drawsElements(node.initializer)) kept.set(node.name.text, node.initializer);
+    ts.forEachChild(node, keep);
+  };
+  keep(file);
+  const following = new Set<string>();
+  const follow = (expression: ts.Expression, around: Around): void => {
+    const held = ts.isIdentifier(expression) ? kept.get(expression.text) : undefined;
+    if (!held || following.has(expression.getText())) return;
+    following.add(expression.getText());
+    down(held, around);
+    following.delete(expression.getText());
+  };
+
   const down = (node: ts.Node, around: Around): void => {
     if (ts.isConditionalExpression(node) || (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)) {
       const [condition, yes, no] = ts.isConditionalExpression(node) ? [node.condition, node.whenTrue, node.whenFalse] : [node.left, node.right, null];
       for (const [branch, outcome] of [[yes, true], [no, false]] as const) {
         const choices = choosing(around.choices, condition, outcome);
         if (branch && choices) down(branch, { ...around, choices });
+      }
+      return;
+    }
+    if (ts.isJsxExpression(node) && node.expression && (ts.isIdentifier(node.expression) || ts.isPropertyAccessExpression(node.expression)) && !ts.isJsxAttribute(node.parent)) {
+      const name = ts.isIdentifier(node.expression) ? node.expression.text : node.expression.name.text;
+      shows({ name, node, around, line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
+      // Elements kept under a name are drawn where the name stands.
+      follow(node.expression, around);
+    }
+    if (ts.isCallExpression(node) && node.expression.getText() === 'createPortal') {
+      const free: Around = { ...around, cutBy: null, place: { kind: 'room' } };
+      for (const one of node.arguments) {
+        if (ts.isIdentifier(one)) shows({ name: one.text, node: one, around: free, line: file.getLineAndCharacterOfPosition(one.getStart()).line + 1 });
+        else down(one, free);
       }
       return;
     }
@@ -287,8 +333,13 @@ function walk(source: string, met: (element: Met) => void, shared = ''): DrawnCo
         if (!isShown) continue;
         const look = lookOf(names, pointer === true && changes, around.inGroup);
         met({ tag, name, names, look, around, line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
+        const isComponent = /^[A-Z]/.test(name);
+        // What is fixed on the window is cut off by nothing but its own edge.
+        const isFree = leavesRoom(names) || (names.includes('fixed') && !endsAtItsEdge(names));
+        const place: Place = isFree ? { kind: 'room' } : endsAtItsEdge(names) ? { kind: 'cut', by: names.join(' ') } : around.place;
         const here: Around = {
           choices,
+          place: isComponent ? { kind: 'given', component: name, as: 'children', around: around.place } : place,
           pointer,
           inGroup: names.includes('group') ? pointer === true : around.inGroup,
           colour: paints ? null : look.colour ?? around.colour,
@@ -302,11 +353,17 @@ function walk(source: string, met: (element: Met) => void, shared = ''): DrawnCo
           node.children.forEach((child) => down(child, here));
         }
         // What an element is given besides its children: a header, a label, a row.
-        tag.attributes.properties.forEach((attribute) => ts.forEachChild(attribute, (child) => down(child, around)));
+        tag.attributes.properties.forEach((attribute) => {
+          const as = ts.isJsxAttribute(attribute) ? attribute.name.getText() : '';
+          const given: Around = isComponent ? { ...around, place: { kind: 'given', component: name, as, around: around.place } } : around;
+          ts.forEachChild(attribute, (child) => down(child, given));
+          const value = ts.isJsxAttribute(attribute) && attribute.initializer && ts.isJsxExpression(attribute.initializer) ? attribute.initializer.expression : undefined;
+          if (value && isComponent) follow(value, given);
+        });
       }
     }
   };
-  down(file, { colour: null, fills: [], choices: new Map(), pointer: undefined, inGroup: false, focus: { colour: 'brand-ink', inside: false }, cutBy: null });
+  down(file, { colour: null, fills: [], choices: new Map(), pointer: undefined, inGroup: false, focus: { colour: 'brand-ink', inside: false }, cutBy: null, place: { kind: 'top' } });
   return [...found.values()];
 }
 
@@ -411,9 +468,11 @@ export interface DrawnControl {
   cutBy: string | null;
 }
 
-const CONTROLS = /^(?:button|a|input|select|textarea|summary|Link|NavLink)$/;
+/** The elements the keyboard goes to. */
+export const CONTROLS = /^(?:button|a|input|select|textarea|summary|Link|NavLink)$/;
 
-const RING_OF_ITS_OWN = /^(?:focus|focus-visible):ring-2$/;
+/** The class of a control that draws its own ring. */
+export const RING_OF_ITS_OWN = /^(?:focus|focus-visible):ring-2$/;
 
 /** Every control of `source` that the keyboard goes to. */
 export function drawnControls(source: string, shared = ''): DrawnControl[] {

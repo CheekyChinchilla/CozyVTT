@@ -10,7 +10,7 @@
 // ============================================
 
 import { ChevronRight } from 'lucide-react';
-import { commandLook, type MenuAction, type MenuCommand, type MenuItem, type MenuSubmenu, type SubmenuChoice } from '@/components/ui/menu';
+import { commandLook, type MenuAction, type MenuItem, type MenuSubmenu, type SubmenuChoice } from '@/components/ui/menu';
 import { cn } from '@/utils/cn';
 
 export interface SheetMenuRowsProps {
@@ -26,11 +26,6 @@ export interface SheetMenuRowsProps {
 /** A row's classes: 52 px or more, the width of the sheet, a rule under all but the last. */
 export const SHEET_ROW =
   'focus-inside flex w-full min-h-13 items-center gap-3 px-4 text-left text-base border-b border-ink/10 last:border-b-0 transition-colors disabled:cursor-not-allowed';
-
-function commandClass(item: MenuCommand): string {
-  const { text, hover, dims } = commandLook(item);
-  return cn(SHEET_ROW, text, hover, dims);
-}
 
 /** Runs a pressed action or submenu choice, closing the sheet first unless it keeps the menu open. */
 export function pressRow(item: MenuAction | SubmenuChoice, onClose: () => void): void {
@@ -60,6 +55,7 @@ export default function SheetMenuRows({ items, onClose, onOpenSubmenu, chevrons 
           case 'command': {
             const Icon = item.icon;
             const opens = item.children !== undefined;
+            const { text, hover, dims } = commandLook(item);
             return (
               <button
                 key={item.id}
@@ -70,7 +66,7 @@ export default function SheetMenuRows({ items, onClose, onOpenSubmenu, chevrons 
                   if (item.children) onOpenSubmenu?.(item);
                   else pressRow(item, onClose);
                 }}
-                className={commandClass(item)}
+                className={cn(SHEET_ROW, text, hover, dims)}
               >
                 {Icon && <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />}
                 <span className="min-w-0 flex-1">{!opens && item.busy?.active ? item.busy.label : item.label}</span>

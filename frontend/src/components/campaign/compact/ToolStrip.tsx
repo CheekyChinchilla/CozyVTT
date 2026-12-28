@@ -69,7 +69,7 @@ export default function ToolStrip({ label, title, actions, hint, tools, children
         ref={toolRowCue}
         role="group"
         aria-label="Tools"
-        className={cn('flex gap-1 overflow-x-auto overscroll-x-contain pr-2 [scrollbar-width:none]', scrollFade(toolRowMore))}
+        className={cn('flex gap-1 overflow-x-auto overscroll-x-contain -my-1 -ml-1 py-1 pl-1 pr-2 [scrollbar-width:none]', scrollFade(toolRowMore))}
       >
         {tools}
       </div>
@@ -94,8 +94,9 @@ export default function ToolStrip({ label, title, actions, hint, tools, children
         {actions}
       </div>
 
-      {/* Under the header, scrolling inside the strip's height. */}
-      <div data-strip-body="" className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain">
+      {/* Under the header, scrolling inside the strip's height. Its padding, and
+          the row's above, is room for the ring round what has the keyboard. */}
+      <div data-strip-body="" className="-m-1 flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-1">
         <p className="pr-2 text-sm leading-snug text-ink-muted">{hint}</p>
         {!short && toolRow}
         {children}

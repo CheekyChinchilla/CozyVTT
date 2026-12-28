@@ -110,6 +110,10 @@ and `focus-on-map` on a control that stands straight on a map's picture. A contr
 own takes `focus:outline-hidden` with `focus-visible:ring-2 focus-visible:ring-brand-ink`
 (`ring-danger-ink` where it deletes), or it would have two.
 
+A box that scrolls or clips needs 4 px of padding (`p-1`) around the controls in it, with `-m-1` where
+they should stay in line, or `focus-inside`. `src/test/ringRoom.ts` finds the boxes that cut a ring
+off, across the components a control is drawn through.
+
 A button that offers one of a few choices takes its look from `components/common/choice.ts`, and a
 spot of color to pick from `components/common/swatch.ts`. Ticks and sliders get their color from
 `index.css`. `src/__tests__/controlMarks.test.ts` finds and measures all of these. A button that stays

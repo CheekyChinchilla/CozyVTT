@@ -46,7 +46,7 @@ export default function SessionSidebar() {
       <div
         role="tablist"
         aria-label="Session panels"
-        className="@container flex items-stretch gap-1 px-2 pt-2 border-b border-moss-green/20 shrink-0"
+        className="focus-inside @container flex items-stretch gap-1 px-2 pt-2 border-b border-moss-green/20 shrink-0"
       >
         {TABS.map(({ key, label, icon: Icon }, index) => {
           const active = activeTab === key;
@@ -64,7 +64,6 @@ export default function SessionSidebar() {
               className={cn(
                 'group flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-t-lg',
                 'text-xs font-medium transition-colors duration-150',
-                'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink',
                 active
                   ? 'text-brand-ink bg-surface-light/70 border-b-2 border-brand-ink -mb-px'
                   : `${TAB_AT_REST.icon} hover:text-ink hover:bg-surface/60`

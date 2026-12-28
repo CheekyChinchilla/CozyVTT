@@ -73,7 +73,7 @@ function LevelPicker({
   // What the key holds here once the floor is counted.
   const shown = levelAtLeast(value, floor) ? value : floor;
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex shrink-0 rounded-lg border border-moss-green/20 bg-paper/60 p-0.5">
+    <div role="radiogroup" aria-label={label} className="focus-inside inline-flex shrink-0 rounded-lg border border-moss-green/20 bg-paper/60 p-0.5">
       {levels.map((level) => {
         const belowFloor = !levelAtLeast(level, floor);
         const selected = shown === level;
@@ -89,8 +89,9 @@ function LevelPicker({
             className={cn(
               // 44 px on a touch screen, as the compact layout's other controls are; a mouse keeps it small.
               'touch-target px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap',
-              selected ? 'bg-brand text-brand-text shadow-sm' : 'text-stone-gray hover:bg-moss-green/10',
-              belowFloor && 'opacity-40 cursor-not-allowed hover:bg-transparent'
+              selected ? 'bg-brand text-brand-text shadow-sm'
+                : belowFloor ? 'text-stone-gray opacity-40 cursor-not-allowed'
+                  : 'text-stone-gray hover:bg-moss-green/10'
             )}
           >
             {LEVEL_LABELS[level]}
