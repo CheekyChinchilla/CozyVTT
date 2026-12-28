@@ -12,8 +12,14 @@ import { inRoom, type WorkOut } from '../utils/longWork';
 import { inMapTurn } from '../utils/mapTokens';
 import { readOf, tableOf, turnOf, type ToldApart } from './readAgain';
 
-/** Whose request is to be answered, by their user id, for which map of which campaign, and whether they have gone without waiting for it. */
-export interface Asker { userId: string; campaignId: string; mapId: string; isGone: () => boolean }
+/**
+ * Whose request is to be answered, by their user id, for which map of which
+ * campaign, and whether they have gone without waiting for it. `mayStill` is
+ * whether they are signed in still, asked once the answer is worked out, which
+ * can have waited long: it refuses them itself where they are not. A connection
+ * is closed when its sign-in ends, and is gone then.
+ */
+export interface Asker { userId: string; campaignId: string; mapId: string; isGone: () => boolean; mayStill?: () => Promise<boolean> }
 
 /** Reads made for one answer, at most. The last is made in the map's turn. */
 const READS_FOR_AN_ANSWER = 3;
@@ -37,7 +43,7 @@ const READS_FOR_AN_ANSWER = 3;
  * or gone on with for one who has gone.
  */
 export async function answerAsRead<R, T>(
-  { userId, campaignId, mapId, isGone }: Asker, read: () => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
+  { userId, campaignId, mapId, isGone, mayStill }: Asker, read: () => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
 ): Promise<boolean> {
   /** One read, answered unless something of `holds` was told the asker meanwhile, or the turn it is made in was over. Whether there is nothing left to do for them. */
   const isDoneWith = async (holds: readonly ToldApart[], workOut: WorkOut, isOver = () => false): Promise<boolean> => {
@@ -47,7 +53,9 @@ export async function answerAsRead<R, T>(
       const value = await read();
       if (value === null) return true;
       const worked = await workOut(unlessGone(work(value), () => isGone() || made.isOutdated() || isOver()), campaignId);
-      if (worked === LEFT_OFF || made.isOutdated() || isOver()) return isGone();
+      if (worked === LEFT_OFF) return isGone();
+      if (mayStill && !(await mayStill())) return true;
+      if (made.isOutdated() || isOver()) return isGone();
       answer(worked);
       return true;
     } finally {

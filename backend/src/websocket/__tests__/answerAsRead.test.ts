@@ -51,6 +51,21 @@ it.each([[1, 2], [2, 3]])('is of a newer read where they were, %i times', async 
   expect(answer.mock.calls).toEqual([[`made of ${made}`]]);
 });
 
+it('is not given to one who signed out while it was worked out, and is made anew where they are told of a change while that is asked', async () => {
+  const [read, answer] = [readsMeeting(0), jest.fn()];
+  expect(await answerAsRead({ ...ASKER, mayStill: async () => false }, read, workMeeting(0), answer)).toBe(true);
+  expect([read.mock.calls.length, answer.mock.calls.length]).toEqual([1, 0]);
+
+  let asked = 0;
+  const mayStill = async () => {
+    asked += 1;
+    if (asked === 1) toldApart(TOLD);
+    return true;
+  };
+  await answerAsRead({ ...ASKER, mayStill }, readsMeeting(0), workMeeting(0), answer);
+  expect(answer.mock.calls).toEqual([['made of 2']]);
+});
+
 it('is worked out with the thread given back at the third read as at the first', async () => {
   jest.replaceProperty(THREAD_HELD, 'atMostMs', 0);
   let [others, going] = [0, true];

@@ -9043,7 +9043,8 @@ paths:
 
         One user's requests here and to `listLights` are answered one after
         another, in the order they came, whichever maps they name. Up to 20
-        may wait.
+        may wait. Whether the caller is signed in still, or their key may
+        still do this, is asked again after each wait of more than a second.
 
 
         Where the lights a player or a spectator is sent change while this is
@@ -9691,6 +9692,10 @@ paths:
 
         One user's requests here are answered one after another, in the order
         they came, whichever maps and tokens they name. Up to 20 may wait.
+        Whether the caller is signed in still, or their key may still do
+        this, is asked again after each wait of more than a second: before
+        the change is made, and before it is answered. So it can be answered
+        401 or 403 though the change is made.
       operationId: updateToken
       security:
         - cookieAuth: []
@@ -10461,7 +10466,9 @@ paths:
 
 
         One user's requests here are answered one after another with those to
-        `getMapById`, in the order they came. Up to 20 may wait.
+        `getMapById`, in the order they came. Up to 20 may wait. Whether the
+        caller is signed in still, or their key may still do this, is asked
+        again after each wait of more than a second.
 
 
         Where the lights a player or a spectator is sent change while this is

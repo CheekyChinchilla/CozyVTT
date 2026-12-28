@@ -948,13 +948,13 @@ router.get(
  * - Hidden tokens (visible: false) only visible to GM
  * - Spirit layer URL hidden from non-privileged users
  */
-router.get('/:id', campaignMember, oneAfterAnother(async (req, res) => {
+router.get('/:id', campaignMember, oneAfterAnother(async (req, res, mayStill) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
     let readAt = 0;
     let lights: readonly LightSource[] | null = null;
-    const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed }, async () => {
+    const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed, mayStill }, async () => {
       // Before the read: what a drag took from their page may be in the answer.
       noteTokensGiven(userId);
       readAt = sightChangesOf(id);
@@ -1864,7 +1864,7 @@ function gmTokenFieldIn(updates: Record<string, unknown>): Refusal | null {
  * GM can update any token
  * Players can only update tokens where controlledBy matches their userId
  */
-router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, res) => {
+router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, res, mayStill) => {
   try {
     const { campaignId, id: mapId, tokenId } = req.params;
     const userId = req.session.userId!;
@@ -1890,6 +1890,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
       const existingToken = await tokenNamed(map, membership.role, userId, tokenId, workOut);
       return existingToken ? { campaign: map.campaign, membership, existingToken } : NO_SUCH_TOKEN;
     });
+    if (!(await mayStill())) return;
     if ('status' in found) return sendRefusal(res, found);
     const { campaign, membership, existingToken } = found;
 
@@ -2057,7 +2058,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
         const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true } });
         return map ? tokenNamed(map, written.role, userId, tokenId, workOut) : undefined;
       });
-      return sendRefusal(res, known ? written.notTheirs : NO_SUCH_TOKEN);
+      if (await mayStill()) sendRefusal(res, known ? written.notTheirs : NO_SUCH_TOKEN);
+      return;
     }
     if (!('done' in written)) return sendRefusal(res, written);
     const { was, token: updatedToken, role, news, lightingEnabled, forGm } = written.done;
@@ -2094,12 +2096,14 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
       const sent = await workOut(unlessGone(filterMapData(row, now, planesOn(row.tokens, table)(userId), userId), () => res.destroyed), campaignId);
       return sent === LEFT_OFF ? null : { map: sent };
     });
-    if (answered && 'status' in answered) sendRefusal(res, answered);
-    else if (answered) {
+    // The change stands for one who has signed out by then, too.
+    const answer = answered && (await mayStill()) ? answered : null;
+    if (answer && 'status' in answer) sendRefusal(res, answer);
+    else if (answer) {
       res.status(200).json({
         message: 'Token updated successfully',
-        token: role === 'GM' ? updatedToken : (readTokens(answered.map.tokens).find((t) => t.id === tokenId) ?? null),
-        map: answered.map,
+        token: role === 'GM' ? updatedToken : (readTokens(answer.map.tokens).find((t) => t.id === tokenId) ?? null),
+        map: answer.map,
       });
     }
     if (changesOrder) resendInitiativeSoon(campaignId);
@@ -2701,13 +2705,13 @@ router.patch('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, re
  * GET /api/campaigns/:campaignId/maps/:id/lights
  * Return the map's light sources array (all campaign members).
  */
-router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res) => {
+router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res, mayStill) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
     let readAt = 0;
     let answered: readonly LightSource[] | null = null;
-    const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed }, async () => {
+    const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed, mayStill }, async () => {
       readAt = sightChangesOf(id);
       const role = await roleNow(prisma, senderOf(req));
       if (role === undefined) {

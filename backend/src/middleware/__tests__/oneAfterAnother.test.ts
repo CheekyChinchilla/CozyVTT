@@ -12,12 +12,14 @@ import http from 'http';
 import type { AddressInfo } from 'net';
 import { rememberMeMaxAge } from '../../config/sessionDurations';
 import { TURN_KEPT, WAITING_AT_MOST } from '../../utils/turnQueue';
-import { oneAfterAnother } from '../oneAfterAnother';
+import { oneAfterAnother, SIGN_IN_ASKED, type MayStill } from '../oneAfterAnother';
 
 /** The sign-ins the server has stored, by the session's id, which here is the member's. */
 const stored = new Map<string, Partial<SessionData>>();
 /** Each request whose handler has begun, and what ends it, once: with an answer, or a failure. */
-const begun: Array<{ what: string; isOver: boolean; end: (how: 'answer' | 'fail') => void }> = [];
+const begun: Array<{ what: string; isOver: boolean; end: (how: 'answer' | 'fail') => void; mayStill: MayStill }> = [];
+/** How often a stored sign-in was read. */
+let reads = 0;
 /** More characters than a connection holds of an answer nobody reads. */
 const LARGE = 40_000_000;
 let server: http.Server;
@@ -27,15 +29,16 @@ beforeAll(async () => {
   const app = express();
   app.use((req, _res, next) => {
     const sessionID = req.get('x-member') ?? '';
-    const sessionStore = { get: (id: string, answer: (err: unknown, session: Partial<SessionData> | null) => void) => { setImmediate(() => answer(null, stored.get(id) ?? null)); } };
+    const sessionStore = { get: (id: string, answer: (err: unknown, session: Partial<SessionData> | null) => void) => { setImmediate(() => answer(null, stored.get(id) ?? null)); reads += 1; } };
     const session = { userId: sessionID, signedInAt: Number(req.get('x-since') ?? Date.now()), destroy: (done: () => void) => { done(); } };
     Object.assign(req, { sessionID, sessionStore, session });
     next();
   });
-  app.all('/:what', oneAfterAnother((req, res) => new Promise((resolve, reject) => {
+  app.all('/:what', oneAfterAnother((req, res, mayStill) => new Promise((resolve, reject) => {
     const work = {
       what: req.params.what,
       isOver: false,
+      mayStill,
       end: (how: 'answer' | 'fail') => {
         if (work.isOver) return;
         work.isOver = true;
@@ -134,6 +137,23 @@ it('runs changes one after another though their sender has gone', async () => {
   expect(names()).toEqual(['first', 'second']);
   await end();
   expect(names()).toEqual(['first', 'second', 'third']);
+});
+
+it('has a handler find out whether its sender is signed in still, once a second at most', async () => {
+  const [first, second] = [await send('GET', 'first'), await send('PUT', 'second')];
+  reads = 0;
+  expect(await begun[0].mayStill()).toBe(true);
+  expect(reads).toBe(0);
+  jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+  expect(await begun[0].mayStill()).toBe(true);
+  expect(reads).toBe(1);
+  stored.delete('ada');
+  expect(await begun[1].mayStill()).toBe(false);
+  expect((await second.answer).status).toBe(401);
+  // Its handler has nothing more to say.
+  begun[1].end('fail');
+  begun[0].end('answer');
+  expect((await first.answer).status).toBe(200);
 });
 
 it('keeps the next waiting for so long and no longer where one hangs', async () => {

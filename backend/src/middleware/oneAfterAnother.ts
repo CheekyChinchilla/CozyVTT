@@ -28,7 +28,17 @@ async function isStillSignedIn(req: AuthenticatedRequest, res: Response): Promis
   return withinSignInLimitOr401(req, res);
 }
 
-type Handler = (req: AuthenticatedRequest, res: Response) => Promise<unknown>;
+/** For how long whoever sent a request is taken to be signed in once that was found, in milliseconds. */
+export const SIGN_IN_ASKED = { againAfterMs: 1_000 };
+
+/**
+ * Whether the request's sender may have it answered still. What they are sent
+ * may wait long for other tables' work: a handler asks this after that,
+ * before it changes anything or answers. It has answered them where it says no.
+ */
+export type MayStill = () => Promise<boolean>;
+
+type Handler = (req: AuthenticatedRequest, res: Response, mayStill: MayStill) => Promise<unknown>;
 
 /**
  * A route's handler, run for each member's requests one after another: one
@@ -43,7 +53,8 @@ type Handler = (req: AuthenticatedRequest, res: Response) => Promise<unknown>;
  *
  * It stands last on the route, behind its guards. What those found may be
  * another by the time a request has waited: its sign-in is asked for again
- * here, and the handler reads the member's role itself.
+ * here, and by the handler after each long wait of its own (MayStill), and the
+ * handler reads the member's role itself.
  */
 export function oneAfterAnother(handler: Handler): (req: AuthenticatedRequest, res: Response) => Promise<void> {
   return async function inTheirTurn(req, res) {
@@ -54,6 +65,13 @@ export function oneAfterAnother(handler: Handler): (req: AuthenticatedRequest, r
       return;
     }
     const waits = requests.isTaken(line);
+    let askedAt = performance.now();
+    const ask = async () => {
+      const isIn = await isStillSignedIn(req, res);
+      askedAt = performance.now();
+      return isIn;
+    };
+    const mayStill = async () => performance.now() - askedAt < SIGN_IN_ASKED.againAfterMs || await ask();
     const release = await requests.turnFor(line);
     // Counted until the answer is taken: whoever reads theirs slowly holds up their own next for so long and no longer.
     const overdue = setTimeout(release, TURN_KEPT.atMostMs);
@@ -61,8 +79,8 @@ export function oneAfterAnother(handler: Handler): (req: AuthenticatedRequest, r
     try {
       // Nobody is there to read it. A change was asked for all the same.
       if (isRead && res.destroyed) return;
-      if (waits && !(await isStillSignedIn(req, res))) return;
-      await handler(req, res);
+      if (waits && !(await ask())) return;
+      await handler(req, res, mayStill);
     } finally {
       // An answer is megabytes too, kept until they have taken it or gone.
       if (res.writableEnded && !res.destroyed) res.once('close', isOver);
