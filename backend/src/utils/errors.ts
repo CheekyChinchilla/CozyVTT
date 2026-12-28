@@ -109,3 +109,10 @@ export function errorStderr(err: unknown): string | undefined {
   }
   return undefined;
 }
+
+/** How a program that `err` came of ended: its exit code, or why it was not run or not read to its end, and the signal that ended it. */
+export function programEnd(err: unknown): { code?: unknown; signal?: unknown } {
+  if (!err || typeof err !== 'object') return {};
+  const { code, signal } = err as { code?: unknown; signal?: unknown };
+  return { code, signal };
+}

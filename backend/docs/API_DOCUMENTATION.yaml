@@ -16789,7 +16789,10 @@ paths:
             Incomplete (the database was
             restored but migrating it, converting its Horror d100 sheets,
             loading its game system packages or copying its files failed, or an
-            unexpected error stopped the restore after the load; the message
+            unexpected error stopped the restore after the load; or the load
+            stopped without saying how it ended, such as by a lost connection,
+            so the database may have been replaced and the backend is to be
+            restarted; the message
             says which, that the API keys are as the backup held them and which
             backup holds the database as it was), a
             tool is not

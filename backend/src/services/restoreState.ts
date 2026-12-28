@@ -29,7 +29,7 @@ type RestorePhase = 'none' | 'preparing' | 'replacing';
 
 let phase: RestorePhase = 'none';
 let waiting: (() => void)[] = [];
-/** How many times a restore has replaced the database: which database this is. */
+/** How many times a restore has replaced the database, or may have: which database this is. */
 let database = 0;
 /** Which one each request came to, once the gate has let it through. */
 const cameTo = new WeakMap<object, number>();
@@ -49,7 +49,7 @@ export function startReplacingDatabase(): void {
   phase = 'replacing';
 }
 
-/** The restore has replaced it: what came to the one before is refused from here on, also once the restore has ended. */
+/** The restore has replaced it, or may have: what came to the one before is refused from here on, also once the restore has ended. */
 export function databaseWasReplaced(): void {
   database += 1;
 }

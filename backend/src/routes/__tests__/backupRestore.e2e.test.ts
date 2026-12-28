@@ -48,6 +48,7 @@ import http from 'http';
 import net from 'net';
 import { PassThrough } from 'stream';
 import request from 'supertest';
+import { randomUUID } from 'crypto';
 import { PlatformRole } from '@prisma/client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createApp } from '../../app';
@@ -111,7 +112,7 @@ type Done = (err: Error | null, out?: { stdout: string; stderr: string }) => voi
  * Stand in for pg_dump, psql and the migration run; `fail` makes one of them
  * exit non-zero, and pg_dump writes `dump`.
  */
-function stubTools(fail?: { cmd: string; stderr: string }, dump = SAFETY_DUMP): ToolCall[] {
+function stubTools(fail?: { cmd: string; stderr: string; ends?: { code: number | string | null; signal?: string } }, dump = SAFETY_DUMP): ToolCall[] {
   const calls: ToolCall[] = [];
   execFileMock.mockImplementation((cmd: string, args: string[], ...rest: unknown[]) => {
     const done = rest[rest.length - 1] as Done;
@@ -120,7 +121,7 @@ function stubTools(fail?: { cmd: string; stderr: string }, dump = SAFETY_DUMP): 
     const finish = () => {
       calls.push(call);
       if (fail && fail.cmd === cmd) {
-        done(Object.assign(new Error(`${cmd} exited with code 3`), { code: 3, stderr: fail.stderr }));
+        done(Object.assign(new Error(`${cmd} exited with code 3`), { code: 3, ...fail.ends, stderr: fail.stderr }));
       } else {
         done(null, { stdout: '', stderr: '' });
       }
@@ -579,6 +580,44 @@ describe('POST /api/admin/backups/restore', () => {
     await expect(fs.access(path.join(UPLOAD_DIR, marker))).rejects.toBeDefined();
     expect(getCombatState(campaignId).active).toBe(true);
     clearCombatState(campaignId);
+  });
+
+  it('counts the database as the one there was when there is no psql to load the backup', async () => {
+    stubTools({ cmd: 'psql', stderr: '', ends: { code: 'ENOENT' } });
+    const database = restoreState.databaseNow();
+    const res = await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }));
+    expect({ status: res.status, error: (res.body as { error: string }).error }).toEqual({ status: 500, error: 'Tool Not Available' });
+    expect(restoreState.databaseNow()).toBe(database);
+  });
+
+  it.each([
+    ['ends with an error of its own', { code: 1 }],
+    ['loses its connection', { code: 2 }],
+    ['is killed', { code: null, signal: 'SIGKILL' }],
+    ['says more than is read of it', { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }],
+  ])('counts the database as replaced, and says that it may be, when psql %s, which it may do once the load is committed', async (_how, ends) => {
+    const marker = `restore-test-${randomUUID()}`;
+    const campaignId = `restore-combat-${randomUUID()}`;
+    setCombatState(campaignId, { active: true, round: 3, currentTokenId: null, combatants: [] });
+    const calls = stubTools({ cmd: 'psql', stderr: 'psql: error: connection to server was lost', ends });
+    const database = restoreState.databaseNow();
+    const began = new Date();
+
+    const res = await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT, [`uploads/${marker}/marker.txt`]: 'must not be copied' }));
+
+    const { error, message } = res.body as { error: string; message: string };
+    expect({ status: res.status, error }).toEqual({ status: 500, error: 'Restore Incomplete' });
+    expect(message).toMatch(/may have been replaced.*docker compose restart backend.*uploaded files were not copied/);
+    expect(message).toContain(API_KEYS_AFTER_RESTORE);
+    expect(message).toMatch(/The database as it was before is saved as backup-\S+\.zip in the backup list\.$/);
+    // What came before the load is refused from here on, and nothing is kept of the database there was.
+    expect(restoreState.databaseNow()).toBe(database + 1);
+    expect(getCombatState(campaignId).active).toBe(false);
+    expect([restoreRunning(), databaseBeingReplaced()]).toEqual([false, false]);
+    expect(calls.map((c) => c.cmd)).toEqual(['pg_dump', 'psql']);
+    await expect(fs.access(path.join(UPLOAD_DIR, marker))).rejects.toBeDefined();
+    expect(await prisma.systemLog.findMany({ where: { userId: adminId, createdAt: { gte: began } }, select: { level: true, message: true } }))
+      .toContainEqual({ level: 'WARNING', message: 'A restore from a backup failed, and may have replaced the database' });
   });
 
   it('has the setup gate read the restored database again, and only once the load has succeeded', async () => {

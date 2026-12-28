@@ -18,7 +18,7 @@ import { Prisma } from '@prisma/client';
 import { NOT_SIGNED_IN, requireAuth, requireAdmin } from '../middleware/auth';
 import { assertSignedInSession } from '../middleware/apiKeys';
 import { prisma } from '../config/database';
-import { errorCode, errorMessage, errorStderr } from '../utils/errors';
+import { errorCode, errorMessage, errorStderr, programEnd } from '../utils/errors';
 import {
   getSystemSettings,
   updateSystemSettings,
@@ -39,7 +39,7 @@ import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import { DatabaseReplaced, LIVE_CHANGE, changeThatWaits, notMadeAnswer } from '../services/changeThatWaits';
 import { NotAnAdminNow, beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
 import { SignInEnded, SignInUnread, askForSignIn, keepSignInFromRunningOut } from '../services/signInOfRequest';
-import { buildDumpArgs, buildRestoreArgs, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
+import { buildDumpArgs, buildRestoreArgs, loadCertainlyFailed, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
 import { sessionMaxAge, rememberMeMaxAge } from '../config/sessionDurations';
 import { extractArchiveSafely, openArchiveFile, isSafeArchivePath, ArchiveRefusedError, ArchiveLimitError } from '../utils/archive';
@@ -63,6 +63,7 @@ import { forgetSetupComplete } from '../middleware/setup';
 import { backupsInProgress } from '../services/backupsInProgress';
 import { uploadsDiskUsage } from '../services/uploadsDisk';
 import logger from '../utils/logger';
+import { waitAMomentFor } from '../utils/backgroundWork';
 
 const execFileAsync = promisify(execFile);
 const UPLOADS_DIR = getUploadsDirectory();
@@ -1499,6 +1500,8 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
       });
     }
     const undo = `The database as it was before is saved as ${safetyBackup} in the backup list.`;
+    // The backup's API keys come with it, and what was there before is kept.
+    const undoOnceReplaced = `${API_KEYS_AFTER_RESTORE} ${undo}`;
 
     // 5. Load the prepared dump. One transaction, stopped at the first
     // failure, so a load that fails leaves the existing database as it was.
@@ -1525,6 +1528,26 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
       throw error;
     }
     await endEveryLiveSocket('The instance is being restored from a backup. Sign in again once it has finished.');
+    /**
+     * Leave behind what was kept of the database there was, once it is replaced
+     * or may be. The live connections ended before the load and new ones are
+     * refused until the restore ends; ending any that got in regardless is a
+     * cheap safety net, since such a socket would keep the identity and
+     * campaign role it cached from the replaced database. The in-memory combat
+     * state belonged to the old data.
+     */
+    const leaveTheDatabaseBefore = async (): Promise<void> => {
+      databaseWasReplaced();
+      await endEveryLiveSocket('The instance was restored from a backup. Sign in again.');
+      clearAllCombatState();
+      // The restored database may be one that was never set up.
+      forgetSetupComplete();
+      // The registry holds the replaced database's game system packages. None
+      // of them answers for a row of the restored one: every package is
+      // forgotten here, which closes its sheets, and step 8c loads the
+      // restored ones.
+      await loadedGameSystems.forgetInstalledSystems();
+    };
     try {
       await execFileAsync('psql', buildRestoreArgs(dbUrl, restorePath), { env: pgConnection(dbUrl).env });
     } catch (execError: unknown) {
@@ -1535,7 +1558,21 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
         });
       }
       // stderr only: the error's message repeats the command line, database URL and password included.
-      logger.error('psql restore error', { stderr: errorStderr(execError), code: errorCode(execError) });
+      logger.error('psql restore error', { stderr: errorStderr(execError), ...programEnd(execError) });
+      if (!loadCertainlyFailed(execError)) {
+        restoredUndo = undoOnceReplaced;
+        await leaveTheDatabaseBefore();
+        // The server may still be at the load, which has the log's table until it ends.
+        await waitAMomentFor('the activity log line of a restore', () =>
+          writeAdminLog(req.session.userId!, 'A restore from a backup failed, and may have replaced the database', 'WARNING', { safetyBackup }));
+        return res.status(500).json({
+          error: 'Restore Incomplete',
+          message:
+            'The load of the backup stopped without saying how it ended, so the database may have been replaced. ' +
+            'Restart the backend (docker compose restart backend), then check the server logs and sign in to see which one is there. ' +
+            `If it is the backup's: its uploaded files were not copied, so restore it again to have them. ${restoredUndo}`,
+        });
+      }
       return res.status(500).json({
         error: 'Restore Failed',
         message: `Database restore failed and the existing database is unchanged. Check server logs for details. ${undo}`,
@@ -1543,24 +1580,9 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     }
 
     // 6. The database is the backup's from here on, whatever the steps below
-    // do. It holds no login sessions, so everyone signs in again. The live
-    // connections ended before the load and new ones are refused until the
-    // restore ends; ending any that got in regardless is a cheap safety net,
-    // since such a socket would keep the identity and campaign role it cached
-    // from the replaced database. The in-memory combat state belonged to the
-    // old data.
-    databaseWasReplaced();
-    // The backup's API keys came with it, and what was there before is kept.
-    restoredUndo = `${API_KEYS_AFTER_RESTORE} ${undo}`;
-    await endEveryLiveSocket('The instance was restored from a backup. Sign in again.');
-    clearAllCombatState();
-    // The restored database may be one that was never set up.
-    forgetSetupComplete();
-    // The registry holds the replaced database's game system packages. None
-    // of them answers for a row of the restored one: every package is
-    // forgotten here, which closes its sheets, and step 8c loads the
-    // restored ones.
-    await loadedGameSystems.forgetInstalledSystems();
+    // do. It holds no login sessions, so everyone signs in again.
+    restoredUndo = undoOnceReplaced;
+    await leaveTheDatabaseBefore();
 
     // 7. Copy the archive's uploaded files over the existing ones. A backup
     // without any is fine; a copy that fails is not, and is reported after the

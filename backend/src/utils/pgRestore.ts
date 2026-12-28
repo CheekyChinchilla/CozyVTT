@@ -16,6 +16,7 @@ import { createReadStream, createWriteStream } from 'fs';
 import { randomBytes } from 'crypto';
 import { once } from 'events';
 import { databaseConnectionSettings, PRISMA_ONLY_PARAMETERS } from '../config/prismaClient';
+import { programEnd } from './errors';
 
 /**
  * The PostgreSQL schema an instance keeps its data in: the one DATABASE_URL
@@ -455,6 +456,23 @@ export function buildDumpArgs(dbUrl: string, sqlPath: string): string[] {
     `--exclude-table-data=${name}.session`,
   ];
 }
+
+/** How psql ends where a statement of the file failed under ON_ERROR_STOP, or the server refused the commit. */
+const PSQL_SCRIPT_FAILED = 3;
+
+/**
+ * Whether psql, which failed with `error`, certainly left the database as it
+ * was. buildRestoreArgs has it load the file in one transaction, so the
+ * database is the one before or the backup's, and never a part of each. Where a
+ * statement fails it rolls all of it back, and where there is no psql nothing
+ * began. One that loses its connection (it ends with 2), that has an error of
+ * its own (1) or that is killed may have sent the commit by then, which the
+ * server goes on to make.
+ */
+export const loadCertainlyFailed = (error: unknown): boolean => {
+  const { code } = programEnd(error);
+  return code === PSQL_SCRIPT_FAILED || code === 'ENOENT';
+};
 
 /** Arguments for restoring `sqlPath` into the database at `dbUrl`. */
 export function buildRestoreArgs(dbUrl: string, sqlPath: string): string[] {

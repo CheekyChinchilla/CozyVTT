@@ -1221,9 +1221,11 @@ as it begins, and again once its work is done, whether the database it was
 asked of has been replaced (`services/changeThatWaits.ts`), and is undone and
 answered 503 where it has. A save over a stored file asks just before the new
 one is in place, and not after, since its transaction does not undo that
-(`saveAsJudged` in `services/assetGrounds.ts`). Just before the load the restore asks again that
-whoever sent it is an administrator and that their sign-in is still in the
-session store (`services/signInOfRequest.ts`, which also renews that sign-in
+(`saveAsJudged` in `services/assetGrounds.ts`). A load that failed counts as
+having replaced the database too, unless psql undid it or never ran
+(`loadCertainlyFailed` in `utils/pgRestore.ts`). Just before the load the
+restore asks again that whoever sent it is an administrator and that their
+sign-in is still in the session store (`services/signInOfRequest.ts`, which also renews that sign-in
 until the restore ends: an upload may take longer than one lasts without
 another request). Its upload waits in the backups
 folder as `restore-temp-<uuid>.zip`; one a stopped backend left is removed at
