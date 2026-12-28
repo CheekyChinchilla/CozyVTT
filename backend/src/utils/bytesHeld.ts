@@ -7,33 +7,11 @@
  * much where V8 finds a shorter way: a limit may only err to that side.
  */
 
-/** An object with nothing in it or up to four keys, and each key's place in one of that shape. */
-const OBJECT = 56;
-const KEY = 8;
-/**
- * What a key takes the first time an object has just these keys in this order,
- * besides its own text: V8 keeps a description of every shape there is.
- */
-const KEY_OF_NEW_SHAPE = 160;
-/** The most keys whose places V8 looks up by the object's shape. Past it each object has a table of its own, up to three times too long. */
-const KEYS_IN_SHAPE = 100;
-const KEY_IN_TABLE = 80;
-/** A key that is a whole number has its place in a list or a table of the object's own. */
-const NUMERIC_KEY = 170;
-const IS_NUMERIC_KEY = /^(?:0|[1-9]\d{0,9})$/;
-/** A list, and one place in it. */
-const LIST = 48;
-const SLOT = 8;
-/** A set or a map, and one entry of it. */
-const TABLE = 250;
-const ENTRY = 60;
-/** A buffer, besides its bytes. */
-const BUFFER = 200;
-/** A text with nothing in it, and a character of one. One character past U+00FF makes all of a text two bytes each. */
-const TEXT = 24;
-const CHARACTER = 2;
-/** A number that is not a small whole one, which goes in its place. */
-const NUMBER = 16;
+import { heapCosts } from './heapCosts';
+
+const {
+  OBJECT, KEY, KEY_OF_NEW_SHAPE, KEYS_IN_SHAPE, KEY_IN_TABLE, NUMERIC_KEY, IS_NUMERIC_KEY, LIST, SLOT, TABLE, ENTRY, BUFFER, TEXT, CHARACTER, NUMBER,
+} = heapCosts;
 
 const isSmall = (value: number): boolean => Number.isInteger(value) && Math.abs(value) < 2 ** 31 && !Object.is(value, -0);
 

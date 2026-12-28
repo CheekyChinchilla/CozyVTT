@@ -19,6 +19,7 @@ import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
 import { issueMessages } from '../validators/issueMessages';
 import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal } from '../services/vibeSave';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
+import { inTurnToRead } from '../services/importsAtOnce';
 import { isForWantOfPlace } from '../utils/longWork';
 import { CAMPAIGN_ARCHIVE_MAX_BYTES, megabytes } from '../utils/campaignArchiveSize';
 import { previewCampaignImport, importCampaign, importTempDirectory, packageFileOfArchive, CampaignSystemChangedError, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
@@ -2396,9 +2397,16 @@ interface ImportReply {
   body: Record<string, unknown>;
 }
 
+/** The answer to an archive whose turn to be read did not come. */
+const NOT_READ: ImportReply = {
+  status: 503,
+  body: { error: 'Service Unavailable', message: 'The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.' },
+};
+
 /**
- * Answer an import route with what `work` decides, once the uploaded archive
- * has been removed, so nothing of it is left by the time the caller hears back.
+ * Answer an import route with what `work` decides, in the archive's turn to be
+ * read (services/importsAtOnce.ts), once the uploaded archive has been
+ * removed, so nothing of it is left by the time the caller hears back.
  */
 async function answerAfterRemovingArchive(
   req: AuthenticatedRequest,
@@ -2409,12 +2417,15 @@ async function answerAfterRemovingArchive(
   try {
     const file = req.file;
     reply = file
-      ? await whileHoldingArchiveSlot(res, () => work(file.path))
+      ? await whileHoldingArchiveSlot(res, () => inTurnToRead(req.session.userId ?? '', async () => (res.destroyed ? undefined : work(file.path))))
       : { status: 400, body: { error: 'Validation Error', message: 'No file uploaded.' } };
+  } catch (error) {
+    if (!isForWantOfPlace(error)) throw error;
+    reply = NOT_READ;
   } finally {
     await removeUploadedArchive(req.file);
   }
-  // Undefined when the caller hung up before the work could start.
+  // Undefined when the caller hung up before the work could start: nobody is there to be told.
   if (reply) res.status(reply.status).json(reply.body);
 }
 

@@ -1095,7 +1095,7 @@ Imported archives are validated at multiple levels:
 - An archive listing more than 1,000 files is refused before it is opened
 - An archive with a file name longer than 1,024 bytes is refused before any file in it is read. An export from this version never writes one: a picture's name in the archive is its ID and its extension
 - Each picture and sound file must be, by its content, a format the upload window accepts for its kind (a map picture is PNG, JPEG or WebP; a token picture PNG, JPEG, WebP or GIF; a sound file MP3, Ogg or WAV), and is stored as what it really is, whatever the archive calls it. Anything else is left out of the import
-- All JSON data is validated against strict schemas with size limits, the same ones the app applies when you make or edit a map, token, creature or template. Data built more than 32 levels deep, far deeper than any export writes, leaves out the map holding it, or every creature or every template when it is in their file, and stops the import when it is in the campaign's own files
+- All JSON data is validated against strict schemas with size limits, the same ones the app applies when you make or edit a map, token, creature or template. Data built more than 32 levels deep, or holding far more in one file than any export writes, leaves out the map holding it, or every creature or every template when it is in their file, and stops the import when it is in the campaign's own files
 - New UUIDs are generated for all entities — nothing from the archive can reference existing data
 
 ---

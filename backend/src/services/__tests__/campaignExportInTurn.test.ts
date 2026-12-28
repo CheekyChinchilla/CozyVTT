@@ -198,6 +198,17 @@ it('refuses a campaign whose data alone passes the limit without reading the res
   expect(read.mock.calls.length).toBeLessThan(4);
 });
 
+it('refuses a campaign with a map an import would not read, for all it would hold once it is read', async () => {
+  const whose = await campaignOf(1);
+  const crowded = Array.from({ length: 100 }, (_, i) => ({
+    id: `t${i}`, name: 'Crowd', imageUrl: '', position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token', extra: Array.from({ length: 8_000 }, () => []),
+  }));
+  await prisma.map.updateMany({ where: { campaignId: whose.campaignId }, data: { tokens: crowded } });
+  await expect(prepareCampaignExport(whose.campaignId, { userId: whose.userId, isAdmin: false })).rejects.toThrow(
+    "The map data in this campaign's archive would hold more entries than one part of a campaign archive can. Remove some, then export again.",
+  );
+});
+
 it('writes its data files as one piece of text would be', async () => {
   const whose = await campaignOf(1);
   await prisma.creatureTemplate.createMany({

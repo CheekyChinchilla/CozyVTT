@@ -21,6 +21,7 @@ import type { Writable } from 'stream';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { writeZipTo, type ZipEntrySource } from '../utils/zipWriter';
+import { countOnceRead } from '../utils/bytesOnceRead';
 import { getCampaignArchiveSizeLimit, megabytes } from '../utils/campaignArchiveSize';
 import { isForWantOfPlace, longWork } from '../utils/longWork';
 import { readJsonObject } from '../utils/prisma-json';
@@ -72,11 +73,20 @@ const oneTooLarge = (file: DataFile, bytes: number): ExportTooLargeError => new 
   `The ${file.holds} in this campaign's archive would be ${megabytes(bytes)}, more than the ${megabytes(IMPORT_LIMITS.MAX_JSON_SIZE_BYTES)} one part of a campaign archive can hold. Remove some, then export again.`
 );
 
-/** What a data file comes to, holding none of it. */
+/** What a data file comes to, holding none of it. One an import would not read is refused. */
 async function bytesOf(file: DataFile): Promise<number> {
   let bytes = 0;
-  for await (const piece of file.pieces()) bytes += Buffer.byteLength(piece);
+  const onceRead = countOnceRead(IMPORT_LIMITS.MAX_JSON_BYTES_ONCE_READ);
+  for await (const piece of file.pieces()) {
+    bytes += Buffer.byteLength(piece);
+    onceRead.take(piece);
+  }
   if (bytes > IMPORT_LIMITS.MAX_JSON_SIZE_BYTES) throw oneTooLarge(file, bytes);
+  if (onceRead.bytes() > IMPORT_LIMITS.MAX_JSON_BYTES_ONCE_READ) {
+    throw new ExportTooLargeError(
+      `The ${file.holds} in this campaign's archive would hold more entries than one part of a campaign archive can. Remove some, then export again.`
+    );
+  }
   return bytes;
 }
 

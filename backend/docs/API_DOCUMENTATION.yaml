@@ -12284,7 +12284,8 @@ paths:
             leaving out audio would bring it under), more than 1,000 files (one
             for each map and each picture or sound file), more than 2,000 custom
             creatures or 2,000 token templates, or with a data file
-            over 10 MB (all the creatures, say). Where the maps, creatures and
+            over 10 MB (all the creatures, say) or of more entries than an
+            import reads. Where the maps, creatures and
             templates alone pass the size setting, the message says that and
             gives no size.
           content:
@@ -12408,6 +12409,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: >-
+            The server reads one campaign archive at a time, whoever sent it,
+            and this one's turn did not come within two minutes. Nothing was
+            read or kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.
         '413':
           description: >-
             The file is over 500 MB (`File Too Large`). A proxy in front of
@@ -12515,6 +12528,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: >-
+            The server reads one campaign archive at a time, whoever sent it,
+            and this one's turn did not come within two minutes. Nothing was
+            read or kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.
         '413':
           description: The file is over 500 MB (`File Too Large`), as on the preview route.
           content:
@@ -12732,8 +12757,10 @@ paths:
         unreleased game system `warnings` says `The archive's game system is
         no longer supported, so the campaign has none.`, or `Creature
         "<name>": its game system is no longer supported, so it was imported
-        with none.`; for any other, that it is not one this server knows. A data file nested more than 32 levels deep leaves out its map,
-        or its creatures or templates, and refuses the import when it is the
+        with none.`; for any other, that it is not one this server knows. A data file nested more than 32 levels deep, or one that
+        would come to more than 40 MB in the server's memory once it is read
+        (10 MB of nothing but brackets would; the largest an export writes comes to
+        about 25 MB), leaves out its map, or its creatures or templates, and refuses the import when it is the
         manifest, campaign settings or asset manifest. Tokens are moved until
         their footprint is on the map, and on a `square` map to whole
         squares. Walls and lights get new ids. Each item the app
@@ -12911,6 +12938,18 @@ paths:
               example:
                 error: Import Failed
                 message: The campaign could not be saved, so nothing was imported. The server log has the details.
+        '503':
+          description: >-
+            The server reads one campaign archive at a time, whoever sent it,
+            and this one's turn did not come within two minutes. Nothing was
+            read or kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.
         '413':
           description: The file is over 500 MB (`File Too Large`), as on the preview route.
           content:

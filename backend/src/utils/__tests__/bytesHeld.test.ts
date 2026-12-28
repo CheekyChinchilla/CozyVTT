@@ -8,6 +8,7 @@ import { setFlagsFromString } from 'v8';
 import { runInNewContext } from 'vm';
 import { WallSegmentsArraySchema } from '../../validators/walls';
 import { bytesHeld, bytesHeldByChange } from '../bytesHeld';
+import { bytesOnceRead } from '../bytesOnceRead';
 
 /** What is in memory once all that nothing holds has been collected. */
 function memoryHeld(): number {
@@ -68,6 +69,8 @@ const SHAPES: Array<[string, number, () => string]> = [
   ['one text', 2.1, () => JSON.stringify('a'.repeat(TEXT_BYTES))],
   ['one text of two-byte characters', 1.1, () => JSON.stringify('я'.repeat(TEXT_BYTES / 2))],
   ['one text with a single two-byte character', 1.1, () => JSON.stringify(`${'a'.repeat(TEXT_BYTES)}я`)],
+  ['short texts beside one of a two-byte character', 2, () => many((i) => (i ? `"plain text ${id(i)}"` : '"я"'))],
+  ['texts written with escapes', 8, () => many((i) => `"\\u0061\\n${id(i)}"`)],
   ['empty objects', 1.1, () => many(() => '{}')],
   ['empty lists', 1.6, () => many(() => '[]')],
   ['empty texts', 5, () => many(() => '""')],
@@ -98,6 +101,9 @@ it.each(SHAPES)('counts %s for no less than it takes, and for no more than %d ti
   const counted = bytesHeld(value);
   expect(counted).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
   expect(counted).toBeLessThan(bytes * atMost + NOISE);
+  // And before it is read, by its text alone.
+  expect(bytesOnceRead(sent)).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
+  expect(bytesOnceRead(sent)).toBeLessThan(bytes * atMost + NOISE);
 });
 
 /** Numbers that look random and are the same each time, from 0 up to 1. */
@@ -131,6 +137,7 @@ it.each(Array.from({ length: 12 }, (_, i) => [i + 1]))('counts none of what a se
   const sent = inOnePiece(many(() => (seed % 2 ? anyValue(next, 4) : some[Math.floor(next() * some.length)])));
   const { bytes, value } = kept(() => JSON.parse(sent) as unknown);
   expect(bytesHeld(value)).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
+  expect(bytesOnceRead(sent)).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
 });
 
 it('counts a set, a map and a buffer by what is in them', () => {

@@ -1234,6 +1234,12 @@ memory for whoever downloads it, so `services/exportsAtOnce.ts` lets two exports
 at once be at their data, for five minutes each, and 20 be under way in all;
 pictures and sounds are read from the disk as they are taken.
 
+An import has one data file in hand at a time, and `services/importsAtOnce.ts`
+lets one archive be read at a time in the whole process, a preview included.
+What a file comes to in memory has little to do with its size: 10 MB of brackets
+takes 270 MB. So `utils/bytesOnceRead.ts` adds it up from the text, before
+anything parses it, and a file over `MAX_JSON_BYTES_ONCE_READ` is left unread.
+
 A restore runs one at a time, and `services/restoreState.ts` knows whether
 one is running and whether it has started replacing the database. From then
 until it ends, nothing may reach the database: the restore has already closed
