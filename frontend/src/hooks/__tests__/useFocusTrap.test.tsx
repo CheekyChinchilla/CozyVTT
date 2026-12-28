@@ -274,6 +274,57 @@ describe('where focus goes', () => {
   });
 });
 
+// The token editor's first control is a file input that is not on the screen,
+// behind the picture's button. It took no focus, which stayed on the page
+// behind, and Tab could not get in.
+describe('controls that take no focus', () => {
+  function Bare({ children }: { children: React.ReactNode }) {
+    const ref = useFocusTrap(true);
+    return <div ref={ref} role="dialog" aria-label="Edit">{children}</div>;
+  }
+  const tab = (shiftKey = false) => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab', shiftKey });
+
+  const OUT_OF_REACH: [string, React.ReactElement][] = [
+    ['not displayed', <input key="a" type="file" style={{ display: 'none' }} />],
+    ['in a box not displayed', <div key="b" style={{ display: 'none' }}><button type="button">Gone</button></div>],
+    ['hidden', <button key="c" type="button" hidden>Gone</button>],
+    ['of the hidden kind', <input key="d" type="hidden" />],
+    ['not visible', <button key="e" type="button" style={{ visibility: 'hidden' }}>Gone</button>],
+    ['turned off by its fieldset', <fieldset key="f" disabled><button type="button">Off</button></fieldset>],
+    ['in an inert box', <div key="g" inert><button type="button">Inert</button></div>],
+    ['in a shut <details>', <details key="h"><summary tabIndex={-1}>More</summary><button type="button">Folded</button></details>],
+    ['a tab that is not open', <button key="i" type="button" role="tab" tabIndex={-1}>Other</button>],
+  ];
+
+  it.each(OUT_OF_REACH)('starts on the first that does, past one %s, and goes round past it', async (_name, element) => {
+    render(<><button type="button">Behind</button><Bare>{element}<button type="button">First</button><button type="button">Last</button>{element}</Bare></>);
+    screen.getByRole('button', { name: 'Behind' }).focus();
+    await nextFrame();
+    expect(screen.getByRole('button', { name: 'First' })).toHaveFocus();
+
+    expect(tab(true)).toBe(false);
+    expect(screen.getByRole('button', { name: 'Last' })).toHaveFocus();
+    expect(tab()).toBe(false);
+    expect(screen.getByRole('button', { name: 'First' })).toHaveFocus();
+  });
+
+  it('goes round from the radio button that is chosen, though others stand after it', async () => {
+    render(<Bare><button type="button">First</button><input type="radio" name="kind" aria-label="One" defaultChecked /><input type="radio" name="kind" aria-label="Two" /></Bare>);
+    await nextFrame();
+    screen.getByRole('radio', { name: 'One' }).focus();
+    expect(tab()).toBe(false);
+    expect(screen.getByRole('button', { name: 'First' })).toHaveFocus();
+  });
+
+  it('keeps the focus on a dialog with nothing in it to take it', async () => {
+    render(<Bare><p>Working</p></Bare>);
+    await nextFrame();
+    expect(screen.getByRole('dialog')).toHaveFocus();
+    expect(tab()).toBe(false);
+    expect(screen.getByRole('dialog')).toHaveFocus();
+  });
+});
+
 // The map's keys stand aside while a dialog is open, which the map asks here.
 describe('whether any dialog is open', () => {
   function Toggle({ open }: { open: boolean }) {
