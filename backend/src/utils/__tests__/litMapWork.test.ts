@@ -12,7 +12,7 @@ import { atOnce, type InSteps } from '../inSteps';
 import * as litGround from '../litGround';
 import * as pointInSight from '../pointInSight';
 import * as raycasting from '../raycasting';
-import { lightsSentTo, LOOKED_AT_MOST, tokensSentTo } from '../spirit-layer';
+import { lightsSentTo, LOOKED_AT_MOST, tokensAndLightsSentTo } from '../spirit-layer';
 
 jest.mock('../litGround', () => {
   const real = jest.requireActual<typeof litGround>('../litGround');
@@ -54,7 +54,7 @@ const map = ({ tokens, lights, walls = [WALL], revealed }: Table): Parameters<ty
   };
 };
 const lightsOf = (table: Table) => atOnce(lightsSentTo(map(table), 'PLAYER', false, 'user-a')).map((l) => l.id);
-const tokensOf = (table: Table) => tokensSentTo(map(table), 'PLAYER', false, 'user-a').map((t) => t.id);
+const tokensOf = (table: Table) => atOnce(tokensAndLightsSentTo(map(table), 'PLAYER', false, 'user-a')).tokens.map((t) => t.id);
 
 /** Does the work a step at a time, and answers the most of each kind that any one step did. */
 function mostInAStep(work: InSteps<unknown>): { casts: number; compared: number; asked: number; steps: number } {

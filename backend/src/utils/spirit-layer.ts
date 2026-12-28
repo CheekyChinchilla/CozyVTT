@@ -12,7 +12,7 @@ import { CROSSINGS_AT_MOST, crossingsOf, groundOf, groundOn, groundsMeet, linesA
 import type { FogState, LightSource, WallSegment } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { readFog, readLights, readTokens, readWalls, revealedSquares } from './prisma-json';
-import { atOnce, givingWay, type InSteps, timed } from './inSteps';
+import { givingWay, type InSteps, timed } from './inSteps';
 import { roundPosition, scaleInStep } from './rules/mapGrid';
 import { lightsThatShine, sightRadiusInCells } from './storedGeometry';
 import logger from './logger';
@@ -282,7 +282,7 @@ export async function getSpiritVisibilityAcrossCampaigns(
  *
  * The rule itself lives in `tokenMask.ts` (`tokenSentTo`), byte-identical
  * with the frontend copy, so the GM's Player Preview applies the same one.
- * "Own" is `controlledBy === userId`, the same test `filterTokensByLighting`
+ * "Own" is `controlledBy === userId`, the same test `playerSightInSteps`
  * uses. A caller that passes no `userId` is treated as controlling nothing,
  * so forgetting it can only hide too much.
  */
@@ -351,44 +351,6 @@ export function filterTokensByRole(
   // nobody's controller, whatever the tokens say.
   const viewer = viewerIdFor(userRole, userId);
   return visibleTokens.map((token) => tokenForRecipient(token, viewer));
-}
-
-/**
- * Filter tokens by dynamic lighting visibility for a non-GM player.
- *
- * When lightingEnabled is true on a map, players should only
- * receive tokens that are within their character's line of sight.
- *
- * @param tokens         Tokens already filtered by role/spirit rules
- * @param playerUserId   The player's user ID, from `viewerIdFor`: undefined for
- *                       a spectator, who controls no token and so sees nothing
- * @param walls          Map wall segments (for raycasting)
- * @param mapWidth       Map pixel width
- * @param mapHeight      Map pixel height
- * @param gridSize       Map grid size in pixels (to convert position to map-space)
- * @param lightingEnabled Whether dynamic lighting is active
- * @returns Tokens visible to this player
- */
-export function filterTokensByLighting(
-  tokens: Token[],
-  playerUserId: string | undefined,
-  walls: unknown,
-  mapWidth: number,
-  mapHeight: number,
-  gridSize: number,
-  lightingEnabled: boolean,
-  lights?: unknown,
-  /**
-   * Everything in line of sight counts as lit. Trailing and defaulted, because
-   * a required parameter cannot follow an optional one; the default errs safe.
-   * A caller that forgets it can only hide too much, never send too much,
-   * the opposite of what a forgotten `userId` once did to `filterMapData`.
-   */
-  globalIllumination = false
-): Token[] {
-  if (!lightingEnabled) return tokens;
-  const sight = playerSightOnLitMap(tokens, playerUserId, walls, mapWidth, mapHeight, gridSize, lights, globalIllumination);
-  return tokens.filter((t) => sight.seesToken(t));
 }
 
 /** What is in line of sight of a point (reachFrom), and what casting its rays cost (SightCast): the same whether it was kept or cast again. */
@@ -634,17 +596,15 @@ function* viewersAmong(
 }
 
 /**
- * The sight `filterTokensByLighting` applies, kept so it can be asked again:
- * the line-of-sight polygons are the expensive part, and a drag tests sixty
- * positions a second against the same ones. `tokens` are the tokens the
- * player may have at all (`filterTokensByRole`); the ones they control are
- * the viewers.
+ * What a player sees of a lit map by their own tokens, a cast of rays or less
+ * at a time, kept so it can be asked again: the line-of-sight polygons are the
+ * expensive part, and a drag tests sixty positions a second against the same
+ * ones. `tokens` are the tokens the player may have at all
+ * (`filterTokensByRole`); the ones they control are the viewers. The player's
+ * id is from `viewerIdFor`: undefined for a spectator, who controls no token
+ * and so sees nothing. With `globalIllumination` everything in line of sight
+ * counts as lit.
  */
-export function playerSightOnLitMap(...asked: Parameters<typeof playerSightInSteps>): PlayerSight {
-  return atOnce(playerSightInSteps(...asked));
-}
-
-/** playerSightOnLitMap, a cast of rays or less at a time. */
 export function* playerSightInSteps(
   tokens: Token[],
   playerUserId: string | undefined,
@@ -673,7 +633,7 @@ export function* playerSightInSteps(
 
   const elapsed = Math.round(forTokens + forLights);
   if (elapsed > 50) {
-    logger.warn(`[lighting] filterTokensByLighting took ${elapsed}ms for userId=${playerUserId} (${viewers.length} tokens, ${enabledLights.length} lights)`);
+    logger.warn(`[lighting] playerSightInSteps took ${elapsed}ms for userId=${playerUserId} (${viewers.length} tokens, ${enabledLights.length} lights)`);
   }
 
   // The rule itself lives in visibilityRule.ts, shared byte for byte with the
@@ -871,7 +831,7 @@ function* isLookedOn(lit: Lit, lookouts: readonly Lookout[], map: MapSize, squar
  * has its place in it. One that is off lights nothing (lightsThatShine), so it
  * is the GM's alone.
  */
-export function* lightsSentTo(map: Parameters<typeof tokensSentTo>[0], role: string | undefined, spiritVisible: boolean, userId: string | undefined): InSteps<LightSource[]> {
+export function* lightsSentTo(map: MapToSend, role: string | undefined, spiritVisible: boolean, userId: string | undefined): InSteps<LightSource[]> {
   if (role === 'GM') return readLights(map.lights);
   const { lights } = yield* tokensAndLightsSentTo(map, role, spiritVisible, userId);
   return yield* lights();
@@ -977,7 +937,7 @@ export const mapSelectFor = (userRole: string) => ({
 
 /** Each field decided for a recipient, as it is sent. */
 interface MapFieldsDecided {
-  /** The GM's every token; anyone else's as tokensSentTo leaves them. */
+  /** The GM's every token; anyone else's as tokensAndLightsSentTo leaves them. */
   tokens: Token[];
   /** Every wall; for anyone but the GM a locked door as a closed one (wallsSentTo). */
   wallSegments: WallSegment[];
@@ -1202,26 +1162,12 @@ export function leftByFog(map: Pick<MapRow, 'fogEnabled' | 'fogData' | 'width' |
   return (token) => (viewer !== undefined && token.controlledBy === viewer) || shown(token);
 }
 
-/**
- * The tokens of a map one member is sent: the GM every one, and anyone else
- * those the role filter keeps for them where they are sent a token there
- * (tokenSight). All of it at once: the map's own copy (filterMapData), a drag,
- * a drop, a change of the fog, and anything that names what the map sends,
- * such as the initiative order's characters, ask tokensAndLightsSentTo or
- * tokenSight, which answer the same a step at a time.
- */
-export function tokensSentTo(
-  map: Omit<MapTokenSight, 'tokens'> & { tokens: unknown },
-  userRole: string,
-  spiritVisible: boolean,
-  userId: string | undefined
-): Token[] {
-  return atOnce(tokensAndLightsSentTo(map, userRole, spiritVisible, userId)).tokens;
-}
+/** A map as its tokens and lights are worked out for a member: its tokens as they are stored, or as they were read. */
+type MapToSend = Omit<MapTokenSight, 'tokens'> & { tokens: unknown };
 
 /** What one member is sent of a map by what their own tokens see of it, on a lit one. */
 export interface SentByWhatTheySee {
-  /** tokensSentTo. */
+  /** The GM every one, and anyone else those the role filter keeps for them where they are sent a token there (tokenSight). */
   tokens: Token[];
   /** Whether they see one of the tokens that may be theirs, wherever it stands (inSight): asked at once, or once the work of it is done `ahead`. */
   sees: TokenSight;
@@ -1229,9 +1175,15 @@ export interface SentByWhatTheySee {
   lights(): InSteps<LightSource[]>;
 }
 
-/** What a member is sent of a map's tokens and lights, worked out for all of it once: a cast of rays or a token a step. */
+/**
+ * What a member is sent of a map's tokens and lights, worked out for all of it
+ * once: a cast of rays or a token a step. The map's own copy (filterMapData), a
+ * drag, a drop, a change of the fog, and anything that names what the map
+ * sends, such as the initiative order's characters, ask this or tokenSight,
+ * which answers the same of one token at a time.
+ */
 export function* tokensAndLightsSentTo(
-  map: Parameters<typeof tokensSentTo>[0], role: string | undefined, spiritVisible: boolean, userId: string | undefined
+  map: MapToSend, role: string | undefined, spiritVisible: boolean, userId: string | undefined
 ): InSteps<SentByWhatTheySee> {
   const userRole = role ?? 'PLAYER';
   const forRole = filterTokensByRole(map.tokens, userRole, spiritVisible, userId);

@@ -10,7 +10,8 @@
 
 import { readFileSync } from 'fs';
 import path from 'path';
-import { tokensSentTo, type MapTokenSight } from '../spirit-layer';
+import { atOnce } from '../inSteps';
+import { tokensAndLightsSentTo, type MapTokenSight } from '../spirit-layer';
 
 interface ScenarioToken { id: string; x: number; y: number; controlledBy?: string; size?: { width: number; height: number } }
 interface Scenario { name: string; revealed: number[] | 'all'; tokens: ScenarioToken[]; expectVisible: string[] }
@@ -35,7 +36,7 @@ const foggedMap = (s: Scenario, over: Partial<MapTokenSight> = {}): MapTokenSigh
   lightingEnabled: false, globalIllumination: false, wallSegments: [], lights: [], ...over,
 });
 
-const idsSent = (map: MapTokenSight, role: string, userId: string | undefined) => tokensSentTo(map, role, false, userId).map((t) => t.id).sort();
+const idsSent = (map: MapTokenSight, role: string, userId: string | undefined) => atOnce(tokensAndLightsSentTo(map, role, false, userId)).tokens.map((t) => t.id).sort();
 
 describe('fog scenarios (server: which tokens are sent)', () => {
   it.each(fixture.scenarios.map((s) => [s.name, s] as const))('%s', (_name, s) => {
@@ -71,7 +72,7 @@ describe('fog of war', () => {
 
   it('leaves out what the GM hid and what is on the other plane, revealed square or not', () => {
     expect(idsSent(map, 'PLAYER', 'p1')).toEqual(['own, covered', 'shown']);
-    expect(tokensSentTo(map, 'PLAYER', true, 'p1').map((t) => t.id)).toEqual(['on the spirit plane']);
+    expect(atOnce(tokensAndLightsSentTo(map, 'PLAYER', true, 'p1')).tokens.map((t) => t.id)).toEqual(['on the spirit plane']);
   });
 
   it('sends a spectator the revealed squares alone, whatever a token still says of them', () => {

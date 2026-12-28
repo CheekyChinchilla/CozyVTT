@@ -13,7 +13,7 @@ import type { FogState, LightSource, WallSegment, WallType } from '../../types/w
 import type { Token } from '../../websocket/shared';
 import { atOnce } from '../inSteps';
 import { computeVisibility, isPointVisible } from '../raycasting';
-import { fogChangesLights, lightsSentTo as lightsInSteps, outOfFog, tokensAndLightsSentTo, tokensSentTo } from '../spirit-layer';
+import { fogChangesLights, lightsSentTo as lightsInSteps, outOfFog, tokensAndLightsSentTo } from '../spirit-layer';
 import { tierAt, type Lit, type Viewer } from '../visibilityRule';
 
 const CELL = 50;
@@ -105,7 +105,7 @@ describe('the lights a player is sent', () => {
   it('include one they see a creature by, however little of its ground they see', () => {
     const walls = [wall(600, 0, 600, 374.7), wall(600, 375.3, 600, 800)];
     const table = { walls, lights: [light('slit', 700, 375, { dimRadius: 1.5 })], tokens: [token('scout', 3, 8), token('creature', 13, 8, { controlledBy: null })] };
-    expect(tokensSentTo(map(table) as Row, 'PLAYER', false, 'user-a').map((t) => t.id)).toEqual(['scout', 'creature']);
+    expect(atOnce(tokensAndLightsSentTo(map(table) as Row, 'PLAYER', false, 'user-a')).tokens.map((t) => t.id)).toEqual(['scout', 'creature']);
     expect(sent(table)).toEqual(['slit']);
   });
 });

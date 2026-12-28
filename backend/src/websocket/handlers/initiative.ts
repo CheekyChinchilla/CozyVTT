@@ -55,7 +55,7 @@ type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
 /**
  * The combatants' tokens as a player's or a spectator's order names them
  * (listedInOrder), each with its character only where the map sends them that
- * token (tokensSentTo, which the map's own copy asks too). One out of their
+ * token (tokensAndLightsSentTo, which the map's own copy asks too). One out of their
  * sight on a lit map keeps its name and picture; its character goes, as the
  * map does not tell them of it.
  */

@@ -27,7 +27,7 @@ const NEWCOMER = { userId: 'nobody yet', role: 'PLAYER' } as const;
 
 /**
  * The players and spectators a roll the GM makes from a token is told to:
- * those sent the token as it stands (tokensSentTo), and of a combatant those
+ * those sent the token as it stands (tokensAndLightsSentTo), and of a combatant those
  * whose order lists it (listedInOrder), which names it to them in the dark of
  * a lit map too. `everyone` is whether that is all of them. Nobody is told of
  * one on a map the table is not on, or of one that is not there. While the

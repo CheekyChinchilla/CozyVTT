@@ -11,7 +11,7 @@ import type { Token } from '../../websocket/shared';
 import { atOnce } from '../inSteps';
 import { cornersOf } from '../outline';
 import * as raycasting from '../raycasting';
-import { cutShortOn, lightsSentTo, LOOKED_AT_MOST, playerSightInSteps, tokensAndLightsSentTo, tokensSentTo } from '../spirit-layer';
+import { cutShortOn, lightsSentTo, LOOKED_AT_MOST, playerSightInSteps, tokensAndLightsSentTo } from '../spirit-layer';
 
 /** What each cast came to, in the order they were done. */
 const mockCasts: raycasting.SightCast[] = [];
@@ -58,6 +58,7 @@ const map = (tokens: Token[], lights: LightSource[], walls: WallSegment[]): Para
   id: 'map', width: CELLS, height: CELLS, gridSize: CELL, fogEnabled: false, fogData: null, lightingEnabled: true, globalIllumination: false,
   tokens: tokens.map((t) => ({ ...t })), wallSegments: walls.map((w) => ({ ...w })), lights: lights.map((l) => ({ ...l })),
 });
+const tokensOf = (table: ReturnType<typeof map>) => atOnce(tokensAndLightsSentTo(table, 'PLAYER', false, 'user-a')).tokens;
 
 describe.each(Object.entries(heaps))('five thousand walls %s', (_, walls) => {
   it('cost a player with a hundred tokens and the lights no more than may be spent on them', () => {
@@ -106,11 +107,11 @@ describe('a cast that costs more than it may', () => {
 
   it('shows its token nothing and is not begun again', () => {
     const table = map([token('mine', 3, 3), rat], [lamp], crammed);
-    expect(tokensSentTo(table, 'PLAYER', false, 'user-a').map(({ id }) => id)).toEqual(['mine']);
+    expect(tokensOf(table).map(({ id }) => id)).toEqual(['mine']);
     expect(mockCasts[0]).toMatchObject({ isCutShort: true, polygon: { points: [] } });
     const made = mockCasts.length;
     expect(atOnce(lightsSentTo(table, 'PLAYER', false, 'user-a'))).toEqual([]);
-    expect(tokensSentTo({ ...table, wallSegments: crammed.map((w) => ({ ...w })) }, 'PLAYER', false, 'user-a')).toHaveLength(1);
+    expect(tokensOf({ ...table, wallSegments: crammed.map((w) => ({ ...w })) })).toHaveLength(1);
     expect(mockCasts).toHaveLength(made);
   });
 
@@ -121,7 +122,7 @@ describe('a cast that costs more than it may', () => {
     const walls = [...heaps['side by side along the whole map'], wall(WALLS, 3900, 3950, 3940, 3950)];
     const table = map([token('mine', 3, 3), ...others], [lamp, near], walls);
     expect(cutShortOn(table)).toEqual({ tokens: [], lights: [] });
-    tokensSentTo(table, 'PLAYER', false, 'user-a');
+    tokensOf(table);
     const cut = cutShortOn(table);
     expect([cut.tokens, cut.lights].map((all) => all.map(({ id }) => id))).toEqual([['mine'], ['near']]);
     expect(cutShortOn({ ...table, lightingEnabled: false })).toEqual({ tokens: [], lights: [] });
@@ -139,7 +140,7 @@ describe('a cast that costs more than it may', () => {
       jest.replaceProperty(LOOKED_AT_MOST, 'testsOfToken', limit);
       jest.replaceProperty(LOOKED_AT_MOST, 'testsOfLight', limit);
       const table = map(tokens, lights, [...few, wall(1000 + at, 3900, 3900 + at, 3950, 3900 + at)]);
-      return [...tokensSentTo(table, 'PLAYER', false, 'user-a'), ...atOnce(lightsSentTo(table, 'PLAYER', false, 'user-a'))].map(({ id }) => id);
+      return [...tokensOf(table), ...atOnce(lightsSentTo(table, 'PLAYER', false, 'user-a'))].map(({ id }) => id);
     };
     const all = sent(Infinity, 0);
     expect(all).toEqual(['mine', 'rat', 'mine too', 'bat', 'lamp', 'candle']);

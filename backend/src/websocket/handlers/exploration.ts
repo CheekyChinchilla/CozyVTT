@@ -10,7 +10,7 @@
 // The server NEVER reads MapExploration when deciding which tokens to send:
 // exploration only greys in map artwork every client already holds. A forged
 // reveal can therefore show a player nothing they were not already given.
-// See filterTokensByLighting.
+// See tokensAndLightsSentTo.
 // ============================================
 
 import { Server } from 'socket.io';

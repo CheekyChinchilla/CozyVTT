@@ -572,7 +572,7 @@ async function mapPictureHiddenInCampaign(
 
 /**
  * The addresses of the token pictures a member who does not run the campaign
- * is sent of the map its table is on: with the tokens (tokensSentTo), and
+ * is sent of the map its table is on: with the tokens (tokensAndLightsSentTo), and
  * with the initiative order, which lists a combatant out of their sight on a
  * lit map (listedInOrder). Of an obscured token they are sent none.
  */

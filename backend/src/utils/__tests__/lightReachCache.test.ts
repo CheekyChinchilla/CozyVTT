@@ -11,8 +11,9 @@
 
 import { setFlagsFromString } from 'v8';
 import { runInNewContext } from 'vm';
+import { atOnce } from '../inSteps';
 import * as raycasting from '../raycasting';
-import { filterTokensByLighting, playerSightOnLitMap, REACH_CORNERS_KEPT } from '../spirit-layer';
+import { playerSightInSteps, REACH_CORNERS_KEPT, tokensAndLightsSentTo } from '../spirit-layer';
 import type { Token } from '../../websocket/shared';
 import type { WallSegment, LightSource } from '../../types/walls';
 
@@ -40,11 +41,17 @@ function wallAt(x: number, type: WallSegment['type'] = 'wall'): WallSegment {
   return { id: 'w1', x1: x, y1: 800, x2: x, y2: 1100, type };
 }
 
-/** Which tokens the player is sent from one read of the map: fresh arrays every time, as a read gives. */
-function sent(walls: WallSegment[], lights: LightSource[]): string[] {
-  const read = JSON.parse(JSON.stringify({ walls, lights })) as { walls: unknown; lights: unknown };
-  return filterTokensByLighting(tokens, 'p1', read.walls, SIZE, SIZE, GRID, true, read.lights, false).map((t) => t.id).sort();
+interface Table { walls: WallSegment[]; lights?: LightSource[]; on?: Token[]; width?: number; globalIllumination?: boolean }
+/** Which tokens the player is sent from one read of a lit map: fresh arrays every time, as a read gives. */
+function sentOf({ walls, lights = [], on = tokens, width = SIZE, globalIllumination = false }: Table): string[] {
+  const map = {
+    id: 'map', width, height: SIZE, gridSize: GRID, tokens: on, wallSegments: walls, lights,
+    fogEnabled: false, fogData: null, lightingEnabled: true, globalIllumination,
+  };
+  const read = JSON.parse(JSON.stringify(map)) as Parameters<typeof tokensAndLightsSentTo>[0];
+  return atOnce(tokensAndLightsSentTo(read, 'PLAYER', false, 'p1')).tokens.map((t) => t.id).sort();
 }
+const sent = (walls: WallSegment[], lights: LightSource[]) => sentOf({ walls, lights });
 
 let reaches: jest.SpiedFunction<typeof raycasting.visibilityInSteps>;
 beforeEach(() => {
@@ -103,8 +110,7 @@ describe('a light\'s reach across reads of the map', () => {
     const before = lightsRaycast();
     sent(walls, [{ ...light('torch', 1300), dimRadius: 5 }]);
     expect(lightsRaycast()).toBe(before + 1);
-    const read = JSON.parse(JSON.stringify({ walls, lights: [light('torch', 1300)] })) as { walls: unknown; lights: unknown };
-    filterTokensByLighting(tokens, 'p1', read.walls, SIZE + 1, SIZE, GRID, true, read.lights, false);
+    sentOf({ walls, lights: [light('torch', 1300)], width: SIZE + 1 });
     expect(lightsRaycast()).toBe(before + 2);
   });
 });
@@ -112,10 +118,7 @@ describe('a light\'s reach across reads of the map', () => {
 describe('what a player\'s token looks out on, across reads of the map', () => {
   /** How many tokens' line of sight was raycast: a token's has no radius. */
   const tokensRaycast = () => reaches.mock.calls.filter((call) => (call[4] ?? 0) === 0).length;
-  const seenFrom = (x: number, walls: WallSegment[]) => {
-    const read = JSON.parse(JSON.stringify({ walls, tokens: [token('me', x, 4, 'p1'), token('npc', 14, 4)] })) as { walls: unknown; tokens: Token[] };
-    return filterTokensByLighting(read.tokens, 'p1', read.walls, SIZE, SIZE, GRID, true, [], true).map((t) => t.id);
-  };
+  const seenFrom = (x: number, walls: WallSegment[]) => sentOf({ walls, on: [token('me', x, 4, 'p1'), token('npc', 14, 4)], globalIllumination: true });
   /** A wall across the row the two stand on. */
   const across: WallSegment = { id: 'w3', x1: 800, y1: 1400, x2: 800, y2: 1700, type: 'wall' };
 
@@ -175,7 +178,7 @@ describe('what is kept of the lights\' reach', () => {
   describe('past the bound, for a read of the map that is held, as those are that wait for their turn', () => {
     const half = REACH_CORNERS_KEPT / 2 - 1000;
     const readHeld = (x: number) => JSON.parse(JSON.stringify({ walls: [wallAt(1600)], lights: [light('a', x)] })) as { walls: unknown; lights: unknown };
-    const sightOn = ({ walls, lights }: ReturnType<typeof readHeld>) => playerSightOnLitMap(tokens, 'p1', walls, SIZE, SIZE, GRID, lights, false);
+    const sightOn = ({ walls, lights }: ReturnType<typeof readHeld>) => atOnce(playerSightInSteps(tokens, 'p1', walls, SIZE, SIZE, GRID, lights, false));
     /** Enough of other maps' lights for all of it to be let go, and then what nobody has a hold of. */
     const letGo = async (...others: [number, number]) => {
       for (const x of others) sent([], [light('b', x)]);

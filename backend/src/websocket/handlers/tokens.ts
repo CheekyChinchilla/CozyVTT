@@ -344,7 +344,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
   /**
    * A drop that is saved, to everyone the map fetch would send the token to,
-   * and as it would send it (tokensSentTo): every GM, and a player for whom
+   * and as it would send it (tokensAndLightsSentTo): every GM, and a player for whom
    * the role filter keeps it (visible, on their plane) where it now stands in
    * their sight on a lit map and out of the fog of one with fog, with the
    * token itself in case they did not have it. The token and the map are as
