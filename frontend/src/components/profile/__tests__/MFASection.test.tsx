@@ -3,9 +3,10 @@
  *
  * The server sends each code already split, as ABCD-EFGH. The profile split
  * it again, so it showed ABCD--EFGH, which the sign-in box refused.
+ * They show whatever was pressed while they were being made.
  */
-import { it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 const disableMFA = vi.fn();
@@ -62,4 +63,68 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: submit }));
 
   expect(await screen.findByRole('alert')).toBeInTheDocument();
+});
+
+describe('the answer to Regenerate, once its form was folded away', () => {
+  // The old codes stop working as soon as the server has made the new ones.
+  const regenerateHeld = async () => {
+    // With the answers the tests above queued and did not use.
+    mfaRegenerateBackupCodes.mockReset();
+    let answer!: (value: { message: string; backupCodes: string[] }) => void;
+    let refuse!: (error: Error) => void;
+    mfaRegenerateBackupCodes.mockReturnValueOnce(new Promise((resolve, reject) => { answer = resolve; refuse = reject; }));
+    render(<MemoryRouter><MFASection /></MemoryRouter>);
+    press('Backup Codes');
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'MyPassword123!' } });
+    press('Regenerate');
+    await waitFor(() => expect(mfaRegenerateBackupCodes).toHaveBeenCalled());
+    return {
+      answer: () => act(async () => answer({ message: 'ok', backupCodes: ['ABCD-EFGH'] })),
+      refuse: () => act(async () => refuse(new Error('refused'))),
+    };
+  };
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+  it.each(['Backup Codes', 'Disable'])('shows the new codes after %s was pressed meanwhile, until Done', async (name) => {
+    const request = await regenerateHeld();
+    press(name);
+    await request.answer();
+    expect(screen.getByText('ABCD-EFGH')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Backup Codes' })).toHaveAttribute('aria-expanded', 'true');
+    // What was opened meanwhile is left as it is.
+    expect(screen.queryByRole('button', { name: 'Disable MFA' }) !== null).toBe(name === 'Disable');
+    press('Done');
+    expect(screen.queryByText('ABCD-EFGH')).toBeNull();
+  });
+
+  it('asks before the codes go, and then folds them away', async () => {
+    const request = await regenerateHeld();
+    press('Backup Codes');
+    await request.answer();
+    press('Backup Codes');
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave' }));
+    await waitFor(() => expect(screen.queryByText('ABCD-EFGH')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Backup Codes' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('sends no second request from the form opened again while the first runs', async () => {
+    await regenerateHeld();
+    press('Backup Codes');
+    press('Backup Codes');
+    expect(screen.getByRole('button', { name: 'Regenerating...' })).toBeDisabled();
+    expect(mfaRegenerateBackupCodes).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it was refused in the form opened again', async () => {
+    const request = await regenerateHeld();
+    press('Backup Codes');
+    await request.refuse();
+    expect(screen.queryByRole('alert')).toBeNull();
+    press('Backup Codes');
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed to regenerate backup codes');
+    // Read once, it is gone the next time.
+    press('Backup Codes');
+    press('Backup Codes');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

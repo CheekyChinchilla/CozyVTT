@@ -231,6 +231,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **CozyVTT asks before something shown once is lost.** A new API key, new backup codes and a user's temporary password went at once when you left or reloaded the page, or pressed a button there that closes them, such as **Disable** or **Pwd**. The page that sets up two-factor authentication asked on a reload alone, and now on Back too.
 
+- **New backup codes always show once they are made.** Folding the form away on your profile while they were being made lost them, and the old ones had already stopped working. They now show whatever you pressed meanwhile, until you click **Done**.
+
 - **A character card's menu opens from the keyboard.** **Enter** or **Space** on its three dots opened the character's sheet instead of the menu. A screen reader now finds two buttons, the card's and its menu's, where it could read the whole card as one.
 
 - **The roster's characters and the dashboard's cards can be reached with Tab.** **Enter** on a character in the **Campaign Roster** opens its sheet and the menu key its menu, and a card on the dashboard opens its page. They answered only a click or a tap.

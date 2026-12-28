@@ -5,7 +5,7 @@
 // Shows MFA status and provides enable/disable/regenerate actions.
 // ============================================
 
-import { useEffect, useState, useId } from 'react';
+import { useState, useId } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -140,87 +140,20 @@ function DisableForm({ onClose }: { onClose: () => void }) {
 // Inline Regenerate Form
 // ============================================
 
-/** `onCodesShown` says whether new codes are on screen, and never which. */
-function RegenerateForm({ onClose, onCodesShown }: { onClose: () => void; onCodesShown: (shown: boolean) => void }) {
-  const { refreshUser } = useAuth();
+interface RegenerateFormProps {
+  submitting: boolean;
+  error: string;
+  onSubmit: (password: string) => void;
+  onClose: () => void;
+}
+
+function RegenerateForm({ submitting, error, onSubmit, onClose }: RegenerateFormProps) {
   const [password, setPassword] = useState('');
   const passwordId = useId();
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const [newCodes, setNewCodes] = useState<string[]>([]);
-  const codesShown = newCodes.length > 0;
-  useEffect(() => {
-    onCodesShown(codesShown);
-    return () => onCodesShown(false);
-  }, [codesShown, onCodesShown]);
-  /** What the last press of Copy all did; a failure stays until the next press. */
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    if (!password) {
-      setError('Password is required');
-      return;
-    }
-    try {
-      setSubmitting(true);
-      // Call authService directly via api
-      const { api } = await import('@/services/api');
-      const result = await api.mfaRegenerateBackupCodes(password);
-      setNewCodes(result.backupCodes);
-      // The count of codes left, shown beside Enabled, starts again.
-      void refreshUser();
-    } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to regenerate backup codes');
-    } finally {
-      setSubmitting(false);
-    }
+    onSubmit(password);
   };
-
-  const copyAll = async () => {
-    const copied = await copyText(newCodes.join('\n'));
-    setCopyState(copied ? 'copied' : 'failed');
-    if (copied) setTimeout(() => setCopyState('idle'), 2000);
-  };
-
-  if (codesShown) {
-    return (
-      <div className="mt-4 space-y-4 border-t border-moss-green/10 pt-4">
-        <div className="flex items-center gap-2 p-3 rounded-lg bg-warm-amber/10 border border-warm-amber/30">
-          <AlertTriangle className="w-4 h-4 text-accent-ink shrink-0" />
-          <p className="text-xs text-stone-gray font-medium">
-            Your old codes are now invalid. Save these new codes securely.
-          </p>
-        </div>
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs font-semibold text-stone-gray uppercase tracking-wide">New Backup Codes</p>
-            <button onClick={copyAll} className="flex items-center gap-1 text-xs text-brand-ink hover:text-ink">
-              {copyState === 'copied' ? <CheckCircle className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copyState === 'copied' ? 'Copied!' : 'Copy all'}
-            </button>
-          </div>
-          {/* It stays in the page, so that a screen reader reads what comes into it. */}
-          <div role="status" className="empty:no-room">
-            {copyState === 'failed' && (
-              <p className="mb-2 text-xs text-danger-ink">
-                Copy failed. Select the codes and copy them by hand.
-              </p>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-1.5 p-3 rounded-lg bg-parchment/60 border border-moss-green/15">
-            {newCodes.map((code, i) => (
-              <code key={i} className="text-xs font-mono text-brand-ink text-center py-1 px-1.5 rounded-sm bg-paper/60 border border-moss-green/10">
-                {code}
-              </code>
-            ))}
-          </div>
-        </div>
-        <Button onClick={onClose} variant="secondary" className="w-full text-sm">Done</Button>
-      </div>
-    );
-  }
 
   return (
     <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-moss-green/10 pt-4">
@@ -255,13 +188,61 @@ function RegenerateForm({ onClose, onCodesShown }: { onClose: () => void; onCode
   );
 }
 
+/** New backup codes, shown once. */
+function NewBackupCodes({ codes, onClose }: { codes: string[]; onClose: () => void }) {
+  /** What the last press of Copy all did; a failure stays until the next press. */
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+
+  const copyAll = async () => {
+    const copied = await copyText(codes.join('\n'));
+    setCopyState(copied ? 'copied' : 'failed');
+    if (copied) setTimeout(() => setCopyState('idle'), 2000);
+  };
+
+  return (
+    <div className="mt-4 space-y-4 border-t border-moss-green/10 pt-4">
+      <div className="flex items-center gap-2 p-3 rounded-lg bg-warm-amber/10 border border-warm-amber/30">
+        <AlertTriangle className="w-4 h-4 text-accent-ink shrink-0" />
+        <p className="text-xs text-stone-gray font-medium">
+          Your old codes are now invalid. Save these new codes securely.
+        </p>
+      </div>
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <p className="text-xs font-semibold text-stone-gray uppercase tracking-wide">New Backup Codes</p>
+          <button onClick={copyAll} className="flex items-center gap-1 text-xs text-brand-ink hover:text-ink">
+            {copyState === 'copied' ? <CheckCircle className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            {copyState === 'copied' ? 'Copied!' : 'Copy all'}
+          </button>
+        </div>
+        {/* It stays in the page, so that a screen reader reads what comes into it. */}
+        <div role="status" className="empty:no-room">
+          {copyState === 'failed' && (
+            <p className="mb-2 text-xs text-danger-ink">
+              Copy failed. Select the codes and copy them by hand.
+            </p>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-1.5 p-3 rounded-lg bg-parchment/60 border border-moss-green/15">
+          {codes.map((code, i) => (
+            <code key={i} className="text-xs font-mono text-brand-ink text-center py-1 px-1.5 rounded-sm bg-paper/60 border border-moss-green/10">
+              {code}
+            </code>
+          ))}
+        </div>
+      </div>
+      <Button onClick={onClose} variant="secondary" className="w-full text-sm">Done</Button>
+    </div>
+  );
+}
+
 // ============================================
 // MFA Section (main export)
 // ============================================
 
 export default function MFASection() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [activeForm, setActiveForm] = useState<'disable' | 'regenerate' | null>(null);
   // Each of the two buttons names the form it opens by an id made from this.
   const formId = useId();
@@ -269,10 +250,50 @@ export default function MFASection() {
   const isEnabled = user?.mfaEnabled ?? false;
   const isAdmin = user?.platformRole === 'ADMIN';
 
-  const closeForm = () => setActiveForm(null);
-  // Folding the form away, or opening the other in its place, drops new codes.
-  const [codesShown, setCodesShown] = useState(false);
+  // Kept here and not in the form: the old codes stop working once the server
+  // has made new ones, so the new ones show even if the form was folded away.
+  const [newCodes, setNewCodes] = useState<string[]>([]);
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenerateError, setRegenerateError] = useState('');
+  const codesShown = newCodes.length > 0;
   const { before, question } = useShownOnce({ showing: codesShown, what: 'your backup codes' });
+  const regenerateOpen = activeForm === 'regenerate' || codesShown;
+
+  const regenerate = async (password: string) => {
+    if (!password) {
+      setRegenerateError('Password is required');
+      return;
+    }
+    setRegenerateError('');
+    setRegenerating(true);
+    try {
+      const { api } = await import('@/services/api');
+      const result = await api.mfaRegenerateBackupCodes(password);
+      setNewCodes(result.backupCodes);
+      // The count of codes left, shown beside Enabled, starts again.
+      void refreshUser();
+    } catch (err) {
+      setRegenerateError(apiErrorMessage(err) || 'Failed to regenerate backup codes');
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
+  const closeForm = () => setActiveForm(null);
+  /** Folds away the codes and their form, and leaves the other form as it is. */
+  const closeRegenerate = () => {
+    setNewCodes([]);
+    setRegenerateError('');
+    if (activeForm === 'regenerate') closeForm();
+  };
+  const toggleRegenerate = () => {
+    if (regenerateOpen) closeRegenerate();
+    else setActiveForm('regenerate');
+  };
+  const toggleDisable = () => {
+    closeRegenerate();
+    setActiveForm(activeForm === 'disable' ? null : 'disable');
+  };
 
   return (
     <div className="space-y-4">
@@ -319,18 +340,18 @@ export default function MFASection() {
           {isEnabled && (
             <>
               <Button
-                onClick={() => before(() => setActiveForm(activeForm === 'regenerate' ? null : 'regenerate'))}
+                onClick={() => before(toggleRegenerate)}
                 variant="secondary" className="text-sm py-1.5 px-3 flex items-center gap-1.5"
-                aria-expanded={activeForm === 'regenerate'}
+                aria-expanded={regenerateOpen}
                 aria-controls={`${formId}-regenerate`}
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Backup Codes
-                {activeForm === 'regenerate' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                {regenerateOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
               </Button>
               {!isAdmin && (
                 <button
-                  onClick={() => before(() => setActiveForm(activeForm === 'disable' ? null : 'disable'))}
+                  onClick={() => before(toggleDisable)}
                   aria-expanded={activeForm === 'disable'}
                   aria-controls={`${formId}-disable`}
                   className="text-sm py-1.5 px-3 rounded-lg border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors font-medium flex items-center gap-1.5"
@@ -356,7 +377,13 @@ export default function MFASection() {
 
       {/* Expanded forms */}
       {activeForm === 'disable' && <div id={`${formId}-disable`}><DisableForm onClose={closeForm} /></div>}
-      {activeForm === 'regenerate' && <div id={`${formId}-regenerate`}><RegenerateForm onClose={closeForm} onCodesShown={setCodesShown} /></div>}
+      {regenerateOpen && (
+        <div id={`${formId}-regenerate`}>
+          {codesShown
+            ? <NewBackupCodes codes={newCodes} onClose={closeRegenerate} />
+            : <RegenerateForm submitting={regenerating} error={regenerateError} onSubmit={regenerate} onClose={closeRegenerate} />}
+        </div>
+      )}
       {question}
     </div>
   );
