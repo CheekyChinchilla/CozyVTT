@@ -13,8 +13,10 @@
 
 import { foggedTable, soon, square, token, type FoggedTable, type Listener, type Sent, type Who } from '../../__tests__/helpers/foggedTable';
 import { prisma } from '../../__tests__/helpers/db';
+import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 import type { LightSource, WallSegment } from '../../types/walls';
 import { THREAD_HELD, type InSteps } from '../../utils/inSteps';
+import { tellInMapTurn } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
 import { asPage, campaignSockets } from '../utils';
@@ -400,5 +402,62 @@ describe('what changes who may be sent what while it is worked out', () => {
       jest.restoreAllMocks();
       await table.told(() => table.rest.gm.put(`/api/campaigns/${table.campaignId}/gm`).send({ userId: table.ids.gm }), {});
     }
+  });
+});
+
+describe('a page that asks for the lights', () => {
+  /** What the player's page was sent, by its events, and the lights in the last list of them. */
+  const sent = () => table.player.events().map((e) => e.event);
+  const lastList = () => (table.player.events('lights:replaced').at(-1)?.data as { lights: LightSource[] } | undefined)?.lights;
+
+  // How long it waited there would tell a player that the GM was changing something.
+  it('is answered while something else has the map’s turn', async () => {
+    await open();
+    let giveBack = () => { /* set below */ };
+    const held = new Promise<void>((resolve) => { giveBack = resolve; });
+    const turn = tellInMapTurn(table.mapId, { tell: () => held, missed: () => undefined });
+    try {
+      say('player', 'lights:request');
+      await table.player.came(1, 'lights:replaced');
+      expect(lastList()).toEqual([HEARTH]);
+    } finally {
+      giveBack();
+      await turn;
+    }
+  });
+
+  /** Saves a change of a light, has the player's page ask for the lights before anybody is told, and then has it told. */
+  async function askedBetween(change: LightSource, told: Sent): Promise<{ answered: LightSource[] | undefined; after: string[] }> {
+    let tell = () => { /* set below */ };
+    const held = new Promise<void>((resolve) => { tell = resolve; });
+    const telling = whenPagesAreRead(async (read) => { await held; return read(); }, 1);
+    say('gm', 'light:update', { light: change });
+    await soon(() => telling.calls > 0);
+    say('player', 'lights:request');
+    await table.player.came(1, 'lights:replaced');
+    const answered = lastList();
+    table.player.clear();
+    await table.told(tell, told);
+    return { answered, after: sent() };
+  }
+
+  it('with a change nobody was told of yet is sent the map all the same once it is told', async () => {
+    await open();
+    const moved = { ...HEARTH, x: 300 };
+    expect(await askedBetween(moved, { gm: 1, player: 1 })).toEqual({ answered: [moved], after: ['map.changed'] });
+  });
+
+  it('is told nothing of a light it is not sent, though it asked between the change and the telling', async () => {
+    await open();
+    expect(await askedBetween({ ...VAULT, x: 800 }, { gm: 1, other: 2 })).toEqual({ answered: [HEARTH], after: [] });
+  });
+
+  it('is sent them a moment later where they could not be read', async () => {
+    await open();
+    const failing = failReadsOfTellings(1);
+    say('player', 'lights:request');
+    await table.player.came(1, 'lights:replaced');
+    expect(failing.calls).toBe(1);
+    expect(lastList()).toEqual([HEARTH]);
   });
 });

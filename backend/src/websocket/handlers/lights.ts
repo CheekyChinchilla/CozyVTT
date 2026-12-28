@@ -9,8 +9,7 @@ import { prisma } from '../../config/database';
 import { LightSourceSchema, LightSourcesArraySchema, DUPLICATE_LIGHT_ID_MESSAGE, MAX_LIGHT_SOURCES, TOO_MANY_LIGHTS_MESSAGE } from '../../validators/walls';
 import logger from '../../utils/logger';
 import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed } from '../shared';
-import { tellingLights, tellingLightsAsked } from '../lightNews';
-import { tellInMapTurn } from '../../utils/mapTokens';
+import { answerLightsAsked, tellingLights } from '../lightNews';
 import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readLights, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
@@ -40,7 +39,7 @@ const GM_ONLY = {
 } as const;
 
 export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): void {
-  /** The maps whose lights this connection has asked for and is yet to be sent, each with a place in that map's line. */
+  /** The maps whose lights this connection has asked for and is yet to be sent. */
   const asked = new Set<string>();
 
   /**
@@ -237,8 +236,8 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
   /**
    * lights:request — Any campaign member requests current light sources on (re)join.
-   * One place in the map's line answers however many a connection sends before
-   * it is had: the lights are read as they are then.
+   * One answer does for however many a connection sends before it is worked
+   * out: it has the lights as they are then.
    */
   socket.on('lights:request', async (data: { mapId: string }) => {
     try {
@@ -258,8 +257,6 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       // the map the campaign is showing.
       if (!canReadMap(role, mapId, map.campaign.currentMapId)) return;
 
-      // Which lights anyone else is sent may change as they ask, so they are
-      // answered in the map's turn.
       if (role === 'GM') {
         emitNewestState(socket, 'lights:replaced', { mapId, lights: readLights(map.lights) }, mapId);
         return;
@@ -267,7 +264,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       if (asked.has(mapId)) return;
       asked.add(mapId);
       try {
-        await tellInMapTurn(mapId, tellingLightsAsked(io, campaignId, mapId, socket));
+        await answerLightsAsked(io, campaignId, mapId, socket);
       } finally {
         asked.delete(mapId);
       }

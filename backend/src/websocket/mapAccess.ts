@@ -8,7 +8,7 @@ import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import { MAP_TURN_LIMITS, within, withMapsLocked, type MapChange } from '../utils/mapTokens';
 import { SERIALIZABLE_ATTEMPTS } from '../utils/serializable';
-import { createTurnQueue } from '../utils/turnQueue';
+import { createTurnQueue, TURN_KEPT } from '../utils/turnQueue';
 import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
 
 /** Who names a map: the campaign, the user and the role their connection has. */
@@ -74,6 +74,26 @@ export const JUDGED_AGAIN_AT_MOST = SERIALIZABLE_ATTEMPTS;
  */
 export async function roleSince(socket: AuthenticatedSocket, sent: MapMember): Promise<string | undefined> {
   return roleIn(socket, sent.campaignId) === sent.role ? sent.role : roleNow(prisma, sent);
+}
+
+/** Members whose events have a map's sight worked out, by their id. */
+const working = createTurnQueue();
+
+/**
+ * Work for a member's event that reads a whole map and works out what somebody
+ * sees of it with the thread given back now and then (givingWay): one at a
+ * time for each member. It keeps the map until it is done, and a member may
+ * send dozens of such events a second.
+ */
+export async function oneForMember<T>(userId: string | undefined, work: () => Promise<T>): Promise<T> {
+  const release = await working.turnFor(userId ?? '');
+  const overdue = setTimeout(release, TURN_KEPT.atMostMs);
+  try {
+    return await work();
+  } finally {
+    clearTimeout(overdue);
+    release();
+  }
 }
 
 /**

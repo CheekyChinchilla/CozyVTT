@@ -27,7 +27,7 @@ import { tellInMapTurn, type MapTelling, type MapTurn } from '../utils/mapTokens
 import { preparedMapSettings } from './mapNews';
 import { exploredOf, sendAsRead, tableOf, toldApart, type ToldTo } from './readAgain';
 import { noteTokensGiven } from './sightChanges';
-import { forgetLights, lightsHeldBy, lightsOf, noteLights, sameLights, tellLights } from './lightsHeld';
+import { forgetLights, lightsHeldBy, lightsOf, lightsToldTo, noteLights, sameLights, tellLights } from './lightsHeld';
 
 /**
  * A token as stored in the `Map.tokens` JSON column.
@@ -852,7 +852,7 @@ function sentOfMap(mapId: string, news: MapNews, { campaign, ...map }: MapRow & 
     /** The lights each member was sent before the news, one for each time they may have been: the first that of whoever was sent none since. */
     lightsWere,
     /** What to take a page to hold that was sent none: undefined where that depends on when it read the map. */
-    lightsBefore: (page: CampaignSocket) => {
+    lightsBefore: (page: unknown) => {
       const [before, ...since] = lightsWere.map((were) => were(page));
       return since.every((lights) => sameLights(before, lights)) ? before : undefined;
     },
@@ -865,15 +865,22 @@ const isAmong = (page: AuthenticatedSocket, members: readonly string[] | undefin
 const isSentEveryLight = (page: AuthenticatedSocket, news: MapNews): boolean => isAmong(page, news.newRoles) || isAmong(page, news.lightsAsked);
 
 /** The work of what sendToPages sends one page that is not the GM's, to be done ahead of it. */
-function* workedOutFor(page: AuthenticatedSocket, mapId: string, news: MapNews, { audience, mapOf, lightsNow, lightsWere }: ReturnType<typeof sentOfMap>): InSteps<void> {
+function* workedOutFor(
+  page: AuthenticatedSocket, mapId: string, news: MapNews, { map, currentMapId, audience, whole, mapOf, lightsNow, lightsWere, lightsBefore }: ReturnType<typeof sentOfMap>
+): InSteps<void> {
   try {
     if (audience !== undefined) {
       yield* mapOf(page).ahead(page);
       if (mapOf(page)(page)) return;
     }
     const whatever = isSentEveryLight(page, news);
-    if (news.lights || whatever) yield* lightsNow.ahead(page);
-    if (news.lights && !whatever && !lightsHeldBy(page, mapId)) for (const were of lightsWere) yield* were.ahead(page);
+    if (!news.lights && !whatever) return;
+    yield* lightsNow.ahead(page);
+    const told = lightsToldTo(page, mapId);
+    if (!whatever && !told) for (const were of lightsWere) yield* were.ahead(page);
+    // On a lit map the map goes with lights that are others to them.
+    const were = whatever ? undefined : told ?? lightsBefore(page);
+    if (currentMapId === mapId && map.lightingEnabled && !(were && sameLights(were, lightsNow(page)))) yield* whole.ahead(page);
   } catch {
     // sendToPages comes to it again, says so, and sends the rest.
   }
@@ -957,9 +964,9 @@ function sendToPages(
           return;
         }
         if (whateverItHolds) forgetLights(page);
-        const had = lights && !whateverItHolds ? () => lightsBefore(s) : undefined;
-        if (!tellLights(page, mapId, has, { had })) return;
-        isTold(page.userId);
+        const were = lights && !whateverItHolds ? lightsToldTo(page, mapId) ?? lightsBefore(s) : undefined;
+        if (tellLights(page, mapId, has, { had: () => were })) isTold(page.userId);
+        else if (!lights || (were && sameLights(were, has))) return;
         // On a lit map its tokens are others too.
         if (!withMap && onTable && map.lightingEnabled) {
           const theirs = whole(s);

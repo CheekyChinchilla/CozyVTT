@@ -12,11 +12,13 @@ import type { Server } from 'socket.io';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import type { MapTelling } from '../utils/mapTokens';
-import { planesOn, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
+import { lightsSentTo, planesOn, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
+import logger from '../utils/logger';
 import type { AuthenticatedSocket } from './auth';
-import { forgetLights, lightsHeldBy, lightsOf, tellLights } from './lightsHeld';
+import { answerLights, lightsOf, lightsToldTo, sameLights, tellLights } from './lightsHeld';
+import { oneForMember, roleIn } from './mapAccess';
 import { emitNewestState } from './outgoingQueue';
-import { sendAsRead, tableOf } from './readAgain';
+import { answerAsRead, sendAsRead, tableOf, turnOf } from './readAgain';
 import { keepNews, tellingOr } from './shared';
 import { noteSightChange } from './sightChanges';
 import { resendSightAfterChange } from './sightResend';
@@ -40,7 +42,7 @@ export function tellingLights(io: Server, campaignId: string, mapId: string, bef
     const [has, had] = [lightsOf(map, seesSpirits), lightsOf(map, seesSpirits, before)];
     await workOutAhead(turn, members, campaignId, mapId, map.campaign.currentMapId, function* (page) {
       yield* has.ahead(page);
-      if (!lightsHeldBy(page, mapId)) yield* had.ahead(page);
+      if (!lightsToldTo(page, mapId)) yield* had.ahead(page);
     });
     return { members, map, has, had };
   }, (read) => turn.send(() => {
@@ -54,9 +56,12 @@ export function tellingLights(io: Server, campaignId: string, mapId: string, bef
         const data = { ...toGm.data, ...extra };
         if (toGm.event === 'lights:replaced') emitNewestState(page, 'lights:replaced', data, mapId);
         else page.emit(toGm.event, data);
-      } else if (tellLights(page, mapId, has(page), { had: () => had(page), extra })) {
-        changedFor.add(page.id);
-      } else continue;
+      } else {
+        const were = lightsToldTo(page, mapId) ?? had(page);
+        const isTold = tellLights(page, mapId, has(page), { had: () => were, extra });
+        if (isTold || !sameLights(were, has(page))) changedFor.add(page.id);
+        if (!isTold) continue;
+      }
       if (page.userId) told.add(page.userId);
     }
     resendSightAfterChange(io, campaignId, mapId, changedFor);
@@ -65,25 +70,27 @@ export function tellingLights(io: Server, campaignId: string, mapId: string, bef
 }
 
 /**
- * How a page that asks for a map's lights, for anyone but the GM, is
- * answered: with all it is sent of them, whatever it was sent before, since a
- * page asks when it has just loaded or lost its connection. Read and sent in
- * the map's turn, so it has every change told after it.
+ * Answer a page that asks for a map's lights, for anyone but the GM, with all
+ * it is sent of them, whatever it was sent before, since a page asks when it
+ * has just loaded or lost its connection. It is answered as a request for the
+ * map is (answerAsRead), outside the map's turn: how long it waited there would
+ * tell a player that the GM was changing something. Where it cannot be, it is
+ * sent the list with the map's next news.
  */
-export function tellingLightsAsked(io: Server, campaignId: string, mapId: string, asker: AuthenticatedSocket): MapTelling {
-  return {
-    tell: (turn) => sendAsRead([tableOf(campaignId)], async (first) => {
+export async function answerLightsAsked(io: Server, campaignId: string, mapId: string, asker: AuthenticatedSocket): Promise<void> {
+  const { userId } = asker;
+  if (userId === undefined) return;
+  await oneForMember(userId, async () => {
+    const isGone = () => asker.connected === false || roleIn(asker, campaignId) === undefined;
+    const isAnswered = await answerAsRead([tableOf(campaignId), turnOf(mapId)], { userId, campaignId, isGone }, async () => {
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
-      if (!map) return null;
-      const has = lightsOf(map, planesOn(map.tokens, map.campaign));
-      if (first && canReadMap(asker.role, mapId, map.campaign.currentMapId)) await turn.workOut(has.ahead(asker), campaignId);
-      return { currentMapId: map.campaign.currentMapId, has };
-    }, (read) => turn.send(() => {
-      if (!read || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, read.currentMapId)) return new Set();
-      forgetLights(asker);
-      tellLights(asker, mapId, read.has(asker));
-      return new Set(asker.userId ? [asker.userId] : []);
-    })),
-    missed: () => keepNews(io, campaignId, mapId, { lightsAsked: asker.userId ? [asker.userId] : [] }),
-  };
+      const role = roleIn(asker, campaignId);
+      return map && role !== undefined && canReadMap(role, mapId, map.campaign.currentMapId) ? { map, role } : null;
+    }, ({ map, role }) => lightsSentTo(map, role, planesOn(map.tokens, map.campaign)(userId), userId), (lights) => answerLights(asker, mapId, lights))
+      .catch((err: unknown) => {
+        logger.warn('A page that asked for the lights of a map could not be answered; it is sent them later', { err, mapId });
+        return false;
+      });
+    if (!isAnswered) keepNews(io, campaignId, mapId, { lightsAsked: [userId] });
+  });
 }

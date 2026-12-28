@@ -30,26 +30,54 @@ export interface LightsPage {
 
 /**
  * What each connection was last sent of a map's lights, and the role it had
- * then. One map each, and at most as many lights as a map holds. The GM's
- * have every light and are told of every change, so nothing is kept of them.
- * Let go when the connection closes (forgetLights).
+ * then. `told` is what it was last sent of them in the map's turn, undefined
+ * where that was nothing: an answer to its own request (answerLights) may be
+ * ahead of a change saved and not told yet. One map each, and at most as many
+ * lights as a map holds, twice. The GM's have every light and are told of
+ * every change, so nothing is kept of them. Let go when the connection closes
+ * (forgetLights).
  */
-const held = new WeakMap<LightsPage, { mapId: string; role: string | undefined; lights: readonly LightSource[] }>();
+interface Held { mapId: string; role: string | undefined; lights: readonly LightSource[]; told: readonly LightSource[] | undefined }
+const held = new WeakMap<LightsPage, Held>();
+
+function heldOf(page: LightsPage, mapId: string): Held | undefined {
+  const last = held.get(page);
+  return last && last.mapId === mapId && last.role === page.role ? last : undefined;
+}
 
 /** The lights of a map a page was last sent, or undefined where that is not known: none yet, another map's since, or those of another role. */
 export function lightsHeldBy(page: LightsPage, mapId: string): readonly LightSource[] | undefined {
-  const last = held.get(page);
-  return last && last.mapId === mapId && last.role === page.role ? last.lights : undefined;
+  return heldOf(page, mapId)?.lights;
+}
+
+/**
+ * The lights of a map a page was last told of in the map's turn, or undefined
+ * as lightsHeldBy. Whether a change made others of them is asked by these: the
+ * page's own request may have been answered with the lights as the change left
+ * them, and it is still to be sent the tokens that shows it.
+ */
+export function lightsToldTo(page: LightsPage, mapId: string): readonly LightSource[] | undefined {
+  return heldOf(page, mapId)?.told;
 }
 
 export function forgetLights(page: LightsPage): void {
   held.delete(page);
 }
 
-/** A page has been sent these, with the map or in answer to its own request. */
+/** A page has been sent these in the map's turn. */
 export function noteLights(page: LightsPage, mapId: string, lights: readonly LightSource[]): void {
+  hold(page, mapId, lights, lights);
+}
+
+function hold(page: LightsPage, mapId: string, lights: readonly LightSource[], told: readonly LightSource[] | undefined): void {
   if (page.role === 'GM' || !page.connected) forgetLights(page);
-  else held.set(page, { mapId, role: page.role, lights });
+  else held.set(page, { mapId, role: page.role, lights, told });
+}
+
+/** Answer a page that asks for a map's lights, outside the map's turn: with the whole list, whatever it was sent before. */
+export function answerLights(page: LightsPage, mapId: string, lights: readonly LightSource[]): void {
+  hold(page, mapId, lights, lightsToldTo(page, mapId));
+  emitNewestState(page, 'lights:replaced', { mapId, lights }, mapId);
 }
 
 /** Whether every light of a list has an id of its own. */
