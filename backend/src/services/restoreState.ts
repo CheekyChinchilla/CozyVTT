@@ -14,6 +14,7 @@
  * someone has, and would write there too. So each keeps which database it came
  * to, and is refused as its file is here (middleware/restoreGate.ts) or its
  * change is made (services/changeThatWaits.ts) where that is another by then.
+ * It is the one it was after a load that failed, so what came before goes on.
  *
  * Kept in memory: a backend stopped mid-restore starts with none running.
  * A shutdown lets a running restore end first (utils/shutdown.ts).
@@ -28,7 +29,7 @@ type RestorePhase = 'none' | 'preparing' | 'replacing';
 
 let phase: RestorePhase = 'none';
 let waiting: (() => void)[] = [];
-/** How many times a restore began to replace the database, whether or not it then could: which database this is. */
+/** How many times a restore has replaced the database: which database this is. */
 let database = 0;
 /** Which one each request came to, once the gate has let it through. */
 const cameTo = new WeakMap<object, number>();
@@ -46,6 +47,10 @@ export function startRestore(): boolean {
 /** The restore is about to replace the database. */
 export function startReplacingDatabase(): void {
   phase = 'replacing';
+}
+
+/** The restore has replaced it: what came to the one before is refused from here on, also once the restore has ended. */
+export function databaseWasReplaced(): void {
   database += 1;
 }
 

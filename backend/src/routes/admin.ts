@@ -48,6 +48,7 @@ import { writeZipTo, ZipInputError, type ZipEntrySource } from '../utils/zipWrit
 import {
   startRestore,
   startReplacingDatabase,
+  databaseWasReplaced,
   endRestore,
   restoreRunning,
   restoresInProgress,
@@ -1545,6 +1546,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // since such a socket would keep the identity and campaign role it cached
     // from the replaced database. The in-memory combat state belonged to the
     // old data.
+    databaseWasReplaced();
     replaced = true;
     await endEveryLiveSocket('The instance was restored from a backup. Sign in again.');
     clearAllCombatState();

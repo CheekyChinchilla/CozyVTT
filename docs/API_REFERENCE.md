@@ -2105,7 +2105,8 @@ unpacking to more than 10 GiB), with the reason. While the database is being rep
 live connections are closed and every other API request, a second restore included,
 answers `503` with `Retry-After: 60` until the restore ends. A request from before that which was
 still sending a file, fetching the SRD creatures, or whose change still waited for its turn, answers
-`503` with the same message, and nothing of it lands in the restored database.
+`503` with the same message, and nothing of it lands in the restored database. After a restore that failed
+there is none, and such a request goes on.
 
 ---
 

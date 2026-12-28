@@ -10,17 +10,18 @@ import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db
 import { takeRows } from '../../__tests__/helpers/lockWaits';
 import { bodyKeptUntilAChange, eventCameWith } from '../../utils/keptMeanwhile';
 import { changesWaiting, changeThatWaits, notMadeAnswer, untilFree, WaitedTooLong } from '../changeThatWaits';
-import { endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../restoreState';
+import { databaseWasReplaced, endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../restoreState';
 
 const REFUSED = { status: 503, error: 'Service Unavailable', message: RESTORING_MESSAGE };
 const answerOf = (change: Promise<unknown>) => change.then(() => 'made', notMadeAnswer);
 
-/** A restore from its claim to its end, with `during` done while the database is replaced. */
-async function restored(during: () => Promise<unknown> = () => Promise.resolve()): Promise<void> {
+/** A restore from its claim to its end, with `during` done while the database is replaced. One that `fails` leaves the database there was. */
+async function restored(during: () => Promise<unknown> = () => Promise.resolve(), fails = false): Promise<void> {
   expect(startRestore()).toBe(true);
   try {
     startReplacingDatabase();
     await during();
+    if (!fails) databaseWasReplaced();
   } finally {
     endRestore();
   }
@@ -74,6 +75,12 @@ it('a change of a request that came before the load is refused during it and aft
 
   expect(await requestCame(() => answerOf(rename('Ada again'))).goOn()).toBe('made');
   expect(await nameNow()).toBe('Ada again');
+});
+
+it('a change of a request that came before a load that failed is refused during it, and made after it', async () => {
+  const before = requestCame(() => answerOf(rename('Ada')));
+  await restored(async () => { expect(await before.goOn()).toEqual(REFUSED); }, true);
+  expect(await before.goOn()).toBe('made');
 });
 
 it('a change of an event of the live table that came before the load is refused after it', async () => {

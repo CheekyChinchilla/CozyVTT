@@ -19,7 +19,7 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { SEED_ADMIN_ONLY } from '../creatures';
-import { endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../../services/restoreState';
+import { databaseWasReplaced, endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../../services/restoreState';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 
 const app = createTestApp();
@@ -109,6 +109,7 @@ describe('POST /api/campaigns/:campaignId/creatures/seed', () => {
     jest.spyOn(globalThis, 'fetch').mockImplementationOnce(() => {
       expect(startRestore()).toBe(true);
       startReplacingDatabase();
+      databaseWasReplaced();
       endRestore();
       return Promise.resolve(page(['Hare']));
     });

@@ -16629,7 +16629,8 @@ paths:
         for during the load lands on the restored rows. A request from before the load
         that was still sending a file then, fetching the SRD creatures, or whose change
         still waited for its turn, is refused with the same 503 and message, with
-        nothing of it kept; once the load commits the
+        nothing of it kept, also once the restore has ended, unless its load
+        failed and the database is the one it was; once the load commits the
         in-memory combat state is dropped, and everyone signs in again. After a
         successful load the migrations run, so an archive from an older release
         comes up to date, and then the restored `HORROR_D100` characters and

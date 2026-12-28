@@ -297,10 +297,12 @@ describe('POST /api/admin/backups/restore', () => {
   it('loads the prepared dump, not the raw one, and then runs the migrations', async () => {
     const calls = stubTools();
     const zip = await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT });
+    const database = restoreState.databaseNow();
 
     const res = await restore(admin, zip);
 
     expect(res.status).toBe(200);
+    expect(restoreState.databaseNow()).toBe(database + 1);
     expect(res.body.message).toMatch(/^Restore complete\. .* Your session has ended\. Refresh the page and sign in again\.$/);
     expect(res.body.message).not.toMatch(/[–—]/);
 
@@ -561,11 +563,14 @@ describe('POST /api/admin/backups/restore', () => {
       'database.sql': DUMP_FROM_NEWER_CLIENT,
       [`uploads/${marker}/marker.txt`]: 'must not be copied',
     });
+    const database = restoreState.databaseNow();
 
     const res = await restore(admin, zip);
 
     expect(res.status).toBe(500);
     expect(res.body.error).toBe('Restore Failed');
+    // The database there was, so what came before the load goes on.
+    expect(restoreState.databaseNow()).toBe(database);
     expect(calls.map((c) => c.cmd)).toEqual(['pg_dump', 'psql']);
     // The log carries psql's own words and never the command line, which holds the database URL and its password.
     const logged = JSON.stringify(errorSpy.mock.calls.filter((c) => String(c[0]).includes('psql restore error')));

@@ -16,7 +16,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { mountedRoutes } from '../../__tests__/helpers/routeInventory';
 import * as restoreGate from '../../middleware/restoreGate';
-import { endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../../services/restoreState';
+import { databaseWasReplaced, endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../../services/restoreState';
 import { bodyKeptUntilAChange } from '../../utils/keptMeanwhile';
 import { getUploadsDirectory } from '../../utils/fileUtils';
 
@@ -82,7 +82,7 @@ const begin = () => { expect(startRestore()).toBe(true); startReplacingDatabase(
 
 it.each<[string, () => void, () => void]>([
   ['during the load', begin, endRestore],
-  ['once the restore has ended', () => { begin(); endRestore(); }, () => {}],
+  ['once the restore has ended', () => { begin(); databaseWasReplaced(); endRestore(); }, () => {}],
 ])('refuses one whose last part comes %s, and keeps nothing of it', async (_when, meanwhile, once) => {
   const files = await filesThere();
   const answer = await uploadWhile(meanwhile, once).finally(endRestore);
