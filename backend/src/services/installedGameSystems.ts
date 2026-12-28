@@ -795,6 +795,8 @@ async function replaceDefinition(id: string, adminId: string, choose: (row: Repl
       const change = sheetChange(row, stored, compared, definition, retiredAt);
       const retiredValues = await retireStoredSheets(tx, id, change, true, pace);
       if (heldBack(retiredValues) === 'retiredFull') {
+        // Thrown past keptForAdmin, and answered with what is on the system.
+        await holdToAdmin(tx, adminId);
         throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...sheets, ...NOT_COUNTED, retiredValues });
       }
       // The creatures after the sheets, on the same deadline: one change, one time.

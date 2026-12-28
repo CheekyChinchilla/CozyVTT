@@ -20,6 +20,7 @@ import { takeRows } from '../../__tests__/helpers/lockWaits';
 import * as gameSystems from '../../services/installedGameSystems';
 import * as permissions from '../../services/permissions';
 import * as platformAdmins from '../../services/platformAdmins';
+import * as retiredSheetValues from '../../services/retiredSheetValues';
 import { waitAtMost } from '../../services/changeThatWaits';
 import { toJson } from '../../utils/prisma-json';
 
@@ -174,4 +175,14 @@ describe('a removal that ran out of time, asked for by one who still is an admin
     expect(read).toHaveBeenCalledTimes(1);
     expect({ status, body: body as unknown }).toEqual({ status: 409, body: TOO_LONG });
   });
+});
+
+it.each([CHANGES[0], CHANGES[1]])('counts nothing for one who is no administrator once %s is held back by full sheets', async (_what, _change, ask) => {
+  const was = await stored();
+  const walked = jest.spyOn(retiredSheetValues, 'retireStoredSheets')
+    .mockImplementationOnce(() => demotedMeanwhile({ ...retiredSheetValues.NO_VALUES_MOVED(), overLimit: 1 }));
+  const { status, body } = await ask();
+  expect(walked).toHaveBeenCalled();
+  expect({ status, body: body as unknown }).toEqual(REFUSED);
+  expect(await stored()).toEqual(was);
 });
