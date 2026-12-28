@@ -91,6 +91,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token's hit point bar and badges stay in view beside other tokens.** A token put on the map later, right below it or reaching over its edge, covered part of them. They now lie over the pictures of the tokens beside it; a token standing on another still covers what is under it.
 
+- **The hit point bar of a long picture turned on end stays over the picture.** It kept the width the picture has lying down, and reached over the tokens at both sides.
+
 - **Players see nothing of a creature that stands under a Full Art picture.** Parts of its ring, hit point bar and badges showed past the edges of the picture. You still see it, and so does the player who controls it. To keep a creature secret, use **Hide from Players**: covering it does not. See [The Campaign Roster](docs/GM_GUIDE.md#the-campaign-roster).
 
 - **A token's condition badges stay inside the token.** They stood over the square above it, and zoomed out they ran several squares to each side. They are now in its lower half, with those that have no room counted in the grey **+N** badge. Zoomed far out there are none: zoom in, or hover the token.
