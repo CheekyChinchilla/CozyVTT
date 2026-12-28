@@ -47,6 +47,8 @@
   --color-spirit: rgb(var(--rgb-spirit));
   --color-field-edge: rgb(var(--rgb-field-edge));
   --color-hint: rgb(var(--rgb-hint));
+  /* An icon that waits, beside one that is open: the ink as soft as shows. */
+  --color-icon-rest: rgb(var(--rgb-field-edge));
 
   /* ── Readable text variants ──
      The tokens above are fills; these are their text counterparts, derived

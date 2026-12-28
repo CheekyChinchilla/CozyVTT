@@ -24,6 +24,14 @@ export const SESSION_TAB_LOOKS: Record<SessionTab, { label: string; icon: Lucide
 };
 
 /**
+ * A tab that is not open, in the rail and on the compact layout's bar. Its
+ * icon and its name are as soft as can be seen and read, so that the open tab
+ * leads: on a dark theme the muted text is as light as the theme's own colour,
+ * which the open tab has.
+ */
+export const TAB_AT_REST = { icon: 'text-icon-rest', words: 'text-hint group-hover:text-ink' } as const;
+
+/**
  * The Chat tab's badge for `count` unread messages: what it shows, at most
  * "9+", and what it is called. The rail's tab and the compact layout's bar
  * both show it.

@@ -14,7 +14,7 @@ import { useGameStore } from '@/stores/gameStore';
 import { cn } from '@/utils/cn';
 import { tabKeyTarget } from '@/utils/tabKeys';
 import SessionPanels from './SessionPanels';
-import { SESSION_TABS, SESSION_TAB_LOOKS, unreadBadge } from './sessionTabs';
+import { SESSION_TABS, SESSION_TAB_LOOKS, TAB_AT_REST, unreadBadge } from './sessionTabs';
 import { useTableSlot } from './tableHosts';
 
 const TABS = SESSION_TABS.map((key) => ({ key, ...SESSION_TAB_LOOKS[key] }));
@@ -62,16 +62,16 @@ export default function SessionSidebar() {
               onKeyDown={(e) => handleTabKeyDown(e, index)}
               title={label}
               className={cn(
-                'flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-t-lg',
+                'group flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-t-lg',
                 'text-xs font-medium transition-colors duration-150',
                 'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand',
                 active
                   ? 'text-brand-ink bg-surface-light/70 border-b-2 border-brand -mb-px'
-                  : 'text-ink-muted hover:text-ink hover:bg-surface/60'
+                  : `${TAB_AT_REST.icon} hover:text-ink hover:bg-surface/60`
               )}
             >
               <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className={active ? undefined : 'sr-only @min-[26rem]:not-sr-only'}>{label}</span>
+              <span className={active ? undefined : `sr-only @min-[26rem]:not-sr-only ${TAB_AT_REST.words}`}>{label}</span>
               {key === 'chat' && unreadChat > 0 && (
                 <span
                   className="min-w-[18px] h-[18px] px-1 rounded-full bg-brand text-brand-text text-[10px] font-bold flex items-center justify-center"
