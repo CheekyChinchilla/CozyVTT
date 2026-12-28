@@ -906,6 +906,13 @@ Two things to get right when adding a check of this kind:
   looks each name up in a fresh scan, so a name outside the
   asset folders reaches nothing, asks after it that the sender still is an
   administrator (`403`), and writes what it deleted to the activity log.
+- **Restoring a backup.** `POST /api/admin/backups/restore` asks again just
+  before it replaces the database, which may be long after the request came:
+  the sender must still be an administrator (`403`) and the sign-in they sent
+  it with must still be in the session store (`401`), and one that cannot be
+  read is refused as well (`503`). No API key reaches it. The sign-in is
+  renewed while the restore is under way, so only what ends it does
+  (`services/signInOfRequest.ts`).
 - **Game system packages.** The nine routes under `/api/admin/game-systems`
   (list, `POST /preview`, import, `PUT /:id`, `GET /:id/restore`,
   `POST /:id/restore`, `PATCH /:id`, `DELETE /:id`, `GET /:id/removal`) sit

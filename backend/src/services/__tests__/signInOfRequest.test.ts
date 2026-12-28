@@ -1,0 +1,67 @@
+/**
+ * The sign-in of a request that takes long: asked for again at its end, and
+ * kept from running out for want of another request until then, which never
+ * brings back one that was ended.
+ */
+
+import express, { type Request } from 'express';
+import session, { MemoryStore } from 'express-session';
+import request from 'supertest';
+import { sessionOptions } from '../../config/sessionOptions';
+import { SignInEnded, askForSignIn, keepSignInFromRunningOut } from '../signInOfRequest';
+
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+
+/** A request of someone signed in for `lasts` milliseconds, kept once it was answered, and the store its sign-in is in. */
+async function signedInRequest(lasts = HOUR): Promise<{ req: Request; store: MemoryStore }> {
+  const store = new MemoryStore();
+  const app = express();
+  let kept: Request | undefined;
+  app.use(session({ ...sessionOptions, cookie: { ...sessionOptions.cookie, maxAge: lasts }, store, secret: 'test-secret-do-not-use-in-production' }));
+  app.post('/sign-in', (req, res) => { req.session.userId = 'keeper'; res.json({}); });
+  app.get('/long', (req, res) => { kept = req; res.json({}); });
+  const agent = request.agent(app);
+  await agent.post('/sign-in');
+  await agent.get('/long');
+  if (!kept) throw new Error('The request did not arrive');
+  // Only the clock and the renewals are the test's; the store answers in its own time.
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'queueMicrotask', 'hrtime', 'performance'] });
+  return { req: kept, store };
+}
+
+afterEach(() => { jest.useRealTimers(); });
+
+it('is found while it lasts, and not once it has run out', async () => {
+  const { req } = await signedInRequest();
+  jest.advanceTimersByTime(59 * MINUTE);
+  await expect(askForSignIn(req)).resolves.toBeUndefined();
+  jest.advanceTimersByTime(2 * MINUTE);
+  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+});
+
+it('is not found where the session has become someone else\'s', async () => {
+  const { req, store } = await signedInRequest();
+  store.set(req.sessionID, { ...req.session, userId: 'another' });
+  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+});
+
+it.each([['an hour', HOUR], ['five minutes', 5 * MINUTE]])('is kept while the request takes longer than the %s it lasts, and runs out after', async (_lasts, lasts) => {
+  const { req } = await signedInRequest(lasts);
+  const stop = keepSignInFromRunningOut(req);
+  jest.advanceTimersByTime(5 * HOUR);
+  await expect(askForSignIn(req)).resolves.toBeUndefined();
+
+  stop();
+  jest.advanceTimersByTime(lasts + MINUTE);
+  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+});
+
+it('stays ended where it was ended while it was kept', async () => {
+  const { req, store } = await signedInRequest();
+  const stop = keepSignInFromRunningOut(req);
+  store.destroy(req.sessionID);
+  jest.advanceTimersByTime(HOUR);
+  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+  stop();
+});

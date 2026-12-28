@@ -38,6 +38,8 @@ import * as loadedGameSystems from '../services/loadedGameSystems';
 import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import { LIVE_CHANGE, changeThatWaits } from '../services/changeThatWaits';
 import { beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
+import { SIGN_IN_UNREAD_MESSAGE, SignInEnded, SignInUnread, askForSignIn, keepSignInFromRunningOut } from '../services/signInOfRequest';
+import { notSignedInMessage } from '../services/signedIn';
 import { buildDumpArgs, buildRestoreArgs, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
 import { sessionMaxAge, rememberMeMaxAge } from '../config/sessionDurations';
@@ -49,6 +51,7 @@ import {
   startReplacingDatabase,
   endRestore,
   restoreRunning,
+  restoresInProgress,
   restoreUploadName,
   removeLeftoverRestoreUploads,
 } from '../services/restoreState';
@@ -1305,14 +1308,20 @@ const takeRestoreUpload: RequestHandler = (req, res, next) => {
  * upload is taken: two at once each loaded their dump in turn and copied
  * their uploaded files over each other's. Released when the restore ends,
  * by takeRestoreUpload when the upload is refused and by the route otherwise.
+ *
+ * The sign-in it is asked with is asked for again before anything is replaced,
+ * and the upload alone may take the hour a sign-in lasts with no other
+ * request, so it is kept from running out until the restore ends.
  */
-const oneRestoreAtATime: RequestHandler = (_req, res, next) => {
+const oneRestoreAtATime: RequestHandler = (req, res, next) => {
   if (!startRestore()) {
     return res.status(409).json({
       error: 'Conflict',
       message: 'A restore is already running. Wait for it to finish, then try again if you still need to.',
     });
   }
+  const letSignInRunOut = keepSignInFromRunningOut(req);
+  void restoresInProgress.finished().then(letSignInRunOut);
   return next();
 };
 
@@ -1456,11 +1465,18 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // best-effort, since a socket layer that is not up has none to end.
     //
     // The upload, the unpacking and the safety copy may have taken many
-    // minutes, so whoever asked is asked for their role once more: the
-    // database is replaced only for one who still is an administrator.
+    // minutes, so whoever asked is asked for their role and their sign-in once
+    // more: the database is replaced only for one who still is an
+    // administrator, and whose sign-in nothing has ended meanwhile, such as a
+    // new password. (No API key reaches this route.)
     try {
-      await beginAsAdmin(req.session.userId!, startReplacingDatabase);
+      await beginAsAdmin(req.session.userId!, async () => {
+        await askForSignIn(req);
+        startReplacingDatabase();
+      });
     } catch (error) {
+      if (error instanceof SignInEnded) return res.status(401).json({ error: 'Unauthorized', message: notSignedInMessage(null) });
+      if (error instanceof SignInUnread) return res.status(503).json({ error: 'Service Unavailable', message: SIGN_IN_UNREAD_MESSAGE });
       if (answeredBusy(res, error)) return;
       throw error;
     }

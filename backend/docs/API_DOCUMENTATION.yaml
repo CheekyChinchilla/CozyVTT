@@ -16592,8 +16592,10 @@ paths:
         nothing. A database-only backup of the current
         database is then written to the backup list, named in the response as
         safetyBackup, so the restore can be undone. Whoever asked must still be
-        an administrator by then: anyone else is answered 403, with the database
-        and the uploaded files as they were and that backup left in the list. The instance's schema
+        an administrator by then (403), and the sign-in they asked with must not
+        have ended (401): anyone else is refused, with the database
+        and the uploaded files as they were and that backup left in the list. That
+        sign-in does not run out while the restore is under way. The instance's schema
         (`public`, or the one `?schema=` names) is dropped and recreated
         from the archive, every other schema left alone, in a single transaction that
         stops at the first failed statement, in psql's restricted mode, so an
@@ -16688,7 +16690,19 @@ paths:
                 error: Invalid Backup
                 message: The file is not a ZIP archive, or it is damaged. Nothing was changed.
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: >-
+            Nobody is signed in, as on every route (see Unauthorized); or the
+            sign-in the request was made with had ended by the time the database
+            was to be replaced, by signing out, a new password or an
+            administrator. Nothing was restored; the safety backup stays in the
+            list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Unauthorized
+                message: You must be logged in to access this resource
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
@@ -16735,7 +16749,10 @@ paths:
             refused until it ends; or something else had the administrator's own
             account for 18 seconds, `Someone else is changing this, so your
             change was not made. Try again in a moment.`, or the server has too
-            many changes waiting already (see Changes that wait), both without
+            many changes waiting already (see Changes that wait), or the
+            session store could not be read to ask for the sign-in again, `The
+            server could not check that you are still signed in, so nothing was
+            restored. Try again in a moment.`, all three without
             `Retry-After` and with nothing restored.
           headers:
             Retry-After:

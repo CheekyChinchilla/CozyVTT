@@ -9,7 +9,8 @@
  * rejects removed), migrations must run after a successful load and never
  * after a failed one, and a failed load must leave the uploads alone. Live
  * connections end before the load, and no connection or API request is let
- * in until the restore ends. One restore runs at a time.
+ * in until the restore ends. One restore runs at a time, and replaces nothing
+ * unless whoever asked still is an administrator, and still signed in, by then.
  */
 
 jest.mock('child_process', () => ({
@@ -47,6 +48,8 @@ import { PassThrough } from 'stream';
 import request from 'supertest';
 import { PlatformRole } from '@prisma/client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
+import { createApp } from '../../app';
+import { sessionConfig, sessionPool } from '../../config/session';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent } from '../../__tests__/helpers/websocket-test-server';
 import { io as ioc } from 'socket.io-client';
@@ -69,6 +72,8 @@ import * as loadedSystems from '../../services/loadedGameSystems';
 import * as liveTable from '../../websocket/utils';
 import * as restoreState from '../../services/restoreState';
 import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
+import { destroyUserLoginSessions } from '../../services/sessionStore';
+import { SIGN_IN_UNREAD_MESSAGE } from '../../services/signInOfRequest';
 import { NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { takeRows, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 
@@ -80,6 +85,8 @@ import { takeRows, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 const MIGRATE = 'node_modules/.bin/prisma';
 
 const app = createTestApp();
+/** The same with its sign-ins kept where the server keeps them, which is where a new password ends them. */
+const servedApp = createApp({ session: sessionConfig, generalApiLimiter: false, setupGate: false });
 const execFileMock = execFile as unknown as jest.Mock;
 const convertSheets = jest.mocked(convertStoredHorrorD100Sheets);
 const errorSpy = jest.spyOn(logger, 'error');
@@ -141,13 +148,13 @@ function stubTools(fail?: { cmd: string; stderr: string }, dump = SAFETY_DUMP): 
  * read and write, as a shared host's /tmp is. What the route puts there while
  * it works is a copy of the whole database.
  */
-async function withSharedTmp(run: (tmp: string) => Promise<void>): Promise<void> {
+async function withSharedTmp<T>(run: (tmp: string) => Promise<T>): Promise<T> {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'cozyvtt-shared-tmp-'));
   await fs.chmod(tmp, 0o777);
   // Jest gives each test file its own copy of process.env, which os.tmpdir() does not read.
   const tmpdir = jest.spyOn(os, 'tmpdir').mockReturnValue(tmp);
   try {
-    await run(tmp);
+    return await run(tmp);
   } finally {
     tmpdir.mockRestore();
     await fs.rm(tmp, { recursive: true, force: true });
@@ -247,8 +254,8 @@ let userId: string;
 let admin: ReturnType<typeof request.agent>;
 let user: ReturnType<typeof request.agent>;
 
-async function login(email: string) {
-  const agent = request.agent(app);
+async function login(email: string, to = app) {
+  const agent = request.agent(to);
   const res = await agent.post('/api/auth/login').send({ email, password: TEST_PASSWORD });
   expect(res.status).toBe(200);
   return agent;
@@ -267,6 +274,7 @@ beforeAll(async () => {
 afterAll(async () => {
   try {
     await cleanupUsers([adminId, userId]);
+    await sessionPool.end();
   } finally {
     await fs.rm(SCRATCH, { recursive: true, force: true });
   }
@@ -904,41 +912,62 @@ describe('while a restore runs', () => {
     expect(backup?.body.message).toMatch(/restore/i);
   });
 
+  interface Asker { id: string; email: string; agent: ReturnType<typeof request.agent> }
+
+  /** An administrator made for one test, signed in where the server keeps sign-ins. */
+  async function withAsker<T>(run: (asker: Asker) => Promise<T>): Promise<T> {
+    const { id, email } = await createTestUser({ displayName: 'Keeper', role: PlatformRole.ADMIN });
+    try {
+      return await run({ id, email, agent: await login(email, servedApp) });
+    } finally {
+      await destroyUserLoginSessions(id);
+      await cleanupUsers([id]);
+    }
+  }
+
   /**
    * Restore a backup as an administrator made for it, who has `meanwhile` done to them as the safety copy is
-   * written, and `afterwards` once it was answered: nothing is replaced and nobody disconnected, and the next
-   * restore goes through. What was answered.
+   * written, and `afterwards` once it was answered: nothing is replaced and nobody disconnected, the safety copy
+   * is all that is left of it, and the next restore goes through. What was answered.
    */
-  async function replacingNothing(
-    meanwhile: (askerId: string) => Promise<unknown>, afterwards: () => Promise<unknown> = () => Promise.resolve(),
-  ): Promise<{ status: number; body: unknown }> {
-    const asker = await createTestUser({ displayName: 'Keeper', role: PlatformRole.ADMIN });
+  const replacingNothing = (
+    meanwhile: (asker: Asker) => Promise<unknown>, afterwards: () => Promise<unknown> = () => Promise.resolve(),
+  ): Promise<{ status: number; body: unknown }> => withAsker(async (asker) => {
     const ended = jest.spyOn(liveTable, 'endEveryLiveSocket');
+    const map = 'maps/global/keep.png';
+    await writeFiles(UPLOAD_DIR, { [map]: 'the picture there is' });
+    const uploads = await filesIn(UPLOAD_DIR);
+    const backups = await fs.readdir(BACKUP_DIR).catch((): string[] => []);
     try {
-      const agent = await login(asker.email);
-      const calls = stubTools();
-      const safetyCopy = holdTool('pg_dump');
-      const answer = restore(agent, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT })).then((res) => res);
-      await safetyCopy.reached;
-      await meanwhile(asker.id);
-      safetyCopy.release();
+      const { status, body } = await withSharedTmp(async (tmp) => {
+        const calls = stubTools();
+        const safetyCopy = holdTool('pg_dump');
+        const zip = await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT, [`uploads/${map}`]: 'the picture in the backup' });
+        const answer = restore(asker.agent, zip).then((res) => res);
+        await safetyCopy.reached;
+        await meanwhile(asker).finally(safetyCopy.release);
 
-      const { status, body } = await answer.finally(afterwards);
-      expect(calls.map((c) => c.cmd)).toEqual(['pg_dump']);
+        const answered = await answer.finally(afterwards);
+        expect(calls.map((c) => c.cmd)).toEqual(['pg_dump']);
+        expect(await leftIn(tmp)).toEqual([]);
+        return answered;
+      });
       expect(ended).not.toHaveBeenCalled();
       expect([restoreRunning(), databaseBeingReplaced()]).toEqual([false, false]);
+      expect(await filesIn(UPLOAD_DIR)).toEqual(uploads);
+      expect((await fs.readdir(BACKUP_DIR)).filter((f) => !backups.includes(f))).toEqual([expect.stringMatching(/^backup-/)]);
       // The next restore is an administrator's, and is not held off by this one.
       stubTools();
       expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(200);
       return { status, body: body as unknown };
     } finally {
       ended.mockRestore();
-      await cleanupUsers([asker.id]);
+      await fs.rm(path.join(UPLOAD_DIR, map), { force: true });
     }
-  }
+  });
 
   it('replaces nothing for one who is no administrator once the backup is unpacked and the safety copy made', async () => {
-    const answer = await replacingNothing((id) => prisma.user.update({ where: { id }, data: { platformRole: PlatformRole.USER } }));
+    const answer = await replacingNothing(({ id }) => prisma.user.update({ where: { id }, data: { platformRole: PlatformRole.USER } }));
     expect(answer).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } });
   });
 
@@ -946,7 +975,7 @@ describe('while a restore runs', () => {
     const limit = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400);
     let hold: RowsTaken | undefined;
     try {
-      const answer = await replacingNothing(async (id) => {
+      const answer = await replacingNothing(async ({ id }) => {
         hold = takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR UPDATE`);
         await hold.taken();
       }, async () => { await hold?.letGo(); });
@@ -956,6 +985,55 @@ describe('while a restore runs', () => {
       await hold?.letGo();
     }
   });
+
+  const NEW_PASSWORD = { currentPassword: TEST_PASSWORD, newPassword: 'An0ther-Str0ng-Passw0rd!' };
+  const ENDINGS: [how: string, end: (asker: Asker) => Promise<request.Response>][] = [
+    ['a new password was set in another browser', async ({ email }) => (await login(email, servedApp)).post('/api/auth/change-password').send(NEW_PASSWORD)],
+    ['its owner signed out', ({ agent }) => agent.post('/api/auth/logout').then((res) => res)],
+  ];
+
+  it.each(ENDINGS)('replaces nothing where %s once the backup had been sent', async (_how, end) => {
+    const answer = await replacingNothing(async (asker) => { expect((await end(asker)).status).toBe(200); });
+    expect(answer).toEqual({ status: 401, body: { error: 'Unauthorized', message: 'You must be logged in to access this resource' } });
+  });
+
+  it('replaces nothing where the server cannot read whether whoever asked still is signed in', async () => {
+    const { store } = sessionConfig;
+    if (!store) throw new Error('The server names no session store');
+    let unread: jest.SpyInstance | undefined;
+    const answer = await replacingNothing(async () => {
+      unread = jest.spyOn(store, 'get').mockImplementation((_sid, done) => { done(new Error('Connection lost')); });
+    }, async () => { unread?.mockRestore(); });
+    expect(answer).toEqual({ status: 503, body: { error: 'Service Unavailable', message: SIGN_IN_UNREAD_MESSAGE } });
+  });
+
+  it('goes through for one who set a new password in the same browser meanwhile', () => withAsker(async ({ agent }) => {
+    const calls = stubTools();
+    const safetyCopy = holdTool('pg_dump');
+    const answer = restore(agent, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT })).then((res) => res);
+    await safetyCopy.reached;
+    const changed = await agent.post('/api/auth/change-password').send(NEW_PASSWORD).then((res) => res).finally(safetyCopy.release);
+
+    expect([changed.status, (await answer).status]).toEqual([200, 200]);
+    expect(calls.map((c) => c.cmd)).toEqual(['pg_dump', 'psql', MIGRATE]);
+  }));
+
+  // An upload alone may take as long as a sign-in lasts with no other request.
+  it('goes through for one whose sign-in would have run out while the backup was sent', () => withAsker(async ({ id, agent }) => {
+    const minutesLeft = async () => {
+      const [row] = await prisma.$queryRaw<{ left: number }[]>`SELECT (EXTRACT(EPOCH FROM expire - LOCALTIMESTAMP) / 60)::float8 AS "left" FROM session WHERE sess->>'userId' = ${id}`;
+      return row.left;
+    };
+    await prisma.$executeRaw`UPDATE session SET expire = LOCALTIMESTAMP + interval '1 minute' WHERE sess->>'userId' = ${id}`;
+    stubTools();
+    const safetyCopy = holdTool('pg_dump');
+    const answer = restore(agent, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT })).then((res) => res);
+    await safetyCopy.reached;
+    const left = await minutesLeft().finally(safetyCopy.release);
+
+    expect(left).toBeGreaterThan(50);
+    expect((await answer).status).toBe(200);
+  }));
 
   it('answers requests again where the restore fails after they were turned away and before anything was replaced', async () => {
     const { startReplacingDatabase } = restoreState;

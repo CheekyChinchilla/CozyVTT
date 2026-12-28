@@ -1216,7 +1216,11 @@ until it ends, nothing may reach the database: the restore has already closed
 every socket, `websocket/events.ts` refuses a new connection, and
 `middleware/restoreGate.ts`, mounted on `/api` ahead of the session
 middleware, answers every request 503. A write waiting behind the load's locks
-would otherwise land on the restored rows. Its upload waits in the backups
+would otherwise land on the restored rows. Just before then it asks again that
+whoever sent it is an administrator and that their sign-in is still in the
+session store (`services/signInOfRequest.ts`, which also renews that sign-in
+until the restore ends: an upload may take longer than one lasts without
+another request). Its upload waits in the backups
 folder as `restore-temp-<uuid>.zip`; one a stopped backend left is removed at
 start, and when the backup list is read with no restore running.
 
