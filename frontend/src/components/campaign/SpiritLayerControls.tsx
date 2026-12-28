@@ -210,7 +210,12 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
     void saveStyle(encodeStyle(styleId, customColor, customEffect), 'Failed to save style');
   };
 
-  const handleCustomColorChange = (color: string) => {
+  // Whether a hue was picked since the box was last left: focus passing
+  // through it saves nothing and tells the table nothing.
+  const huePicked = useRef(false);
+  const handleHueLeft = (color: string) => {
+    if (!huePicked.current) return;
+    huePicked.current = false;
     setCustomColor(color);
     void saveStyle(encodeStyle('custom', color, customEffect), 'Failed to save colour');
   };
@@ -391,8 +396,8 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                   id="spirit-hue"
                   type="color"
                   value={customColor}
-                  onChange={(e) => setCustomColor(e.target.value)}
-                  onBlur={(e) => handleCustomColorChange(e.target.value)}
+                  onChange={(e) => { huePicked.current = true; setCustomColor(e.target.value); }}
+                  onBlur={(e) => handleHueLeft(e.target.value)}
                   className="w-10 h-8 rounded-sm cursor-pointer border border-field-edge bg-transparent"
                 />
                 <span className="text-xs text-stone-gray font-mono">{customColor}</span>

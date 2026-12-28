@@ -171,11 +171,34 @@ describe('NumberField left unchanged', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('still reports a value brought within range', () => {
+  // An empty box committed its fallback, and one stored outside the range the
+  // nearest end of it: a sheet nobody had changed then asked to be saved.
+  it.each([
+    ['no value', undefined, ''],
+    ['a value below the range', 0, '0'],
+    ['a value above the range', 40, '40'],
+    ['a fraction', 12.5, '12.5'],
+  ])('reports nothing and shows the same for a box holding %s', (_what, value, shown) => {
     const onChange = vi.fn();
-    render(<NumberField value={0} onChange={onChange} min={1} aria-label="maximum" />);
-    fireEvent.blur(screen.getByLabelText('maximum'));
-    expect(onChange).toHaveBeenCalledWith(1);
+    render(<NumberField value={value} onChange={onChange} min={1} max={30} fallback={30} aria-label="speed" />);
+    const box = screen.getByLabelText('speed') as HTMLInputElement;
+    fireEvent.focus(box);
+    fireEvent.blur(box);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(box.value).toBe(shown);
+  });
+
+  it('settles what was typed once: a second pass through reports nothing', () => {
+    const onChange = vi.fn();
+    render(<NumberField value={undefined} onChange={onChange} min={1} max={30} aria-label="maximum" />);
+    const box = screen.getByLabelText('maximum');
+    fireEvent.change(box, { target: { value: '99' } });
+    fireEvent.blur(box);
+    expect(onChange).toHaveBeenLastCalledWith(30);
+    onChange.mockClear();
+    fireEvent.focus(box);
+    fireEvent.blur(box);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('still reports the fallback for an emptied box', () => {

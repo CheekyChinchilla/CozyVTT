@@ -225,6 +225,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Cancel and the browser's Back ask before a sheet's changes are dropped.** In the Character Editor, **Cancel** went back to the sheet and Back left the page, and what you had changed was lost. The page's heading and the keyboard also follow once the editor closes.
 
+- **Passing through a box no longer counts as a change.** Clicking into an empty number box of a sheet and out again put a default in it, and closing the editor then asked about changes nobody had made. The spirit realm's custom hue was saved again in the same way.
+
 - **Edit Template asks before it drops a name or description you typed.** Only changes to its sheet made it ask.
 
 - **The browser's Back and a reload ask before a document you are writing is lost.** Only closing its window did.
