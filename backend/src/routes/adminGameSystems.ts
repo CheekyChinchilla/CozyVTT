@@ -17,7 +17,6 @@
 
 import multer from 'multer';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
-import { prisma } from '../config/database';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
@@ -41,7 +40,6 @@ import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import type { CreatureValueCounts } from '../services/storedCreatureValues';
 import { notMadeAnswer } from '../services/changeThatWaits';
 import { NOT_AN_ADMIN_MESSAGE, NotAnAdminNow } from '../services/platformAdmins';
-import { isAdminNow } from '../services/permissions';
 import { writeAdminLog } from '../services/systemLog';
 import { GAME_SYSTEM_BUSY } from '../services/gameSystemAccess';
 import { broadcastToCampaign } from '../websocket/utils';
@@ -275,13 +273,12 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
 /**
  * A change or a preview that ran out of time, answered with who holds the
  * most on the package (heaviestAccountsOn), so the administrator knows whom
- * to ask; without them where that could not be counted in its time. It names
- * accounts, up to a minute after it was asked, so only to one who still is
- * an administrator.
+ * to ask; without them where that could not be counted in its time. One who
+ * is no administrator by then is answered as anyone else.
  */
 async function timedOut(req: Request, res: Response, id: string, answer: { error: string; message: string }): Promise<Response> {
-  if (!(await isAdminNow(prisma, req.session.userId!, true))) return res.status(403).json(NOT_AN_ADMIN);
-  const heaviestAccounts = await heaviestAccountsOn(id);
+  const heaviestAccounts = await heaviestAccountsOn(id, req.session.userId!);
+  if (heaviestAccounts === 'notAnAdmin') return res.status(403).json(NOT_AN_ADMIN);
   return res.status(409).json(heaviestAccounts === null ? answer : { ...answer, heaviestAccounts });
 }
 

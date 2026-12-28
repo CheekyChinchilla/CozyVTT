@@ -18,6 +18,7 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import { installPackage, packageOf, uninstallPackage, type PackageFile } from '../../__tests__/helpers/installedPackage';
 import { takeRows } from '../../__tests__/helpers/lockWaits';
 import * as gameSystems from '../../services/installedGameSystems';
+import * as permissions from '../../services/permissions';
 import * as platformAdmins from '../../services/platformAdmins';
 import { waitAtMost } from '../../services/changeThatWaits';
 import { toJson } from '../../utils/prisma-json';
@@ -138,10 +139,39 @@ const RUNS_OUT = [
 ] as const;
 
 it.each(RUNS_OUT)('names no account to one who is no administrator once %s has run out of time', async (_what, ask, runOut) => {
-  const named = jest.spyOn(gameSystems, 'heaviestAccountsOn');
   const ranOut = runOut();
   const { status, body } = await ask();
   expect(ranOut).toHaveBeenCalled();
   expect({ status, body: body as unknown }).toEqual(REFUSED);
-  expect(named).not.toHaveBeenCalled();
+});
+
+describe('a removal that ran out of time, asked for by one who still is an administrator', () => {
+  const remove = CHANGES[3][2];
+  const TOO_LONG = { error: 'Conflict', message: 'Converting what is on this game system took longer than the server allows. Nothing was changed.' };
+  beforeEach(() => { jest.spyOn(gameSystems, 'removeGameSystem').mockResolvedValueOnce({ kind: 'timedOut' }); });
+
+  it('names who holds the most on the system', async () => {
+    const { status, body } = await remove();
+    expect({ status, body: body as unknown }).toEqual({
+      status: 409, body: { ...TOO_LONG, heaviestAccounts: [expect.objectContaining({ displayName: 'Ferrier', sheets: 1 })] },
+    });
+  });
+
+  it('names nobody where whether they are one cannot be read', async () => {
+    const read = jest.spyOn(permissions, 'isAdminNow').mockRejectedValueOnce(new Error('the connection has gone'));
+    const { status, body } = await remove();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect({ status, body: body as unknown }).toEqual(REFUSED);
+  });
+
+  it('names nobody where reading it took all the time there was for both', async () => {
+    const now = Date.now;
+    const read = jest.spyOn(permissions, 'isAdminNow').mockImplementationOnce(() => {
+      jest.spyOn(Date, 'now').mockImplementation(() => now() + gameSystems.HEAVIEST_ACCOUNTS_QUERY_MS);
+      return Promise.resolve(true);
+    });
+    const { status, body } = await remove();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect({ status, body: body as unknown }).toEqual({ status: 409, body: TOO_LONG });
+  });
 });

@@ -2078,7 +2078,8 @@ describe('an update, a restore or a removal of a game system package', () => {
     // An update or a preview of a file: the file read and checked, the wait for a connection, the walk to its deadline
     // (services/walkPace.ts, checked after each row) and a statement still waiting on a lock then. A restore and a
     // removal read no file, and every preview reads in a transaction of the same time.
-    // One that ran out of time then counts who holds the most on the package before it answers.
+    // One that ran out of time then asks that the sender still is an administrator and counts who holds the most on the
+    // package, both in one transaction, before it answers.
     const slowest = PACKAGE_FILE_READ_MS + REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + REPLACING_LOCK_WAIT_MS
       + HEAVIEST_ACCOUNTS_TRANSACTION.maxWait + HEAVIEST_ACCOUNTS_TRANSACTION.timeout;
     expect(slowest + 2_000).toBeLessThanOrEqual(proxy);

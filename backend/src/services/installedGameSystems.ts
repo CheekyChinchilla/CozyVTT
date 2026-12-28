@@ -51,6 +51,7 @@ import { packageChanges, changesStoredCreatures, type PackageChangeReport } from
 import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
+import { isAdminNow } from './permissions';
 import { changeAsAdmin, holdToAdmin } from './platformAdmins';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
 import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts, type SheetChange } from './retiredSheetValues';
@@ -668,8 +669,8 @@ export const PACKAGE_FILE_READ_MS = 5_000;
 /**
  * The transaction of the count of who holds the most on a package
  * (heaviestAccountsOn), after a change ran out of time and before its answer
- * is sent: a short wait for a connection, and its one statement ended by the
- * database at HEAVIEST_ACCOUNTS_QUERY_MS.
+ * is sent: a short wait for a connection, and its two reads, of who asks and
+ * of the count, ended by the database at HEAVIEST_ACCOUNTS_QUERY_MS together.
  */
 export const HEAVIEST_ACCOUNTS_QUERY_MS = 2_000;
 export const HEAVIEST_ACCOUNTS_TRANSACTION = { maxWait: 500, timeout: HEAVIEST_ACCOUNTS_QUERY_MS + 500 } as const;
@@ -689,14 +690,25 @@ export interface HeavyAccount {
  * The accounts that hold the most on the package `id`, by the stored size of
  * their characters and the templates they made, the largest first: whom an
  * administrator can ask to trim or delete sheets when a change to the
- * package runs out of time. One query, in a transaction of its own given
- * HEAVIEST_ACCOUNTS_QUERY_MS; null when it cannot be answered in that time.
- * For the administrator's routes alone: it names accounts by their email.
+ * package runs out of time. Read in a transaction of its own given
+ * HEAVIEST_ACCOUNTS_QUERY_MS; null when it cannot be counted in that time.
+ *
+ * It names accounts by their email, up to a minute after they were asked for,
+ * so `adminId`, who asked, is first asked for their role again: 'notAnAdmin'
+ * where they are none, or where that could not be read.
  */
-export async function heaviestAccountsOn(id: string): Promise<HeavyAccount[] | null> {
+export async function heaviestAccountsOn(id: string, adminId: string): Promise<HeavyAccount[] | 'notAnAdmin' | null> {
+  let admin = false;
   try {
     return await prisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${HEAVIEST_ACCOUNTS_QUERY_MS}ms'`);
+      const until = Date.now() + HEAVIEST_ACCOUNTS_QUERY_MS;
+      const endStatementsAfter = (ms: number) => tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${ms}ms'`);
+      await endStatementsAfter(HEAVIEST_ACCOUNTS_QUERY_MS);
+      admin = await isAdminNow(tx, adminId, true);
+      if (!admin) return 'notAnAdmin';
+      const left = until - Date.now();
+      if (left <= 0) return null;
+      await endStatementsAfter(left);
       const rows = await tx.$queryRaw<{ displayName: string; email: string; sheets: bigint; bytes: bigint }[]>`
         SELECT u."displayName", u."email", SUM(held.sheets)::bigint AS sheets, SUM(held.bytes)::bigint AS bytes
         FROM (
@@ -713,7 +725,7 @@ export async function heaviestAccountsOn(id: string): Promise<HeavyAccount[] | n
       return rows.map((row) => ({ displayName: row.displayName, email: row.email, sheets: Number(row.sheets), bytes: Number(row.bytes) }));
     }, HEAVIEST_ACCOUNTS_TRANSACTION);
   } catch {
-    return null;
+    return admin ? null : 'notAnAdmin';
   }
 }
 
