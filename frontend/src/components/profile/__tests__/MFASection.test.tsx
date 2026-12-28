@@ -120,12 +120,51 @@ describe('the answer to Regenerate, once its form was folded away', () => {
     press('Backup Codes');
     await request.refuse();
     expect(screen.queryByRole('alert')).toBeNull();
+    press('Disable');
+    expect(screen.queryByRole('alert')).toBeNull();
     press('Backup Codes');
     expect(screen.getByRole('alert')).toHaveTextContent('Failed to regenerate backup codes');
     // Read once, it is gone the next time.
     press('Backup Codes');
     press('Backup Codes');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('the answer to Disable, once its form was folded away', () => {
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  /** Sends the form, and answers how to have the server refuse it. */
+  const disableHeld = async () => {
+    disableMFA.mockReset();
+    let refuse!: (error: Error) => void;
+    disableMFA.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<MemoryRouter><MFASection /></MemoryRouter>);
+    press('Disable');
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'MyPassword123!' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Authentication Code' }), { target: { value: '123456' } });
+    press('Disable MFA');
+    expect(disableMFA).toHaveBeenCalledExactlyOnceWith('MyPassword123!', '123456');
+    return () => act(async () => refuse(new Error('refused')));
+  };
+
+  it.each(['Disable', 'Backup Codes'])('says it was refused in the form opened again after %s', async (name) => {
+    const refuse = await disableHeld();
+    press(name);
+    await refuse();
+    expect(screen.queryByRole('alert')).toBeNull();
+    press('Disable');
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed to disable MFA');
+    // Read once, it is gone the next time.
+    press('Disable');
+    press('Disable');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('sends no second request from the form opened again while the first runs', async () => {
+    await disableHeld();
+    press('Disable');
+    press('Disable');
+    expect(screen.getByRole('button', { name: 'Disabling...' })).toBeDisabled();
   });
 });
 

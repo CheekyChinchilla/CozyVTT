@@ -33,15 +33,21 @@ import { BACKUP_CODE_COUNT } from '@/constants/accountLimits';
 // Inline Disable Form
 // ============================================
 
-function DisableForm({ onClose }: { onClose: () => void }) {
-  const { disableMFA, user } = useAuth();
+interface DisableFormProps {
+  submitting: boolean;
+  error: string;
+  /** Two-factor authentication has just been turned off. */
+  success: boolean;
+  onSubmit: (password: string, code: string) => void;
+  onClose: () => void;
+}
+
+function DisableForm({ submitting, error, success, onSubmit, onClose }: DisableFormProps) {
+  const { user } = useAuth();
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
   // Each label names its box by an id made from this.
   const fieldId = useId();
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
 
   const isAdmin = user?.platformRole === 'ADMIN';
 
@@ -56,23 +62,9 @@ function DisableForm({ onClose }: { onClose: () => void }) {
     );
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    if (!password || !token) {
-      setError('Password and authentication code are required');
-      return;
-    }
-    try {
-      setSubmitting(true);
-      await disableMFA(password, token);
-      setSuccess(true);
-      setTimeout(onClose, 1500);
-    } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to disable MFA');
-    } finally {
-      setSubmitting(false);
-    }
+    onSubmit(password, token);
   };
 
   if (success) {
@@ -243,7 +235,7 @@ function NewBackupCodes({ codes, copyId, onClose }: { codes: string[]; copyId: s
 
 export default function MFASection() {
   const navigate = useNavigate();
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, disableMFA } = useAuth();
   const [activeForm, setActiveForm] = useState<'disable' | 'regenerate' | null>(null);
   // Each of the two buttons names the form it opens by an id made from this.
   const formId = useId();
@@ -283,24 +275,59 @@ export default function MFASection() {
     }
   };
 
-  const closeForm = () => {
-    focusNext(`${formId}-open-disable`);
+  // Kept here too, so a refusal shows in the form opened again.
+  const [disabling, setDisabling] = useState(false);
+  const [disableError, setDisableError] = useState('');
+  const [disabled, setDisabled] = useState(false);
+
+  const disable = async (password: string, code: string) => {
+    if (!password || !code) {
+      setDisableError('Password and authentication code are required');
+      return;
+    }
+    setDisableError('');
+    setDisabling(true);
+    try {
+      await disableMFA(password, code);
+      setDisabled(true);
+      setTimeout(() => {
+        setDisabled(false);
+        setActiveForm((form) => (form === 'disable' ? null : form));
+        focusNext(`${formId}-enable`);
+      }, 1500);
+    } catch (err) {
+      setDisableError(apiErrorMessage(err) || 'Failed to disable MFA');
+    } finally {
+      setDisabling(false);
+    }
+  };
+
+  /** Folds away the open form and, once it has been read, what it refused. */
+  const closeDisable = () => {
+    if (activeForm !== 'disable') return;
+    setDisableError('');
     setActiveForm(null);
+    focusNext(`${formId}-open-disable`);
   };
   /** Folds away the codes and their form, and leaves the other form as it is. */
   const closeRegenerate = () => {
     setNewCodes([]);
-    setRegenerateError('');
+    if (regenerateOpen) setRegenerateError('');
     if (activeForm === 'regenerate') setActiveForm(null);
     focusNext(`${formId}-open-regenerate`);
   };
   const toggleRegenerate = () => {
-    if (regenerateOpen) closeRegenerate();
-    else setActiveForm('regenerate');
+    if (regenerateOpen) {
+      closeRegenerate();
+      return;
+    }
+    closeDisable();
+    setActiveForm('regenerate');
   };
   const toggleDisable = () => {
     closeRegenerate();
-    setActiveForm(activeForm === 'disable' ? null : 'disable');
+    if (activeForm === 'disable') closeDisable();
+    else setActiveForm('disable');
   };
 
   return (
@@ -339,6 +366,7 @@ export default function MFASection() {
         <div className="flex items-center gap-2">
           {!isEnabled && (
             <Button
+              id={`${formId}-enable`}
               onClick={() => navigate('/auth/mfa-setup')}
               className="text-sm py-1.5 px-3"
             >
@@ -386,7 +414,7 @@ export default function MFASection() {
       )}
 
       {/* Expanded forms */}
-      {activeForm === 'disable' && <div id={`${formId}-disable`}><DisableForm onClose={closeForm} /></div>}
+      {activeForm === 'disable' && <div id={`${formId}-disable`}><DisableForm submitting={disabling} error={disableError} success={disabled} onSubmit={disable} onClose={closeDisable} /></div>}
       {regenerateOpen && (
         <div id={`${formId}-regenerate`}>
           {codesShown
