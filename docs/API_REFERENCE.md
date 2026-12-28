@@ -839,7 +839,7 @@ Export a campaign as a `.cozyvtt` ZIP archive. Requires GM role. Each user may e
 - `includeAudio` — `true` to include audio assets (default: `false`): the tracks of the campaign's atmosphere periods and its ambient track. An import plays the imported copies.
 - `includeTokens` — `false` to exclude tokens on maps (default: `true`)
 
-**Response:** Binary ZIP file with `Content-Type: application/zip` and `Content-Disposition: attachment`, sent as it is made (no `Content-Length`). A campaign whose files would make an archive over 500 MB, the most an import accepts, answers `422` with `error: "Export Too Large"` and a `message` giving the size.
+**Response:** Binary ZIP file with `Content-Type: application/zip` and `Content-Disposition: attachment`, sent as it is made (no `Content-Length`). A campaign whose files would make an archive over 500 MB, the most an import accepts, answers `422` with `error: "Export Too Large"` and a `message` saying so. Where the server is at as many exports as it takes at once, the answer is `503` with a `message` and nothing was sent: ask again in a moment. Take the campaign's data, which comes before the pictures, within 5 minutes, or the response is cut off; the pictures may take as long as they need.
 
 ---
 

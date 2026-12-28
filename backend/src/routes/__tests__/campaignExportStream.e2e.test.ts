@@ -28,6 +28,7 @@ import { readZip } from '../../__tests__/helpers/zipFixtures';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { prisma as appPrisma } from '../../config/database';
 import logger from '../../utils/logger';
+import { EXPORTS } from '../../services/exportsAtOnce';
 
 const MB = 1024 * 1024;
 const app = createTestApp();
@@ -281,6 +282,25 @@ describe('a campaign export', () => {
         'Without audio it is 2 MB: turn off Include audio assets and export again.'
     );
     // And without audio it goes through.
+    expect((await agent.get(`/api/campaigns/${campaignId}/export`)).status).toBe(200);
+  });
+
+  it('is refused while the server is at as many exports as it takes, and goes through once it is not', async () => {
+    await mapWithPicture('Waiting Keep', 1000);
+    const { data, waitMs } = EXPORTS;
+    Object.assign(EXPORTS, { data: { ofOwner: 1, inAll: 0 }, waitMs: 50 });
+    try {
+      const res = await agent.get(`/api/campaigns/${campaignId}/export`);
+      expect(res.status).toBe(503);
+      expect(res.headers['content-type']).toMatch(/^application\/json/);
+      expect(res.headers['content-disposition']).toBeUndefined();
+      expect(res.body).toEqual({
+        error: 'Service Unavailable',
+        message: 'The server is busy with other exports, so nothing was exported. Try again in a moment.',
+      });
+    } finally {
+      Object.assign(EXPORTS, { data, waitMs });
+    }
     expect((await agent.get(`/api/campaigns/${campaignId}/export`)).status).toBe(200);
   });
 });

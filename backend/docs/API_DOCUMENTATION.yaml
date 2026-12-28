@@ -12184,8 +12184,12 @@ paths:
         sizes, the JSON files and the ZIP's own overhead are added up, and an
         archive over the `campaignExportSizeLimit` setting (500 MB, and never
         more than the import accepts) is refused with 422. A failure after
-        the first bytes have been sent cuts the response off. It
-        holds only the asset files the caller may read; a picture the campaign
+        the first bytes have been sent cuts the response off. A map is read
+        again when its turn to be written comes, so one changed while the
+        archive is sent goes as it is by then, and one deleted meanwhile is
+        left out. The campaign's data (everything but the asset files) has
+        to be taken within 5 minutes, or the response is cut off; the asset
+        files may take as long as they need. It holds only the asset files the caller may read; a picture the campaign
         names that the caller cannot read, or that no longer exists, is left
         out, and the map, token, creature or template that used it is imported
         without a picture. Each asset's entry in `assets/asset-manifest.json`
@@ -12280,7 +12284,9 @@ paths:
             leaving out audio would bring it under), more than 1,000 files (one
             for each map and each picture or sound file), more than 2,000 custom
             creatures or 2,000 token templates, or with a data file
-            over 10 MB (all the creatures, say).
+            over 10 MB (all the creatures, say). Where the maps, creatures and
+            templates alone pass the size setting, the message says that and
+            gives no size.
           content:
             application/json:
               schema:
@@ -12315,6 +12321,18 @@ paths:
               example:
                 error: Export Failed
                 message: Failed to export campaign. Please try again.
+        '503':
+          description: >-
+            The server is at as many exports as it takes at once, and stayed so
+            while this one waited: two are at their campaign's data and 20 under
+            way in all. Nothing was sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with other exports, so nothing was exported. Try again in a moment.
 
   /api/campaigns/import/preview:
     post:

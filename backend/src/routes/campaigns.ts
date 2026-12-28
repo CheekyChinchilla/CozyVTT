@@ -19,6 +19,7 @@ import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
 import { issueMessages } from '../validators/issueMessages';
 import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal } from '../services/vibeSave';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
+import { isForWantOfPlace } from '../utils/longWork';
 import { CAMPAIGN_ARCHIVE_MAX_BYTES, megabytes } from '../utils/campaignArchiveSize';
 import { previewCampaignImport, importCampaign, importTempDirectory, packageFileOfArchive, CampaignSystemChangedError, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
 import { GAME_SYSTEM_CHANGED } from '../services/gameSystemAccess';
@@ -2299,6 +2300,12 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
 // Campaign Export / Import
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** The answer to an export there was no place for: the server was at others, or at maps, for as long as one waits. */
+const NO_EXPORT_PLACE = {
+  error: 'Service Unavailable',
+  message: 'The server is busy with other exports, so nothing was exported. Try again in a moment.',
+};
+
 /**
  * GET /api/campaigns/:campaignId/export
  * Export campaign as a .cozyvtt ZIP archive.
@@ -2306,7 +2313,8 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
  *   includeAudio (boolean, default false)
  *   includeTokens (boolean, default true)
  * Requires: Campaign GM role. Per user: CAMPAIGN_ARCHIVE_RATE_LIMIT an hour
- * (20 by default), and one archive operation at a time.
+ * (20 by default), and one archive operation at a time. 503 where the server
+ * is at as many exports as it takes at once (services/exportsAtOnce.ts).
  */
 router.get('/:campaignId/export', campaignGM, downloadOnly, oneCampaignArchiveAtATime, campaignExportLimiter, async (req: AuthenticatedRequest, res: Response) => {
   await whileHoldingArchiveSlot(res, async () => {
@@ -2321,12 +2329,13 @@ router.get('/:campaignId/export', campaignGM, downloadOnly, oneCampaignArchiveAt
       prepared = await prepareCampaignExport(
         campaignId,
         { userId: req.session.userId!, isAdmin: req.session.platformRole === 'ADMIN' },
-        { includeAudio, includeTokens }
+        { includeAudio, includeTokens, isGone: () => res.destroyed }
       );
     } catch (error: unknown) {
       if (error instanceof ExportTooLargeError) {
         return res.status(422).json({ error: 'Export Too Large', message: error.message });
       }
+      if (isForWantOfPlace(error)) return res.status(503).json(NO_EXPORT_PLACE);
       logger.error('Campaign export failed', { campaignId, error: errorMessage(error) });
       if (errorMessage(error) === 'Campaign not found') {
         return res.status(404).json({ error: 'Not Found', message: 'Campaign not found' });
@@ -2343,6 +2352,11 @@ router.get('/:campaignId/export', campaignGM, downloadOnly, oneCampaignArchiveAt
     try {
       await prepared.writeTo(res);
     } catch (error: unknown) {
+      if (isForWantOfPlace(error) && !res.headersSent) {
+        res.removeHeader('Content-Type');
+        res.removeHeader('Content-Disposition');
+        return res.status(503).json(NO_EXPORT_PLACE);
+      }
       // Part of the archive may be on its way already, so there is no status
       // left to send. The response is cut off, which the browser reports as a
       // failed download, never as a finished but short one.

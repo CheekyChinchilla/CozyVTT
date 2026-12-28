@@ -1224,6 +1224,16 @@ against the restore's limits (`services/backupLimits.ts`: 4 GB, 100,000 files,
 10 GiB unpacked) and keeps one past them with a warning. Restores and imports
 read archives through `utils/archive.ts`.
 
+An export has one map of its campaign in hand at a time, however many there
+are. `services/campaignExporter.ts` goes through the archive's data files twice
+(`services/campaignArchiveData.ts` gives each in pieces): to add up what the
+archive would come to before anything is sent, holding none of it, and to write
+them, each read again once the one before it has been taken. Both read a map in
+a place among everybody's (`utils/longWork.ts`). What has been read waits in
+memory for whoever downloads it, so `services/exportsAtOnce.ts` lets two exports
+at once be at their data, for five minutes each, and 20 be under way in all;
+pictures and sounds are read from the disk as they are taken.
+
 A restore runs one at a time, and `services/restoreState.ts` knows whether
 one is running and whether it has started replacing the database. From then
 until it ends, nothing may reach the database: the restore has already closed
