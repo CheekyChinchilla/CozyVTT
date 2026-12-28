@@ -22,7 +22,7 @@ import { refuseNulCharacters } from './middleware/nulCharacter';
 import { originCheck } from './middleware/originCheck';
 import { errorHandler } from './middleware/errorHandler';
 import { refuseWhileDatabaseIsReplaced } from './middleware/restoreGate';
-import { countBodyRead, countBodyToCome, countChangesUnderWay } from './middleware/changesUnderWay';
+import { countBodyRead, countChangesUnderWay } from './middleware/changesUnderWay';
 import { authenticateApiKey, installApiKeyRouteGate, recordRouterMounts, registerApiKeyRoutes, skipSessionForApiKeys } from './middleware/apiKeys';
 import setupRoutes from './routes/setup';
 import authRoutes from './routes/auth';
@@ -126,10 +126,9 @@ export function createApp(options: AppOptions): express.Express {
   // ============================================
 
   // See middleware/bodyParsers.ts for why the limit is what it is. A body is
-  // in memory while its sender's session is looked up below, so it is counted
-  // as its address's before it is read, and again by what it became
-  // (middleware/changesUnderWay.ts).
-  app.use(countBodyToCome);
+  // in memory while it arrives and while its sender's session is looked up
+  // below, so it is counted from its first piece (middleware/bodiesArriving.ts),
+  // and as its address's once it is read (middleware/changesUnderWay.ts).
   app.use(bodyParsers());
   app.use(countBodyRead);
 

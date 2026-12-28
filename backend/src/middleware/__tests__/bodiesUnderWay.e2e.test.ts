@@ -1,11 +1,15 @@
 /**
- * A request's body is counted before it is read (middleware/changesUnderWay.ts).
+ * A request's body is counted from its first piece until it is answered.
+ *
+ * While it arrives it is counted by what has come of it, against a limit of
+ * its own (middleware/bodiesArriving.ts): nobody is known yet, so whoever
+ * begins many and finishes none has those given up, and holds up nobody else.
  *
  * Who sent it is looked up once it has been read, so bodies that come
  * together would all be in memory meanwhile, whoever they are from. They count
  * as their address's until the session is found and as the person's from then
- * on, by the length they are said to have and then by what they became. The
- * session store here can be held, so that a request waits at that lookup.
+ * on, by what they became (middleware/changesUnderWay.ts). The session store
+ * here can be held, so that a request waits at that lookup.
  *
  * The routes that take a body from somebody not signed in answer what they
  * did, and a sender refused before their body is read learns nothing else.
@@ -14,14 +18,15 @@
  */
 
 import { createHmac, randomUUID } from 'crypto';
-import { Agent, request as httpRequest, type IncomingMessage, type Server } from 'http';
-import type { AddressInfo } from 'net';
+import { Agent, request as httpRequest, type ClientRequest, type IncomingMessage, type Server } from 'http';
+import { connect, type AddressInfo } from 'net';
 import { gzipSync } from 'zlib';
 import session from 'express-session';
 import { createApp } from '../../app';
 import { sessionOptions } from '../../config/sessionOptions';
 import { createTestUser, prisma, testEmail } from '../../__tests__/helpers/db';
 import { bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
+import { ARRIVING, bytesArriving } from '../bodiesArriving';
 import { BODY_ARRIVES, MAX_REQUEST_BODY_BYTES } from '../bodyParsers';
 import { TOO_MANY } from '../oneAfterAnother';
 
@@ -59,8 +64,8 @@ beforeAll(async () => {
 afterEach(async () => {
   store.letGo();
   jest.restoreAllMocks();
-  await soon(() => bytesUnderWay() === 0);
-  expect(bytesUnderWay()).toBe(0);
+  await soon(() => bytesUnderWay() + bytesArriving() === 0);
+  expect([bytesUnderWay(), bytesArriving()]).toEqual([0, 0]);
 });
 afterAll(async () => {
   await prisma.user.deleteMany({ where: { email: EMAIL } });
@@ -143,6 +148,15 @@ async function together(count: number, one: () => Promise<Answer>): Promise<{ wa
   return { waiting, refused: refusedSoFar, rest: Promise.all(all) };
 }
 
+/** One request of so many bytes that waits for its session to be looked up, as whoever's it is, while everybody else's are looked up as ever. */
+async function heldAtLookup(length: number, headers: Record<string, string> = {}): Promise<{ letGo: () => void }> {
+  store.held = 'get';
+  const one = send('POST', '/api/campaigns', { body: bodyOf(length), headers: { cookie: cookieOf(randomUUID()), ...headers } });
+  await soon(() => store.waiting.length === 1);
+  store.held = null;
+  return { letGo: () => { store.letGo(); void one; } };
+}
+
 describe('bodies that come together, before anybody is looked up', () => {
   it('are read for so many bytes and no more, and the rest are refused', async () => {
     jest.replaceProperty(UNDER_WAY, 'ofOne', 8_000_000);
@@ -175,21 +189,6 @@ describe('bodies that come together, before anybody is looked up', () => {
     expect(waiting + refused.length).toBe(6);
   });
 
-  it.each<[string, Sent]>([
-    ['of no said length', { body: bodyOf(500), chunked: true }],
-    ['sent compressed', { body: gzipSync(bodyOf(500)), headers: { 'content-encoding': 'gzip' } }],
-  ])('count for the most a body may be while they are read, where they are %s', async (_what, sent) => {
-    jest.replaceProperty(UNDER_WAY, 'ofOne', 2.5 * MAX_REQUEST_BODY_BYTES);
-    const { waiting, refused } = await together(1, () => send('POST', '/api/campaigns', { ...sent, headers: { ...sent.headers, cookie: cookieOf(randomUUID()) } }));
-    expect([waiting, refused.length]).toEqual([1, 0]);
-    // Held unfinished, so that none of them has been read.
-    const unfinished = Array.from({ length: 2 }, () => unfinishedRequest({ 'transfer-encoding': 'chunked' }));
-    await soon(() => bytesUnderWay() >= 2 * MAX_REQUEST_BODY_BYTES);
-    expect(bytesUnderWay()).toBe(2 * MAX_REQUEST_BODY_BYTES);
-    expect(await send('POST', '/api/campaigns', sent)).toMatchObject(REFUSED);
-    for (const { end } of unfinished) end();
-  });
-
   it('a GET’s is counted as any other, and it is refused as a read', async () => {
     jest.replaceProperty(UNDER_WAY, 'ofOne', 8_000_000);
     const cookie = cookieOf(randomUUID());
@@ -219,54 +218,156 @@ describe('bodies that come together, before anybody is looked up', () => {
 
   it('refused, leave the connection fit for the next request', async () => {
     const agent = new Agent({ keepAlive: true, maxSockets: 1 });
-    jest.replaceProperty(UNDER_WAY, 'ofOne', 2.5 * MAX_REQUEST_BODY_BYTES);
-    const unfinished = Array.from({ length: 2 }, () => unfinishedRequest({ 'transfer-encoding': 'chunked' }));
-    await soon(() => bytesUnderWay() >= 2 * MAX_REQUEST_BODY_BYTES);
+    jest.replaceProperty(UNDER_WAY, 'ofOne', 4_000_000);
+    const { letGo } = await heldAtLookup(900_000);
     expect(await send('POST', '/api/campaigns', { body: bodyOf(900_000), agent })).toMatchObject(REFUSED);
-    for (const { end } of unfinished) end();
+    letGo();
     await soon(() => bytesUnderWay() === 0);
     expect((await send('POST', '/api/campaigns', { body: bodyOf(900_000), agent })).status).toBe(401);
     agent.destroy();
   });
 });
 
+interface Unfinished { end: () => void; answer: Promise<Answer>; write: (part: string | Buffer) => void }
 /** A request whose headers have come and whose body has not. */
-function unfinishedRequest(headers: Record<string, string>): { end: () => void; answer: Promise<Answer> } {
+function unfinishedRequest(headers: Record<string, string>, path = '/api/campaigns'): Unfinished {
   const { port } = server.address() as AddressInfo;
-  let end = () => {};
+  let req: ClientRequest | undefined;
   const answer = new Promise<Answer>((resolve, reject) => {
-    const req = httpRequest({ port, host: '127.0.0.1', method: 'POST', path: '/api/campaigns', agent: false, headers: { 'content-type': 'application/json', ...headers } }, (res) => {
+    req = httpRequest({ port, host: '127.0.0.1', method: 'POST', path, agent: false, headers: { 'content-type': 'application/json', ...headers } }, (res) => {
       const parts: Buffer[] = [];
       res.on('data', (part: Buffer) => parts.push(part));
       res.on('end', () => resolve(answerFrom(res, parts)));
     });
     req.on('error', reject);
+    req.setNoDelay(true);
     req.flushHeaders();
-    end = () => { req.destroy(); };
   });
   answer.catch(() => undefined);
-  return { end, answer };
+  return { end: () => { req?.destroy(); }, answer, write: (part) => { req?.write(part); } };
 }
+
+const GIVEN_UP = {
+  status: 408,
+  body: { error: 'Request Timeout', message: 'The request took too long to arrive, so nothing was done with it. Try again.' },
+  closes: true,
+};
+const from = (address: string) => ({ 'x-forwarded-for': address });
 
 describe('a body that does not come', () => {
   it('is waited for so long and no longer, and its connection is closed', async () => {
     jest.replaceProperty(BODY_ARRIVES, 'withinMs', 300);
     const { answer } = unfinishedRequest({ 'content-length': '900000' });
-    await soon(() => bytesUnderWay() > 0);
-    expect(bytesUnderWay()).toBe(900_000);
-    expect(await answer).toEqual({
-      status: 408,
-      body: { error: 'Request Timeout', message: 'The request took too long to arrive, so nothing was done with it. Try again.' },
-      closes: true,
-    });
+    await soon(() => bytesArriving() > 0);
+    expect([bytesArriving(), bytesUnderWay()]).toEqual([ARRIVING.each, 0]);
+    expect(await answer).toEqual(GIVEN_UP);
   });
 
   it('is counted no more once its sender has gone', async () => {
     const { end } = unfinishedRequest({ 'content-length': '900000' });
-    await soon(() => bytesUnderWay() > 0);
+    await soon(() => bytesArriving() > 0);
     end();
-    await soon(() => bytesUnderWay() === 0);
+    await soon(() => bytesArriving() === 0);
+    expect(bytesArriving()).toBe(0);
+  });
+
+  it('has its connection cut off where its answer cannot go, behind one its sender does not have yet', async () => {
+    jest.replaceProperty(BODY_ARRIVES, 'withinMs', 200);
+    jest.replaceProperty(BODY_ARRIVES, 'letGoMs', 100);
+    store.held = 'get';
+    const { port } = server.address() as AddressInfo;
+    const socket = connect(port, '127.0.0.1');
+    const closed = new Promise<void>((resolve) => { socket.once('close', () => { resolve(); }); });
+    socket.on('error', () => undefined);
+    socket.write(`GET /api/campaigns HTTP/1.1\r\nhost: x\r\ncookie: ${cookieOf(randomUUID())}\r\n\r\n`);
+    socket.write('POST /api/campaigns HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\ncontent-length: 900000\r\n\r\n{');
+    await soon(() => bytesArriving() > ARRIVING.each);
+    expect(bytesArriving()).toBeGreaterThan(ARRIVING.each);
+    await Promise.race([closed, new Promise((resolve) => { setTimeout(resolve, 3_000); })]);
+    expect(socket.destroyed).toBe(true);
+  });
+});
+
+describe('bodies that arrive', () => {
+  it('count by what has come of them, whatever length they are said to have, and a compressed one for the most there may be of it', async () => {
+    const said = unfinishedRequest({ 'content-length': String(MAX_REQUEST_BODY_BYTES) });
+    const unsaid = unfinishedRequest({ 'transfer-encoding': 'chunked' });
+    await soon(() => bytesArriving() === 2 * ARRIVING.each);
+    expect(bytesArriving()).toBe(2 * ARRIVING.each);
+    for (const { write } of [said, unsaid]) write(`{"name":"${'x'.repeat(100_000)}`);
+    await soon(() => bytesArriving() >= 2 * (ARRIVING.each + 100_000));
+    expect(bytesArriving()).toBeGreaterThanOrEqual(2 * (ARRIVING.each + 100_000));
+    expect(bytesArriving()).toBeLessThan(2 * (ARRIVING.each + 120_000));
+    for (const { end } of [said, unsaid]) end();
+    await soon(() => bytesArriving() === 0);
+    const packed = unfinishedRequest({ 'content-length': '5000', 'content-encoding': 'gzip' });
+    await soon(() => bytesArriving() > 0);
+    expect(bytesArriving()).toBe(ARRIVING.each + MAX_REQUEST_BODY_BYTES);
+    packed.end();
+    // And both kinds are read once they are whole.
+    expect((await send('POST', '/api/campaigns', { body: gzipSync(bodyOf(500)), headers: { 'content-encoding': 'gzip' } })).status).toBe(401);
+    expect((await send('POST', '/api/campaigns', { body: bodyOf(500), chunked: true })).status).toBe(401);
+  });
+
+  it('take no room from those the server knows, however many are begun and from however many addresses', async () => {
+    const cookie = await signedIn('ash');
+    const begun = Array.from({ length: 64 }, (_, i) => unfinishedRequest(
+      { 'content-length': String(MAX_REQUEST_BODY_BYTES), ...from(`203.0.113.${i % 36}`) }, '/api/campaigns/import'));
+    await soon(() => bytesArriving() >= 64 * ARRIVING.each);
     expect(bytesUnderWay()).toBe(0);
+    const wrong = { email: testEmail('nobody'), password: 'Not-the-password1!' };
+    expect((await send('POST', '/api/auth/login', { body: JSON.stringify(wrong), headers: from('203.0.113.1') })).status).toBe(401);
+    expect((await send('POST', '/api/auth/logout', { body: bodyOf(900_000), headers: { cookie, ...from('203.0.113.2') } })).status).toBe(200);
+    for (const { end } of begun) end();
+  });
+
+  it('past what there is room for, are given up for the newest: of the address with the most, the one that has been arriving longest', async () => {
+    jest.replaceProperty(ARRIVING, 'atMostBytes', 380_000);
+    const begin = async (address: string, length: number): Promise<Unfinished> => {
+      const one = unfinishedRequest({ 'content-length': '900000', ...from(address) });
+      const before = bytesArriving();
+      one.write('['.padEnd(length));
+      await soon(() => bytesArriving() >= before + length);
+      return one;
+    };
+    const honest = await begin('203.0.113.1', 90_000);
+    const [first, second] = [await begin('203.0.113.2', 60_000), await begin('203.0.113.2', 80_000)];
+    const newest = await begin('203.0.113.3', 100_000);
+    expect(await first.answer).toEqual(GIVEN_UP);
+    expect(bytesArriving()).toBeLessThanOrEqual(380_000);
+    const still = await Promise.all([honest, second, newest].map(({ answer }) => Promise.race([answer, new Promise((resolve) => { setTimeout(() => resolve('arriving'), 100); })])));
+    expect(still).toEqual(['arriving', 'arriving', 'arriving']);
+    for (const { end } of [honest, second, newest]) end();
+  });
+
+  it('of one network count together, as the limits on requests count it', async () => {
+    jest.replaceProperty(ARRIVING, 'atMostBytes', 6 * ARRIVING.each);
+    const honest = ['203.0.113.1', '203.0.113.2'].map((address) => unfinishedRequest({ 'content-length': '900000', ...from(address) }));
+    await soon(() => bytesArriving() === 2 * ARRIVING.each);
+    const others = Array.from({ length: 8 }, (_, i) => unfinishedRequest({ 'content-length': '900000', ...from(`2001:db8:0:1::${i + 1}`) }));
+    const givenUp = others.slice(0, 1).map(({ answer }) => answer);
+    expect(await Promise.all(givenUp)).toEqual([GIVEN_UP]);
+    await soon(() => bytesArriving() === 6 * ARRIVING.each);
+    const still = await Promise.all(honest.map(({ answer }) => Promise.race([answer, new Promise((resolve) => { setTimeout(() => resolve('arriving'), 100); })])));
+    expect(still).toEqual(['arriving', 'arriving']);
+    for (const { end } of [...honest, ...others]) end();
+  });
+
+  it('come in so many pieces and no more', async () => {
+    jest.replaceProperty(ARRIVING, 'piecesAtMost', 50);
+    const crumbs = unfinishedRequest({ 'content-length': '900000' });
+    await soon(() => bytesArriving() > 0);
+    const sent = { answered: false };
+    void crumbs.answer.then(() => { sent.answered = true; });
+    let most = 0;
+    for (let i = 0; i < 200 && !sent.answered; i += 1) {
+      crumbs.write(' ');
+      await new Promise((resolve) => { setTimeout(resolve, 2); });
+      most = Math.max(most, bytesArriving());
+    }
+    expect(await crumbs.answer).toEqual(GIVEN_UP);
+    // Each has counted for more than its one byte.
+    expect(most).toBeGreaterThan(ARRIVING.each + 30 * ARRIVING.piece);
   });
 });
 
@@ -274,12 +375,11 @@ describe('what was refused before is refused as it was, whatever is under way', 
   beforeEach(() => { jest.replaceProperty(UNDER_WAY, 'ofOne', 100_000); });
 
   it('a body past the limit, which is not kept', async () => {
-    const { end } = unfinishedRequest({ 'content-length': '90000' });
-    await soon(() => bytesUnderWay() > 0);
+    const { letGo } = await heldAtLookup(90_000);
     expect(await send('POST', '/api/campaigns', { body: bodyOf(MAX_REQUEST_BODY_BYTES) })).toMatchObject({
       status: 413, body: { error: 'Payload Too Large', message: 'That is too large to send in one request.' },
     });
-    end();
+    letGo();
   });
 
   it('a body that is not JSON', async () => {
@@ -287,11 +387,10 @@ describe('what was refused before is refused as it was, whatever is under way', 
   });
 
   it('an upload, which its own route reads and counts for nothing here', async () => {
-    const { end } = unfinishedRequest({ 'content-length': '90000' });
-    await soon(() => bytesUnderWay() > 0);
+    const { letGo } = await heldAtLookup(20_000);
     const form = `--part\r\ncontent-disposition: form-data; name="file"; filename="a.zip"\r\n\r\n${'x'.repeat(300_000)}\r\n--part--\r\n`;
     expect((await send('POST', '/api/campaigns/import', { body: form, headers: { 'content-type': 'multipart/form-data; boundary=part' } })).status).toBe(401);
-    end();
+    letGo();
   });
 });
 
@@ -318,20 +417,18 @@ describe('the routes that take a body from somebody not signed in', () => {
     expect(answered[0].status).toBe(200);
     expect(answered[1]).toEqual(answered[0]);
     jest.replaceProperty(UNDER_WAY, 'ofOne', 100_000);
-    const { end } = unfinishedRequest({ 'content-length': '95000' });
-    await soon(() => bytesUnderWay() > 0);
+    const { letGo } = await heldAtLookup(90_000);
     const refused = [await ask(EMAIL), await ask(NOBODY)];
     expect(refused[0]).toMatchObject(REFUSED);
     expect(refused[1]).toEqual(refused[0]);
-    end();
+    letGo();
   });
 
   it('are open to small bodies while others’ large ones take all the room there is', async () => {
-    jest.replaceProperty(UNDER_WAY, 'inAll', 900_000);
-    const { end } = unfinishedRequest({ 'content-length': '900000', 'x-forwarded-for': '203.0.113.7' });
-    await soon(() => bytesUnderWay() > 0);
+    jest.replaceProperty(UNDER_WAY, 'inAll', 4_000_000);
+    const { letGo } = await heldAtLookup(900_000, { 'x-forwarded-for': '203.0.113.7' });
     expect(await send('POST', '/api/auth/login', { body: JSON.stringify({ email: NOBODY, password: 'Not-the-password1!' }) })).toMatchObject(WRONG_SIGN_IN);
     expect(await send('POST', '/api/campaigns', { body: bodyOf(300_000) })).toMatchObject(REFUSED);
-    end();
+    letGo();
   });
 });

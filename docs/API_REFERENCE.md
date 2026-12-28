@@ -2224,7 +2224,7 @@ one, then `message`.
 | `401` | Unauthenticated — no active session |
 | `403` | Forbidden — insufficient permissions |
 | `404` | Not found |
-| `408` | The request's JSON did not all arrive within a minute; nothing was done with it |
+| `408` | The request's JSON did not all arrive within a minute, or was still arriving when the server needed the room; nothing was done with it |
 | `409` | Conflict — e.g., email already in use |
 | `413` | Too large: JSON over 1 MB, or an upload over its own limit on most upload routes |
 | `429` | Rate limit exceeded, or too much of what you sent is not answered yet |
@@ -2345,7 +2345,7 @@ one user that may wait for a map or for a change of a token (see
 "You have too many changes waiting already. This one was not made: try again in
 a moment." The server holds about 8 MB of one user's, which is some 2 MB of JSON
 for lists of walls, and 32 MB of everybody's. Changes sent one after another
-never come to it. JSON is counted as it begins to arrive, before the server has
+never come to it. JSON is counted once it has arrived, before the server has
 looked at who sent it, so until then, and for anyone not signed in, the 8 MB is
 that of the address it comes from, and this refusal comes before the sign-in and
 the route's own checks. A `GET` sent with JSON counts as well, and is refused

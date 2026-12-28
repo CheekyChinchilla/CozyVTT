@@ -281,6 +281,9 @@ info:
     - **408** `{ error: 'Request Timeout', message: 'The request took too long
       to arrive, so nothing was done with it. Try again.' }` for a JSON body
       that has not all arrived within a minute, and the connection is closed.
+      So is one that has come in more than 10,000 pieces, and one that is still
+      arriving when all such bodies together come to more than 8 MB: of the
+      address with the most arriving, the one that has been arriving longest.
     - **429** `{ error: 'Too Many Requests', message: 'You have too many
       changes waiting already. This one was not made: try again in a moment.' }`
       from any `/api` route that is no `GET`, with no `Retry-After`. The server
@@ -292,14 +295,14 @@ info:
       nothing else of theirs is under way. Everybody's together may come to
       32 MB, with 8 MB besides for those who have no more than 256 KB under
       way. Changes sent one after another never come to it. A JSON body is
-      counted before it is read, by its `Content-Length`, or as 1 MB where it
-      has none or is compressed, and by what it takes once it is read. Until
-      the server has looked up who sent it, it counts towards the same 8 MB of
-      its address, and so do all from one who is not signed in. This refusal
-      therefore comes ahead of the sign-in, the global API limit (and then
-      without `RateLimit-*` headers) and the route's own checks. A JSON body
-      sent with a `GET` is counted too, and that `GET` refused with `You have
-      too many requests waiting already. Try again in a moment.`
+      counted once it has arrived, by what it takes once it is read. Until the
+      server has looked up who sent it, it counts towards the same 8 MB of its
+      address (of its network, for IPv6), and so do all from one who is not
+      signed in. This refusal therefore comes ahead of the sign-in, the global
+      API limit (and then without `RateLimit-*` headers) and the route's own
+      checks. A JSON body sent with a `GET` is counted too, and that `GET`
+      refused with `You have too many requests waiting already. Try again in a
+      moment.`
     - **500** `{ error, message }` on an unexpected error, whatever a route
       throws. In production the message does not describe the failure. A
       route that fails after its answer has started, such as a download part
