@@ -28,9 +28,10 @@ import { prisma } from '../config/database';
  * `mfaPendingUserId`. It goes too: the password it proved is the one being
  * replaced, so it must not be turned into a sign-in afterwards.
  *
- * This ends the sessions there are. A new password is committed before it is
- * called, so a sign-in whose session is stored later finds that password and
- * ends itself (signIn in routes/auth.ts).
+ * This ends the sessions there are, and none of them is stored again by a
+ * request that was under way (config/session.ts). A new password is committed
+ * before it is called, so a sign-in whose session is stored later finds that
+ * password and ends itself (signIn in routes/auth.ts).
  *
  * `exceptSessionId` keeps one session alive, which is what a self-service
  * password change wants: the other devices are signed out and the person who
@@ -59,11 +60,10 @@ export async function destroyUserLoginSessions(
 }
 
 /**
- * End a session that has just been written, where its account is gone. The
- * store writes a session anew where it has none by that id, and a request can
- * be answered after its account was deleted, with every session there was: what
- * it changed of its own would bring it back. Asked once it is written, so that
- * a deletion either finds it or is seen here (config/session.ts).
+ * End a new session that has just been stored, where its account is gone: a
+ * deletion ends the sessions there are, and one can be stored after that.
+ * Asked once it is stored, so that a deletion either finds it or is seen here
+ * (config/session.ts).
  */
 export async function endSessionWithoutAccount(sessionId: string, userId: string): Promise<void> {
   await prisma.$executeRaw`DELETE FROM session WHERE sid = ${sessionId} AND NOT EXISTS (SELECT 1 FROM "User" WHERE id = ${userId})`;

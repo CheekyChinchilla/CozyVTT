@@ -287,7 +287,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A change you confirm with your password is made only while that password is yours.** Someone who knew your old one, and had asked for a new email address or an API key just before you replaced it, could still get it afterwards. It is now answered like a wrong password.
 
-- **A sign-in that was ended stays ended.** Signing someone out everywhere, as a new password does, could miss a sign-in that was in the middle of its first request, where it was made with a two-factor code or by registering. It came back with that request's answer.
+- **A sign-in that was ended stays ended.** Signing someone out everywhere, as a new password does, could miss a sign-in made at that very moment, or one with a request still being answered. It came back with that answer, for up to 30 days with Remember me.
 
 - **Nobody gets in without a code while you turn two-factor sign-in on.** Someone who knew your password and was signing in at that moment stayed signed in, and was never asked for one. Such a sign-in is now answered like a wrong password.
 

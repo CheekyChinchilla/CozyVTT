@@ -906,6 +906,33 @@ describe('confirming a change without a password', () => {
   });
 });
 
+describe('a sign-in ended while its owner was confirming a change at the provider', () => {
+  it('stays ended', async () => {
+    // Where the server keeps them, on this file's schema.
+    const { sessionConfig, sessionPool } = require('../../config/session') as typeof import('../../config/session');
+    const { createApp } = require('../../app') as typeof import('../../app');
+    const session = require('../../utils/session') as typeof import('../../utils/session');
+    const { destroyUserLoginSessions } = require('../../services/sessionStore') as typeof import('../../services/sessionStore');
+    try {
+      const kept = request.agent(createApp({ session: sessionConfig, generalApiLimiter: false, setupGate: false })).set('X-Forwarded-For', '10.2.0.1') as Agent;
+      const { agent } = await signIn({ sub: 'fieldfare', email: 'fieldfare@test.invalid', email_verified: true }, kept);
+      const { id } = (await agent.get('/api/auth/me')).body.user as { id: string };
+      const save = session.saveSession;
+      const saved = jest.spyOn(session, 'saveSession').mockImplementationOnce(async (req) => {
+        expect(await destroyUserLoginSessions(id)).toBe(1);
+        return save(req);
+      });
+      expect((await signIn({ sub: 'fieldfare', auth_time: Math.floor(Date.now() / 1000) }, agent, '/api/auth/openid/confirm?next=/profile')).to).toBe('/profile');
+      expect(saved).toHaveBeenCalledTimes(1);
+      saved.mockRestore();
+      expect(await db.$queryRaw`SELECT sid FROM session`).toEqual([]);
+      expect((await agent.get('/api/auth/me')).status).toBe(401);
+    } finally {
+      await sessionPool.end();
+    }
+  });
+});
+
 describe('a confirmation the provider did not give', () => {
   const now = () => Math.floor(Date.now() / 1000);
   const LINE = 'Refused a confirmation through the OpenID Connect provider';

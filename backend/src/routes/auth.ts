@@ -87,19 +87,20 @@ interface SignedIn extends Pick<Partial<SessionData>, 'viaOpenid'>, ProvedBy {
  * by its next GET /api/auth/me.
  *
  * Whether the password must be changed is kept in the session here, for every
- * sign-in: the password gate would write it there at the first request
- * (middleware/passwordChange.ts), and a session changed by a request is stored
- * again as that is answered, also where it was ended meanwhile.
+ * sign-in, so that the password gate need not look for it at the first
+ * request (middleware/passwordChange.ts).
  *
  * False where the account is gone, no longer has the password that was
  * proved, must change it by now, or asks for a two-factor code that this
  * sign-in gave none of: each can happen while the sign-in is made, and the
  * guards ask the session and not the account, so the session is ended and the
- * caller answers as for a wrong password. It is asked once the session is stored. A deletion,
- * a change of password, a reset and turning two-factor sign-in on commit
- * first and then end the sessions there are, so whichever comes second finds the other: a session stored
- * before they end them is ended by them, and one stored after that finds here
- * what they committed.
+ * caller answers as for a wrong password. It is asked once the session is
+ * stored. A deletion, a change of password, a reset and turning two-factor
+ * sign-in on commit first and then end the sessions there are, so whichever
+ * comes second finds the other: a session stored before they end them is ended
+ * by them, and one stored after that finds here what they committed. The
+ * session is stored once more as the sign-in is answered, which brings back
+ * none that was ended since (PgSession in config/session.ts).
  */
 export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole' | 'mustChangePassword'>, { rememberMe, passwordMark: proved, pastTwoFactor, ...rest }: SignedIn): Promise<boolean> {
   await regenerateSession(req);
