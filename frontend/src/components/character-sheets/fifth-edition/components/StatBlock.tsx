@@ -96,7 +96,7 @@ export const StatBlock: React.FC<StatBlockProps> = ({
       </div>
 
       {/* Score Box */}
-      <div className="px-3 py-1 bg-ink/10 border-2 border-ink/20 rounded-sm">
+      <div className="px-3 py-1 bg-ink/5 border-2 border-ink/20 rounded-sm">
         <span className="text-sm font-semibold text-ink-secondary">
           {score}
         </span>

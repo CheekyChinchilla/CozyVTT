@@ -159,6 +159,7 @@ describe('the button utilities in index.css', () => {
   it('fill the danger button from the theme, with a label that reads on it', () => {
     const danger = utility('btn-danger');
     expect(danger).toMatch(/\bbg-danger-fill\b/);
+    expect(danger).toMatch(/\bhover:bg-danger-hover\b/);
     expect(danger).not.toMatch(/\b(?:bg|ring)-red-\d/);
   });
 

@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { PRESET_THEMES, buildCustomThemeColors, deriveReadableTokens, type ThemeColors } from '@/themes';
+import { PRESET_THEMES, buildCustomThemeColors, deriveReadableTokens, pageEnd, type ThemeColors } from '@/themes';
 import { contrastRatioChannels, over, AA_TEXT, AA_LARGE } from '../color';
 
 /** Backgrounds text is rendered on, by the token that provides them. */
@@ -121,6 +121,18 @@ describe('preset theme contrast', () => {
       const fill = derived['--rgb-danger-fill'];
       const ratio = contrastRatioChannels('255 255 255', fill);
       expect(ratio, `${theme.name}: white on danger-fill (${fill}) = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
+    });
+
+    // A filter that dimmed the whole button took the label to 4.35:1.
+    it('danger button label reads as well on the hovered fill', () => {
+      const [fill, hovered] = [derived['--rgb-danger-fill'], derived['--rgb-danger-hover']];
+      expect(contrastRatioChannels('255 255 255', hovered)).toBeGreaterThan(contrastRatioChannels('255 255 255', fill));
+    });
+
+    // Every page runs to a fifth of the accent in its far corner, where muted
+    // text was 4.44:1 in Parchment Classic.
+    it.each(TEXT_TOKENS.map((token) => [token.label, token] as const))('%s meets AA where the page ends', (_label, token) => {
+      expect(contrastRatioChannels(token.resolve(theme.colors, derived), pageEnd(theme.colors))).toBeGreaterThanOrEqual(token.threshold);
     });
   });
 });

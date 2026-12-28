@@ -541,6 +541,13 @@ export const STATE_HUES = {
 export const BROWSER_DARK_BOX = '59 59 59';
 
 /**
+ * What a page's background runs to in its bottom right corner: a fifth of the
+ * accent over the page (`to-warm-amber/20`). Text stands on it at the end of
+ * every page, and on a panel of clear glass over it.
+ */
+export const pageEnd = ({ accent, bgBase }: ThemeColors): string => over(accent, bgBase, 0.2);
+
+/**
  * Tokens computed from a theme rather than authored in it.
  *
  * Two kinds live here:
@@ -553,9 +560,11 @@ export const BROWSER_DARK_BOX = '59 59 59';
  * With them are the few fills that depend on which way the text goes.
  */
 export function deriveReadableTokens(colors: ThemeColors): Record<string, string> {
-  const onPage = [colors.bgBase, colors.bgSurface];
-  const onPaper = [colors.paper];
-  const everywhere = [...onPage, ...onPaper];
+  const everywhere = [colors.bgBase, colors.bgSurface, colors.paper, pageEnd(colors)];
+  const washed = (background: string) => over(colors.ink, background, 0.1);
+  // Plain text sits in a card of any colour's tint as well, and on a wash of
+  // the ink in one: a mark on a roll in the dice log, a count in a stat's card.
+  const cards = [colors.brand, colors.accent, colors.spirit, colors.danger, ...Object.values(STATE_HUES)].flatMap((hue) => everywhere.map((bg) => over(hue, bg, 0.1)));
   // Coloured text also sits on its own colour's tint (a chip or panel at 10
   // to 15%: the alert and badge classes, deepened to 25 or 30% on hover), and
   // plain text on a wash of the ink (an inset panel or a hovered row at 5 to
@@ -565,10 +574,11 @@ export function deriveReadableTokens(colors: ThemeColors): Record<string, string
     ...everywhere.map((bg) => over(fill, bg, 0.15)),
     ...everywhere.map((bg) => over(fill, bg, 0.3)),
   ];
-  const andInkWash = [...everywhere, over(colors.ink, colors.paper, 0.1), over(colors.ink, colors.bgSurface, 0.1)];
+  const andInkWash = [...everywhere, ...cards].flatMap((bg) => [bg, washed(bg)]);
   const lightText = relativeLuminance(parseRgb(colors.ink)) > relativeLuminance(parseRgb(colors.paper));
   const brandText = ensureReadableChannels('255 255 255', colors.brand);
   const accentText = ensureReadableChannels(colors.accentText, colors.accent);
+  const dangerFill = ensureReadableChannels(colors.danger, '255 255 255');
 
   return {
     '--rgb-ink-secondary': ensureReadableOnAll(colors.inkSecondary, andInkWash),
@@ -588,7 +598,9 @@ export function deriveReadableTokens(colors: ThemeColors): Record<string, string
     '--rgb-brand-hover': over(relativeLuminance(parseRgb(brandText)) > 0.5 ? '0 0 0' : '255 255 255', colors.brand, 0.12),
     // The danger button's fill: the theme's danger colour, darkened until a
     // white label reads on it.
-    '--rgb-danger-fill': ensureReadableChannels(colors.danger, '255 255 255'),
+    '--rgb-danger-fill': dangerFill,
+    // Its hover: the fill darkened under the label, which stays white.
+    '--rgb-danger-hover': over('0 0 0', dangerFill, 0.12),
     // The glass panel's fill, over the page or the paper. Under dark text it
     // is a wash of white, which takes the page away from the text. Under
     // light text a wash of white brings the paper nearer to the text than the

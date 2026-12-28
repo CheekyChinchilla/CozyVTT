@@ -875,7 +875,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
               {spellcasting.focusSpells.spells.map((spell, index) => (
                 <span
                   key={index}
-                  className="px-3 py-1 bg-info/15 text-info-ink rounded-full text-sm font-medium"
+                  className="px-3 py-1 bg-info/10 text-info-ink rounded-full text-sm font-medium"
                 >
                   {spell.name}
                 </span>

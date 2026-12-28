@@ -105,17 +105,19 @@ describe('a token whose centre is on revealed ground', () => {
 
   // Stood on end, a picture 1 square by 3 reaches the square to its left and
   // the one to its right: the wolf wholly under it stays under it there too.
+  // The player's own, which a picture over it does not hide from them.
   it.each([90, 270])('is drawn under a long picture turned %s degrees over it, marks and all', (rotation) => {
     const wolf = token('wolf', 1.4, 1, { conditions: ['POISONED'], hp: { current: 3, max: 10, temp: 0 }, showHpBar: true });
     const banner = token('banner', 1, 0, { size: { width: 1, height: 3 }, displayMode: 'full-art', imageUrl: '/banner.png', rotation });
     const drawn = over({
       tokens: [wolf, banner], tokenImages: new Map([['banner', document.createElement('img')]]),
+      isOwnToken: ({ id }) => id === 'wolf',
       revealedCells: new Set([cell(1, 0), cell(1, 1), cell(1, 2)]),
     });
     expect(drawn.ids).toEqual(['wolf', 'banner']);
     const order = drawn.scratch.flatMap(({ method, args: [first, , , height] }) =>
       (method === 'drawImage' ? ['picture'] : method === 'fillText' ? [first] : method === 'roundRect' && height === 5 ? ['bar'] : []));
-    expect(order).toEqual(['W', 'bar', 'bar', 'PO', 'picture']);
+    expect(order).toEqual(['W', 'PO', 'bar', 'bar', 'picture']);
     // The hidden squares beside it, which its own square's box has none of.
     expect(keptTo(drawn.scratch)).toEqual(expect.arrayContaining([[0, 100, 50, 50], [100, 100, 50, 50]]));
   });

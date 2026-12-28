@@ -149,7 +149,7 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
             <button
               type="button"
               onClick={() => onApply(suggested)}
-              className="touch-target text-xs px-2 py-1 bg-warning/15 border border-warning/30 text-warning-ink rounded-sm hover:bg-warning/25 transition-colors"
+              className="touch-target text-xs px-2 py-1 bg-warning/15 border border-warning/30 text-warning-ink rounded-sm hover:bg-warning/20 transition-colors"
             >
               Apply
             </button>

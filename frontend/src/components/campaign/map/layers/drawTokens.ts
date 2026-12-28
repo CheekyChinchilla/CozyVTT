@@ -14,9 +14,9 @@ import { viewportGrid, type TokenAnimation, type Viewport } from './types';
 import { tokenRectPx } from '../coords';
 import { conditionAbbreviation, MAX_CONDITION_BADGES } from '@/utils/conditions';
 import type { SystemEntry } from '@/game-systems/registry';
-import { isTokenDowned, isTokenVisibleTo, visibleTokenHp } from '../tokenHitTest';
+import { coveredTokens, isMiddleUnder, isTokenDowned, isTokenVisibleTo, visibleTokenHp, type StandingToken } from '../tokenHitTest';
 import { cachedTokenImage, isWholePicture, type TokenImages } from '../tokenPicture';
-import { facing, isOnTurned, turnOf, type Turn } from '@/utils/tokenRotation';
+import { facing, turnOf } from '@/utils/tokenRotation';
 
 /** A badge code of one or two plain letters, digits or signs, drawn in the fixed width. */
 const PLAIN_CODE = /^[\x21-\x7e]{1,2}$/;
@@ -85,6 +85,12 @@ export interface TokenDrawState {
    * once the page holds its definition. Left out, the built-in systems' codes.
    */
   conditionSystem?: SystemEntry;
+  /**
+   * The tokens a picture hides from this viewer (coveredTokens), where only
+   * some of the map's are given and the picture may not be among them. Left
+   * out, worked out from `tokens`.
+   */
+  covered?: ReadonlySet<string>;
 }
 
 // ── Turn highlight ──────────────────────────────────────────────────────────
@@ -224,15 +230,50 @@ export function tokenDrawnAt(token: Token, state: TokenDrawState): { x: number; 
 }
 
 /** A token drawn this frame, and where. */
-interface DrawnToken {
-  token: Token;
+interface DrawnToken extends StandingToken {
   displayMode: string;
   geom: TokenGeometry;
-  /** The turn its whole picture is drawn with (isWholePicture); null for a circle, which is the same any way round. */
-  turn: Turn | null;
   /** Whether it is the held token, on its own square. */
   heldHere: boolean;
 }
+
+/** Every token this viewer can see, where it is drawn; the held one only while it is on its own square. */
+function placedTokens(state: TokenDrawState, viewport: Viewport): DrawnToken[] {
+  const grid = viewportGrid(viewport);
+  // Who can see what — shared with hit testing, so the lower-left panel can no
+  // longer name a token this viewer cannot see.
+  const view = {
+    isGM: state.isGM,
+    revealedCells: state.revealedCells,
+    isOwnToken: state.isOwnToken,
+    gmShowSpiritTokens: state.gmShowSpiritTokens,
+    mapWidth: viewport.mapWidth,
+    mapHeight: viewport.mapHeight,
+  };
+  const placed: DrawnToken[] = [];
+  for (const token of state.tokens) {
+    if (!isTokenVisibleTo(token, view)) continue;
+
+    // The held token is drawn here while it sits on its own square, faded,
+    // with its rings, bar and badges; carried elsewhere it is the ghost.
+    const heldHere = state.draggedToken?.id === token.id && heldOnOwnSquare(token, state.heldDrawnAt);
+    if (state.draggedToken?.id === token.id && !heldHere) continue;
+
+    // Grid coordinates → world coordinates. position is the bottom-left grid
+    // cell; the token extends upward in grid-Y. See map/coords.ts.
+    const { x: tokenX, y: tokenY, w: tokenWidth, h: tokenHeight } = tokenRectPx(grid, drawnPlace(token, state), token.size);
+    const centerX = tokenX + tokenWidth / 2;
+    const centerY = tokenY + tokenHeight / 2;
+    const radius = Math.min(tokenWidth, tokenHeight) / 2;
+    // Worked out here once: it is asked for every token drawn before this one.
+    const turn = isWholePicture(token, state.tokenImages) ? turnOf(token.rotation) : null;
+    placed.push({ token, displayMode: token.displayMode || 'pog', turn, geom: { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius }, heldHere });
+  }
+  return placed;
+}
+
+/** The tokens a picture hides from this viewer, as they are drawn this frame. */
+export const tokensCoveredNow = (state: TokenDrawState, viewport: Viewport): ReadonlySet<string> => coveredTokens(placedTokens(state, viewport), state);
 
 /**
  * Whether the middle of a token is under one drawn after it, as that one is
@@ -247,45 +288,57 @@ function isStoodOn(drawn: readonly DrawnToken[], index: number): boolean {
     const { turn, geom } = drawn[i];
     const across = centerX - geom.centerX;
     const down = centerY - geom.centerY;
-    if (turn
-      ? isOnTurned({ width: geom.tokenWidth, height: geom.tokenHeight }, turn, across, down)
-      : across * across + down * down < geom.radius * geom.radius) return true;
+    if (turn ? isMiddleUnder(drawn[index], drawn[i]) : across * across + down * down < geom.radius * geom.radius) return true;
   }
   return false;
 }
 
+/** A row of badges at its full size: each badge's width past the codes' own, and the room between two. */
+const BADGE_SHAPES = [{ width: 19, gap: 2.5 }, { width: 17, gap: 2 }] as const;
+/** How high a badge is at its full size. */
+const BADGE_HEIGHT = 13;
+/** The room kept clear at the ends of a row, both together, so that the rows of two tokens side by side stay apart. */
+const BADGE_MARGIN = 4;
+
+/** A row of badges as it is drawn: how many codes it shows, and its measures in map pixels. */
+interface BadgeRow { shown: number; scale: number; width: number; gap: number }
+
 /**
  * How many of a token's condition codes its row of badges shows, the rest
- * counted in one more badge, and how far the row is shrunk to be no wider than
- * the token, `across`, its outline included: a wider one covers the tokens
- * beside it and above. Codes are left out before the badges get smaller than
- * `smallest`, a share of their size, where they can still be read. One badge
- * alone, a single code or the count of all, shrinks as far as it takes.
+ * counted in one more badge, and how far the row is shrunk to keep within the
+ * token: `across` it, and `high`, half its height, the outline included.
+ * Anything wider or higher covers the badges, bars and pictures of the tokens
+ * around it. Closer badges are tried before a code is left out, and a code is
+ * left out before the badges get too small to read. Null where not one badge
+ * can be read in the room there is: hovering the token names its conditions.
  */
-function fitBadges(widths: readonly number[], conditions: number, row: { badgeW: number; gap: number; outline: number; across: number; smallest: number }): { shown: number; scale: number } {
-  const scaleFor = (shown: number): number => {
-    const counted = conditions > shown ? 1 : 0;
-    let width = row.outline + counted * row.badgeW + (shown + counted - 1) * row.gap;
-    for (let i = 0; i < shown; i += 1) width += widths[i];
-    return Math.min(1, row.across / width);
-  };
-  for (let shown = widths.length; shown > 0; shown -= 1) {
-    const scale = scaleFor(shown);
-    if (scale >= row.smallest) return { shown, scale };
+function fitBadges(past: readonly number[], conditions: number, room: { unit: number; zoom: number; across: number; high: number }): BadgeRow | null {
+  const { unit, zoom, across, high } = room;
+  const upright = high / ((BADGE_HEIGHT + 1) * unit);
+  // The 13 screen pixels a badge has at 1x zoom and below: nine tenths of
+  // them, where two still fit a square of 50 map pixels at 75% zoom, or eight
+  // for a badge on its own.
+  const readable = Math.min(1, 1 / zoom);
+  for (let shown = past.length; shown >= 0; shown -= 1) {
+    const badges = shown + (conditions > shown ? 1 : 0);
+    const codes = past.slice(0, shown).reduce((sum, more) => sum + more, 0);
+    for (const { width, gap } of BADGE_SHAPES) {
+      const row = codes + (badges * width + (badges - 1) * gap + 1) * unit;
+      const scale = Math.min(1, upright, (across - BADGE_MARGIN * unit) / row);
+      if (scale >= (badges > 1 ? 0.9 : 0.8) * readable - 1e-9) return { shown, scale, width: width * unit * scale, gap: gap * unit * scale };
+    }
   }
-  const shown = conditions === 1 ? 1 : 0;
-  return { shown, scale: scaleFor(shown) };
+  return null;
 }
 
-/** A token's hit point bar, the GM's signs on it, its hover border and its condition badges. */
-function drawTokenMarks(ctx: CanvasRenderingContext2D, { token, displayMode, geom }: DrawnToken, state: TokenDrawState, zoom: number): void {
-  const { isGM } = state;
+/** A token's hit point bar, under its foot. */
+function drawTokenBar(ctx: CanvasRenderingContext2D, { token, displayMode, geom }: DrawnToken, state: TokenDrawState, zoom: number): void {
   const { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius } = geom;
 
   // HP bar — NPC tokens use token.hp (GM-controlled visibility); player
   // tokens follow the character sheet. Shared with the hover panel so the
   // two cannot disagree about what a viewer may see.
-  const hpSource = visibleTokenHp(token, state.characterHpCache, isGM);
+  const hpSource = visibleTokenHp(token, state.characterHpCache, state.isGM);
   if (hpSource) {
     const pct = Math.max(0, Math.min(1, hpSource.current / hpSource.max));
     const barW = displayMode === 'full-art' ? tokenWidth : radius * 2;
@@ -329,6 +382,13 @@ function drawTokenMarks(ctx: CanvasRenderingContext2D, { token, displayMode, geo
       ctx.fill();
     }
   }
+}
+
+/** The GM's signs on a token, its hover border and its condition badges. */
+function drawTokenMarks(ctx: CanvasRenderingContext2D, one: DrawnToken, state: TokenDrawState, zoom: number): void {
+  const { token, displayMode, geom } = one;
+  const { isGM } = state;
+  const { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius } = geom;
 
   // Hidden token indicator (GM-only small red dot)
   if (!token.visible && isGM) {
@@ -378,146 +438,125 @@ function drawTokenMarks(ctx: CanvasRenderingContext2D, { token, displayMode, geo
     ctx.stroke();
   }
 
-  // Condition badges — amber pills along the top of the token.
-  //
-  // Two letters rather than one: a single initial cannot tell Paralyzed from
-  // Poisoned, Petrified or Prone, nor Incapacitated from Invisible, which is
-  // most of what a player needs to read off an enemy at a glance. The row is
-  // no wider than the token (fitBadges): what does not fit, and any beyond
-  // four, collapse into a "+N" pill. Hovering the token names them all in full.
-  if (token.conditions && token.conditions.length > 0) {
-    const conditionSystem = state.conditionSystem;
-    const codes: string[] = token.conditions.slice(0, MAX_CONDITION_BADGES)
-      .map((c) => (conditionSystem ? conditionAbbreviation(String(c), conditionSystem) : conditionAbbreviation(String(c))));
+  drawTokenBadges(ctx, one, state, zoom);
+}
 
-    // The size a badge has where there is room: as many map pixels above 1x
-    // zoom, and as many screen pixels below it, as the rings and the bar have.
-    const badgeSize = Math.max(1, 1 / zoom);
-    const fullH = 13 * badgeSize;
-    const fullW = 19 * badgeSize;
-    const fontOf = (height: number) => `bold ${height * 0.62}px 'Inter', system-ui, sans-serif`;
-    ctx.font = fontOf(fullH);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+/**
+ * A token's condition badges: amber pills in the lower half of the token.
+ *
+ * Two letters rather than one: a single initial cannot tell Paralyzed from
+ * Poisoned, Petrified or Prone, nor Incapacitated from Invisible, which is
+ * most of what a player needs to read off an enemy at a glance. The row keeps
+ * within the token (fitBadges): what does not fit, and any beyond four,
+ * collapse into a "+N" pill. Hovering the token names them all in full.
+ *
+ * Above the token it lay on the one there, over that one's own badges. The
+ * hit point bar of the token above reaches into the upper half on hexes.
+ */
+function drawTokenBadges(ctx: CanvasRenderingContext2D, { token, displayMode, geom, turn }: DrawnToken, state: TokenDrawState, zoom: number): void {
+  if (!token.conditions || token.conditions.length === 0) return;
+  const { tokenWidth, tokenHeight, centerX, centerY, radius } = geom;
+  const conditionSystem = state.conditionSystem;
+  const codes: string[] = token.conditions.slice(0, MAX_CONDITION_BADGES)
+    .map((c) => (conditionSystem ? conditionAbbreviation(String(c), conditionSystem) : conditionAbbreviation(String(c))));
 
-    // A package's code may be up to four characters, and any code may be
-    // wider than two letters (two emoji): its badge widens to hold it, to
-    // at most twice the fixed width, and its text is squeezed to fit inside.
-    // A code of one or two plain letters, which every built-in code is,
-    // keeps the fixed width and is drawn as it always was. Each entry is
-    // the width a badge has past the fixed one, null where it is fixed.
-    const extra: (number | null)[] = codes.map((code) => (PLAIN_CODE.test(code)
-      ? null
-      : Math.min(fullW, Math.max(0, ctx.measureText(code).width + fullH * 0.6 - fullW))));
-    const { shown, scale } = fitBadges(extra.map((past) => fullW + (past ?? 0)), token.conditions.length, {
-      badgeW: fullW,
-      gap: 2.5 * badgeSize,
-      outline: badgeSize,
-      across: displayMode === 'full-art' ? tokenWidth : radius * 2,
-      // Nine tenths of the 13 screen pixels a badge has at 1x zoom and below,
-      // where two still fit a square of 50 map pixels at 75% zoom.
-      smallest: 0.9 * Math.min(1, 1 / zoom),
-    });
-    const labels = codes.slice(0, shown);
-    if (shown < token.conditions.length) labels.push(`+${token.conditions.length - shown}`);
+  // The size a badge has where there is room: as many map pixels above 1x
+  // zoom, and as many screen pixels below it, as the rings and the bar have.
+  const unit = Math.max(1, 1 / zoom);
+  const fullH = BADGE_HEIGHT * unit;
+  const fullW = BADGE_SHAPES[0].width * unit;
+  const fontOf = (height: number) => `bold ${height * 0.62}px 'Inter', system-ui, sans-serif`;
+  ctx.font = fontOf(fullH);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
 
-    const badgeH = fullH * scale;
-    const badgeW = fullW * scale;
-    const gap = 2.5 * badgeSize * scale;
-    const fontSize = badgeH * 0.62;
-    const padding = badgeH * 0.6;
-    if (scale < 1) ctx.font = fontOf(badgeH);
-    const past = (ci: number) => (ci < shown ? (extra[ci] ?? 0) * scale : 0);
-    const totalW = labels.length * badgeW + (labels.length - 1) * gap + labels.reduce((sum, _label, ci) => sum + past(ci), 0);
-    const startX = centerX - totalW / 2;
-    const badgeY = (displayMode === 'full-art'
-      ? tokenY
-      : centerY - radius) - badgeH - 3 * badgeSize;
+  // A package's code may be up to four characters, and any code may be
+  // wider than two letters (two emoji): its badge widens to hold it, to
+  // at most twice the fixed width, and its text is squeezed to fit inside.
+  // A code of one or two plain letters, which every built-in code is,
+  // keeps the fixed width and is drawn as it always was. Each entry is
+  // the width a badge has past the fixed one, null where it is fixed.
+  const extra: (number | null)[] = codes.map((code) => (PLAIN_CODE.test(code)
+    ? null
+    : Math.min(fullW, Math.max(0, ctx.measureText(code).width + fullH * 0.6 - fullW))));
 
-    let before = 0;
-    labels.forEach((label, ci) => {
-      const bx = startX + ci * (badgeW + gap) + before;
-      const width = badgeW + past(ci);
-      before += past(ci);
+  // The token's box, or, for a long picture turned off it, the square about
+  // the middle that the picture covers whichever way it faces.
+  const isTurnedAway = turn !== null && Math.abs(turn.sin) > 1e-6;
+  const [across, high] = displayMode === 'full-art' && !isTurnedAway ? [tokenWidth, tokenHeight / 2] : [radius * 2, radius];
+  const row = fitBadges(extra.map((more) => more ?? 0), token.conditions.length, { unit, zoom, across, high });
+  if (!row) return;
+  const { shown, scale, width: badgeW, gap } = row;
+  const labels = codes.slice(0, shown);
+  if (shown < token.conditions.length) labels.push(`+${token.conditions.length - shown}`);
 
-      ctx.beginPath();
-      if (ctx.roundRect) {
-        ctx.roundRect(bx, badgeY, width, badgeH, badgeH / 2);
-      } else {
-        ctx.rect(bx, badgeY, width, badgeH);
-      }
-      // The count of conditions not shown, the badge after the shown ones,
-      // is quieter than a condition: it is a count, not something
-      // happening to the creature. A condition's code may start with "+"
-      // too ("+2 AC"), so the count is told apart by its place.
-      const isCount = ci >= shown;
-      ctx.fillStyle = isCount
-        ? 'rgba(120, 113, 108, 0.95)'
-        : 'rgba(245, 158, 11, 0.96)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(41, 33, 20, 0.55)';
-      ctx.lineWidth = badgeSize * scale;
-      ctx.stroke();
+  const badgeH = fullH * scale;
+  const outline = unit * scale;
+  const fontSize = badgeH * 0.62;
+  const padding = badgeH * 0.6;
+  if (scale < 1) ctx.font = fontOf(badgeH);
+  const past = (ci: number) => (ci < shown ? (extra[ci] ?? 0) * scale : 0);
+  const totalW = labels.length * badgeW + (labels.length - 1) * gap + labels.reduce((sum, _label, ci) => sum + past(ci), 0);
+  const startX = centerX - totalW / 2;
+  // Clear of the stripe along the foot of a Full Art token, where the half has room for both.
+  const stripe = displayMode === 'full-art' ? Math.min(Math.max(3, 3 / zoom), Math.max(0, high - badgeH - outline)) : 0;
+  const badgeY = centerY + high - stripe - outline / 2 - badgeH;
 
-      // Dark ink on amber rather than white: at this size white on amber is
-      // the low-contrast pairing that made the old badges hard to read.
-      ctx.fillStyle = isCount ? '#f5f5f4' : '#2b2115';
-      const textX = bx + width / 2;
-      const textY = badgeY + badgeH / 2 + fontSize * 0.04;
-      if (isCount || extra[ci] === null) ctx.fillText(label, textX, textY);
-      else ctx.fillText(label, textX, textY, Math.max(1, width - padding / 2));
-    });
-  }
+  let before = 0;
+  labels.forEach((label, ci) => {
+    const bx = startX + ci * (badgeW + gap) + before;
+    const width = badgeW + past(ci);
+    before += past(ci);
+
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(bx, badgeY, width, badgeH, badgeH / 2);
+    } else {
+      ctx.rect(bx, badgeY, width, badgeH);
+    }
+    // The count of conditions not shown, the badge after the shown ones,
+    // is quieter than a condition: it is a count, not something
+    // happening to the creature. A condition's code may start with "+"
+    // too ("+2 AC"), so the count is told apart by its place.
+    const isCount = ci >= shown;
+    ctx.fillStyle = isCount
+      ? 'rgba(120, 113, 108, 0.95)'
+      : 'rgba(245, 158, 11, 0.96)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(41, 33, 20, 0.55)';
+    ctx.lineWidth = outline;
+    ctx.stroke();
+
+    // Dark ink on amber rather than white: at this size white on amber is
+    // the low-contrast pairing that made the old badges hard to read.
+    ctx.fillStyle = isCount ? '#f5f5f4' : '#2b2115';
+    const textX = bx + width / 2;
+    const textY = badgeY + badgeH / 2 + fontSize * 0.04;
+    if (isCount || extra[ci] === null) ctx.fillText(label, textX, textY);
+    else ctx.fillText(label, textX, textY, Math.max(1, width - padding / 2));
+  });
 }
 
 /**
  * Draws every token the viewer is shown, one over another in the map's order,
  * and then the marks of each, so those of a token stay readable where a later
  * one beside it reaches over its rim. The marks of a token another stands on
- * are drawn with it, and covered like the rest of it.
+ * are drawn with it, and covered like the rest of it. For a player a token
+ * under a whole picture is not drawn at all (coveredTokens).
  */
 export function drawTokens(
   ctx: CanvasRenderingContext2D,
   state: TokenDrawState,
   viewport: Viewport
 ): void {
-  const { zoom, mapWidth, mapHeight } = viewport;
+  const { zoom } = viewport;
   const grid = viewportGrid(viewport);
   const { isGM } = state;
 
-  // Who can see what — shared with hit testing, so the lower-left panel can no
-  // longer name a token this viewer cannot see.
-  const view = {
-    isGM,
-    revealedCells: state.revealedCells,
-    isOwnToken: state.isOwnToken,
-    gmShowSpiritTokens: state.gmShowSpiritTokens,
-    mapWidth,
-    mapHeight,
-  };
-
-  /** Whether the held token is drawn here, on its own square. */
-  let heldDrawn = false;
-  const drawn: DrawnToken[] = [];
-  for (const token of state.tokens) {
-    if (!isTokenVisibleTo(token, view)) continue;
-
-    // The held token is drawn here while it sits on its own square, faded,
-    // with its rings, bar and badges; carried elsewhere it is the ghost below.
-    const heldHere = state.draggedToken?.id === token.id && heldOnOwnSquare(token, state.heldDrawnAt);
-    if (state.draggedToken?.id === token.id && !heldHere) continue;
-    if (heldHere) heldDrawn = true;
-
-    // Grid coordinates → world coordinates. position is the bottom-left grid
-    // cell; the token extends upward in grid-Y. See map/coords.ts.
-    const { x: tokenX, y: tokenY, w: tokenWidth, h: tokenHeight } = tokenRectPx(grid, drawnPlace(token, state), token.size);
-    const centerX = tokenX + tokenWidth / 2;
-    const centerY = tokenY + tokenHeight / 2;
-    const radius = Math.min(tokenWidth, tokenHeight) / 2;
-    // Worked out here once: isStoodOn asks it of every token drawn before this one.
-    const turn = isWholePicture(token, state.tokenImages) ? turnOf(token.rotation) : null;
-    drawn.push({ token, displayMode: token.displayMode || 'pog', turn, geom: { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius }, heldHere });
-  }
+  const placed = placedTokens(state, viewport);
+  const covered = state.covered ?? coveredTokens(placed, state);
+  const drawn = placed.filter(({ token }) => !covered.has(token.id));
+  const heldDrawn = placed.some(({ heldHere }) => heldHere);
 
   const beside: DrawnToken[] = [];
   drawn.forEach((one, index) => {
@@ -696,10 +735,14 @@ export function drawTokens(
       }
     }
 
-    if (isStoodOn(drawn, index)) drawTokenMarks(ctx, one, state, zoom);
-    else beside.push(one);
+    if (isStoodOn(drawn, index)) {
+      drawTokenMarks(ctx, one, state, zoom);
+      drawTokenBar(ctx, one, state, zoom);
+    } else beside.push(one);
   });
   for (const one of beside) drawTokenMarks(ctx, one, state, zoom);
+  // The bars last: one reaches into the token below it, where on hexes that one's badges may be.
+  for (const one of beside) drawTokenBar(ctx, one, state, zoom);
 
   // The held token as a faded ghost under the pointer carrying it, with the
   // square it was taken by under the pointer. On its own square (nothing

@@ -68,7 +68,7 @@ import {
 } from './map/layers';
 import { createVisionCache } from './map/vision';
 import { lightsThatShine, sightRadiusInCells } from '@/utils/storedGeometry';
-import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, isPointerOn, type TokenPointer } from './map/tokenHitTest';
+import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, tokensShown, isPointerOn, type TokenPointer } from './map/tokenHitTest';
 import { dropHexLines, type HexLinesCache } from './map/layers/drawHexGrid';
 import { cachedTokenImage } from './map/tokenPicture';
 import { revealedSetFromFogState } from './map/fogSelection';
@@ -2504,34 +2504,37 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       isGM: userRole === 'GM',
       revealedCells: effectiveRevealedCells,
       isOwnToken,
+      characterHpCache,
       gmShowSpiritTokens,
       mapWidth: currentMap?.width ?? 0,
       mapHeight: currentMap?.height ?? 0,
     }),
-    [userRole, effectiveRevealedCells, isOwnToken, gmShowSpiritTokens, currentMap?.width, currentMap?.height]
+    [userRole, effectiveRevealedCells, isOwnToken, characterHpCache, gmShowSpiritTokens, currentMap?.width, currentMap?.height]
   );
 
   /**
    * The tokens the map draws for this viewer, as the token layer decides it:
    * in Player Preview what the preview shows, else every token this viewer
-   * can see. A selection is made, said and acted on only among these, so it
-   * never lands on a token the screen does not show.
+   * can see, and for a player none that a picture covers. A selection is made,
+   * said and acted on only among these, so it never lands on a token the
+   * screen does not show.
    */
   const drawnTokens = useMemo((): Token[] => {
     if (!currentMap) return [];
-    if (!previewing) return tokens.filter((t) => isTokenVisibleTo(t, tokenView));
+    if (!previewing) return tokensShown(tokens, tokenView, tokenImages);
     const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
     const rule = (currentMap.lightingEnabled ?? false) ? ruleFor(tokens.filter(viewerOwn), viewport) : null;
     const shown = previewTokens(tokens, viewerOwn, previewControls, rule?.canSee ?? null, viewport, previewedPlane);
-    return shown.filter((t) => isTokenVisibleTo(t, {
+    return tokensShown(shown, {
       isGM: false,
       revealedCells: viewerRevealed,
       isOwnToken: viewerOwn,
+      characterHpCache,
       gmShowSpiritTokens,
       mapWidth: currentMap.width,
       mapHeight: currentMap.height,
-    }));
-  }, [currentMap, previewing, tokens, tokenView, mapControls.zoom, mapControls.panOffset, ruleFor, viewerOwn, previewControls, previewedPlane, viewerRevealed, gmShowSpiritTokens]);
+    }, tokenImages);
+  }, [currentMap, previewing, tokens, tokenView, tokenImages, characterHpCache, mapControls.zoom, mapControls.panOffset, ruleFor, viewerOwn, previewControls, previewedPlane, viewerRevealed, gmShowSpiritTokens]);
   const drawnIds = useMemo(() => new Set(drawnTokens.map((t) => t.id)), [drawnTokens]);
 
   /** A pointer on a map, as the tokens under it are looked for (map/tokenHitTest.ts). */
@@ -2542,37 +2545,25 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   );
 
   /**
-   * The token the hover panel may name. In a preview that is only what the
-   * preview draws, by the same shown-token rule and the previewed fog: the
-   * GM's own lookup would name a hidden, unlit or fogged creature to a table
-   * watching the projector.
+   * The token the hover panel may name: only one the map draws. In a preview
+   * the GM's own lookup would name a hidden, unlit or fogged creature to a
+   * table watching the projector.
    */
   const getHoverTokenAt = useCallback(
     (at: PointerOnMap): Token | null => {
       if (!currentMap) return null;
       const pointer = tokenPointer(currentMap, at);
-      if (!previewing) return pickTokenAt(tokens, pointer, currentMap, tokenView);
-      const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
-      const rule = (currentMap.lightingEnabled ?? false) ? ruleFor(tokens.filter(viewerOwn), viewport) : null;
-      const shown = previewTokens(tokens, viewerOwn, previewControls, rule?.canSee ?? null, viewport, previewedPlane);
-      return pickTokenAt(shown, pointer, currentMap, {
-        isGM: false,
-        revealedCells: viewerRevealed,
-        isOwnToken: viewerOwn,
-        gmShowSpiritTokens,
-        mapWidth: currentMap.width,
-        mapHeight: currentMap.height,
-      });
+      return previewing ? pickTokenAt(drawnTokens, pointer, currentMap) : pickTokenAt(drawnTokens, pointer, currentMap, tokenView);
     },
-    [tokens, currentMap, tokenPointer, tokenView, previewing, previewedPlane, mapControls.zoom, mapControls.panOffset, ruleFor, viewerOwn, viewerRevealed, gmShowSpiritTokens, previewControls]
+    [currentMap, tokenPointer, tokenView, previewing, drawnTokens]
   );
 
   const getTokenAt = useCallback(
     (at: PointerOnMap): Token | null => {
       if (!currentMap) return null;
-      return pickTokenAt(tokens, tokenPointer(currentMap, at), currentMap, tokenView);
+      return pickTokenAt(previewing ? tokens : drawnTokens, tokenPointer(currentMap, at), currentMap, tokenView);
     },
-    [tokens, currentMap, tokenPointer, tokenView]
+    [tokens, drawnTokens, previewing, currentMap, tokenPointer, tokenView]
   );
 
   /**
@@ -4336,7 +4327,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       aria-pressed={pingArmed}
       title="Ping: tap or click the map to show everyone a spot"
     >
-      <MapPin className={`w-4 h-4 ${pingArmed ? 'text-brand-ink' : ''}`} />
+      <MapPin className="w-4 h-4" />
     </Button>
   );
   // Draw, for whoever may draw now: the GM, or a player while Players may
@@ -4350,7 +4341,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       aria-pressed={drawKind !== null}
       title={eraseOnly ? 'Draw: drawing is off for now; erase your own drawings' : 'Draw: a pen, shapes, labels and the laser pointer'}
     >
-      <Pencil className={`w-4 h-4 ${drawKind ? 'text-brand-ink' : ''}`} />
+      <Pencil className="w-4 h-4" />
     </Button>
   );
 
@@ -4363,7 +4354,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       aria-pressed={paint.on}
       title="Mapmaker: draw on the map's picture, on your screen until it is saved"
     >
-      <Paintbrush className={`w-4 h-4 ${paint.on ? 'text-brand-ink' : ''}`} />
+      <Paintbrush className="w-4 h-4" />
     </Button>
   );
 
@@ -4380,7 +4371,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           value={previewSelection ? encodePreviewSelection(previewSelection) : ''}
           onChange={(e) => setPreviewSelection(decodePreviewSelection(e.target.value))}
           aria-label="Player or token to preview as"
-          className="touch-target min-w-11 shrink px-2 py-1.5 rounded-sm text-xs bg-ink/85 text-paper border border-ink/40"
+          className="touch-target min-w-11 shrink px-2 py-1.5 rounded-sm text-xs bg-surface text-ink border border-ink-secondary"
         >
           {previewChoices.length === 0 && <option value="">Nothing to preview</option>}
           {/* Looks through whichever token is selected, as , and . step. */}
@@ -4405,10 +4396,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         disabled={isPreparing}
         className={`touch-target shrink-0 whitespace-nowrap px-3 py-1.5 rounded text-xs font-medium transition-colors border disabled:opacity-60 disabled:cursor-not-allowed ${
           gmPreviewPlayerView && !isPreparing
-            ? 'bg-info/30 text-info-ink border-info/50'
-            // ink/paper invert together, so this stays a legible contrast
-            // chip over the map on both light and dark themes
-            : 'bg-ink/85 text-paper border-ink/40 hover:bg-ink'
+            ? 'bg-surface text-info-ink border-info-ink hover:bg-canvas'
+            // Solid, in the colours of the toolbar: a map of any colour is under it.
+            : 'bg-surface text-ink border-ink-secondary hover:bg-canvas'
         }`}
         title={previewHint}
       >
@@ -4420,7 +4410,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       </button>
       {/* Said as well as greyed out: a touch screen shows no tooltip. */}
       {isPreparing && (
-        <span className="px-2 py-1 rounded-sm text-xs bg-ink/85 text-paper">Off while you prepare a map</span>
+        <span className="px-2 py-1 rounded-sm text-xs bg-surface text-ink">Off while you prepare a map</span>
       )}
     </>
   );
@@ -4820,19 +4810,20 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               <Button
                 onClick={mapControlActions.toggleRuler}
                 variant="secondary" iconOnly className={showRuler ? 'bg-moss-green/20' : undefined}
+                aria-pressed={showRuler}
                 title="Ruler - measure distance"
                 aria-label="Ruler - measure distance"
               >
-                <Ruler className={`w-4 h-4 ${showRuler ? 'text-brand-ink' : ''}`} />
+                <Ruler className="w-4 h-4" />
               </Button>
               {showRuler && (
                 <Button
                   onClick={mapControlActions.nextRulerColor}
-                  variant="secondary" iconOnly
+                  variant="secondary" iconOnly className="group"
                   title={rulerColorName}
                   aria-label={rulerColorName}
                 >
-                  <Palette className={`w-4 h-4 ${rulerColor === 'purple' ? 'text-spirit-ink' : rulerColor === 'black' ? 'text-stone-gray' : 'text-accent-ink'}`} />
+                  <Palette className={`w-4 h-4 group-hover:text-brand-text ${rulerColor === 'purple' ? 'text-spirit-ink' : rulerColor === 'black' ? 'text-stone-gray' : 'text-accent-ink'}`} />
                 </Button>
               )}
 
@@ -4840,10 +4831,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               <Button
                 onClick={mapControlActions.toggleAoE}
                 variant="secondary" iconOnly className={showAoE ? 'bg-moss-green/20' : undefined}
+                aria-pressed={showAoE}
                 title="AoE Shape - area of effect overlay"
                 aria-label="AoE Shape - area of effect overlay"
               >
-                <Zap className={`w-4 h-4 ${showAoE ? 'text-brand-ink' : ''}`} />
+                <Zap className="w-4 h-4" />
               </Button>
 
               {pingButton}
@@ -4859,11 +4851,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               <div className="w-px h-6 bg-moss-green/20" />
               <Button
                 onClick={mapControlActions.toggleSpiritTokens}
-                variant="secondary" iconOnly className={gmShowSpiritTokens ? 'bg-spirit-purple/15' : undefined}
+                variant="secondary" iconOnly className={gmShowSpiritTokens ? 'group bg-spirit-purple/15' : undefined}
                 title={spiritTokensLabel}
                 aria-label={spiritTokensLabel}
               >
-                <Ghost className={`w-4 h-4 ${gmShowSpiritTokens ? 'text-spirit-ink' : ''}`} />
+                <Ghost className={`w-4 h-4 ${gmShowSpiritTokens ? 'text-spirit-ink group-hover:text-brand-text' : ''}`} />
               </Button>
             </div>
           )}

@@ -722,8 +722,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               <Upload className="w-5 h-5 text-stone-gray" />
             </div>
           )}
-          <div className="absolute inset-0 rounded-full bg-forest-shadow/0 group-hover:bg-forest-shadow/40 transition-colors flex items-center justify-center">
-            <ImageIcon className="w-5 h-5 text-paper-white opacity-0 group-hover:opacity-100 transition-opacity" />
+          <div className="absolute inset-0 rounded-full bg-black/0 group-hover:bg-black/50 transition-colors flex items-center justify-center">
+            <ImageIcon className="w-5 h-5 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
           </div>
         </button>
 
@@ -815,8 +815,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   title="Use colored-letter placeholder"
                   className={`relative rounded-cozy overflow-hidden border-2 aspect-square transition-all flex items-center justify-center ${
                     !current.imageUrl
-                      ? 'border-moss-green ring-1 ring-moss-green/30 bg-ink-muted/25'
-                      : 'border-transparent hover:border-moss-green/40 bg-ink-muted/20'
+                      ? 'border-moss-green ring-1 ring-moss-green/30 bg-ink/10'
+                      : 'border-transparent hover:border-moss-green/40 bg-ink/5'
                   }`}
                 >
                   <span className="text-sm font-bold text-ink-secondary">?</span>

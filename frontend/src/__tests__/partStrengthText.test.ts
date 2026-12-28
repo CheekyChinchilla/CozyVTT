@@ -61,9 +61,9 @@ const MAY_BE_PALE: { why: string; at: Record<string, string[]> }[] = [
     },
   },
   {
-    why: "The name an empty box on a sheet's header shows, softer than what is typed there; themeColor.test.ts holds it to 4.5:1 on any header.",
+    why: "The name an empty box on a sheet's header shows, softer than what is typed there, and in a box that was refused; themeColor.test.ts holds both to 4.5:1.",
     at: {
-      'utils/themeColor.ts': ['placeholder-current/80'],
+      'utils/themeColor.ts': ['placeholder-current/80', 'placeholder-current/80'],
     },
   },
 ];
@@ -97,6 +97,11 @@ const alwaysFaded = (source: string): string[] =>
     return HOLDS_WORDS.test(tag) ? classes.filter((name) => /^opacity-(?!(?:0|100)$)/.test(name)).map((name) => `${tag} ${name}`) : [];
   });
 
+/** The lists of classes `source` chooses by code that have an opacity. */
+const chosenFades = (source: string): string[] =>
+  [...source.matchAll(/(?:\?|:|&&)\s*(?:'([^'\n]*)'|"([^"\n]*)")/g)].map(([, single, double]) => single ?? double)
+    .filter((classes) => /(?:^|\s)opacity-(?!(?:0|100)(?:\s|$))/.test(classes));
+
 describe('an opacity', () => {
   it('is never always over words', () => {
     expect(Object.entries(sources).flatMap(([file, source]) => alwaysFaded(source).map((found) => `${file.replace('/src/', '')} ${found}`))).toEqual([]);
@@ -107,5 +112,26 @@ describe('an opacity', () => {
     expect(alwaysFaded('<span onClick={() => go(1)} className={`mt-1 ${on ? "a" : "b"} opacity-[.7]`}>')).toEqual(['span opacity-[.7]']);
     expect(alwaysFaded('<label className={`flex ${off ? "opacity-40" : ""}`}><Music className="opacity-30" /><p className="opacity-0 hover:opacity-60 opacity-100">')).toEqual([]);
     expect(alwaysFaded('<svg className="opacity-40"><circle className="opacity-25" /></svg>')).toEqual([]);
+  });
+
+  // Your own role in the list of accounts was at six tenths, 2.45:1, for being
+  // a badge that does nothing there. A label that is only read stays whole.
+  it('is chosen by code only for a control that cannot be used, or for what is listed', () => {
+    const found = Object.entries(sources).flatMap(([file, source]) => chosenFades(source).filter((classes) => !classes.includes('cursor-not-allowed')).map(() => file.replace('/src/', '')));
+    expect(found.sort()).toEqual([
+      // An asset's row while it is being deleted.
+      'pages/AdminPage.tsx',
+      // A message on its way.
+      'components/campaign/ChatMessage.tsx', 'components/campaign/ChatMessage.tsx',
+      // Two options that wait for the lighting to be turned on.
+      'components/campaign/EditMapModal.tsx', 'components/campaign/EditMapModal.tsx',
+      // The picture, or the letter in its place, of a token the players do not see; its name is whole.
+      'components/campaign/TokenRoster.tsx', 'components/campaign/TokenRoster.tsx',
+    ].sort());
+  });
+
+  it('is found by that check in every choice', () => {
+    expect(chosenFades("`px-1 ${isSelf ? 'opacity-60 cursor-default' : 'cursor-pointer'} ${off && 'opacity-40 cursor-not-allowed'}`")).toEqual(['opacity-60 cursor-default', 'opacity-40 cursor-not-allowed']);
+    expect(chosenFades("className=\"opacity-30\" x ? 'opacity-0' : 'hover:opacity-60 opacity-100'")).toEqual([]);
   });
 });

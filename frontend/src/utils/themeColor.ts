@@ -8,7 +8,7 @@
  */
 
 import { isHexColor } from './styleAllowlists';
-import { over, parseRgb, readableTextOn, relativeLuminance, toChannels } from './color';
+import { AA_LARGE, contrastRatioChannels, over, parseRgb, readableTextOn, relativeLuminance, toChannels } from './color';
 
 /** What the editors say when the hex box holds something that is not a colour. */
 export const HEX_COLOUR_HINT = 'Enter a colour as #rgb or #rrggbb';
@@ -59,20 +59,24 @@ export function headerGradient(hexColor: string, towards: 'to right' | 'to botto
  * box can be softer than what is typed there, on the box's own fill.
  *
  * A box is known by its edge, in the text's colour: `boxEdge` is as soft as
- * keeps 3:1 with any header. A box whose entry was refused has `boxRefused`
- * in its place, the whole colour with a second line round it, and the focused
- * box (in `box`) has a ring.
+ * keeps 3:1 with the header, half of black on a pale one and more on any
+ * other. The focused box (in `box`) has a ring. A box whose entry was refused
+ * wears `boxRefused` in place of its fill, edge and text: it is a box of the
+ * theme's paper with the error colour round it, which reads there whatever
+ * the header's colour is, and has a ring of the header's text colour.
  */
 export function headerInk(hexColor: string) {
   const white = shouldUseWhiteText(hexColor);
+  const header = channelsOf(hexColor);
+  const softEdge = over('0 0 0', over('255 255 255', header, 0.3), 0.5);
   return {
     text: white ? 'text-white' : 'text-black',
     button: white ? 'bg-black/20 hover:bg-black/30' : 'bg-white/30 hover:bg-white/45',
     chip: white ? 'bg-black/20' : 'bg-white/30',
     chipFaint: white ? 'bg-black/10' : 'bg-white/15',
     box: `${white ? 'bg-black/20' : 'bg-white/30'} placeholder-current/80 focus:outline-hidden focus:border-current focus:ring-2 focus:ring-current/80`,
-    boxEdge: 'border-current/80',
-    boxRefused: 'border-2 border-current outline-2 outline-offset-2 outline-current',
+    boxEdge: !white && contrastRatioChannels(softEdge, header) >= AA_LARGE ? 'border-current/50' : 'border-current/80',
+    boxRefused: `bg-paper text-ink border-2 border-danger-ink placeholder-current/80 focus:outline-hidden focus:ring-2 ${white ? 'focus:ring-white/80' : 'focus:ring-black/80'}`,
     border: white ? 'border-white/20' : 'border-black/20',
   };
 }

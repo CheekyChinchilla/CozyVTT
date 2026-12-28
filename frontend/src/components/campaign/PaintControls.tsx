@@ -136,13 +136,13 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
     >
       {/* Save and Done head the panel, as the phone's strip has them: at the
           foot, under every tool's settings, Save scrolled out of sight. */}
-      <div className="flex items-center gap-1.5">
-        <h2 className="flex-1 text-xs text-amber-300 font-medium uppercase tracking-wide">Mapmaker</h2>
+      <div className="flex items-center gap-1 *:shrink-0">
+        <h2 className="flex-1 min-w-0 shrink! truncate text-xs text-amber-300 font-medium uppercase">Mapmaker</h2>
         <button
           type="button"
           onClick={onSave}
           disabled={!unsaved || saving}
-          className="touch-target inline-flex items-center justify-center gap-1.5 h-7 px-3 rounded border text-[11px] font-semibold bg-amber-400 text-stone-900 border-amber-300 hover:bg-amber-300 disabled:bg-transparent disabled:text-stone-300 disabled:border-stone-600/60 disabled:cursor-not-allowed"
+          className="touch-target inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded border text-[11px] font-semibold bg-amber-400 text-stone-900 border-amber-300 hover:bg-amber-300 disabled:bg-transparent disabled:text-stone-300 disabled:border-stone-600/60 disabled:cursor-not-allowed"
         >
           {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
           {saving ? 'Saving…' : 'Save'}
@@ -152,7 +152,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
           onClick={onClose}
           aria-label="Done painting"
           title="Put Mapmaker away; what is not saved stays on the map"
-          className="touch-target inline-flex items-center justify-center gap-1 h-7 px-2 rounded border border-stone-600/60 text-[11px] text-stone-300 hover:text-white hover:bg-stone-700"
+          className="touch-target inline-flex items-center justify-center gap-1 h-7 px-1.5 rounded border border-stone-600/60 text-[11px] text-stone-300 hover:text-white hover:bg-stone-700"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
           Done

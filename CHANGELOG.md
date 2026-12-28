@@ -91,7 +91,9 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token's hit point bar and badges stay in view beside other tokens.** A token put on the map later, right below it or reaching over its edge, covered part of them. They now lie over the pictures of the tokens beside it; a token standing on another still covers what is under it.
 
-- **A token's condition badges are no wider than the token.** Zoomed out, a row of them ran over the tokens beside it, several squares to each side. Those with no room are now counted in the grey **+N** badge: zoom in to see up to four, or hover the token for them all.
+- **Players see nothing of a creature that stands under a Full Art picture.** Parts of its ring, hit point bar and badges showed past the edges of the picture. You still see it, and so does the player who controls it. To keep a creature secret, use **Hide from Players**: covering it does not. See [The Campaign Roster](docs/GM_GUIDE.md#the-campaign-roster).
+
+- **A token's condition badges stay inside the token.** They stood over the square above it, and zoomed out they ran several squares to each side. They are now in its lower half, with those that have no room counted in the grey **+N** badge. Zoomed far out there are none: zoom in, or hover the token.
 
 - **A turned Full Art token is hovered and picked up where you see it.** A click on the part of its picture that reached over the squares beside it missed it, and the card at the bottom left named a creature hidden under it. See [Turning a Token](docs/GM_GUIDE.md#turning-a-token).
 
@@ -127,7 +129,21 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A die that a roll dropped no longer wears a critical's colour.** A dropped 20 or 1 stayed green or red under its strike in the dice log. A dropped die is now drawn in the muted text colour, and its number can be read.
 
-- **Small text is easier to read, in every theme.** Hints, labels, times, counts and the words in an empty box were too faint, more so on dark themes' panels and the map's tool panels. On a sheet's coloured header the words are clearer, boxes have an edge you can see, and **Amber Gold** and **Golden** end in a lighter gold.
+- **Small text is easier to read, in every theme.** Hints, labels, times, counts and the words in an empty box were too faint, more so on dark themes' panels and the map's tool panels. On a sheet's coloured header the words are clearer, boxes have an edge you can see, a refused box is marked in the colour of an error, and **Amber Gold** and **Golden** end in a lighter gold.
+
+- **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes.
+
+- **The label for your role on a campaign's card is filled with its colour.** On the dashboard the colour lay behind the word **GM** or **Player** alone, inside a grey outline.
+
+- **Your own role in the Admin Panel's user list is as clear as the others.** It was faded because you cannot change it yourself. So was the note in **Invite Player** that email is not set up.
+
+- **The dashboard fits the narrowest phones.** On a screen 320 pixels wide it scrolled sideways. **Import** and **Create Campaign** now go under the heading where there is no room beside it.
+
+- **Mapmaker's Done button is whole on a small laptop screen.** At 1280 pixels wide it was cut off at the panel's edge.
+
+- **A character sheet's name and experience no longer touch.** In the 5E and Fantasy d20 editors the two boxes met on a screen 1280 pixels wide.
+
+- **The Asset Library's search box shows all of its hint.** The words were cut off, and now read "Name or tag".
 
 - **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
 
@@ -175,7 +191,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader reads more notices as they come up.** A failed **Copy**, what **Profile** or the sign-in settings saved, a moved asset, a full list on a sheet, a drawn map too large to make and the outcome of importing a map, creatures or a character file were often passed over. A moved asset's note could also disappear unseen.
 
-- **A screen reader reads an error as it comes up.** A failed save, a refused form or a page that did not load showed its message and said nothing, and a refused box was not read with its message.
+- **A screen reader reads an error as it comes up.** A failed save, a refused form or a page that did not load showed its message and said nothing, and a refused box was not read with its message. The boxes at the top of a sheet's editor, such as Fantasy d20's **Ancestry**, now say when they were refused.
 
 - **A second press of Add Section closes its list.** On a Flexible sheet, pressing **Add Section** with a mouse or finger while the list was open left it open.
 

@@ -506,7 +506,9 @@ tokens, the `-ink` ones included, meet AA on the backgrounds and tints they are 
 `src/__tests__/partStrengthText.test.ts` holds rule 5: it lists every text color used in part, each
 with why it may be, and fails on one more. `src/__tests__/wordsOnFills.test.ts` measures what the
 components write: each text color on the fill in the same class list (`bg-danger/10 text-danger-ink`),
-in every theme, and the words in the dark tool panels over a white map and a black one. A gray chip
+in every theme, and the words in the dark tool panels over a white map and a black one.
+`src/__tests__/nestedColours.test.ts` measures each word (4.5:1) and icon (3:1) on the fills of the
+elements around it, with the pointer on them and off, down to the page's far corner. A gray chip
 is 10% of its text's color at most. A panel in the theme's colors over the map is solid.
 
 ### Data Flow (Campaign Page)

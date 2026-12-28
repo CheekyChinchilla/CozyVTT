@@ -3,11 +3,12 @@
  * theme. The themes derive each text colour against the page and against its
  * own tint (themes.contrast.test.ts); this reads which tints the components
  * draw, so a stronger one, or another colour's, is measured as it is written.
+ * Words on the fill of an element around them are in nestedColours.test.ts.
  */
 
 import { describe, it, expect } from 'vitest';
 import indexCss from '../index.css?raw';
-import { BROWSER_DARK_BOX, PRESET_THEMES, type ThemeColors } from '@/themes';
+import { BROWSER_DARK_BOX, PRESET_THEMES, pageEnd, type ThemeColors } from '@/themes';
 import { AA_TEXT, contrastRatioChannels, over } from '@/utils/color';
 import { DARK_TOOL_PANELS, classLists, colourNamed, contrastOn, fillOver, wordsOnFills, type WordsOnFill } from '@/test/classColours';
 
@@ -43,8 +44,8 @@ describe('words on a fill of their own', () => {
     expect(utilities.map((place) => place.file)).toEqual(expect.arrayContaining(['btn-primary', 'btn-danger', 'badge-neutral', 'alert-warning']));
   });
 
-  it.each(themes)('read in %s, on the page and on the paper', (_name, theme) => {
-    expect(tooFaint(places, [theme.bgBase, theme.bgSurface, theme.paper], theme)).toEqual([]);
+  it.each(themes)('read in %s, on the page to its end and on the paper', (_name, theme) => {
+    expect(tooFaint(places, [theme.bgBase, theme.bgSurface, theme.paper, pageEnd(theme)], theme)).toEqual([]);
   });
 });
 
@@ -91,7 +92,7 @@ describe('the hint an empty box shows', () => {
   // panel or a row under the pointer behind a clear box, and the fill that a
   // box with none gets from the browser.
   it.each(PRESET_THEMES.map((theme) => [theme.name, theme] as const))('reads in every box in %s', (_name, { colors, category }) => {
-    const pages = [colors.bgBase, colors.bgSurface, colors.paper];
+    const pages = [colors.bgBase, colors.bgSurface, colors.paper, pageEnd(colors)];
     const boxes = [...pages, ...['paper/80', 'parchment/60', 'ink/5'].flatMap((fill) => pages.map((page) => fillOver(fill, page, colors))), category === 'dark' ? BROWSER_DARK_BOX : '255 255 255'];
     for (const box of boxes) expect(contrastRatioChannels(colourNamed(hint, colors), box), box).toBeGreaterThanOrEqual(AA_TEXT);
   });

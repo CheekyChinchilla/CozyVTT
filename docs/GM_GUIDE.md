@@ -117,6 +117,8 @@ The left sidebar's **Campaign Roster** shows all players currently in your campa
 
 **Stacking tokens is a GM privilege.** Players are stopped from finishing a move on a square someone else is standing in, since the rules say you cannot end your move in another creature's space. You are exempt: place a rider on a mount, pile up a swarm or arrange scenery however you need to. A creature at zero hit points does not block anyone; it is drawn faded and can be stood on. Players only know a creature is down if they can see its hit points, so for them this applies to characters, their own tokens and creatures whose **Show HP bar** is on; a creature whose bar you keep off still looks standing to them, and still blocks its square, until you remove it. And if you do stack a token on top of a player's, they can still click the square and get their own token back.
 
+**A Full Art picture hides what stands under it from your players.** When the middle of a token is under the picture and the picture is at least as large, players see nothing of that token: no ring, hit point bar, badge or edge, and pointing at the spot names only the picture. You still see it, and so does the player who controls it. A picture at zero hit points, drawn faded, hides nothing. This keeps the map tidy and does not keep a secret: the token is still sent to the page of every player who may see it. To keep a creature secret, use [**Hide from Players**](#managing-token-visibility).
+
 On a [map with no grid](#maps-with-no-grid) the same rule goes by the tokens themselves: a player's move is refused where their token would overlap another creature's. An overlap of up to a tenth of a square is let through, so tokens can stand shoulder to shoulder. You are exempt there too, and a creature at zero hit points blocks nobody.
 
 On a [hex map](#hex-maps) a player's move is refused where their token would cover a hex that another creature covers. The same exceptions hold.
@@ -332,7 +334,7 @@ Each map has its own setting, so a campaign can have a country on hexes and a ce
 | What | On a hex map |
 |---|---|
 | Moving a token | It goes to the hex you click. A player's token cannot end its move on a hex another creature covers |
-| The arrow keys | One press is one hex, and with **Shift** five. Two of the keys run straight along the row or column. The other two step from one to the next, a little to one side and back, so a held key goes straight |
+| The arrow keys | One press is one hex, and with **Shift** five. Two of the keys run straight along the row or column. The other two step from one to the next, a little to one side and back, so a held key goes straight. A key with only half a hex to go to does nothing, as on a map one hex high or wide where every second column or row has no whole hex: click the hex you want |
 | Placing a token | A character dragged from the roster lands on the hex under the pointer, and a duplicate on a free one beside its original. Every other new token goes on the nearest free hex to the middle of what you are looking at |
 | Where a token stands | Its card says the row and the hex, such as "Row 5, hex 4", or on a map in columns "Column 5, hex 4". Both count from 1, from the top left |
 | Measuring | The **Ruler** and the distance shown while you carry a token count hexes: "15 ft (3 hexes)" |

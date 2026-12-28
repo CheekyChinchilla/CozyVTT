@@ -1396,9 +1396,9 @@ export default function AdminPage() {
                                       title={isSelf ? 'Cannot change your own role' : 'Change role (asks to confirm)'}
                                       className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                         u.platformRole === PlatformRole.ADMIN
-                                          ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/30'
-                                          : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
-                                      } ${isSelf ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
+                                          ? 'bg-moss-green/15 text-brand-ink enabled:hover:bg-moss-green/20'
+                                          : 'bg-warm-gray/10 text-warm-gray enabled:hover:text-ink enabled:hover:bg-warm-gray/20'
+                                      } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
                                     >
                                       {isRoleChanging && <Loader2 className="w-3 h-3 animate-spin" />}
                                       {u.platformRole}
@@ -1413,9 +1413,9 @@ export default function AdminPage() {
                                         aria-pressed={!!u.globalAssetManager}
                                         className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.globalAssetManager
-                                            ? 'bg-warm-amber/15 text-accent-ink hover:bg-warm-amber/30'
+                                            ? 'bg-warm-amber/15 text-accent-ink hover:bg-warm-amber/20'
                                             : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
+                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
                                       >
                                         {togglingGlobalAssets === u.id
                                           ? <Loader2 className="w-3 h-3 animate-spin" />
@@ -1434,9 +1434,9 @@ export default function AdminPage() {
                                         aria-pressed={!!u.templateEditor}
                                         className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.templateEditor
-                                            ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/30'
+                                            ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/20'
                                             : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
+                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
                                       >
                                         {togglingTemplateEditor === u.id
                                           ? <Loader2 className="w-3 h-3 animate-spin" />
@@ -1455,9 +1455,9 @@ export default function AdminPage() {
                                         aria-pressed={!!u.apiKeysEnabled}
                                         className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                           u.apiKeysEnabled
-                                            ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/30'
+                                            ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/20'
                                             : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
+                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
                                       >
                                         {togglingApiKeys === u.id
                                           ? <Loader2 className="w-3 h-3 animate-spin" />
@@ -1616,7 +1616,7 @@ export default function AdminPage() {
                                         <button
                                           onClick={() => handleResetMfa(u.id)}
                                           disabled={isResettingMfa}
-                                          className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning/15 border border-warning/30 text-warning-ink hover:bg-warning/25 disabled:opacity-50 transition-colors"
+                                          className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning/15 border border-warning/30 text-warning-ink hover:bg-warning/20 disabled:opacity-50 transition-colors"
                                         >
                                           {isResettingMfa && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                                           Confirm Reset
@@ -1660,9 +1660,9 @@ export default function AdminPage() {
                                             </code>
                                             <Button
                                               onClick={() => handleCopyToClipboard(tempPassword, setCopied)}
-                                              variant="secondary" className="flex items-center gap-1 text-xs py-2 px-3"
+                                              variant="secondary" className="group flex items-center gap-1 text-xs py-2 px-3"
                                             >
-                                              {copied ? <Check className="w-3.5 h-3.5 text-success-ink" /> : <Copy className="w-3.5 h-3.5" />}
+                                              {copied ? <Check className="w-3.5 h-3.5 text-success-ink group-hover:text-brand-text" /> : <Copy className="w-3.5 h-3.5" />}
                                               {copied ? 'Copied' : 'Copy'}
                                             </Button>
                                           </div>
@@ -2920,9 +2920,9 @@ export default function AdminPage() {
               </code>
               <Button
                 onClick={() => handleCopyToClipboard(newUserPassword, setNewUserPasswordCopied)}
-                variant="secondary" className="flex items-center gap-1 text-xs py-2 px-3"
+                variant="secondary" className="group flex items-center gap-1 text-xs py-2 px-3"
               >
-                {newUserPasswordCopied ? <Check className="w-3.5 h-3.5 text-success-ink" /> : <Copy className="w-3.5 h-3.5" />}
+                {newUserPasswordCopied ? <Check className="w-3.5 h-3.5 text-success-ink group-hover:text-brand-text" /> : <Copy className="w-3.5 h-3.5" />}
                 {newUserPasswordCopied ? 'Copied' : 'Copy'}
               </Button>
             </div>

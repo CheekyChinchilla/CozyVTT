@@ -1324,7 +1324,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
           Experience Points field sits underneath them. On a phone the cluster
           is in the flow above this row instead, where a tap reaches it, and
           the portrait, the name and the experience are one column. */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-0 sm:pr-64">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:pr-64">
         {/* min-w-0 so this column can shrink. Flex children default to
             min-width:auto, which lets the character-name input push out past
             the reserved padding on a narrow window and back under the
@@ -1363,9 +1363,8 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               maxLength={SHEET_NAME_MAX}
               placeholder="Character Name"
               aria-label="Character name"
-              className={`w-full text-3xl font-bold ${ink.box} ${
-                errors.characterName ? ink.boxRefused : `border-2 ${ink.boxEdge}`
-              } rounded px-3 py-1 ${headerTextColor}`}
+              aria-invalid={!!errors.characterName}
+              className={`w-full text-3xl font-bold ${errors.characterName ? ink.boxRefused : `${ink.box} border-2 ${ink.boxEdge} ${headerTextColor}`} rounded px-3 py-1`}
             />
             {/* Player name is who owns this character, not free text — it is
                 filled from their display name when the character is created
@@ -1393,9 +1392,8 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   max={20}
                   value={formData.level}
                   onChange={changeLevel}
-                  className={`w-16 ${ink.box} ${
-                    errors.level ? ink.boxRefused : `border ${ink.boxEdge}`
-                  } rounded px-2 py-0.5 text-sm ${headerTextColor}`}
+                  aria-invalid={!!errors.level}
+                  className={`w-16 ${errors.level ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded px-2 py-0.5 text-sm`}
                 fallback={1}
                 />
                 </span>
@@ -1408,7 +1406,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 aria-label="Race"
                 maxLength={SHEET_SHORT_TEXT_MAX}
                 aria-invalid={!!errors.race}
-                className={`${ink.box} ${errors.race ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`}
+                className={`${errors.race ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`}
               />
               <input
                 type="text"
@@ -1418,13 +1416,13 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 aria-label="Class"
                 maxLength={SHEET_SHORT_TEXT_MAX}
                 aria-invalid={!!errors.class}
-                className={`${ink.box} ${errors.class ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`}
+                className={`${errors.class ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`}
               />
             </div>
           </div>
         </div>
 
-        <div className="sm:text-right space-y-1">
+        <div className="shrink-0 sm:text-right space-y-1">
           <label htmlFor="fifth-edition-experience" className="block text-xs">Experience Points</label>
           <NumberField
             id="fifth-edition-experience"

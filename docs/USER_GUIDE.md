@@ -435,13 +435,13 @@ Each token has:
 - **Size**: How many squares, or hexes on a hex map, the token is across (default 1×1). The GM can change it later in **Edit Token**
 - **Display Mode** — **Pog** (circular), **Top-Down** (overhead art), or **Full-Art** (full rectangular image)
 - **Disposition** — Hostile (red), Friendly (teal), or Neutral (amber) — affects a creature's placeholder color and ring
-- **Conditions** — Two-letter amber badges above the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Those with no room over the token are counted in a grey **+N** badge. Hover any token, or tap it on a touch screen, to read its conditions in full
+- **Conditions** — Two-letter amber badges in the lower half of the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Those with no room on the token are counted in a grey **+N** badge. Hover any token, or tap it on a touch screen, to read its conditions in full
 - **Layer** — The material plane or the spirit layer; a spirit-layer token is seen only by players in the spirit realm
 - **Darkvision** — How far it sees without light, in grid squares
 - **Hidden** or **Obscured** — Hidden tokens are not sent to players at all; an obscured one shows only as a grey shape with a question mark
 - **Stat Block** — NPC tokens can carry a stat block with AC, HP, speed, attacks, and abilities
 
-A token's HP bar and badges lie over the pictures of the tokens beside it. A token standing on another covers what is under it.
+A token's HP bar and badges lie over the pictures of the tokens beside it. A token standing on another covers what is under it, and players see nothing at all of a token under a **Full-Art** picture as large as it or larger. That is not a way to keep a creature secret: see [Managing Token Visibility](GM_GUIDE.md#managing-token-visibility).
 
 **Colored-letter placeholders:** Tokens without an assigned image display a colored circle with the first letter of their name. Player tokens are blue; for creatures the color reflects the disposition, and objects are grey.
 

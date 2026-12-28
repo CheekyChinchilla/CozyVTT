@@ -145,7 +145,7 @@ export default function DesktopTable({
 
           {/* Vibe indicator (visible to all) */}
           {campaign?.currentVibe && (
-            <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-warm-amber/10 border border-warm-amber/20">
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-warm-amber/5 border border-warm-amber/20">
               <Sun className="w-3.5 h-3.5 text-accent-ink" />
               <span className="text-xs font-medium text-accent-ink capitalize hidden sm:inline">
                 {campaign.currentVibe}

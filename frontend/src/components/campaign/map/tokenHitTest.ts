@@ -7,9 +7,10 @@
 import type { Position, Token } from '@/types';
 import { TokenLayer } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
-import { isOnTurned, type Turn } from '@/utils/tokenRotation';
+import { placeOf, sizeInCells } from '@/utils/tokenCentre';
+import { isOnTurned, turnOf, type Turn } from '@/utils/tokenRotation';
 import { footprintsOverlap, isHex, mapCells, onItsHexes, takesFractions, tokenFogCell, type CellsOfMap } from './coords';
-import { turnOffItsBox, type PlacedToken, type TokenImages } from './tokenPicture';
+import { isWholePicture, turnOffItsBox, type PlacedToken, type TokenImages } from './tokenPicture';
 
 /**
  * Whether a position falls inside a token's footprint: a whole square on a
@@ -126,6 +127,72 @@ export function visibleTokenHp(
   // `token.hp` outright, showing hit points a GM had chosen to keep hidden.
   if (!token.hp || token.hp.max <= 0) return null;
   return isGM || token.showHpBar ? token.hp : null;
+}
+
+/** A token where it is drawn: its middle, right and down the map, its width and height, all in pixels or all in cells, and the turn its whole picture has (null for a circle). */
+export interface StandingToken {
+  token: Token;
+  turn: Turn | null;
+  geom: { centerX: number; centerY: number; tokenWidth: number; tokenHeight: number };
+}
+
+/** What decides whether a viewer is shown a token that a picture is over. */
+export interface CoverRules {
+  isGM: boolean;
+  isOwnToken: (token: Token) => boolean;
+  characterHpCache: Record<string, CharacterHpInfo>;
+}
+
+/** Whether the middle of one token is under the whole picture of another, turned as it is drawn. */
+export const isMiddleUnder = ({ geom }: StandingToken, { turn, geom: over }: StandingToken): boolean =>
+  turn !== null && isOnTurned({ width: over.tokenWidth, height: over.tokenHeight }, turn, geom.centerX - over.centerX, geom.centerY - over.centerY);
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * The tokens a player is not shown because a whole picture stands on them, of
+ * those the map would draw, in its order. A ring, a hit point bar or a badge
+ * that reached out from under the picture would say a creature is there.
+ *
+ * The picture has the token's middle under it and is no smaller than it, so a
+ * rider does not hide the mount. It is drawn itself, and in full: one at zero
+ * hit points is faded, and a creature may stand on that body. The viewer's own
+ * tokens are never hidden from them, and nothing is from the GM.
+ */
+export function coveredTokens(standing: readonly StandingToken[], { isGM, isOwnToken, characterHpCache }: CoverRules): ReadonlySet<string> {
+  if (isGM || !standing.some(({ turn }) => turn)) return NONE;
+  const covered = new Set<string>();
+  const pictures: StandingToken[] = [];
+  const area = ({ geom }: StandingToken) => geom.tokenWidth * geom.tokenHeight;
+  for (let i = standing.length - 1; i >= 0; i -= 1) {
+    const one = standing[i];
+    if (pictures.some((picture) => area(picture) >= area(one) && isMiddleUnder(one, picture)) && !isOwnToken(one.token)) covered.add(one.token.id);
+    else if (one.turn && !isTokenDowned(one.token, characterHpCache)) pictures.push(one);
+  }
+  return covered;
+}
+
+/** The tokens this viewer's map draws, in its order: those they can see, less those a picture covers. */
+export function tokensShown(tokens: readonly Token[], view: TokenVisibility & CoverRules, images: TokenImages): Token[] {
+  const shown = tokens.filter((token) => isTokenVisibleTo(token, view));
+  if (view.isGM) return shown;
+  // One with no place on the map is under nothing and over nothing.
+  const covered = coveredTokens(shown.flatMap((token) => {
+    const place = placeOf(token.position);
+    if (!place) return [];
+    const { width, height } = sizeInCells(token.size);
+    return {
+      token,
+      turn: isWholePicture(token, images) ? turnOf(token.rotation) : null,
+      geom: {
+        centerX: place.x + width / 2,
+        centerY: -place.y - height / 2,
+        tokenWidth: width,
+        tokenHeight: height,
+      },
+    };
+  }), view);
+  return shown.filter((token) => !covered.has(token.id));
 }
 
 /** Where a pointer is, for the tokens under it, and the pictures they are drawn with. */

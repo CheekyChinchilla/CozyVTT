@@ -1057,7 +1057,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
             Level and Hero Points fields sit underneath them. On a phone the
             cluster is in the flow above this row instead, and the portrait,
             the name and the points are one column. */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-0 sm:pr-64">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:pr-64">
           {/* min-w-0 so this column can shrink. Flex children default to
               min-width:auto, which lets the character-name input push out past
               the reserved padding on a narrow window and back under the
@@ -1083,7 +1083,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
             )}
 
             <div className="space-y-2 min-w-0">
-              <input type="text" value={formData.characterName || ''} onChange={(e) => updateField('characterName', e.target.value)} maxLength={SHEET_NAME_MAX} aria-label="Character name" placeholder="Character Name" className={`w-full text-3xl font-bold ${ink.box} ${errors.characterName ? ink.boxRefused : `border-2 ${ink.boxEdge}`} rounded-sm px-3 py-1 ${headerTextColor}`} />
+              <input type="text" value={formData.characterName || ''} onChange={(e) => updateField('characterName', e.target.value)} maxLength={SHEET_NAME_MAX} aria-label="Character name" placeholder="Character Name" aria-invalid={!!errors.characterName} className={`w-full text-3xl font-bold ${errors.characterName ? ink.boxRefused : `${ink.box} border-2 ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-3 py-1`} />
               <div className="flex items-center flex-wrap gap-2">
                 {/* Read-only: the player name is whoever owns the character,
                     filled from their display name at creation. */}
@@ -1093,11 +1093,11 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
                 <div className="flex items-center space-x-2">
                   <label htmlFor="fantasy-d20-level" className="text-xs">Level</label>
                   <NumberField
-id="fantasy-d20-level" min={1} max={20} value={formData.level} onChange={(v: number) => updateField('level', v)} className={`w-16 ${ink.box} ${errors.level ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} fallback={1} />
+id="fantasy-d20-level" min={1} max={20} value={formData.level} onChange={(v: number) => updateField('level', v)} aria-invalid={!!errors.level} className={`w-16 ${errors.level ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} fallback={1} />
                 </div>
-                <input type="text" value={formData.class || ''} onChange={(e) => updateField('class', e.target.value)} aria-label="Class" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Class" className={`${ink.box} ${errors.class ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
-                <input type="text" value={formData.ancestry || ''} onChange={(e) => updateField('ancestry', e.target.value)} aria-label="Ancestry" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Ancestry" className={`${ink.box} ${errors.ancestry ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
-                <input type="text" value={formData.heritage || ''} onChange={(e) => updateField('heritage', e.target.value)} aria-label="Heritage" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Heritage" className={`${ink.box} ${errors.heritage ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
+                <input type="text" value={formData.class || ''} onChange={(e) => updateField('class', e.target.value)} aria-label="Class" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Class" aria-invalid={!!errors.class} className={`${errors.class ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
+                <input type="text" value={formData.ancestry || ''} onChange={(e) => updateField('ancestry', e.target.value)} aria-label="Ancestry" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Ancestry" aria-invalid={!!errors.ancestry} className={`${errors.ancestry ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
+                <input type="text" value={formData.heritage || ''} onChange={(e) => updateField('heritage', e.target.value)} aria-label="Heritage" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Heritage" aria-invalid={!!errors.heritage} className={`${errors.heritage ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
                 <input type="text" value={formData.background || ''} onChange={(e) => updateField('background', e.target.value)} aria-label="Background" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Background" className={`${ink.box} border ${ink.boxEdge} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
                 {/* Deity and alignment are part of the sheet the schema
                     describes, and matter for a cleric, champion or oracle, but
@@ -1108,7 +1108,7 @@ id="fantasy-d20-level" min={1} max={20} value={formData.level} onChange={(v: num
             </div>
           </div>
 
-          <div className="sm:text-right space-y-2">
+          <div className="shrink-0 sm:text-right space-y-2">
             <label htmlFor="fantasy-d20-experience" className="block text-xs">Experience Points</label>
             <NumberField
 id="fantasy-d20-experience" min={0} value={formData.experiencePoints} onChange={(v: number) => updateField('experiencePoints', v)} className={`w-24 text-xl font-bold ${ink.box} border ${ink.boxEdge} rounded-sm px-2 py-1 ${headerTextColor} text-right`} fallback={0} />
