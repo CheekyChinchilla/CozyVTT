@@ -75,6 +75,7 @@ import * as loadedSystems from '../../services/loadedGameSystems';
 import * as liveTable from '../../websocket/utils';
 import * as restoreState from '../../services/restoreState';
 import { destroyUserLoginSessions } from '../../services/sessionStore';
+import * as signInOfRequest from '../../services/signInOfRequest';
 import { rememberMeMaxAge } from '../../config/sessionDurations';
 import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { takeRows, type RowsTaken } from '../../__tests__/helpers/lockWaits';
@@ -1061,6 +1062,13 @@ describe('while a restore runs', () => {
     }
   });
 
+  /** The start of a restore's request by whoever has the sign-in `cookie`, as Set-Cookie gave it. */
+  const partOfABackup = (cookie: string): string => [
+    'POST /api/admin/backups/restore HTTP/1.1', 'Host: 127.0.0.1', `Cookie: ${cookie.split(';')[0]}`, 'Content-Length: 5000',
+    'Content-Type: multipart/form-data; boundary=edge', '', '--edge',
+    'Content-Disposition: form-data; name="backup"; filename="backup.zip"', 'Content-Type: application/zip', '', 'PK',
+  ].join('\r\n');
+
   /**
    * Ask for a restore over a connection of its own and hang up part way through the backup, while the server
    * is reading the sign-in; the server goes on with it once it knows the caller has gone.
@@ -1078,10 +1086,7 @@ describe('while a restore runs', () => {
       await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
       const gone = new Promise<void>((resolve) => { server.once('connection', (socket) => { socket.once('close', () => { resolve(); }); }); });
       const caller = net.connect((server.address() as net.AddressInfo).port, '127.0.0.1');
-      caller.write([
-        'POST /api/admin/backups/restore HTTP/1.1', 'Host: 127.0.0.1', `Cookie: ${cookie}`, 'Content-Length: 5000',
-        'Content-Type: multipart/form-data; boundary=edge', '', '--edge', '',
-      ].join('\r\n'));
+      caller.write(partOfABackup(cookie));
       await reading;
       caller.destroy();
       await gone;
@@ -1099,13 +1104,67 @@ describe('while a restore runs', () => {
     const [cookie] = signedIn.get('Set-Cookie') ?? [];
     stubTools();
     try {
-      await hangUpWhileTheSignInIsRead(cookie.split(';')[0]);
+      await hangUpWhileTheSignInIsRead(cookie);
       expect(restoreRunning()).toBe(false);
       expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(200);
     } finally {
       restoreState.endRestore();
     }
   }));
+
+  /** Send part of a backup, and hang up once the restore has begun. */
+  async function hangUpWhileTheBackupIsSent(): Promise<void> {
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    try {
+      const { email } = await prisma.user.findUniqueOrThrow({ where: { id: adminId }, select: { email: true } });
+      const [cookie] = (await request(app).post('/api/auth/login').send({ email, password: TEST_PASSWORD })).get('Set-Cookie') ?? [];
+      const gone = new Promise<void>((resolve) => { server.once('connection', (socket) => { socket.once('close', () => { resolve(); }); }); });
+      const caller = net.connect((server.address() as net.AddressInfo).port, '127.0.0.1');
+      caller.write(partOfABackup(cookie));
+      for (let tries = 0; tries < 100 && !restoreRunning(); tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(restoreRunning()).toBe(true);
+      caller.destroy();
+      await gone;
+    } finally {
+      server.close();
+    }
+  }
+
+  const goodZip = () => backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT });
+  const EXITS: [how: string, status: number | undefined, run: () => Promise<request.Response | void>][] = [
+    ['it is done', 200, async () => restore(admin, await goodZip())],
+    ['no file was sent', 400, () => admin.post('/api/admin/backups/restore').then((res) => res)],
+    ['the upload is refused', 400, () => admin.post('/api/admin/backups/restore').attach('backup', Buffer.from('text'), 'backup.txt').then((res) => res)],
+    ['the archive is refused', 400, () => restore(admin, Buffer.from('not a zip')).then((res) => res)],
+    ['the safety copy cannot be made', 500, async () => { stubTools({ cmd: 'pg_dump', stderr: 'no connection' }); return restore(admin, await goodZip()); }],
+    ['whoever asked is refused before anything is replaced', 503, async () => {
+      const asked = jest.spyOn(signInOfRequest, 'askForSignIn').mockRejectedValueOnce(new signInOfRequest.SignInUnread());
+      try { return await restore(admin, await goodZip()); } finally { asked.mockRestore(); }
+    }],
+    ['the load fails', 500, async () => { stubTools({ cmd: 'psql', stderr: 'ERROR: syntax error' }); return restore(admin, await goodZip()); }],
+    ['the migrations fail', 500, async () => { stubTools({ cmd: MIGRATE, stderr: 'P3009' }); return restore(admin, await goodZip()); }],
+    ['the caller hangs up while the backup is sent', undefined, hangUpWhileTheBackupIsSent],
+  ];
+
+  it.each(EXITS)('stops renewing the sign-in it was asked with once %s', async (_how, status, run) => {
+    const { keepSignInFromRunningOut } = signInOfRequest;
+    const stops: jest.Mock[] = [];
+    const kept = jest.spyOn(signInOfRequest, 'keepSignInFromRunningOut').mockImplementation((req) => {
+      const stop = jest.fn(keepSignInFromRunningOut(req));
+      stops.push(stop);
+      return stop;
+    });
+    try {
+      stubTools();
+      const answered = await run();
+      expect(answered?.status).toBe(status);
+      for (let tries = 0; tries < 50 && stops[0]?.mock.calls.length === 0; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(stops.map((stop) => stop.mock.calls.length)).toEqual([1]);
+    } finally {
+      kept.mockRestore();
+    }
+  });
 
   it('says every refusal at this point replaced nothing and kept the safety copy', () => {
     for (const message of Object.values(NOT_RESTORED)) {
