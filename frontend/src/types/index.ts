@@ -1493,6 +1493,8 @@ export interface CreateTokenRequest {
    * the nearest clear place. The name stays as it is sent.
    */
   keepClear?: boolean;
+  /** Names this add, so that sending it again adds it once (services/tokenAdds.ts). */
+  clientId?: string;
   /**
    * With a stat block labelled with a game system package: the checksum of
    * the definition the list it was placed from was drawn with

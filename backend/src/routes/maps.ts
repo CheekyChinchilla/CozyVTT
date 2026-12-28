@@ -24,9 +24,11 @@ import { inRoom, isForWantOfPlace } from '../utils/longWork';
 import { TurnNotInTime } from '../utils/turnQueue';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, SeenMapSchema, fogOperationFits, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
+import { CLIENT_ID_REFUSAL, ClientIdSchema } from '../validators/clientId';
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
 import { tellInMapTurn, withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type MapChange, type MapTelling, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
+import { tokenIdFor } from '../utils/addedOnce';
 import { placeOf } from '../utils/tokenCentre';
 import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PicturedMap, type PictureMove, type PictureSize } from '../utils/picturePlacement';
 import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
@@ -1616,6 +1618,7 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
 router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id: mapId } = req.params;
+    const { userId = '' } = req.session;
     const tokenData = req.body;
 
     if (!(await isTheirMap(campaignId, mapId, res, 'GM'))) return;
@@ -1677,6 +1680,11 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       return res.status(400).json({ error: 'Validation Error', message: 'Token keepClear must be true or false' });
     }
     const keepClear = tokenData.keepClear === true;
+    // Sent again by a page that had no answer to it, it is added once.
+    const clientId = ClientIdSchema.optional().safeParse(tokenData.clientId);
+    if (!clientId.success) {
+      return res.status(400).json({ error: 'Validation Error', message: CLIENT_ID_REFUSAL });
+    }
 
     // Validate type and disposition
     const tokenType = tokenData.type || 'npc';
@@ -1746,7 +1754,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     // Build the new token with defaults
     const newToken = {
-      id: randomUUID(),
+      id: clientId.data === undefined ? randomUUID() : tokenIdFor(userId, mapId, clientId.data),
       characterId,
       name: tokenData.name,
       imageUrl: normalizedTokenImageUrl || '',
@@ -1783,8 +1791,10 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // footprint is kept on the map, as the client keeps it on a move:
     // placing from a library puts a token at the map's centre, so a large
     // creature on a small map would otherwise hang off the far edge.
-    const appended = await untilPackageFree(() => withMapsLockedForGm(req, [mapId], async (tx): Promise<LockedEdit<{ map: MapRow; token: typeof newToken }>> => {
+    const appended = await untilPackageFree(() => withMapsLockedForGm(req, [mapId], async (tx): Promise<LockedEdit<{ map: MapRow; token: typeof newToken | Token; isThere?: true }>> => {
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, gridType: true, width: true, height: true } });
+      const added = clientId.data !== undefined && readTokens(fresh.tokens).find(({ id }) => id === newToken.id);
+      if (added) return { done: { map: await tx.map.findUniqueOrThrow({ where: { id: mapId } }), token: added, isThere: true } };
       const { position, problem } = positionOnMap(fresh, requested, size);
       if (problem) return positionRefusal('Token position', problem, fresh);
       const tokens = readTokens(fresh.tokens);
@@ -1801,13 +1811,14 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...readJsonArray(fresh.tokens), token]) } }), token } };
     }, { first: labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS }));
     if (!('done' in appended)) return sendRefusal(res, appended);
-    const { map: updatedMap, token: addedToken } = appended.done;
-    tellOfTokensSoon(campaignId, mapId, req.session.userId!, tokenNews(updatedMap, [], [addedToken.id]));
+    const { map: updatedMap, token: addedToken, isThere } = appended.done;
+    // The table is told of it by the request that added it.
+    if (!isThere) tellOfTokensSoon(campaignId, mapId, req.session.userId!, tokenNews(updatedMap, [], [addedToken.id]));
 
     // A player's spirit-layer token placed on the map the table is on moves
     // them to the spirit plane, which changes what they are sent of the
     // order. Skipped while nothing is in it.
-    if (orderFollows(campaignId, updatedMap, [addedToken])) resendInitiativeSoon(campaignId);
+    if (!isThere && orderFollows(campaignId, updatedMap, [addedToken])) resendInitiativeSoon(campaignId);
 
     return res.status(201).json({
       message: 'Token added successfully',

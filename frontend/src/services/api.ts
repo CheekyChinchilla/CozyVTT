@@ -2,6 +2,7 @@ import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'ax
 import { handleUnauthorized } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
 import { rememberSignInNotice } from '@/services/signInNotice';
+import { addedOnce } from '@/services/tokenAdds';
 import { signInPath } from '@/utils/returnTo';
 import type { WallSegment, WallsAdded } from '@/types/walls';
 import type {
@@ -118,6 +119,9 @@ export interface RestoreReply {
 
 /** How long after each 503 a map is asked for again, in milliseconds. */
 const MAP_ASKED_AGAIN_AFTER_MS = [1000, 2000, 4000] as const;
+
+/** Whether a request failed with nothing said of what became of it: no answer came, or one of a proxy that gave up or a server that failed. */
+const gotNoAnswer = (error: unknown): boolean => axios.isAxiosError(error) && (error.response === undefined || error.response.status >= 500);
 
 class ApiClient {
   private client: AxiosInstance;
@@ -1385,9 +1389,12 @@ class ApiClient {
     return response.data;
   }
 
-  async addToken(campaignId: string, mapId: string, data: CreateTokenRequest): Promise<{ message: string; token: Token }> {
-    const response = await this.client.post(`/api/campaigns/${campaignId}/maps/${mapId}/tokens`, data);
-    return response.data;
+  /** Adding a token again, where the last try got no answer, adds it once (tokenAdds.ts). */
+  addToken(campaignId: string, mapId: string, data: CreateTokenRequest): Promise<{ message: string; token: Token }> {
+    return addedOnce(mapId, data, async (named) => {
+      const response = await this.client.post<{ message: string; token: Token }>(`/api/campaigns/${campaignId}/maps/${mapId}/tokens`, named);
+      return response.data;
+    }, gotNoAnswer);
   }
 
   /** `token` is null when the caller is not sent the token, e.g. a player's own token the GM has hidden. */

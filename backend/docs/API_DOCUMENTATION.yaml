@@ -9565,6 +9565,10 @@ paths:
         `keepClear: true` it keeps `position` unless another token is in the
         way there, and the name as sent.
 
+        A request sent again with the same `clientId`, because no answer to
+        the first came, adds no second token: it is answered with the one the
+        first added, as it is by then, whatever else it holds.
+
         A map holds at most 1,000 tokens. Adding one to a full map answers
         400 with `error: Limit Exceeded` and adds nothing; the count is taken
         under the map's lock, so two adds at once cannot both take the last
@@ -17937,6 +17941,15 @@ components:
             the other, as with `autoPlace`. With no such place, the token goes
             at `position`. The name is kept as sent. Anything but a boolean
             is refused (400). With `autoPlace: true` too, that decides.
+        clientId:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: >
+            Only on adding a token (`POST`): a name of your choosing for this
+            add, so that sending it again adds it once. It counts for the same
+            user and the same map, for as long as the token is on that map.
+            Anything else is refused (400, `clientId must be 1 to 64 letters,
+            digits, hyphens or underscores`).
         sightRadius:
           type: number
           minimum: 0
