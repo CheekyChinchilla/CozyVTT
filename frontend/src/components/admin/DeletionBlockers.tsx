@@ -48,7 +48,7 @@ export default function DeletionBlockers({ campaigns, onCleared, onError }: Dele
           <div key={c.id} className="p-2.5 rounded-lg border border-warm-gray/20 bg-surface/40 text-xs space-y-2">
             <p className="font-medium text-brand-ink">{c.name}</p>
             {c.members.length > 0 ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   aria-label={`New GM for ${c.name}`}
                   value={heir}
@@ -77,7 +77,7 @@ export default function DeletionBlockers({ campaigns, onCleared, onError }: Dele
               <p className="text-warm-gray">No other members, so it can only be deleted.</p>
             )}
             {confirming === c.id ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-danger-ink">Its maps, tokens, chat and rolls go with it.</span>
                 <button
                   type="button"

@@ -21,7 +21,7 @@ interface TemporaryPasswordProps {
 export default function TemporaryPassword({ name, password, onCopy, onClose, copyId }: TemporaryPasswordProps) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="max-w-md">
+    <div className="max-w-md wrap-anywhere">
       <p className="text-sm font-medium text-stone-gray mb-3">
         Temporary password for <strong>{name}</strong>
       </p>
@@ -29,7 +29,7 @@ export default function TemporaryPassword({ name, password, onCopy, onClose, cop
         Share it securely. They must change it when they next sign in.
       </p>
       <div className="flex items-center gap-2">
-        <code className="flex-1 bg-paper border border-warm-gray/30 rounded-sm px-3 py-2 text-sm font-mono text-ink-secondary select-all">
+        <code className="min-w-0 flex-1 wrap-anywhere bg-paper border border-warm-gray/30 rounded-sm px-3 py-2 text-sm font-mono text-ink-secondary select-all">
           {password}
         </code>
         <Button

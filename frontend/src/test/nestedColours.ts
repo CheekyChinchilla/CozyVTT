@@ -177,7 +177,7 @@ interface Around {
   pointer: boolean | undefined;
   inGroup: boolean;
   focus: FocusRing;
-  /** The nearest box a ring may not reach past, cut off there or drawn on what is under the box, with nothing on the way to it that leaves room for a ring; null with none. */
+  /** The nearest box a ring may not reach past, cut off there or drawn on what is under the box, with nothing on the way to it that leaves room for a ring; null with none, and for what is given to a component, whose own boxes ringRoom.ts goes through. */
   cutBy: string | null;
   place: Place;
 }
@@ -376,7 +376,7 @@ function walkDown(source: string, shared: string): Walked {
           inGroup: names.includes('group') ? pointer === true : around.inGroup,
           colour: paints ? null : look.colour ?? around.colour,
           focus: focusIn(names, around.focus),
-          cutBy: leavesRoom(names) ? null : endsAtItsEdge(names) ? names.join(' ') : around.cutBy,
+          cutBy: isComponent || leavesRoom(names) ? null : endsAtItsEdge(names) ? names.join(' ') : around.cutBy,
           fills: fillsIn ? null : !look.fill || look.fill === 'transparent' ? around.fills : look.fill.includes('/') || look.fill === 'glass' ? around.fills && [...around.fills, look.fill] : [look.fill],
         };
         if (isIcon && names.some((one) => /^(?:w|h|size)-/.test(one))) draws('icon', here, node);

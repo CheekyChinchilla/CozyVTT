@@ -94,6 +94,7 @@ import Modal from '@/components/ui/Modal';
 import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/ScrollCue';
 import { cn } from '@/utils/cn';
 import { assetScopeLabel } from '@/utils/assetUrl';
+import PanelUnderRow from '@/components/admin/PanelUnderRow';
 import DeletionBlockers from '@/components/admin/DeletionBlockers';
 import TemporaryPassword from '@/components/admin/TemporaryPassword';
 import OrphanedFilesPanel from '@/components/admin/OrphanedFilesPanel';
@@ -1414,7 +1415,7 @@ export default function AdminPage() {
               </div>
             ) : (
               <div className="glass-panel overflow-hidden">
-                <div className="overflow-x-auto">
+                <div className="@container overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-warm-gray/20 bg-moss-green/5">
@@ -1688,173 +1689,157 @@ export default function AdminPage() {
 
                               {/* MFA Reset Inline Confirm */}
                               {isMfaConfirm && (
-                                <tr className="bg-warning/10 border-b border-warm-gray/10">
-                                  <td colSpan={7} className="px-6 py-4">
-                                    <div className="max-w-md">
-                                      <p className="text-sm font-medium text-warning-ink mb-1">
-                                        Reset MFA for <strong>{u.displayName}</strong>?
-                                      </p>
-                                      <p className="text-xs text-warning-ink mb-3">
-                                        This clears their authenticator app enrollment. They sign in with their password alone until they set it up again; an administrator is asked to set it up within 7 days.
-                                      </p>
-                                      {mfaRefusal?.userId === u.id && (
-                                        <p role="alert" className="text-xs text-danger-ink mb-2">{mfaRefusal.message}</p>
-                                      )}
-                                      <div className="flex items-center gap-2">
-                                        <button
-                                          onClick={() => handleResetMfa(u)}
-                                          disabled={isResettingMfa}
-                                          className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning/15 border border-warning/30 text-warning-ink hover:bg-warning/20 disabled:opacity-50 transition-colors"
-                                        >
-                                          {isResettingMfa && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                          Confirm Reset
-                                        </button>
-                                        <Button
-                                          onClick={() => { closeMfaConfirm(); focusNext(userControl(u.id, 'mfa')); }}
-                                          variant="secondary" className="text-sm py-1.5 px-4"
-                                        >
-                                          Cancel
-                                        </Button>
-                                      </div>
-                                    </div>
-                                  </td>
-                                </tr>
+                                <PanelUnderRow columns={7} className="bg-warning/10">
+                                  <p className="text-sm font-medium text-warning-ink mb-1">
+                                    Reset MFA for <strong>{u.displayName}</strong>?
+                                  </p>
+                                  <p className="text-xs text-warning-ink mb-3">
+                                    This clears their authenticator app enrollment. They sign in with their password alone until they set it up again; an administrator is asked to set it up within 7 days.
+                                  </p>
+                                  {mfaRefusal?.userId === u.id && (
+                                    <p role="alert" className="text-xs text-danger-ink mb-2">{mfaRefusal.message}</p>
+                                  )}
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      onClick={() => handleResetMfa(u)}
+                                      disabled={isResettingMfa}
+                                      className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning/15 border border-warning/30 text-warning-ink hover:bg-warning/20 disabled:opacity-50 transition-colors"
+                                    >
+                                      {isResettingMfa && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                      Confirm Reset
+                                    </button>
+                                    <Button
+                                      onClick={() => { closeMfaConfirm(); focusNext(userControl(u.id, 'mfa')); }}
+                                      variant="secondary" className="text-sm py-1.5 px-4"
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                </PanelUnderRow>
                               )}
 
                               {/* Resend invite result */}
                               {resendInviteResult?.id === u.id && (
-                                <tr className="bg-moss-green/5 border-b border-warm-gray/10">
-                                  <td colSpan={7} className="px-6 py-2">
-                                    <p className="text-xs text-stone-gray">{resendInviteResult.message}</p>
-                                  </td>
-                                </tr>
+                                <PanelUnderRow columns={7} className="bg-moss-green/5">
+                                  <p className="text-xs text-stone-gray">{resendInviteResult.message}</p>
+                                </PanelUnderRow>
                               )}
                               {/* A temporary password, whichever panel is open */}
                               {readyPassword && (
-                                <tr className="bg-info/10 border-b border-warm-gray/10">
-                                  <td colSpan={7} className="px-6 py-4">{passwordPanel(readyPassword)}</td>
-                                </tr>
+                                <PanelUnderRow columns={7} className="bg-info/10">{passwordPanel(readyPassword)}</PanelUnderRow>
                               )}
 
                               {/* Reset Password Inline Panel */}
                               {isResetExpanded && !readyPassword && (
-                                <tr className="bg-info/10 border-b border-warm-gray/10">
-                                  <td colSpan={7} className="px-6 py-4">
-                                    <div className="max-w-md">
-                                      <p className="text-sm font-medium text-stone-gray mb-3">
-                                        Reset password for <strong>{u.displayName}</strong>
-                                      </p>
-                                      <div className="space-y-3">
-                                        {/* Option 1: Generate temporary password */}
-                                        <div>
-                                          <p className="text-xs text-warm-gray mb-1.5">Generate a temporary password to share with the user directly:</p>
-                                          {resetRefusal?.userId === u.id && (
-                                            <p role="alert" className="text-xs text-danger-ink mb-1.5">{resetRefusal.message}</p>
+                                <PanelUnderRow columns={7} className="bg-info/10">
+                                  <p className="text-sm font-medium text-stone-gray mb-3">
+                                    Reset password for <strong>{u.displayName}</strong>
+                                  </p>
+                                  <div className="space-y-3">
+                                    {/* Option 1: Generate temporary password */}
+                                    <div>
+                                      <p className="text-xs text-warm-gray mb-1.5">Generate a temporary password to share with the user directly:</p>
+                                      {resetRefusal?.userId === u.id && (
+                                        <p role="alert" className="text-xs text-danger-ink mb-1.5">{resetRefusal.message}</p>
+                                      )}
+                                      <Button
+                                        onClick={() => handleResetPassword(u)}
+                                        disabled={resettingId !== null || sendingLinkId !== null}
+                                        className="flex items-center gap-2 text-sm py-1.5 px-4"
+                                      >
+                                        {resettingId === u.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                        Generate Temporary Password
+                                      </Button>
+                                    </div>
+
+                                    {/* Option 2: Send reset link via email */}
+                                    <div>
+                                      <p className="text-xs text-warm-gray mb-1.5">Or send a password reset link to their email address:</p>
+                                      {linkSentId === u.id ? (
+                                        <p className="text-xs text-success-ink flex items-center gap-1">
+                                          <Check className="w-3.5 h-3.5" /> Reset link sent to {u.email}
+                                        </p>
+                                      ) : (
+                                        <>
+                                          {linkRefusal?.userId === u.id && (
+                                            <p role="alert" className="text-xs text-danger-ink mb-1.5">{linkRefusal.message}</p>
                                           )}
                                           <Button
-                                            onClick={() => handleResetPassword(u)}
+                                            onClick={() => handleSendPasswordResetLink(u)}
                                             disabled={resettingId !== null || sendingLinkId !== null}
-                                            className="flex items-center gap-2 text-sm py-1.5 px-4"
+                                            variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-4"
                                           >
-                                            {resettingId === u.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                            Generate Temporary Password
+                                            {sendingLinkId === u.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                                            Send Reset Link
                                           </Button>
-                                        </div>
-
-                                        {/* Option 2: Send reset link via email */}
-                                        <div>
-                                          <p className="text-xs text-warm-gray mb-1.5">Or send a password reset link to their email address:</p>
-                                          {linkSentId === u.id ? (
-                                            <p className="text-xs text-success-ink flex items-center gap-1">
-                                              <Check className="w-3.5 h-3.5" /> Reset link sent to {u.email}
-                                            </p>
-                                          ) : (
-                                            <>
-                                              {linkRefusal?.userId === u.id && (
-                                                <p role="alert" className="text-xs text-danger-ink mb-1.5">{linkRefusal.message}</p>
-                                              )}
-                                              <Button
-                                                onClick={() => handleSendPasswordResetLink(u)}
-                                                disabled={resettingId !== null || sendingLinkId !== null}
-                                                variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-4"
-                                              >
-                                                {sendingLinkId === u.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
-                                                Send Reset Link
-                                              </Button>
-                                            </>
-                                          )}
-                                        </div>
-
-                                        <button
-                                          id={userControl(u.id, 'cancel-reset')}
-                                          onClick={() => { closeResetModal(); focusNext(userControl(u.id, 'reset')); }}
-                                          className="text-xs text-warm-gray hover:text-stone-gray"
-                                        >
-                                          Cancel
-                                        </button>
-                                      </div>
+                                        </>
+                                      )}
                                     </div>
-                                  </td>
-                                </tr>
+
+                                    <button
+                                      id={userControl(u.id, 'cancel-reset')}
+                                      onClick={() => { closeResetModal(); focusNext(userControl(u.id, 'reset')); }}
+                                      className="text-xs text-warm-gray hover:text-stone-gray"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </PanelUnderRow>
                               )}
 
                               {/* Delete Inline Panel */}
                               {isDeleteExpanded && (
-                                <tr className="bg-danger/10 border-b border-warm-gray/10">
-                                  <td colSpan={7} className="px-6 py-4">
-                                    <div className="max-w-md">
-                                      <p className="text-sm font-medium text-danger-ink mb-1">
-                                        Delete <strong>{u.displayName}</strong>?
-                                      </p>
-                                      <p className="text-xs text-warm-gray mb-3">
-                                        This action is permanent. Type their email address to confirm.
-                                      </p>
-                                      {deletingUserAssetCount > 0 && (
-                                        <div className="flex items-start gap-2 mb-3 p-2.5 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">
-                                          <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-warning-ink" />
-                                          <span>
-                                            This user has <strong>{deletingUserAssetCount}</strong> personal file{deletingUserAssetCount !== 1 ? 's' : ''}. Their avatar, and any of them nothing uses and no campaign shares, are deleted with the account.
-                                            The rest stay, owned by no one, and a file a campaign uses can then be seen by admins alone.
-                                            To keep one usable, move it to Global or into the campaign from the <button onClick={() => { closeDeleteModal(); setActiveTab('assets'); }} className="underline hover:no-underline">Assets tab</button> first.
-                                          </span>
-                                        </div>
-                                      )}
-                                      {refusal && (
-                                        <p role="alert" className="text-xs text-danger-ink mb-2">{refusal.message}</p>
-                                      )}
-                                      {refusal && refusal.blockers.length > 0 && (
-                                        <DeletionBlockers
-                                          campaigns={refusal.blockers}
-                                          onCleared={campaignId => clearDeleteBlocker(u.id, campaignId)}
-                                          onError={message => refuseDeleteBlocker(u, message)}
-                                        />
-                                      )}
-                                      <div className="flex items-center gap-2">
-                                        <input
-                                          type="email"
-                                          placeholder={u.email}
-                                          value={deleteEmail}
-                                          onChange={e => setDeleteEmail(e.target.value)}
-                                          className="input-cozy text-sm flex-1"
-                                        />
-                                        <button
-                                          onClick={() => handleDeleteUser(u)}
-                                          disabled={deleteEmail !== u.email || isDeleting}
-                                          className="flex items-center gap-1 px-4 py-2 rounded-lg text-sm font-medium bg-danger-fill text-white hover:bg-danger-fill disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                                        >
-                                          {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                          Delete
-                                        </button>
-                                        <Button
-                                          onClick={() => { closeDeleteModal(); focusNext(userControl(u.id, 'delete')); }}
-                                          variant="secondary" className="text-sm py-2 px-4"
-                                        >
-                                          Cancel
-                                        </Button>
-                                      </div>
+                                <PanelUnderRow columns={7} className="bg-danger/10">
+                                  <p className="text-sm font-medium text-danger-ink mb-1">
+                                    Delete <strong>{u.displayName}</strong>?
+                                  </p>
+                                  <p className="text-xs text-warm-gray mb-3">
+                                    This action is permanent. Type their email address to confirm.
+                                  </p>
+                                  {deletingUserAssetCount > 0 && (
+                                    <div className="flex items-start gap-2 mb-3 p-2.5 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">
+                                      <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-warning-ink" />
+                                      <span>
+                                        This user has <strong>{deletingUserAssetCount}</strong> personal file{deletingUserAssetCount !== 1 ? 's' : ''}. Their avatar, and any of them nothing uses and no campaign shares, are deleted with the account.
+                                        The rest stay, owned by no one, and a file a campaign uses can then be seen by admins alone.
+                                        To keep one usable, move it to Global or into the campaign from the <button onClick={() => { closeDeleteModal(); setActiveTab('assets'); }} className="underline hover:no-underline">Assets tab</button> first.
+                                      </span>
                                     </div>
-                                  </td>
-                                </tr>
+                                  )}
+                                  {refusal && (
+                                    <p role="alert" className="text-xs text-danger-ink mb-2">{refusal.message}</p>
+                                  )}
+                                  {refusal && refusal.blockers.length > 0 && (
+                                    <DeletionBlockers
+                                      campaigns={refusal.blockers}
+                                      onCleared={campaignId => clearDeleteBlocker(u.id, campaignId)}
+                                      onError={message => refuseDeleteBlocker(u, message)}
+                                    />
+                                  )}
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <input
+                                      type="email"
+                                      placeholder={u.email}
+                                      value={deleteEmail}
+                                      onChange={e => setDeleteEmail(e.target.value)}
+                                      className="input-cozy text-sm min-w-0 flex-1 max-sm:basis-full"
+                                    />
+                                    <button
+                                      onClick={() => handleDeleteUser(u)}
+                                      disabled={deleteEmail !== u.email || isDeleting}
+                                      className="flex items-center gap-1 px-4 py-2 rounded-lg text-sm font-medium bg-danger-fill text-white hover:bg-danger-fill disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                                    >
+                                      {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                      Delete
+                                    </button>
+                                    <Button
+                                      onClick={() => { closeDeleteModal(); focusNext(userControl(u.id, 'delete')); }}
+                                      variant="secondary" className="text-sm py-2 px-4"
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                </PanelUnderRow>
                               )}
                             </React.Fragment>
                           );
@@ -1965,7 +1950,7 @@ export default function AdminPage() {
                   <p className="text-sm">No assets found.</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="@container overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-warm-gray/20 bg-moss-green/5">
@@ -2108,43 +2093,41 @@ export default function AdminPage() {
 
                             {/* Campaign picker row */}
                             {isScopePickerOpen && (
-                              <tr className="bg-warm-amber/5 border-b border-warm-gray/10">
-                                <td colSpan={8} className="px-6 py-3">
-                                  <div className="flex items-center gap-3 max-w-lg">
-                                    <Users className="w-4 h-4 text-accent-ink shrink-0" />
-                                    <p className="text-xs text-stone-gray font-medium whitespace-nowrap">Move to campaign:</p>
-                                    <select
-                                      value={assetScopePicker?.campaignId ?? ''}
-                                      onChange={e => setAssetScopePicker(p => p ? { ...p, campaignId: e.target.value } : null)}
-                                      className="input-cozy text-xs flex-1"
-                                      autoFocus
-                                    >
-                                      <option value="">- select campaign -</option>
-                                      {adminCampaigns.map(c => (
-                                        <option key={c.id} value={c.id}>{c.name}</option>
-                                      ))}
-                                    </select>
-                                    <Button
-                                      onClick={() => {
-                                      if (assetScopePicker?.campaignId) {
-                                      handleAdminAssetScopeChange(asset, AssetScope.CAMPAIGN, assetScopePicker.campaignId);
-                                      }
-                                      }}
-                                      disabled={!assetScopePicker?.campaignId || isChangingScope}
-                                      className="text-xs py-1 px-3 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
-                                    >
-                                      {isChangingScope && <Loader2 className="w-3 h-3 animate-spin" />}
-                                      Move
-                                    </Button>
-                                    <Button
-                                      onClick={() => { setAssetScopePicker(null); focusNext(assetScopeId(asset.id)); }}
-                                      variant="secondary" className="text-xs py-1 px-3"
-                                    >
-                                      Cancel
-                                    </Button>
-                                  </div>
-                                </td>
-                              </tr>
+                              <PanelUnderRow columns={8} className="bg-warm-amber/5">
+                                <div className="flex flex-wrap items-center gap-3">
+                                  <Users className="w-4 h-4 text-accent-ink shrink-0" />
+                                  <p className="text-xs text-stone-gray font-medium whitespace-nowrap">Move to campaign:</p>
+                                  <select
+                                    value={assetScopePicker?.campaignId ?? ''}
+                                    onChange={e => setAssetScopePicker(p => p ? { ...p, campaignId: e.target.value } : null)}
+                                    className="input-cozy text-xs min-w-0 flex-1 max-sm:basis-full"
+                                    autoFocus
+                                  >
+                                    <option value="">- select campaign -</option>
+                                    {adminCampaigns.map(c => (
+                                      <option key={c.id} value={c.id}>{c.name}</option>
+                                    ))}
+                                  </select>
+                                  <Button
+                                    onClick={() => {
+                                    if (assetScopePicker?.campaignId) {
+                                    handleAdminAssetScopeChange(asset, AssetScope.CAMPAIGN, assetScopePicker.campaignId);
+                                    }
+                                    }}
+                                    disabled={!assetScopePicker?.campaignId || isChangingScope}
+                                    className="text-xs py-1 px-3 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  >
+                                    {isChangingScope && <Loader2 className="w-3 h-3 animate-spin" />}
+                                    Move
+                                  </Button>
+                                  <Button
+                                    onClick={() => { setAssetScopePicker(null); focusNext(assetScopeId(asset.id)); }}
+                                    variant="secondary" className="text-xs py-1 px-3"
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              </PanelUnderRow>
                             )}
                           </React.Fragment>
                         );
