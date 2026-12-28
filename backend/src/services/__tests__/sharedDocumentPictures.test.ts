@@ -22,7 +22,9 @@ import { Client } from 'pg';
 import type { Prisma } from '@prisma/client';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { prisma as appPrisma } from '../../config/database';
+import { eventCameWith } from '../../utils/keptMeanwhile';
 import logger from '../../utils/logger';
+import { DatabaseReplaced } from '../changeThatWaits';
 import {
   assetIdsNamedIn,
   assetIdsNamedInBytes,
@@ -37,6 +39,7 @@ import {
   ROWS_ASKED_FOR,
 } from '../sharedDocumentPictures';
 import { takeFiles, takeUnreadDocuments, type RowsTaken } from '../../__tests__/helpers/lockWaits';
+import { restored } from '../../__tests__/helpers/restored';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 jest.setTimeout(60000);
@@ -337,6 +340,26 @@ describe('a document stored before what it names was kept', () => {
     jest.spyOn(logger, 'warn').mockImplementation(() => logger);
     await readSomeUnreadDocuments({ campaignIds: [campaignId] });
     jest.restoreAllMocks();
+    await readAll();
+    expect([await named(docId), await readAt(docId)]).toEqual([new Set([picture]), expect.any(Date)]);
+  });
+
+  // The backup's files come after its database, so the text that was read may not be the one there then.
+  it('is not marked read in a database that a restore brought back meanwhile, and is read again', async () => {
+    await readAll();
+    const [picture] = await pictures(1);
+    const docId = await campaignDocument(address(picture));
+    const real = appPrisma.$transaction.bind(appPrisma) as (work: (tx: Prisma.TransactionClient) => Promise<unknown>) => Promise<unknown>;
+    const kept: unknown[] = [];
+    jest.spyOn(appPrisma, '$transaction').mockImplementationOnce((async (work: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
+      const keeping = real(async (tx) => { await restored(); return work(tx); });
+      kept.push(await keeping.catch((error: unknown) => error));
+      return keeping;
+    }) as never);
+    jest.spyOn(logger, 'warn').mockImplementation(() => logger);
+    await eventCameWith([{}], () => readSomeUnreadDocuments({ campaignIds: [campaignId] }));
+    expect(kept).toEqual([expect.any(DatabaseReplaced)]);
+
     await readAll();
     expect([await named(docId), await readAt(docId)]).toEqual([new Set([picture]), expect.any(Date)]);
   });

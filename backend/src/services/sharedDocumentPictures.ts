@@ -69,7 +69,7 @@ import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { within } from '../utils/mapTokens';
 import { storedFilePath } from '../utils/storedPath';
-import { RowHeld } from './changeThatWaits';
+import { refuseWhereARestoreOvertook, RowHeld } from './changeThatWaits';
 
 /** How much of a document is read for addresses: far more than any handout, so a picture's address past it does not count. */
 export const MAX_SCANNED_BYTES = 1024 * 1024;
@@ -399,15 +399,19 @@ async function readOnce(docs: readonly StoredDocument[], now: number, texts: Map
  * Keep what the file of a document not read yet names, where its row is as
  * `writtenBy` left it: a save since has a newer text, whether or not what that
  * names is kept yet. Answers false where it is not, or where someone has a
- * row this needs, which it does not wait for. Never throws: where it fails,
- * which it logs, the document is left to a later request.
+ * row this needs, which it does not wait for. Never throws: where it fails, as
+ * where a restore overtook it, which it logs, the document is left to a later
+ * request.
  */
 async function keepWhatWasRead(documentId: string, writtenBy: string, named: ReadonlySet<string>): Promise<boolean> {
   try {
     return await prisma.$transaction(async (tx) => {
       const mine = await tx.$queryRaw<unknown[]>`
         SELECT id FROM "Asset" WHERE id = ${documentId} AND "picturesReadAt" IS NULL AND xmin::text = ${writtenBy} FOR NO KEY UPDATE SKIP LOCKED`;
-      return mine.length > 0 && keepNames(tx, documentId, named);
+      const isKept = mine.length > 0 && await keepNames(tx, documentId, named);
+      // The file may be the one from before the restore, which its backup's comes in place of.
+      refuseWhereARestoreOvertook();
+      return isKept;
     });
   } catch (error) {
     logger.warn('What a document shows could not be kept; it will be read again', { err: error, documentId });
