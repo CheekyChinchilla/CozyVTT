@@ -56,6 +56,15 @@ it("names a row's icon buttons as their tooltips do", () => {
   }
 });
 
+it('says whether the list of maps to move it to is open', async () => {
+  useGameStore.getState().setTokens([goblin]);
+  render(<TokenManager isOpen onClose={() => {}} />);
+  const move = screen.getByTitle('Move to another map');
+  expect(move).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.click(move);
+  expect(screen.getByTitle('Move to another map')).toHaveAttribute('aria-expanded', 'true');
+});
+
 it('names them by what they would do now', () => {
   useGameStore.getState().setTokens([{ ...goblin, obscured: true, visible: false, layer: TokenLayer.SPIRIT }]);
   render(<TokenManager isOpen onClose={() => {}} />);

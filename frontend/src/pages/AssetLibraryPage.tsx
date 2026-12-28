@@ -221,11 +221,12 @@ export default function AssetLibraryPage() {
             </div>
 
             {/* Folder Scope */}
-            <div className="flex gap-2 flex-wrap">
+            <div role="group" aria-label="Whose assets" className="flex gap-2 flex-wrap">
               {folderButtons.map(({ key, label, icon }) => (
                 <Button
                   key={key}
                   onClick={() => setFolderScope(key)}
+                  aria-pressed={folderScope === key}
                   variant={folderScope === key ? 'primary' : 'secondary'}
                   className="flex items-center gap-2 rounded-lg!"
                 >

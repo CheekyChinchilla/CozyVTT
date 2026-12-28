@@ -397,7 +397,7 @@ export default function CampaignSettingsModal({
           </div>
 
           {/* ── Tabs ── */}
-          <div className="flex gap-1 mt-4">
+          <div role="group" aria-label="Settings" className="flex gap-1 mt-4">
             {(
               [
                 ...(isGmViewer
@@ -415,11 +415,12 @@ export default function CampaignSettingsModal({
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
+                aria-pressed={activeTab === tab.id}
                 className={`touch-target px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
                   activeTab === tab.id
                     ? tab.id === 'danger'
-                      ? 'bg-danger/10 text-danger-ink border border-danger/20'
-                      : 'bg-moss-green/15 text-brand-ink border border-moss-green/20'
+                      ? 'bg-danger/10 text-danger-ink border border-danger-ink'
+                      : 'bg-moss-green/15 text-brand-ink border border-brand-ink'
                     : 'text-stone-gray hover:bg-warm-gray/10'
                 }`}
               >

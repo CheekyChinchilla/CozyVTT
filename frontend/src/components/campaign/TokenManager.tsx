@@ -901,6 +901,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                                 : 'hover:bg-warm-amber/10 text-stone-gray hover:text-accent-ink'
                             }`}
                             title="Move to another map"
+                            aria-expanded={isShowingMapPicker}
                             aria-label="Move to another map"
                           >
                             <MapIcon className="w-3.5 h-3.5" />

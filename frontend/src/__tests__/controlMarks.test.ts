@@ -13,7 +13,7 @@ import indexCss from '../index.css?raw';
 import { PRESET_THEMES, pageEnd, themeVariables, type ThemeColors } from '@/themes';
 import { AA_LARGE, contrastRatioChannels, over } from '@/utils/color';
 import { DARK_TOOL_PANELS, colourNamed, isColour } from '@/test/classColours';
-import { contrastOfDrawn, drawnControls, drawnSwatches, type DrawnControl } from '@/test/nestedColours';
+import { choicesUnsaid, contrastOfDrawn, drawnControls, drawnSwatches, type DrawnControl } from '@/test/nestedColours';
 import { ringsCut, ringsOnANeighbour } from '@/test/ringRoom';
 
 const sources = Object.entries(import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/__tests__/**', '!/src/test/**'], { query: '?raw', import: 'default', eager: true }));
@@ -247,6 +247,19 @@ it('a button with the second line of a chosen one says that it is chosen', () =>
   const chosen = controls.filter(({ control }) => control.name === 'button' && control.classes.includes('inset-ring'));
   expect(new Set(chosen.map(({ place }) => place)).size).toBeGreaterThan(20);
   expect([...new Set(chosen.filter(({ control }) => !control.isChoice).map(({ place }) => place))]).toEqual([]);
+});
+
+/** Buttons that look otherwise by a comparison and choose nothing by it, with the reason. */
+const NO_CHOICE: Record<string, string> = {
+  'pages/AdminPage.tsx': "The badge of a user's role, which its label says.",
+  'pages/SetupWizardPage.tsx': 'Back is out of sight on the first step.',
+  'components/character-sheets/package/RollButton.tsx': 'It has the size of an icon where it has no words.',
+};
+
+it('a button that looks otherwise when it is the one chosen says so', () => {
+  const unsaid = sources.filter(([file]) => file.endsWith('.tsx')).flatMap(([file, source]) => choicesUnsaid(source).map((line) => ({ file: file.replace('/src/', ''), line })));
+  expect(unsaid.filter(({ file }) => !(file in NO_CHOICE)).map(({ file, line }) => `${file}:${line}`)).toEqual([]);
+  expect(unsaid.map(({ file }) => file).sort()).toEqual(Object.keys(NO_CHOICE).sort());
 });
 
 describe('an outlined button', () => {

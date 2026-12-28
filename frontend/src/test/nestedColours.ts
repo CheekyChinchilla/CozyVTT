@@ -499,6 +499,22 @@ export function drawnControls(source: string, shared = ''): DrawnControl[] {
   return found;
 }
 
+/** The states a control may say it is in. */
+const STATES = ['aria-pressed', 'aria-checked', 'aria-selected', 'aria-current', 'aria-expanded'];
+
+/** The lines of the buttons and links that look otherwise when something is one of a few (`tab === open`), and say nothing of it. */
+export function choicesUnsaid(source: string): number[] {
+  const lines = new Set<number>();
+  walk(source, ({ tag, name, line }) => {
+    if (!/^(?:button|Button|a|Link)$/.test(name) || STATES.some((state) => attributeOf(tag, state) !== undefined)) return;
+    const turns = (node: ts.Node): boolean =>
+      (ts.isConditionalExpression(node) && /===|\.(?:has|includes)\(/.test(node.condition.getText())) || (ts.forEachChild(node, (child) => turns(child) || undefined) ?? false);
+    const looks = ['className', 'variant', 'style'].map((kind) => attributeOf(tag, kind));
+    if (looks.some((look) => look !== undefined && turns(look))) lines.add(line);
+  });
+  return [...lines];
+}
+
 /** A fill, whole or in part, as it is drawn over `ground`; the glass is as clear as its theme says. */
 function laidOver(fill: string, ground: string, theme: ThemeColors): string {
   if (fill === BROWSERS_BOX) return relativeLuminance(parseRgb(theme.paper)) < 0.18 ? BROWSER_DARK_BOX : '255 255 255';

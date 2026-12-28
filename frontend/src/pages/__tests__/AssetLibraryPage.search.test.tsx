@@ -7,7 +7,7 @@
  * the page on screen, and say so.
  */
 import { it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -57,6 +57,14 @@ function renderPage() {
 }
 
 const lastAsked = () => asked.params[asked.params.length - 1];
+
+it('says whose assets are shown', async () => {
+  renderPage();
+  const pressed = () => within(screen.getByRole('group', { name: 'Whose assets' })).getAllByRole('button', { pressed: true }).map((button) => button.textContent);
+  expect(pressed()).toEqual(['All Assets']);
+  await userEvent.click(screen.getByRole('button', { name: 'Personal' }));
+  expect(pressed()).toEqual(['Personal']);
+});
 
 it('sends the search to the server, from the first page', async () => {
   renderPage();

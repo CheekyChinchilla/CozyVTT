@@ -189,6 +189,7 @@ import { systemEntry } from '@/game-systems/registry';
 import { tokenHitPointWords, type HitPointWords } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { MAP_REFRESHED, placedDrawnOn, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
 
 /** Returns the accent color for the spirit layer style string. Used for spirit token ring. */
 function getSpiritAccentColor(style: string | null | undefined): string {
@@ -5189,11 +5190,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             {(['sphere', 'cone', 'line', 'cube'] as AoEShape[]).map((shape) => (
               <button
                 key={shape}
+                aria-pressed={aoeConfig.shape === shape}
                 onClick={() => setAoEConfig((prev) => ({ ...prev, shape }))}
                 className={`touch-target text-xs px-2 py-1 rounded border transition-colors capitalize ${
                   aoeConfig.shape === shape
-                    ? 'bg-moss-green/15 border-moss-green/60 text-brand-ink font-medium'
-                    : 'border-stone-gray/30 text-stone-gray hover:border-moss-green/40 hover:text-brand-ink'
+                    ? `${CHOICE_ON} font-medium`
+                    : `${CHOICE} hover:text-brand-ink`
                 }`}
               >
                 {shape === 'sphere' ? 'Circle' : shape.charAt(0).toUpperCase() + shape.slice(1)}
