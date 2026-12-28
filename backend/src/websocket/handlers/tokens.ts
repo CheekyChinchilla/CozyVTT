@@ -311,7 +311,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const tokenId = written.id;
     const taken = sawTheDrag?.changes === changes ? sawTheDrag.taken : undefined;
     const { x, y } = written.position;
-    await sendAsRead([tableOf(campaignId)], async (first) => {
+    await sendAsRead([tableOf(campaignId)], async () => {
       const members = await campaignSockets(io, campaignId);
       const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: PLANES_SELECT });
       if (!campaign) return null;
@@ -330,12 +330,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         };
       });
       const hadLights = lightsOf(before, seesSpirits);
-      if (first) {
-        await workOutAhead(turn, members, campaignId, mapId, campaign.currentMapId, function* (page) {
-          yield* sentOf.ahead(page);
-          if (stored.lightingEnabled && !lightsHeldBy(page, mapId)) yield* hadLights.ahead(page);
-        });
-      }
+      await workOutAhead(turn, members, campaignId, mapId, campaign.currentMapId, function* (page) {
+        yield* sentOf.ahead(page);
+        if (stored.lightingEnabled && !lightsHeldBy(page, mapId)) yield* hadLights.ahead(page);
+      });
       return { members, currentMapId: campaign.currentMapId, sentOf, hadLights };
     }, (read) => turn.send(() => {
       const told = new Set<string>();

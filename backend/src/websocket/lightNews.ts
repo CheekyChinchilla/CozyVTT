@@ -32,18 +32,16 @@ import { asPage, campaignSockets, stillInCampaign, workOutAhead } from './utils'
  */
 export function tellingLights(io: Server, campaignId: string, mapId: string, before: unknown, toGm: { event: string; data: Record<string, unknown> }, extra: Record<string, unknown> = {}): MapTelling {
   noteSightChange(mapId);
-  return tellingOr(io, campaignId, mapId, { lights: { before } }, (turn) => sendAsRead([tableOf(campaignId)], async (first) => {
+  return tellingOr(io, campaignId, mapId, { lights: { before } }, (turn) => sendAsRead([tableOf(campaignId)], async () => {
     const members = await campaignSockets(io, campaignId);
     const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
     if (!map) return null;
     const seesSpirits = planesOn(map.tokens, map.campaign);
     const [has, had] = [lightsOf(map, seesSpirits), lightsOf(map, seesSpirits, before)];
-    if (first) {
-      await workOutAhead(turn, members, campaignId, mapId, map.campaign.currentMapId, function* (page) {
-        yield* has.ahead(page);
-        if (!lightsHeldBy(page, mapId)) yield* had.ahead(page);
-      });
-    }
+    await workOutAhead(turn, members, campaignId, mapId, map.campaign.currentMapId, function* (page) {
+      yield* has.ahead(page);
+      if (!lightsHeldBy(page, mapId)) yield* had.ahead(page);
+    });
     return { members, map, has, had };
   }, (read) => turn.send(() => {
     /** Whom it was told, by their user ids, and the connections of those it changed anything for. */

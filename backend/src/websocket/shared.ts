@@ -793,7 +793,8 @@ export async function tellMap(io: Server, campaignId: string, mapId: string, tur
   await sendAsRead(holds, async (first) => {
     const read = await readForPages(io, campaignId, mapId, news);
     const { members, sent } = read;
-    if (first && sent) await workOutAhead(turn, members, campaignId, mapId, sent.currentMapId, (page) => workedOutFor(page, mapId, news, sent));
+    // Read again for what a player explored, it is worked out as it is sent: they do every second, and it would never go.
+    if (sent && (first || !news.explored)) await workOutAhead(turn, members, campaignId, mapId, sent.currentMapId, (page) => workedOutFor(page, mapId, news, sent));
     return read;
   }, (read) => {
     turn.send(() => sendToPages(campaignId, mapId, news, read, own));

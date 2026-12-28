@@ -9084,6 +9084,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/MapRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/MapKeptChanging'
 
     put:
       tags:
@@ -10477,6 +10479,8 @@ paths:
           $ref: '#/components/responses/MapRequestsWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapKeptChanging'
     put:
       tags:
         - Walls & Lighting
@@ -19521,6 +19525,19 @@ components:
           example:
             error: Too Many Requests
             message: You have too many requests waiting already. Try again in a moment.
+
+    MapKeptChanging:
+      description: >-
+        Service Unavailable - The server read the map three times to answer,
+        and the caller was told of a change of it each time. Ask again after a
+        second.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Service Unavailable
+            message: The map kept changing while it was read. Try again in a moment.
 
     ServerBusy:
       description: >-

@@ -116,6 +116,9 @@ export interface RestoreReply {
   apiKeys: string;
 }
 
+/** How long after each 503 a map is asked for again, in milliseconds. */
+const MAP_ASKED_AGAIN_AFTER_MS = [1000, 2000, 4000] as const;
+
 class ApiClient {
   private client: AxiosInstance;
 
@@ -1286,9 +1289,21 @@ class ApiClient {
     return response.data;
   }
 
-  async getMap(campaignId: string, mapId: string): Promise<{ map: CampaignMap; spiritVisible?: boolean }> {
-    const response = await this.client.get<{ map: CampaignMap; spiritVisible?: boolean }>(`/api/campaigns/${campaignId}/maps/${mapId}`);
-    return response.data;
+  /**
+   * A map as this member is sent it. The server answers 503 where the map kept
+   * changing while it was read, and is asked again after each of `waits`: a
+   * load given up on leaves the page without the map's tokens.
+   */
+  async getMap(campaignId: string, mapId: string, waits: readonly number[] = MAP_ASKED_AGAIN_AFTER_MS): Promise<{ map: CampaignMap; spiritVisible?: boolean }> {
+    try {
+      const response = await this.client.get<{ map: CampaignMap; spiritVisible?: boolean }>(`/api/campaigns/${campaignId}/maps/${mapId}`);
+      return response.data;
+    } catch (error) {
+      const [wait, ...later] = waits;
+      if (wait === undefined || !axios.isAxiosError(error) || error.response?.status !== 503) throw error;
+      await new Promise((resolve) => { setTimeout(resolve, wait); });
+      return this.getMap(campaignId, mapId, later);
+    }
   }
 
   async updateMap(campaignId: string, mapId: string, data: UpdateMapRequest): Promise<{ map: CampaignMap }> {

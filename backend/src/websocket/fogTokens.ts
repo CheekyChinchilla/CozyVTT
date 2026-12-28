@@ -117,19 +117,17 @@ export function tellingFogChange(io: Server, campaignId: string, mapId: string, 
   const { uncovered, covered, on, was } = crossings;
   const lit = on && fogChangesLights(was, fog, readTokens(was.tokens).filter(({ id }) => uncovered.has(id) || covered.has(id)));
   if (!on || (!lit && uncovered.size + covered.size === 0)) return tellingFog(io, campaignId, mapId, fog);
-  return tellingOr(io, campaignId, mapId, { fog: 'shown', map: 'players' }, (turn) => sendAsRead([tableOf(campaignId)], async (first) => {
+  return tellingOr(io, campaignId, mapId, { fog: 'shown', map: 'players' }, (turn) => sendAsRead([tableOf(campaignId)], async () => {
     const members = await campaignSockets(io, campaignId);
     const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
     if (!map) return null;
     const seesSpirits = planesOn(map.tokens, map.campaign);
     const sentOf = oncePerMemberInSteps((role, userId) => crossingsFor(map, role, seesSpirits(userId), userId, crossings, lit));
     const hadLights = lightsOf({ ...map, fogData: was.fogData }, seesSpirits);
-    if (first) {
-      await workOutAhead(turn, members, campaignId, mapId, map.campaign.currentMapId, function* (page) {
-        yield* sentOf.ahead(page);
-        if (sentOf(page).lights && !lightsHeldBy(page, mapId)) yield* hadLights.ahead(page);
-      });
-    }
+    await workOutAhead(turn, members, campaignId, mapId, map.campaign.currentMapId, function* (page) {
+      yield* sentOf.ahead(page);
+      if (sentOf(page).lights && !lightsHeldBy(page, mapId)) yield* hadLights.ahead(page);
+    });
     return { members, map, sentOf, hadLights };
   }, (read) => turn.send(() => {
     const told = new Set<string>();

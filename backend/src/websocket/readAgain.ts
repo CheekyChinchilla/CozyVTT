@@ -12,7 +12,7 @@
 // from that.
 // ============================================
 
-import { atOnce, givingWay, LEFT_OFF, unlessGone, type InSteps } from '../utils/inSteps';
+import { givingWay, LEFT_OFF, unlessGone, type InSteps } from '../utils/inSteps';
 
 /** What can be changed and told outside a map's turn: a campaign's table, by which map it is on and who sees what of it, and what the players have explored of a map; and, to a request, what is told of a map in its turn. */
 export type ToldApart = `table:${string}` | `explored:${string}` | `turn:${string}`;
@@ -67,10 +67,12 @@ const MOST_READS = 5;
 /**
  * Read, and then `send` what was read in the same step, with nothing of
  * `holds` changed or told since the read began: it is read again where
- * something was. Fails where each read met a change. `read` is told whether
- * it is the first: it may take its time to work out what it read, and one that
- * is made again may not, or players who explore a map every second would keep
- * it from ever being sent.
+ * something was. Fails where each read met a change, and what it was to send is
+ * then kept for later (keepNews in shared.ts). What `read` works out it does with
+ * the thread given back now and then (MapTurn's `workOut`), each time it reads.
+ * It is told whether it is the first for what has to be sent though it changes
+ * every second, as what players have explored does: that alone is worked out at
+ * once where it is read again.
  */
 export async function sendAsRead<T>(holds: readonly ToldApart[], read: (first: boolean) => Promise<T>, send: (value: T) => void): Promise<void> {
   for (let reads = 0; reads < MOST_READS; reads += 1) {
@@ -99,28 +101,29 @@ const READS_FOR_AN_ANSWER = 3;
  * a time (givingWay). What the asker is told while it is, of anything in
  * `holds`, is newer than that answer and comes before it, so their page would
  * have the older one put it back: it is read again as soon as they are told
- * something, and what was worked out of it so far is dropped. The last read is
- * worked out in one go and answered whatever they were told before, as nothing
- * can be told during that. `read` answers a refusal itself, and then returns
- * null. Nothing is read, worked out or gone on with for one who has gone.
+ * something, and what was worked out of it so far is dropped. Returns false
+ * where they were told something during each of READS_FOR_AN_ANSWER, and
+ * nothing was answered: they are to ask again. `read` answers a refusal
+ * itself, and then returns null. Nothing is read, worked out or gone on with
+ * for one who has gone.
  */
 export async function answerAsRead<R, T>(
-  holds: readonly ToldApart[], { userId, campaignId, isGone }: Asker, read: (first: boolean) => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
-): Promise<void> {
-  for (let reads = 1; !isGone(); reads += 1) {
+  holds: readonly ToldApart[], { userId, campaignId, isGone }: Asker, read: () => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
+): Promise<boolean> {
+  for (let reads = 0; reads < READS_FOR_AN_ANSWER; reads += 1) {
+    if (isGone()) return true;
     const made = readOf(holds, userId);
     try {
-      const value = await read(reads === 1);
-      if (value === null) return;
-      const isLast = reads === READS_FOR_AN_ANSWER;
-      const theirs = unlessGone(work(value), () => isGone() || (!isLast && made.isOutdated()));
-      const worked = isLast ? atOnce(theirs) : await givingWay(theirs, campaignId);
-      if (worked !== LEFT_OFF && (isLast || !made.isOutdated())) {
+      const value = await read();
+      if (value === null) return true;
+      const worked = await givingWay(unlessGone(work(value), () => isGone() || made.isOutdated()), campaignId);
+      if (worked !== LEFT_OFF && !made.isOutdated()) {
         answer(worked);
-        return;
+        return true;
       }
     } finally {
       made.over();
     }
   }
+  return isGone();
 }

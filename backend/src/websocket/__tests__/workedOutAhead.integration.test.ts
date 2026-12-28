@@ -128,16 +128,18 @@ it('sees to others between one player and the next, and between the tokens they 
 describe('an answer to a page that asks for the map, while something is told of it', () => {
   /**
    * Has the read a page's answer is made of end only once `change` has been
-   * told, so that what it read is from before. Counts such reads.
+   * told, so that what it read is from before. Counts such reads, of which the
+   * first `times` meet one.
    */
-  function toldMeanwhile(change: () => unknown, told: () => Promise<unknown>): { made: number } {
+  function toldMeanwhile(change: (read: number) => unknown, told: (read: number) => Promise<unknown>, times = 1): { made: number } {
     const reads = { made: 0 };
     const ask = spiritLayer.getSpiritVisibility;
     jest.spyOn(spiritLayer, 'getSpiritVisibility').mockImplementation(async (...of) => {
       reads.made += 1;
-      if (reads.made === 1) {
-        change();
-        await told();
+      const read = reads.made;
+      if (read <= times) {
+        change(read);
+        await told(read);
         await table.settled();
       }
       return ask(...of);
@@ -162,6 +164,20 @@ describe('an answer to a page that asks for the map, while something is told of 
     expect(res.status).toBe(200);
     expect(lightsIn(path, res.body)).toEqual([]);
     expect(reads.made).toBe(2);
+  });
+
+  it.each(['', '/lights'])('is word to ask again where it was told something during each read, and holds nothing of the map: %s', async (path) => {
+    await open();
+    const reads = toldMeanwhile(
+      (read) => say('gm', 'light:update', { light: { ...HEARTH, x: 250 + 10 * read } }), (read) => table.player.came(read, 'light:updated'), Infinity,
+    );
+    const res = await table.rest.player.get(mapPath(path));
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ error: 'Service Unavailable', message: 'The map kept changing while it was read. Try again in a moment.' });
+    expect(reads.made).toBe(3);
+    jest.restoreAllMocks();
+    const again = await table.rest.player.get(mapPath(path)).expect(200);
+    expect(lightsIn(path, again.body)).toEqual([{ ...HEARTH, x: 280 }]);
   });
 
   // A longer wait for it would tell them that something they are not sent had changed.

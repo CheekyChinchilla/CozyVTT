@@ -4,10 +4,11 @@
  * answerAsRead what it made of a read, for a request that is to be answered.
  */
 
-import type { InSteps } from '../../utils/inSteps';
+import { THREAD_HELD, type InSteps } from '../../utils/inSteps';
 import { answerAsRead, exploredOf, sendAsRead, tableOf, toldApart, turnOf, type ToldTo } from '../readAgain';
 
 const TABLE = tableOf('campaign');
+afterEach(() => { jest.restoreAllMocks(); });
 
 /** A read that numbers its answers, and meets a change of `what` during the first `changes` of them. */
 function readsMeeting(changes: number, what = TABLE) {
@@ -82,10 +83,34 @@ describe('an answer that is worked out', () => {
     expect(answer.mock.calls).toEqual([[`made of ${made}`]]);
   });
 
-  it('is of the third read at the latest, however often they are', async () => {
-    const [read, answer] = [readsMeeting(5), jest.fn()];
-    await answerAsRead([TABLE, TOLD], ASKER, read, workMeeting(5), answer);
+  it('is not given where they were told something during each of three reads, and says so', async () => {
+    const [read, answer] = [readsMeeting(0), jest.fn()];
+    expect(await answerAsRead([TABLE, TOLD], ASKER, read, workMeeting(3), answer)).toBe(false);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(answer).not.toHaveBeenCalled();
+    expect(await answerAsRead([TABLE, TOLD], ASKER, read, workMeeting(2), answer)).toBe(true);
+  });
+
+  it('is worked out with the thread given back at the third read as at the first', async () => {
+    jest.replaceProperty(THREAD_HELD, 'atMostMs', 0);
+    let [others, going] = [0, true];
+    const other = () => { others += 1; if (going) setImmediate(other); };
+    setImmediate(other);
+    /** How often others had the thread during the work of each read. */
+    const during: number[] = [];
+    const work = function* (read: number): InSteps<string> {
+      if (read < 3) toldApart(TOLD, new Set(['user-a']));
+      const before = others;
+      for (let step = 0; step < 20; step += 1) yield;
+      during.push(others - before);
+      return `made of ${read}`;
+    };
+    const answer = jest.fn();
+    await answerAsRead([TABLE, TOLD], ASKER, readsMeeting(0), work, answer);
+    going = false;
     expect(answer.mock.calls).toEqual([['made of 3']]);
+    expect(during).toEqual([expect.any(Number)]);
+    expect(during[0]).toBeGreaterThanOrEqual(19);
   });
 
   it('is not made where the read has answered already', async () => {
