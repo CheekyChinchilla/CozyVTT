@@ -12880,7 +12880,9 @@ paths:
             campaign was saved, its files could not be put in place and the
             campaign could not be removed again, the message says that it is
             among the caller's campaigns, under which name, and where to
-            delete it, and a line in the activity log names it.
+            delete it, and a line in the activity log names it. Where a
+            backup restore has replaced the database the campaign is in, the
+            answer is the 503 of a restore.
           content:
             application/json:
               schema:
@@ -13605,7 +13607,9 @@ paths:
           description: >-
             The invitation email could not be delivered within 10 seconds; no
             account was created. Where the account made for it could not be removed again,
-            the message says that it is in the Users tab.
+            the message says that it is in the Users tab. Where a backup restore
+            has replaced the database the account is in, the answer is the 503
+            of a restore.
         '429':
           $ref: '#/components/responses/HashingAtOnce'
         '503':
@@ -16438,7 +16442,8 @@ paths:
             The import failed, and no map was made. Where the picture it had
             stored could not be removed again, the message says so and names
             the asset; so does that of a refusal that came after the picture
-            was stored.
+            was stored. Where a backup restore has replaced the database the
+            picture is in, the answer is the 503 of a restore.
           content:
             application/json:
               schema:

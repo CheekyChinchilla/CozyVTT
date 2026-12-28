@@ -37,6 +37,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { packageOf } from '../../__tests__/helpers/installedPackage';
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { restored } from '../../__tests__/helpers/restored';
 import { passwordCheckLimiter } from '../../middleware/authLimiters';
 import { registerUser, REGISTRATION_LOCK_KEY } from '../../services/auth';
 import { changesWaiting, LIVE_CHANGE, NOT_MADE, WaitedTooLong, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
@@ -45,6 +46,7 @@ import { importGameSystem } from '../../services/installedGameSystems';
 import { accountFor, connectAccount } from '../../services/openid/account';
 import { issueResetToken } from '../../services/passwordResetTokens';
 import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 import { getSignInConfig } from '../../services/signInSettings';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { hashBackupCodes } from '../../utils/backupCodes';
@@ -509,7 +511,7 @@ describe('a new account', () => {
     expect(took).toBeLessThan(2_000);
   });
 
-  it('that an administrator invited and could not be emailed is taken back, or said to be there', async () => {
+  it('that an administrator invited and could not be emailed is taken back, or said to be there, but not in a database replaced since', async () => {
     jest.replaceProperty(LIVE_CHANGE, 'timeout', 400);
     const invite = () => agents.admin.post('/api/admin/users/invite').send({ email: newcomer, displayName: 'Newcomer' }).timeout(4_000);
     const there = () => prisma.user.count({ where: { email: newcomer } });
@@ -529,6 +531,11 @@ describe('a new account', () => {
     await hold?.letGo();
     expect([left.status, left.body, await there()]).toEqual([502, { error: failed, message: 'The invitation could not be emailed, and the account made for it could not be removed. Check your SMTP settings, then use Invite on it in the Users tab, or delete it there.' }, 1]);
     await prisma.user.deleteMany({ where: { email: newcomer } });
+
+    emails.mockImplementationOnce(async () => { await restored(); throw new Error('No such mail server'); });
+    const overtaken = await invite();
+    await prisma.user.deleteMany({ where: { email: newcomer } });
+    expect([overtaken.status, overtaken.body]).toEqual([503, { error: 'Service Unavailable', message: RESTORING_MESSAGE }]);
   });
 
   it('holds no connection while others register', async () => {

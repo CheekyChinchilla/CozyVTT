@@ -22,6 +22,8 @@ process.env.UPLOAD_DIR = UPLOAD_DIR;
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma as appPrisma } from '../../config/database';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { restored } from '../../__tests__/helpers/restored';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 
 const app = createTestApp();
 
@@ -128,6 +130,23 @@ describe('POST /api/campaigns/:campaignId/maps/import-uvtt when saving fails', (
     expect(storedFiles()).toHaveLength(2);
     const logged = await prisma.systemLog.findMany({ where: { userId: gmId, level: 'WARNING' }, select: { message: true } });
     expect(logged).toEqual([{ message: 'The import of the map "Cleanup Map" failed, and its picture could not be removed again' }]);
+
+    await prisma.asset.deleteMany({ where: { campaignId } });
+    for (const file of storedFiles()) fs.rmSync(file);
+  });
+
+  it('says that the instance is being restored where a restore replaced the database the picture is in, and names no picture', async () => {
+    const warnings = () => prisma.systemLog.count({ where: { userId: gmId, level: 'WARNING' } });
+    const before = await warnings();
+    const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    jest.spyOn(appPrisma, '$transaction')
+      .mockImplementationOnce(((...args: unknown[]) => real(...args)) as never)
+      .mockImplementationOnce((async () => { await restored(); throw new Error('the connection has gone'); }) as never);
+
+    const { status, body } = await importUvtt();
+
+    expect([status, body]).toEqual([503, { error: 'Service Unavailable', message: RESTORING_MESSAGE }]);
+    expect(await warnings()).toBe(before);
 
     await prisma.asset.deleteMany({ where: { campaignId } });
     for (const file of storedFiles()) fs.rmSync(file);

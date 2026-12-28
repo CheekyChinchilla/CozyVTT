@@ -75,7 +75,7 @@ import {
 } from '../utils/archive';
 import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
 import { errorMessage } from '../utils/errors';
-import { changeThatWaits, notMade } from './changeThatWaits';
+import { changeThatWaits, DatabaseReplaced, notMade } from './changeThatWaits';
 import { keepsToo } from '../utils/keptMeanwhile';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
 import { GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
@@ -705,7 +705,8 @@ async function moveIntoPlace(assets: StagedAsset[]): Promise<void> {
  * put in place: its asset rows (which outlive a deleted campaign), the
  * campaign with everything that cascades from it, and its folders. False where
  * the rows could not be removed: the campaign stays then, and so do the files
- * it has.
+ * it has. Throws DatabaseReplaced where a restore has replaced the database that
+ * has the campaign.
  */
 async function undoImport(campaignId: string, importingUserId: string): Promise<boolean> {
   try {
@@ -715,6 +716,7 @@ async function undoImport(campaignId: string, importingUserId: string): Promise<
     }, { neverRefused: true });
   } catch (error) {
     logger.error('Could not remove a campaign whose import failed after it was saved', { campaignId, error: errorMessage(error) });
+    if (error instanceof DatabaseReplaced) throw error;
     return false;
   }
   for (const typeDir of ['maps', 'tokens', 'audio'] as const) {

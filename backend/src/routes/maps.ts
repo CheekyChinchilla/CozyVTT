@@ -51,7 +51,7 @@ import { measureNewPicture, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
 import { roleNow } from '../websocket/mapAccess';
-import { changeThatWaits } from '../services/changeThatWaits';
+import { changeThatWaits, DatabaseReplaced } from '../services/changeThatWaits';
 import { writeSystemLog } from '../services/systemLog';
 import { changeCampaignAsGm, refusalOf, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
@@ -827,6 +827,8 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
           await removeFiles();
         } catch (err) {
           logger.error('[uvtt-import] Could not remove the asset of a failed import', { err, assetId: asset.id });
+          // The database that has the asset is not the one anyone reads now, so nobody would find it.
+          if (err instanceof DatabaseReplaced) throw err;
           leftBehind = ` Its picture could not be removed again: it is still among the campaign's assets, as "${mapName}", and you can delete it in the Asset Library.`;
           await writeSystemLog({
             level: 'WARNING',

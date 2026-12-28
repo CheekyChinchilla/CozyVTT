@@ -36,7 +36,7 @@ import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
 import * as loadedGameSystems from '../services/loadedGameSystems';
 import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
-import { LIVE_CHANGE, changeThatWaits, notMadeAnswer } from '../services/changeThatWaits';
+import { DatabaseReplaced, LIVE_CHANGE, changeThatWaits, notMadeAnswer } from '../services/changeThatWaits';
 import { NotAnAdminNow, beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
 import { SignInEnded, SignInUnread, askForSignIn, keepSignInFromRunningOut } from '../services/signInOfRequest';
 import { buildDumpArgs, buildRestoreArgs, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
@@ -522,6 +522,7 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
       logger.error(`[admin] Failed to send invitation to ${user.email}`, { err });
       const isGone = await changeThatWaits(req.session.userId, (tx) => tx.user.deleteMany({ where: { id } }), { ...LIVE_CHANGE, neverRefused: true }).then(() => true, (error: unknown) => {
         logger.error('Could not remove the account of an invitation that was not sent', { err: error, userId: id });
+        if (error instanceof DatabaseReplaced) throw error;
         return false;
       });
       return res.status(502).json({
