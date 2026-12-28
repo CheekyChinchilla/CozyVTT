@@ -201,7 +201,7 @@ export default function AssetLibraryPage() {
               <input
                 type="search"
                 aria-label="Search assets"
-                placeholder="Search by name or tag..."
+                placeholder="Name or tag"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-10 pr-9 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-ink placeholder-stone-gray"

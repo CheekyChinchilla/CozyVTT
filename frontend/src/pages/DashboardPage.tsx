@@ -206,7 +206,7 @@ export default function DashboardPage() {
 
           {/* Campaigns Section */}
           <section>
-            <div className="flex items-center justify-between mb-6">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 mb-6">
               <h2 className="text-2xl font-semibold text-brand-ink font-heading">
                 Your Campaigns
               </h2>

@@ -99,3 +99,9 @@ it('names the type filter and the sort list', () => {
   expect(screen.getByRole('combobox', { name: 'Type filter' })).toHaveValue('all');
   expect(screen.getByRole('combobox', { name: 'Sort order' })).toHaveValue('date');
 });
+
+// "Search by name or tag..." was cut off in the width the filters leave it.
+it('says in a few words what its search looks through', () => {
+  renderPage();
+  expect(screen.getByRole('searchbox', { name: 'Search assets' })).toHaveAttribute('placeholder', 'Name or tag');
+});

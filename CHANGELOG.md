@@ -137,7 +137,13 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Your own role in the Admin Panel's user list is as clear as the others.** It was faded because you cannot change it yourself. So was the note in **Invite Player** that email is not set up.
 
+- **The dashboard fits the narrowest phones.** On a screen 320 pixels wide it scrolled sideways. **Import** and **Create Campaign** now go under the heading where there is no room beside it.
+
+- **Mapmaker's Done button is whole on a small laptop screen.** At 1280 pixels wide it was cut off at the panel's edge.
+
 - **A character sheet's name and experience no longer touch.** In the 5E and Fantasy d20 editors the two boxes met on a screen 1280 pixels wide.
+
+- **The Asset Library's search box shows all of its hint.** The words were cut off, and now read "Name or tag".
 
 - **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
 
