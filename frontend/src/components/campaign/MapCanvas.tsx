@@ -184,6 +184,7 @@ import { drawnMapOf, pictureArea, placementOf, sizeOfPicture, STRETCHED } from '
 import { MAP_LIBRARY_TOOL } from './SessionToolbar';
 import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
+import { SPIRIT_TOOL_ON, TOOL_ON } from './map/toolOn';
 import { systemEntry } from '@/game-systems/registry';
 import { tokenHitPointWords, type HitPointWords } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -4322,7 +4323,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const pingButton = (
     <Button
       onClick={() => setPingArmed((armed) => !armed)}
-      variant="secondary" iconOnly className={pingArmed ? 'bg-moss-green/20' : undefined}
+      variant="secondary" iconOnly className={pingArmed ? TOOL_ON : undefined}
       aria-label="Ping"
       aria-pressed={pingArmed}
       title="Ping: tap or click the map to show everyone a spot"
@@ -4336,7 +4337,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     <Button
       ref={drawButtonRef}
       onClick={toggleDraw}
-      variant="secondary" iconOnly className={drawKind ? 'bg-moss-green/20' : undefined}
+      variant="secondary" iconOnly className={drawKind ? TOOL_ON : undefined}
       aria-label="Draw"
       aria-pressed={drawKind !== null}
       title={eraseOnly ? 'Draw: drawing is off for now; erase your own drawings' : 'Draw: a pen, shapes, labels and the laser pointer'}
@@ -4349,7 +4350,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const paintButton = paintOffered && (
     <Button
       onClick={togglePaint}
-      variant="secondary" iconOnly className={paint.on ? 'bg-moss-green/20' : undefined}
+      variant="secondary" iconOnly className={paint.on ? TOOL_ON : undefined}
       aria-label="Mapmaker"
       aria-pressed={paint.on}
       title="Mapmaker: draw on the map's picture, on your screen until it is saved"
@@ -4780,9 +4781,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             {hasGrid && (
               <Button
                 onClick={mapControlActions.toggleGrid}
-                variant="secondary" iconOnly className={showGrid ? 'bg-moss-green/20' : undefined}
+                variant="secondary" iconOnly className={showGrid ? TOOL_ON : undefined}
                 title="Toggle Grid"
                 aria-label="Toggle Grid"
+                aria-pressed={showGrid}
               >
                 <Grid3x3 className="w-4 h-4" />
               </Button>
@@ -4809,7 +4811,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               {!paint.on && (<>
               <Button
                 onClick={mapControlActions.toggleRuler}
-                variant="secondary" iconOnly className={showRuler ? 'bg-moss-green/20' : undefined}
+                variant="secondary" iconOnly className={showRuler ? TOOL_ON : undefined}
                 aria-pressed={showRuler}
                 title="Ruler - measure distance"
                 aria-label="Ruler - measure distance"
@@ -4830,7 +4832,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               {/* Toggle AoE tool */}
               <Button
                 onClick={mapControlActions.toggleAoE}
-                variant="secondary" iconOnly className={showAoE ? 'bg-moss-green/20' : undefined}
+                variant="secondary" iconOnly className={showAoE ? TOOL_ON : undefined}
                 aria-pressed={showAoE}
                 title="AoE Shape - area of effect overlay"
                 aria-label="AoE Shape - area of effect overlay"
@@ -4851,11 +4853,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               <div className="w-px h-6 bg-moss-green/20" />
               <Button
                 onClick={mapControlActions.toggleSpiritTokens}
-                variant="secondary" iconOnly className={gmShowSpiritTokens ? 'group bg-spirit-purple/15' : undefined}
+                variant="secondary" iconOnly className={gmShowSpiritTokens ? SPIRIT_TOOL_ON : undefined}
                 title={spiritTokensLabel}
                 aria-label={spiritTokensLabel}
               >
-                <Ghost className={`w-4 h-4 ${gmShowSpiritTokens ? 'text-spirit-ink group-hover:text-brand-text' : ''}`} />
+                <Ghost className="w-4 h-4" />
               </Button>
             </div>
           )}
