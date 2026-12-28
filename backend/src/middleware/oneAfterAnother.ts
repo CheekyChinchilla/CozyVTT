@@ -1,15 +1,12 @@
 import type { Response } from 'express';
 import { notSignedInMessage, sessionIsSignedIn, storedSession } from '../services/signedIn';
-import { createTurnQueue, TURN_KEPT } from '../utils/turnQueue';
+import { createTurnQueue, TURN_KEPT, WAITING_AT_MOST } from '../utils/turnQueue';
 import { authenticateApiKey } from './apiKeys';
 import { withinSignInLimitOr401 } from './auth';
 import type { AuthenticatedRequest } from './rbac';
 
 /** A member's requests in line, by their id and whether they read or change, so that a change of theirs is not kept waiting by a map they are loading. */
 const requests = createTurnQueue();
-
-/** How many requests of one member and kind may wait. A page has a few at most. */
-export const WAITING_AT_MOST = 20;
 
 const TOO_MANY = {
   read: 'You have too many requests waiting already. Try again in a moment.',

@@ -22,6 +22,9 @@ export interface TurnQueue {
  */
 export const TURN_KEPT = { atMostMs: 60_000 };
 
+/** How many of one member's requests may wait for the one before them, and how many of their events. A page has a few at most. */
+export const WAITING_AT_MOST = 20;
+
 export function createTurnQueue(): TurnQueue {
   const lastInLine = new Map<string, Promise<void>>();
   const waiting = new Map<string, number>();

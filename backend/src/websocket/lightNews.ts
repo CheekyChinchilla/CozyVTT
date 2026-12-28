@@ -76,23 +76,21 @@ export function tellingLights(io: Server, campaignId: string, mapId: string, bef
  * has just loaded or lost its connection. It is answered as a request for the
  * map is (answerAsRead), outside the map's turn unless they were told of
  * changes meanwhile: how long it waited there would tell a player that the GM
- * was changing something. Where it cannot be, it is sent the list with the
- * map's next news.
+ * was changing something. Where it cannot be, or the member has too many
+ * waiting (oneForMember), it is sent the list with the map's next news.
  */
 export async function answerLightsAsked(io: Server, campaignId: string, mapId: string, asker: AuthenticatedSocket): Promise<void> {
   const { userId } = asker;
   if (userId === undefined) return;
-  await oneForMember(userId, async () => {
-    const isGone = () => asker.connected === false || roleIn(asker, campaignId) === undefined;
-    const isAnswered = await answerAsRead({ userId, campaignId, mapId, isGone }, async () => {
-      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
-      const role = roleIn(asker, campaignId);
-      return map && role !== undefined && canReadMap(role, mapId, map.campaign.currentMapId) ? { map, role } : null;
-    }, ({ map, role }) => lightsSentTo(map, role, planesOn(map.tokens, map.campaign)(userId), userId), (lights) => answerLights(asker, mapId, lights))
-      .catch((err: unknown) => {
-        logger.warn('A page that asked for the lights of a map could not be answered; it is sent them later', { err, mapId });
-        return false;
-      });
-    if (!isAnswered) keepNews(io, campaignId, mapId, { lightsAsked: [userId] });
-  });
+  const isGone = () => asker.connected === false || roleIn(asker, campaignId) === undefined;
+  const isAnswered = await oneForMember(userId, () => answerAsRead({ userId, campaignId, mapId, isGone }, async () => {
+    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
+    const role = roleIn(asker, campaignId);
+    return map && role !== undefined && canReadMap(role, mapId, map.campaign.currentMapId) ? { map, role } : null;
+  }, ({ map, role }) => lightsSentTo(map, role, planesOn(map.tokens, map.campaign)(userId), userId), (lights) => answerLights(asker, mapId, lights))
+    .catch((err: unknown) => {
+      logger.warn('A page that asked for the lights of a map could not be answered; it is sent them later', { err, mapId });
+      return false;
+    }), isGone);
+  if (isAnswered !== true && !isGone()) keepNews(io, campaignId, mapId, { lightsAsked: [userId] });
 }

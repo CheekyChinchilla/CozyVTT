@@ -22,7 +22,7 @@ import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readWalls, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap, canToggleDoor } from '../../services/permissions';
 import { wallOutsideMap, WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
-import { oneForMember, roleIn, withMapLockedFor } from '../mapAccess';
+import { isRefused, oneForMember, roleIn, withMapLockedFor } from '../mapAccess';
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
 
@@ -262,6 +262,8 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
           if (role !== 'GM') {
             const isDoor = ['door-open', 'door-closed', 'door-locked'].includes(existing[idx].type);
             if (!isDoor) return { refused: 'Players may only toggle doors', current: existing[idx] };
+            // Too many of theirs waited for their sight to be worked out.
+            if (isRefused(sight)) return { refused: sight.refused, current: existing[idx] };
             // On a lit map, only a door one of their tokens can see, by the rule
             // the map shows doors by; asked before whether it is locked, so a
             // door in the dark tells them nothing. The door is judged where it

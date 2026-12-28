@@ -20,10 +20,11 @@ import { THREAD_HELD } from '../../utils/inSteps';
 import * as mapTokens from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import * as raycasting from '../../utils/raycasting';
-import { TURN_KEPT } from '../../utils/turnQueue';
+import { TURN_KEPT, WAITING_AT_MOST } from '../../utils/turnQueue';
 import * as spiritLayer from '../../utils/spirit-layer';
 import { DRAG_DECISION_MS, DRAG_LIMITS } from '../handlers/tokens';
 import { clearState, type CombatState } from '../initiativeState';
+import { TOO_MANY_WAITING } from '../mapAccess';
 import { playersToldOfRoll } from '../tokenRolls';
 
 jest.setTimeout(30000);
@@ -171,6 +172,26 @@ it('one member’s event that hangs keeps their others waiting for so long and n
   say('player', 'token.move.start', { tokenId: BAT });
   await table.player.came(1, 'error');
   expect(table.player.events('error').map(({ data }) => data)).toEqual([{ message: 'Token not found' }]);
+});
+
+it('past so many that wait, a member’s event is refused, and a door is put back on their page', async () => {
+  await open();
+  let answer = () => { /* set below */ };
+  const long = new Promise<undefined>((resolve) => { answer = () => { resolve(undefined); }; });
+  const asked = jest.spyOn(spiritLayer, 'tokenNamed').mockReturnValueOnce(long);
+  say('player', 'token.move.start', { tokenId: SCOUT });
+  await soon(() => asked.mock.calls.length > 0);
+  // They wait for the one that takes long, each of another token, as one token's take turns before this. The door is tried after them.
+  for (let i = 0; i < WAITING_AT_MOST; i += 1) say('player', 'token.move.start', { tokenId: `none-${i}` });
+  say('player', 'ping');
+  await table.player.came(1, 'pong');
+  say('player', 'wall:update', { segment: { ...DOOR, type: 'door-open' } });
+  await table.player.came(1, 'wall:updated');
+  expect(table.player.events('error').map(({ data }) => data)).toEqual([{ message: TOO_MANY_WAITING.refused }]);
+  expect(table.player.events('wall:updated').map(({ data }) => (data as { segment: WallSegment }).segment.type)).toEqual(['door-closed']);
+  expect(table.other.events('wall:updated')).toEqual([]);
+  answer();
+  await table.player.came(WAITING_AT_MOST + 2, 'error');
 });
 
 describe('a token that is another’s by the time the map is locked for its player', () => {

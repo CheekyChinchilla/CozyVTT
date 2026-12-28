@@ -8,7 +8,7 @@ import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import { MAP_TURN_LIMITS, within, withMapsLocked, type MapChange } from '../utils/mapTokens';
 import { SERIALIZABLE_ATTEMPTS } from '../utils/serializable';
-import { createTurnQueue, TURN_KEPT } from '../utils/turnQueue';
+import { createTurnQueue, TURN_KEPT, WAITING_AT_MOST } from '../utils/turnQueue';
 import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
 
 /** Who names a map: the campaign, the user and the role their connection has. */
@@ -76,6 +76,15 @@ export async function roleSince(socket: AuthenticatedSocket, sent: MapMember): P
   return roleIn(socket, sent.campaignId) === sent.role ? sent.role : roleNow(prisma, sent);
 }
 
+/** What an event is answered whose sender has WAITING_AT_MOST waiting before it. */
+export const TOO_MANY_WAITING: Refused = { refused: 'You have too many requests waiting already. This one was not made: try again in a moment.' };
+
+/** What becomes of an event whose sender has gone meanwhile, and hears no answer. */
+const SENDER_GONE: Refused = { refused: NOT_IN_CAMPAIGN };
+
+/** Whether what a member's event came to is that it was refused. */
+export const isRefused = (answer: unknown): answer is Refused => typeof answer === 'object' && answer !== null && 'refused' in answer;
+
 /** Members whose events have a map's sight worked out, by their id. */
 const working = createTurnQueue();
 
@@ -83,13 +92,18 @@ const working = createTurnQueue();
  * Work for a member's event that reads a whole map and works out what somebody
  * sees of it with the thread given back now and then (givingWay): one at a
  * time for each member. It keeps the map until it is done, and a member may
- * send dozens of such events a second.
+ * send dozens of such events a second: refused, with nothing done, past
+ * WAITING_AT_MOST of them. `isGone` is whether nobody is there any more to
+ * hear what the work is for: it is not begun then. A change is made all the
+ * same, so whoever makes one gives none.
  */
-export async function oneForMember<T>(userId: string | undefined, work: () => Promise<T>): Promise<T> {
-  const release = await working.turnFor(userId ?? '');
+export async function oneForMember<T>(userId: string | undefined, work: () => Promise<T>, isGone = () => false): Promise<T | Refused> {
+  const line = userId ?? '';
+  if (working.waitingFor(line) >= WAITING_AT_MOST) return TOO_MANY_WAITING;
+  const release = await working.turnFor(line);
   const overdue = setTimeout(release, TURN_KEPT.atMostMs);
   try {
-    return await work();
+    return isGone() ? SENDER_GONE : await work();
   } finally {
     clearTimeout(overdue);
     release();

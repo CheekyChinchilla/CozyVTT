@@ -19,7 +19,7 @@ import { tellInMapTurn, timedWork, within, withMapsLocked, positionOnMap, type M
 import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { asPage, bestEffort, campaignSockets, oncePerMemberInSteps, stillInCampaign, workOutAhead } from '../utils';
-import { NOT_IN_CAMPAIGN, oneForMember, roleIn, roleNow, roleSince, type MapMember } from '../mapAccess';
+import { isRefused, NOT_IN_CAMPAIGN, oneForMember, roleIn, roleNow, roleSince, type MapMember } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
 import { orderCrossedBy, tokenNews, tokensAsTold } from '../fogTokens';
 import { noteSightChange, noteTokensGiven, sightChangesOf, sightIsToTell, tokensGivenTo } from '../sightChanges';
@@ -661,7 +661,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * know of it: one a player is not sent and does not control is no token to
    * them. `readAt` is the map's count of changes as it was read.
    */
-  function tokenOfMove(sender: MapMember, mapId: string, tokenId: string) {
+  function tokenOfMove(sender: MapMember, mapId: string, tokenId: string, isGone?: () => boolean) {
     const { campaignId, userId } = sender;
     return oneForMember(userId, async () => {
       const readAt = sightChangesOf(mapId);
@@ -673,7 +673,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       if (role === undefined) return { refused: NOT_IN_CAMPAIGN };
       if (!map || map.campaignId !== campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) return { refused: 'Map not found' };
       return { map, role, readAt, token: await tokenNamed(map, role, userId, tokenId) };
-    });
+    }, isGone);
   }
 
   /**
@@ -721,7 +721,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // the one decision instead of making one this then throws away.
       drags.delete(tokenId);
 
-      const named = await tokenOfMove({ campaignId, userId, role: sentAs }, mapId, tokenId);
+      const named = await tokenOfMove({ campaignId, userId, role: sentAs }, mapId, tokenId, () => socket.connected === false);
       if ('refused' in named) {
         socket.emit('error', { message: named.refused });
         return;
@@ -1076,9 +1076,11 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       if ('refused' in dropped) {
         const { refused, unlessUnknown: asked } = dropped;
         // One they are not sent any more is no token to them, and they are not told whose it is.
-        const isKnown = !asked
-          || await oneForMember(userId, () => givingWay(tokenKnownTo(asked.map, asked.role, asked.seesSpirits, userId, tokenId), campaignId)) !== undefined;
-        socket.emit('error', { message: isKnown ? refused : 'Token not found' });
+        const known = asked && await oneForMember(
+          userId, () => givingWay(tokenKnownTo(asked.map, asked.role, asked.seesSpirits, userId, tokenId), campaignId), () => socket.connected === false
+        );
+        const answer = !asked ? refused : isRefused(known) ? known.refused : known ? refused : 'Token not found';
+        socket.emit('error', { message: answer });
         return;
       }
       // A token that had no place was the GM's alone, and what it sees

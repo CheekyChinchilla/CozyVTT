@@ -11,9 +11,9 @@ import type { SessionData } from 'express-session';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { rememberMeMaxAge } from '../../config/sessionDurations';
-import { TURN_KEPT } from '../../utils/turnQueue';
+import { TURN_KEPT, WAITING_AT_MOST } from '../../utils/turnQueue';
 import * as apiKeys from '../apiKeys';
-import { oneAfterAnother, WAITING_AT_MOST } from '../oneAfterAnother';
+import { oneAfterAnother } from '../oneAfterAnother';
 
 /** The sign-ins the server has stored, by the session's id, which here is the member's. */
 const stored = new Map<string, Partial<SessionData>>();

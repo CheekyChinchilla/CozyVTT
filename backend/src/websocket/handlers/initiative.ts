@@ -17,7 +17,7 @@ import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../
 import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
-import { JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, oneForMember, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
+import { isRefused, JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, oneForMember, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
 import { getSpiritVisibilityBatch, listedInOrder, tokenNamed, tokensAndLightsSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
@@ -41,7 +41,7 @@ import {
 import { bestEffort, campaignSockets, getSocketInstance, hasSocketInstance, oncePerMemberInSteps, stillInCampaign } from '../utils';
 import { givingWay, unlessGone, type InSteps } from '../../utils/inSteps';
 import { inBackground } from '../../utils/backgroundWork';
-import { stateRequestAllowed, withinCeiling } from '../shared';
+import { refuseOncePerNotice, stateRequestAllowed, withinCeiling } from '../shared';
 import { playersToldOfRoll, storedForTold } from '../tokenRolls';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
@@ -534,8 +534,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (!map || map.campaignId !== campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) return null;
       return { token: await tokenNamed(map, role, userId, tokenId) };
     });
-    if (!found) {
-      socket.emit('error', { message: 'Map not found' });
+    if (!found || 'refused' in found) {
+      socket.emit('error', { message: found?.refused ?? 'Map not found' });
       return;
     }
     const { token } = found;
@@ -891,7 +891,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const { campaignId, userId } = socket;
       if (!campaignId) return;
       if (!stateRequestAllowed(socket, 'initiative.request_state')) return;
-      await oneForMember(userId, () => sendInitiativeState(io, campaignId, [socket as unknown as Recipient]));
+      const answered = await oneForMember(userId, () => sendInitiativeState(io, campaignId, [socket as unknown as Recipient]), () => socket.connected === false);
+      if (isRefused(answered)) refuseOncePerNotice(socket, null, 'initiative.request_state', answered.refused);
     } catch (error) {
       logger.error('initiative.request_state failed', { err: error });
     }
