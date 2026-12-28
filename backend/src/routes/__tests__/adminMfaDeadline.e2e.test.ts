@@ -19,7 +19,7 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
-import { hashResetToken } from '../../services/passwordResetTokens';
+import { hashResetToken, issueResetToken, RESET_LINK_TTL_MS, voidOutstandingResetLinks } from '../../services/passwordResetTokens';
 import { prisma as appPrisma } from '../../config/database';
 import * as signInSettings from '../../services/signInSettings';
 
@@ -129,7 +129,7 @@ describe('an invited administrator', () => {
   const INVITE_MS = 7 * DAY;
 
   /** An administrator invited `ageDays` ago, and the link the invitation emailed. */
-  async function invited(ageDays: number, opts: { signedInBefore?: boolean; linkLastsMs?: number } = {}) {
+  async function invited(ageDays: number, opts: { signedInBefore?: boolean } = {}) {
     const user = await createTestUser({ displayName: 'Invitee', role: 'ADMIN' });
     created.push(user.id);
     const invitedAt = new Date(Date.now() - ageDays * DAY);
@@ -143,7 +143,7 @@ describe('an invited administrator', () => {
         userId: user.id,
         token: hashResetToken(token),
         createdAt: invitedAt,
-        expiresAt: new Date(invitedAt.getTime() + (opts.linkLastsMs ?? INVITE_MS)),
+        expiresAt: new Date(invitedAt.getTime() + INVITE_MS),
       },
     });
     return { user, token };
@@ -176,11 +176,13 @@ describe('an invited administrator', () => {
 
   it('gains nothing from a reset link, which is not an invitation', async () => {
     await policyStartedLongAgo();
-    const { user, token } = await invited(6.5, { linkLastsMs: 7 * DAY });
-    // A reset link lasts an hour and was issued just now.
-    await prisma.passwordResetToken.updateMany({
-      where: { userId: user.id },
-      data: { createdAt: new Date(Date.now() - 60_000), expiresAt: new Date(Date.now() + 59 * 60_000) },
+    const { user } = await invited(6.5);
+    // Issued the way the routes do, in place of the invitation. A link is told
+    // from an invitation by the two dates in its row, and one millisecond over
+    // the hour makes it an invitation, so the dates have to be the real ones.
+    const token = await prisma.$transaction(async (tx) => {
+      await voidOutstandingResetLinks(user.id, tx);
+      return issueResetToken(user.id, RESET_LINK_TTL_MS, tx);
     });
     const days = await acceptAndReadDeadline(user.email, token);
     expect(days).toBeGreaterThan(0.4);
