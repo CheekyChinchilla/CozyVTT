@@ -397,7 +397,7 @@ When the GM has placed your character's token on the map, you can move it: click
 
 **On a map with no grid.** Some maps have no squares: your GM decides that for each map. There your token goes down exactly where you click, and the part of it you picked up stays under the pointer. An arrow key moves it as far as one square would be, 5 ft on most maps, or five times that with **Shift**, and it stops at the edge of the map.
 
-**On a hex map.** Some maps have hexes. Click the hex your token should go to. An arrow key moves it one hex, or five with **Shift**: two of the keys run straight along a row or a column, and the other two step from one to the next. While you hold your token the distance counts hexes, such as "Carried 15 ft (3 hexes)". A token two hexes wide stands on the point where three hexes meet.
+**On a hex map.** Some maps have hexes. Click the hex your token should go to. An arrow key moves it one hex, or five with **Shift**: two of the keys run straight along a row or a column, and the other two step from one to the next. A key with only half a hex to go to does nothing, as on a map one hex high or wide: click the hex you want. While you hold your token the distance counts hexes, such as "Carried 15 ft (3 hexes)". A token two hexes wide stands on the point where three hexes meet.
 
 *GIF pending — Picking up a player token and placing it across the map.*
 

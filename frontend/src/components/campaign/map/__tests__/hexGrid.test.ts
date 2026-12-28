@@ -411,6 +411,44 @@ describe('one press of an arrow', () => {
     expect(rounded(standAfterSteps(map, { x: 150, y: 50 }, 'ArrowDown', 1, square(1)))).toEqual([150, 50]);
   });
 
+  // On a map of columns one hex high every second column holds two half hexes.
+  // The whole hex after it is two columns on, and is not beside this one.
+  it.each<[HexLayout, number, number, ArrowKey, ArrowKey]>([
+    ['hex-columns', 12, 1, 'ArrowRight', 'ArrowLeft'],
+    ['hex-rows', 1, 12, 'ArrowDown', 'ArrowUp'],
+  ])('stays where the hexes beside it are half ones, on %s of %i by %i', (type, cols, rows, on, back) => {
+    const map = mapOf(type, cols, rows);
+    for (const line of [0, 2, 4]) {
+      const from = hexCentre(map, type === 'hex-columns' ? { col: line, row: 0 } : { col: 0, row: line });
+      for (const key of [on, back]) expect(standAfterSteps(map, from, key, 1, square(1))).toEqual(from);
+    }
+    expect(hexesWithRoom(map)).toMatchObject({ first: 1, second: 0 });
+  });
+
+  it.each(LAYOUTS)('goes to a whole hex beside it that way wherever there is one, and nowhere else, on every small map of %s', (type) => {
+    const ways: [ArrowKey, Pair][] = [['ArrowLeft', [-1, 0]], ['ArrowRight', [1, 0]], ['ArrowUp', [0, -1]], ['ArrowDown', [0, 1]]];
+    for (let along = 1; along <= 4; along += 1) {
+      for (let across = 2; across <= 5; across += 1) {
+        const map = type === 'hex-rows' ? mapOf(type, along, across) : mapOf(type, across, along);
+        const isWhole = (at: Hex) => {
+          const { x, y } = hexCentre(map, at);
+          return Math.min(x, y, map.cols * 100 - x, map.rows * 100 - y) >= 50 - 1e-6;
+        };
+        for (const from of hexesOfMap(map).filter(isWhole)) {
+          const middle = hexCentre(map, from);
+          for (const [key, [x, y]] of ways) {
+            const beside = hexNeighbours(type, from).filter((to) => {
+              const at = hexCentre(map, to);
+              return isWhole(to) && (at.x - middle.x) * x + (at.y - middle.y) * y > 60;
+            });
+            const to = hexAt(map, standAfterSteps(map, middle, key, 1, square(1)));
+            expect(beside.length > 0 ? beside : [from], `${key} from ${pair(from).join()} on ${map.cols} by ${map.rows}`).toContainEqual(to);
+          }
+        }
+      }
+    }
+  });
+
   it('moves nothing on a map with one place', () => {
     for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'] as const) {
       expect(standAfterSteps(mapOf('hex-rows', 3, 3), { x: 150, y: 150 }, key, 1, square(3))).toEqual({ x: 150, y: 150 });

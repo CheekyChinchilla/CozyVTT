@@ -334,7 +334,7 @@ Each map has its own setting, so a campaign can have a country on hexes and a ce
 | What | On a hex map |
 |---|---|
 | Moving a token | It goes to the hex you click. A player's token cannot end its move on a hex another creature covers |
-| The arrow keys | One press is one hex, and with **Shift** five. Two of the keys run straight along the row or column. The other two step from one to the next, a little to one side and back, so a held key goes straight |
+| The arrow keys | One press is one hex, and with **Shift** five. Two of the keys run straight along the row or column. The other two step from one to the next, a little to one side and back, so a held key goes straight. A key with only half a hex to go to does nothing, as on a map one hex high or wide where every second column or row has no whole hex: click the hex you want |
 | Placing a token | A character dragged from the roster lands on the hex under the pointer, and a duplicate on a free one beside its original. Every other new token goes on the nearest free hex to the middle of what you are looking at |
 | Where a token stands | Its card says the row and the hex, such as "Row 5, hex 4", or on a map in columns "Column 5, hex 4". Both count from 1, from the top left |
 | Measuring | The **Ruler** and the distance shown while you carry a token count hexes: "15 ft (3 hexes)" |
