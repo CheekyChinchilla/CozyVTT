@@ -5,6 +5,11 @@
  * within what the server has. But whoever fills one can fill the next beside
  * it, and a server out of memory ends every table on it. So the sum is held
  * here: one that is raised past it has to take the room from another.
+ *
+ * Not in either sum: what the process takes besides, near 100 MB with the
+ * space the heap has and does not use, what the system keeps of connections
+ * nobody reads, and the 64 MB of each password being checked (HASH_SLOTS in
+ * services/auth.ts).
  */
 
 import { EXPORTS } from '../services/exportsAtOnce';

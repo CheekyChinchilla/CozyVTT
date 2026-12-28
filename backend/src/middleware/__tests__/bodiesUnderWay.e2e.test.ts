@@ -19,12 +19,13 @@
 
 import { createHmac, randomUUID } from 'crypto';
 import { Agent, request as httpRequest, type ClientRequest, type IncomingMessage, type Server } from 'http';
-import { connect, type AddressInfo } from 'net';
+import { connect, type AddressInfo, type Socket } from 'net';
 import { gzipSync } from 'zlib';
 import session from 'express-session';
 import { createApp } from '../../app';
 import { sessionOptions } from '../../config/sessionOptions';
 import { createTestUser, prisma, testEmail } from '../../__tests__/helpers/db';
+import { collected } from '../../__tests__/helpers/heldInMemory';
 import { bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
 import { ARRIVING, bytesArriving } from '../bodiesArriving';
 import { BODY_ARRIVES, MAX_REQUEST_BODY_BYTES } from '../bodyParsers';
@@ -306,6 +307,63 @@ describe('a body that does not come', () => {
     expect(bytesArriving()).toBeGreaterThan(ARRIVING.each);
     await Promise.race([closed, new Promise((resolve) => { setTimeout(resolve, 3_000); })]);
     expect(socket.destroyed).toBe(true);
+  });
+});
+
+/**
+ * A POST with this much of its body, from a client that keeps its end of the
+ * connection open whatever it is answered. `behind`: sent first, whole.
+ */
+function neverEnding(headers: Record<string, string>, body: Buffer, behind = ''): { socket: Socket; answer: () => string } {
+  const { port } = server.address() as AddressInfo;
+  const socket = connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+  let said = '';
+  socket.on('data', (part: Buffer) => { said += part.toString(); });
+  socket.on('error', () => undefined);
+  const head = Object.entries({ host: 'x', 'content-type': 'application/json', 'content-length': '1000000', ...headers });
+  socket.write(`${behind}POST /api/campaigns HTTP/1.1\r\n${head.map(([name, value]) => `${name}: ${value}\r\n`).join('')}\r\n`);
+  socket.write(body);
+  return { socket, answer: () => said };
+}
+
+describe('a body that was given up', () => {
+  const MB = 1_000_000;
+  const PLAIN = Buffer.alloc(800_000, ' ');
+  /** Megabytes outside the heap, where what comes from the network is. */
+  const megabytes = async () => { await collected(); return process.memoryUsage().arrayBuffers / MB; };
+  const connections = () => new Promise<number>((resolve, reject) => { server.getConnections((err, count) => { if (err) reject(err); else resolve(count); }); });
+
+  beforeEach(() => {
+    jest.replaceProperty(BODY_ARRIVES, 'withinMs', 700);
+    jest.replaceProperty(BODY_ARRIVES, 'letGoMs', 4_000);
+  });
+
+  it.each([
+    ['plain', {}, PLAIN],
+    // Without its last bytes, so that it is not whole.
+    ['compressed', { 'content-encoding': 'gzip' }, gzipSync(PLAIN).subarray(0, -8)],
+  ])('is kept by nobody while its answer waits for the one before it: %s', async (_kind, headers, body) => {
+    store.held = 'get';
+    const before = await megabytes();
+    const first = () => `GET /api/campaigns HTTP/1.1\r\nhost: x\r\ncookie: ${cookieOf(randomUUID())}\r\n\r\n`;
+    const begun = Array.from({ length: 6 }, () => neverEnding(headers, body, first()));
+    await soon(() => bytesArriving() > 6 * 0.6 * MB);
+    expect(bytesArriving()).toBeGreaterThan(6 * 0.6 * MB);
+    await soon(() => bytesArriving() === 0);
+    expect(await connections()).toBeGreaterThanOrEqual(6);
+    expect(await megabytes() - before).toBeLessThan(1);
+    for (const { socket } of begun) socket.destroy();
+  });
+
+  it('is kept by nobody once it is answered, though its sender does not close', async () => {
+    const before = await megabytes();
+    const begun = Array.from({ length: 6 }, () => neverEnding({}, PLAIN));
+    await soon(() => bytesArriving() > 6 * 0.6 * MB);
+    expect(bytesArriving()).toBeGreaterThan(6 * 0.6 * MB);
+    await soon(() => begun.every(({ answer }) => answer() !== ''));
+    expect(begun.map(({ answer }) => answer().split('\r\n')[0])).toEqual(begun.map(() => 'HTTP/1.1 408 Request Timeout'));
+    expect(await megabytes() - before).toBeLessThan(1);
+    for (const { socket } of begun) socket.destroy();
   });
 });
 

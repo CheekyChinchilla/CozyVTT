@@ -97,6 +97,19 @@ const isReadAsJson = (req: express.Request): boolean =>
 const isCompressed = (req: express.Request): boolean => (req.headers['content-encoding'] ?? 'identity').toLowerCase() !== 'identity';
 
 /**
+ * Has the parser let go of what it has of a body that was given up, which it
+ * would keep until the connection has closed, counted no more by then. What
+ * still comes is read and thrown away: a client that writes its whole request
+ * before it reads would not get its answer otherwise.
+ */
+function letGoOf(req: express.Request): void {
+  // The parser takes this for its sender having gone. A compressed one it reads from what unpacks it, which nothing holds once it is not fed.
+  req.emit('aborted');
+  req.unpipe();
+  req.resume();
+}
+
+/**
  * Reads a JSON body, and answers 408 for one that has not arrived in time
  * (BODY_ARRIVES), or that is given up for others' sake (bodiesArriving.ts),
  * whose connection ends with that. A compressed one is kept unpacked, so it
@@ -115,6 +128,7 @@ const readJson: express.RequestHandler = (req, res, next) => {
       error: 'Request Timeout',
       message: 'The request took too long to arrive, so nothing was done with it. Try again.',
     });
+    letGoOf(req);
     const cutOff = setTimeout(() => { req.destroy(); }, BODY_ARRIVES.letGoMs);
     req.once('close', () => { clearTimeout(cutOff); });
   };
