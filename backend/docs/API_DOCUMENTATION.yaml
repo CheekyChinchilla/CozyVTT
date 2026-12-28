@@ -10460,8 +10460,9 @@ paths:
         least the first 6 and more than a hundred on most maps; another token
         or a light that only the later ones see is not sent, here or anywhere.
         One token's look, and one light's reach, have a limit too: a token or
-        a light with thousands of walls heaped on one spot near it sees or
-        lights nothing. The GM's connections are told which tokens and lights
+        a light with thousands of walls heaped on one spot near it, or on a
+        map where thousands of them each run from one side to the other, sees
+        or lights nothing. The GM's connections are told which tokens and lights
         either limit leaves out by the socket event `sight:limited`.
 
 

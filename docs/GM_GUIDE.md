@@ -1920,12 +1920,14 @@ server look through more of them, and so does giving some to another player.
 
 **If a line over your map says that a token sees nothing, or a light lights
 nothing,** too many walls lie close together there, as on a map whose walls were
-traced in very short pieces or drawn over each other many times, or one player
-has too many tokens, as above. The player who controls the token sees nothing by
-it, and **Preview Player View** shows you the same. Only you are told. Delete the walls there and draw fewer, longer
-ones, or move the token or the light. The line goes by itself some seconds after
-the token sees again; **Dismiss** puts it away until the server has another to
-name.
+traced in very short pieces or drawn over each other many times. Or thousands of
+walls each cross the map from one side to the other, or one player has too many
+tokens, as above. The player who controls the token sees nothing by it, and
+**Preview Player View** shows you the same. Only you are told. Delete the walls
+there and draw fewer, longer ones, or move the token or the light. Where the
+walls cross the whole map, moving does not help: delete some of them. The line
+goes by itself some seconds after the token sees again; **Dismiss** puts it away
+until the server has another to name.
 
 > Maps made before 1.5.0 have **Global Illumination** on, so a lit room is
 > visible to everyone with line of sight into it, as it always was. Untick it

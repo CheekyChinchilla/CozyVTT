@@ -28,8 +28,8 @@ beforeEach(() => {
 });
 
 describe('what it says', () => {
-  const WHY = 'Too many walls lie close together there, or one player has too many tokens here. Use fewer, longer walls, or move';
-  const WHY_DARK = 'Too many walls lie close together there. Use fewer, longer walls, or move';
+  const WHY = 'Too many walls lie close together there or cross the whole map, or one player has too many tokens here. Use fewer walls, or move';
+  const WHY_DARK = 'Too many walls lie close together there or cross the whole map. Use fewer walls, or move';
   it.each<[string, SightLimitedBroadcast, string]>([
     ['one token', told(['Mira']), `Mira sees nothing on this map. ${WHY} the token.`],
     ['several', told(['Mira', 'Tobin']), `Mira and Tobin see nothing on this map. ${WHY} the tokens.`],
