@@ -237,6 +237,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader says which token, map, creature, character or invitation a button is for.** This covers the buttons on each row of the **Token Manager**, the **Map Library**'s cards, the star in the Creature Library, a character card's menu and **View Invitation**.
 
+- **A button that works for a moment keeps the keyboard.** **Duplicate** in the **Token Roster**, **Roll** in the **Dice** panel and others turn off while they work, and the keyboard was then on nothing. It is back on the button once it can be pressed again.
+
 - **A small menu closes when Tab leaves it.** **Copy** in Token Templates, **Add Section**, a sheet's colours and the menus of character cards, the map, the roster and the initiative tracker stayed open over the page. The arrow keys now go through each, and **Esc** closes it with the keyboard back where you opened it from.
 
 - **A screen reader says whether more menus and sections are open, and which roll mode or theme colour is picked.** This covers **Backup Codes**, **Disable**, **Roll mode**, **Copy** in Token Templates, a character card's menu, **Add Section** and **Change theme color**. A Flexible sheet's section buttons now name their sections, and the list in **Assign to Campaign** has its name.

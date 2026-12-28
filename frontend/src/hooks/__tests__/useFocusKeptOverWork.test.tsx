@@ -1,0 +1,78 @@
+/**
+ * A button that turns itself off while it works has the keyboard again when
+ * it is done. A browser drops the focus as the button is turned off, which
+ * jsdom does not, so each test drops it as the browser would.
+ */
+
+import { useState } from 'react';
+import { describe, it, expect } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import appSource from '@/App?raw';
+import { useFocusKeptOverWork } from '../useFocusKeptOverWork';
+
+let finish = () => {};
+function Page({ gone = false }: { gone?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  useFocusKeptOverWork();
+  finish = () => setBusy(false);
+  return (
+    <>
+      {!gone && <button type="button" disabled={busy} onClick={() => setBusy(true)}>Duplicate</button>}
+      <button type="button">Other</button>
+      <p>Words</p>
+    </>
+  );
+}
+
+const button = (name: string) => screen.getByRole('button', { name });
+/** Presses Duplicate with the focus on it, and drops the focus as it is turned off. */
+async function press() {
+  button('Duplicate').focus();
+  await act(async () => { button('Duplicate').click(); });
+  button('Duplicate').blur();
+  expect(document.body).toHaveFocus();
+}
+const done = () => act(async () => { finish(); });
+
+describe('a button that is off while it works', () => {
+  it('has the focus again once it is on', async () => {
+    render(<Page />);
+    await press();
+    await done();
+    expect(button('Duplicate')).toHaveFocus();
+  });
+
+  it('leaves the focus where the user put it meanwhile', async () => {
+    render(<Page />);
+    await press();
+    button('Other').focus();
+    await done();
+    expect(button('Other')).toHaveFocus();
+  });
+
+  it('leaves the focus on nothing after a press elsewhere, or where it was not on the button', async () => {
+    render(<Page />);
+    await press();
+    fireEvent.pointerDown(screen.getByText('Words'));
+    await done();
+    expect(document.body).toHaveFocus();
+
+    button('Duplicate').focus();
+    button('Duplicate').blur();
+    await act(async () => { button('Duplicate').click(); });
+    await done();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('is let go when it has left the page', async () => {
+    const { rerender } = render(<Page />);
+    await press();
+    rerender(<Page gone />);
+    await done();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('is watched for over the whole app', () => {
+    expect(appSource).toMatch(/function App\(\) \{\n {2}useFocusKeptOverWork\(\);/);
+  });
+});
