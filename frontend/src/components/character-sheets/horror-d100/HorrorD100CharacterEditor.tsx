@@ -1067,7 +1067,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           the tabs. On a phone the sheet scrolls as one, in the shell's own
           scroller, with no second scroller inside it sized from a 100vh that
           is taller than the part of the screen the browser shows. */}
-      <div data-sheet-body {...sheetTabPanel(sheetTabsId, activeTab)} className="p-3 sm:p-6 bg-paper sm:max-h-[calc(100vh-200px)] sm:overflow-y-auto">
+      <div data-sheet-body {...sheetTabPanel(sheetTabsId, activeTab)} className="relative p-3 sm:p-6 bg-paper sm:max-h-[calc(100vh-200px)] sm:overflow-y-auto">
         {activeTab === 'overview' && renderOverviewTab()}
         {activeTab === 'skills' && renderSkillsTab()}
         {activeTab === 'combat' && renderCombatTab()}
