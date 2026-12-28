@@ -4,6 +4,7 @@
  * held it long enough.
  */
 
+import { campaignLine, placeIn } from '../campaignLine';
 import { atOnce, givingWay, LEFT_OFF, THREAD_HELD, timed, unlessGone, type InSteps } from '../inSteps';
 
 afterEach(() => { jest.restoreAllMocks(); });
@@ -198,4 +199,40 @@ it('fails as the work does', async () => {
   const failing = function* (): InSteps<void> { throw new Error('no such light'); };
   await expect(givingWay(failing(), 'table')).rejects.toThrow('no such light');
   expect(() => atOnce(failing())).toThrow('no such light');
+});
+
+describe('a place kept in a line while several pieces are done', () => {
+  /** Two long pieces of a campaign's, with what they come to kept until both are done. */
+  const both = async (line: ReturnType<typeof campaignLine>, name: string, done: string[]) => {
+    const place = placeIn(line, name);
+    const piece = function* (of: string): InSteps<void> {
+      for (let i = 1; i <= 2; i += 1) {
+        done.push(`${name}-${of}${i}`);
+        yield;
+      }
+    };
+    await givingWay(piece('a'), name, place.enter);
+    await givingWay(piece('b'), name, place.enter);
+    done.push(`${name} over`);
+    place.leave();
+  };
+
+  it('has another campaign wait until they are, once it has a long one too', async () => {
+    jest.replaceProperty(THREAD_HELD, 'atMostMs', 0);
+    const [line, done]: [ReturnType<typeof campaignLine>, string[]] = [campaignLine(), []];
+    await Promise.all(['ash', 'elm'].map((name) => both(line, name, done)));
+    expect(done).toEqual(['ash', 'elm'].flatMap((name) => ['a1', 'a2', 'b1', 'b2'].map((step) => `${name}-${step}`).concat(`${name} over`)));
+  });
+
+  it('is not taken for short ones, nor waited for by them', async () => {
+    const [line, done]: [ReturnType<typeof campaignLine>, string[]] = [campaignLine(), []];
+    const kept = placeIn(line, 'ash');
+    await kept.enter();
+    await both(line, 'elm', done);
+    expect(done).toHaveLength(5);
+    kept.leave();
+    const next = placeIn(line, 'elm');
+    await next.enter();
+    next.leave();
+  });
 });

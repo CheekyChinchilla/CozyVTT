@@ -7,7 +7,7 @@
  * it. So a campaign has one piece done, and its next once each of the others
  * that wait has had one. Its own are done in the order they came.
  */
-export function campaignLine(): <T>(campaignId: string, work: () => Promise<T>) => Promise<T> {
+export function campaignLine(): CampaignLine {
   let isTaken = false;
   /** Those that wait, by campaign: the campaign whose turn is next comes first. */
   const waiting = new Map<string, Array<() => void>>();
@@ -43,5 +43,29 @@ export function campaignLine(): <T>(campaignId: string, work: () => Promise<T>) 
     } finally {
       callNextAfter(campaignId);
     }
+  };
+}
+
+/** Runs `work`, of a campaign, once it is its turn. */
+export type CampaignLine = <T>(campaignId: string, work: () => Promise<T>) => Promise<T>;
+
+/**
+ * A campaign's place in a line, taken once `enter` is first called, for work
+ * that finds out on its way that it needs one, and kept until `leave`.
+ */
+export function placeIn(line: CampaignLine, campaignId: string): { enter(): Promise<void>; leave(): void } {
+  let entered: Promise<void> | undefined;
+  let leave = () => { /* Not in it. */ };
+  return {
+    enter() {
+      entered ??= new Promise((called) => {
+        void line(campaignId, () => new Promise<void>((done) => {
+          leave = done;
+          called();
+        }));
+      });
+      return entered;
+    },
+    leave: () => leave(),
   };
 }

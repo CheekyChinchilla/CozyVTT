@@ -1073,7 +1073,7 @@ export function fogChangesLights(
 export function tokenSight(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: string | undefined): TokenSight {
   const sightOf = sightOn(map, forRole, viewer);
   const [left, seen] = [leftByFog(map, viewer), inSight(map, forRole, viewer, sightOf)];
-  return Object.assign((token: TokenPlaced) => left(token) && seen(token), map.lightingEnabled ? { ahead: sightOf.ahead } : NO_WORK);
+  return Object.assign((token: TokenPlaced) => left(token) && seen(token), map.lightingEnabled ? { ahead: sightOf.ahead, corners: sightOf.corners } : NO_WORK);
 }
 
 /** What of a token decides whether a member is sent it where it stands. */
@@ -1083,10 +1083,12 @@ type TokenPlaced = Pick<Token, 'position' | 'size' | 'controlledBy'>;
 export interface TokenSight {
   (token: TokenPlaced): boolean;
   ahead(): InSteps<void>;
+  /** The corners of what their tokens look out on, which this keeps from when it is worked out (LOOKED_AT_MOST). */
+  corners(): number;
 }
 
-/** Nothing to work out ahead. */
-const NO_WORK = { *ahead(): InSteps<void> { /* Nothing. */ } };
+/** Nothing to work out ahead, and nothing to keep. */
+const NO_WORK = { *ahead(): InSteps<void> { /* Nothing. */ }, corners: () => 0 };
 
 /** The GM's: every token, wherever it is. */
 export const EVERY_TOKEN: TokenSight = Object.assign(() => true, NO_WORK);
@@ -1109,9 +1111,8 @@ export function inSight(
 }
 
 /** What anyone but the GM sees of a lit map: worked out once, all that is left of it when it is asked for, or in steps ahead of that. */
-interface SightOfMap {
+interface SightOfMap extends Pick<TokenSight, 'ahead' | 'corners'> {
   (): PlayerSight;
-  ahead(): InSteps<void>;
 }
 
 /** What anyone but the GM sees of a lit map by their own tokens among `forRole`. */
@@ -1134,7 +1135,10 @@ function sightOn(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: s
       if (seen) return seen;
     }
   };
-  return Object.assign(made, { *ahead(): InSteps<void> { while (!nextStep()) yield; } });
+  return Object.assign(made, {
+    *ahead(): InSteps<void> { while (!nextStep()) yield; },
+    corners: () => (sight ? sight.viewers.reduce((sum, viewer) => sum + cornersOf(viewer.sight), 0) : 0),
+  });
 }
 
 /**
@@ -1185,7 +1189,7 @@ export function* tokensAndLightsSentTo(
   const viewer = viewerIdFor(userRole, userId);
   const sightOf = sightOn(map, forRole, viewer);
   const left = forRole.filter(leftByFog(map, viewer));
-  const sees = Object.assign(inSight(map, forRole, viewer, sightOf), map.lightingEnabled ? { ahead: sightOf.ahead } : NO_WORK);
+  const sees = Object.assign(inSight(map, forRole, viewer, sightOf), map.lightingEnabled ? { ahead: sightOf.ahead, corners: sightOf.corners } : NO_WORK);
   // Not at all where the fog leaves none but their own to ask it of.
   if (left.some((token) => viewer === undefined || token.controlledBy !== viewer)) yield* sees.ahead();
   const tokens: Token[] = [];

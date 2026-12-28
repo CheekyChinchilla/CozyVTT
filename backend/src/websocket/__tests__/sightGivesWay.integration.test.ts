@@ -7,6 +7,8 @@
  */
 
 import { randomUUID } from 'crypto';
+import { setFlagsFromString } from 'v8';
+import { runInNewContext } from 'vm';
 import type { Prisma } from '@prisma/client';
 import { foggedTable, soon, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
 import { prisma } from '../../__tests__/helpers/db';
@@ -19,7 +21,8 @@ import * as mapTokens from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import * as raycasting from '../../utils/raycasting';
 import { TURN_KEPT } from '../../utils/turnQueue';
-import { DRAG_LIMITS } from '../handlers/tokens';
+import * as spiritLayer from '../../utils/spirit-layer';
+import { DRAG_DECISION_MS, DRAG_LIMITS } from '../handlers/tokens';
 import { clearState, type CombatState } from '../initiativeState';
 import { playersToldOfRoll } from '../tokenRolls';
 
@@ -240,6 +243,78 @@ describe('the frames of a drag', () => {
     await carry(4);
     expect(await table.player.toldOf(RAT, 2)).toEqual(['start', 'moved 4,5']);
     expectGaveWay(seen);
+  });
+
+  it('are kept from players there is no room left to keep the sight of, who are told where it is put down', async () => {
+    jest.replaceProperty(DRAG_LIMITS, 'corners', 1);
+    // Both players see the rat.
+    await open({ tokens: [token(SCOUT, 6, 4, { controlledBy: table.ids.player }), token('guide', 3, 5, { controlledBy: table.ids.other }), token(RAT, 5, 5)] });
+    const late = await table.connect('gm');
+    late.clear();
+    say('gm', 'token.move.start', { tokenId: RAT });
+    await late.toldOf(RAT, 1);
+    await carry(4);
+    await late.toldOf(RAT, 2);
+    const followed = [table.player, table.other].map((member) => member.storyOf(RAT));
+    expect(followed).toContainEqual(['start', 'moved 4,5']);
+    expect(followed).toContainEqual([]);
+    expect(late.storyOf(RAT)).toEqual(['start', 'moved 4,5']);
+    await table.told(() => say('gm', 'token.move.end', { tokenId: RAT, x: 7, y: 5 }), 1);
+    for (const member of [table.player, table.other, late]) expect(member.storyOf(RAT)).toContain('moved 7,5');
+    late.client.disconnect();
+  });
+
+  it('are put back for a player who is followed no more, once another\'s sight has taken the room', async () => {
+    jest.replaceProperty(DRAG_LIMITS, 'corners', 1);
+    const GUIDE = token('guide', 3, 5, { controlledBy: table.ids.other });
+    await open({ tokens: [token(SCOUT, 6, 4), GUIDE, token(RAT, 5, 5)] });
+    const carrier = await table.connect('gm');
+    const carried = (x: number) => { carrier.client.emit('token.move', { mapId: table.mapId, tokenId: RAT, x, y: 5 }); };
+    carrier.client.emit('token.move.start', { mapId: table.mapId, tokenId: RAT });
+    await table.other.toldOf(RAT, 1);
+    carried(4);
+    expect(await table.other.toldOf(RAT, 2)).toEqual(['start', 'moved 4,5']);
+    // The player before them in the room is given a token of their own.
+    await table.told(() => table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/${SCOUT}`).send({ controlledBy: table.ids.player }), { player: 1 });
+    table.player.clear();
+    table.other.clear();
+    carried(7);
+    expect(await table.player.toldOf(RAT, 2)).toEqual(['appeared 7,5', 'moved 7,5']);
+    expect(table.other.storyOf(RAT)).toEqual([]);
+    carrier.client.disconnect();
+    expect(await table.other.toldOf(RAT, 1)).toContain('moved 5,5');
+    expect((await table.player.toldOf(RAT, 3)).at(-1)).toBe('moved 5,5');
+  });
+
+  it('are sent by what the players see for a second, and the token held for longer keeps none of it', async () => {
+    const kept: Array<WeakRef<object>> = [];
+    const sightOf = spiritLayer.tokenSight;
+    jest.spyOn(spiritLayer, 'tokenSight').mockImplementation((...of) => {
+      const sees = sightOf(...of);
+      kept.push(new WeakRef(sees));
+      return sees;
+    });
+    const keptNow = async () => {
+      setFlagsFromString('--expose-gc');
+      await new Promise((resolve) => { setImmediate(resolve); });
+      runInNewContext('gc()');
+      return kept.filter((sees) => sees.deref()).length;
+    };
+    await open();
+    say('gm', 'token.move.start', { tokenId: RAT });
+    await table.player.toldOf(RAT, 1);
+    await carry(4);
+    expect(await table.player.toldOf(RAT, 2)).toEqual(['start', 'moved 4,5']);
+    expect(kept.length).toBeGreaterThan(0);
+    await new Promise((resolve) => { setTimeout(resolve, DRAG_DECISION_MS + 100); });
+    // The calls themselves are on record too.
+    jest.restoreAllMocks();
+    expect(await keptNow()).toBe(0);
+    // It is followed all the same once it is carried on.
+    await carry(6);
+    expect((await table.player.toldOf(RAT, 3)).at(-1)).toBe('moved 6,5');
+    say('gm', 'token.move.end', { tokenId: RAT, x: 6, y: 5 });
+    await soon(() => table.player.storyOf(RAT).length >= 4);
   });
 });
 

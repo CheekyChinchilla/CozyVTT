@@ -135,14 +135,18 @@ const inLine = campaignLine();
  * Whoever asks has one piece here at a time, or as many maps as they asked for
  * would be held at once: a map's pages are told in its turn, and a member's
  * requests are answered one after another (middleware/oneAfterAnother.ts).
+ *
+ * `beforeLong` is waited for before a long one goes on in the line: a place in
+ * another (placeIn), for whoever keeps what several pieces come to.
  */
-export async function givingWay<T>(work: InSteps<T>, campaignId: string): Promise<T> {
+export async function givingWay<T>(work: InSteps<T>, campaignId: string, beforeLong?: () => Promise<void>): Promise<T> {
   // Counted by its own steps: it may begin when others have had most of a hold.
   for (let leftMs = Math.min(THREAD_HELD.outOfLineMs, THREAD_HELD.atMostMs); leftMs > 0;) {
     const { step, heldMs } = await goOn(work, leftMs);
     if (step.done) return step.value;
     leftMs -= heldMs;
   }
+  await beforeLong?.();
   return inLine(campaignId, async () => {
     for (;;) {
       const { step } = await goOn(work);

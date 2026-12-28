@@ -123,8 +123,8 @@ export interface TimedWork {
   spentMs(): number;
 }
 
-/** Counts how long is spent at work done for one purpose, one piece after another. */
-export function timedWork(): TimedWork {
+/** Counts how long is spent at work done for one purpose, one piece after another. `beforeLong` is as givingWay has it. */
+export function timedWork(beforeLong?: () => Promise<void>): TimedWork {
   let spent = 0;
   let since: number | null = null;
   const spentMs = () => spent + (since === null ? 0 : performance.now() - since);
@@ -133,7 +133,7 @@ export function timedWork(): TimedWork {
     async workOut(work, campaignId) {
       since = performance.now();
       try {
-        return await givingWay(work, campaignId);
+        return await givingWay(work, campaignId, beforeLong);
       } finally {
         spent = spentMs();
         since = null;
