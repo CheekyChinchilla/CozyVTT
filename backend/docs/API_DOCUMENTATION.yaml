@@ -298,6 +298,19 @@ info:
       checked before the session is read (see `POST /api/admin/backups/restore`).
       `/health` is not refused.
 
+    ## Changes of a map
+    A change of a map, its tokens, walls, lights and fog waits for the changes
+    of that map ahead of it, for a minute at most. Past that it answers 503
+    (`The server is busy with other requests, so nothing was done. Try again
+    in a moment.`), with no `Retry-After` and nothing changed. Its sender's
+    role is asked again when it is made: one who has left or is not the GM any
+    more is answered 403 as at any other time, and nothing is changed.
+
+    A change that is made answers so, whatever has become of its sender or of
+    the map before the answer. Where they may not be sent the map any more, or
+    it has been deleted, the answer holds null in its place (an empty `moved`
+    for moved tokens).
+
     ## Forced password changes
     Accounts an admin created, or whose password an admin reset, are flagged
     `mustChangePassword`. Until a new password is set, every endpoint except
@@ -9387,13 +9400,19 @@ paths:
                 type: object
                 properties:
                   map:
-                    $ref: '#/components/schemas/Map'
+                    allOf:
+                      - $ref: '#/components/schemas/Map'
+                    type: object
+                    nullable: true
+                    description: The map as it is as this is answered, with later changes in it. Null where it has been deleted meanwhile, or the caller is not its GM any more.
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
     delete:
       tags:
@@ -9609,6 +9628,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/StatBlockGameSystemChanged'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/tokens/{tokenId}:
     put:
@@ -9688,10 +9709,11 @@ paths:
         that they may see (see the Token schema), and `token` is null when the
         map would not send them the updated token (hidden, or on the other plane); `fogData` is null for them, and
         `spiritLayerUrl` too unless they can see the spirit layer (crossed over, or
-        revealed campaign-wide). A player's is made from the map as it is once
-        what they see of it is worked out. One who has left the campaign by
-        then is answered 403, and one whose table has gone to another map 404
-        (`Map not found`), though the change is made.
+        revealed campaign-wide). It is made from the map as it is once what the
+        caller sees of it is worked out. `token` and `map` are both null where
+        the change is made and the map cannot be sent with it: the caller has
+        signed out or left the campaign by then, their table has gone to
+        another map, or the map could not be read in time.
 
         A request carrying `layer`, `visible` or `controlledBy` can move a
         token's controller between planes, or change what they see. So for a
@@ -9706,9 +9728,9 @@ paths:
         One user's requests here are answered one after another, in the order
         they came, whichever maps and tokens they name. Up to 20 may wait.
         Whether the caller is signed in still, or their key may still do
-        this, is asked again after each wait of more than a second: before
-        the change is made, and before it is answered. So it can be answered
-        401 or 403 though the change is made.
+        this, is asked again after each wait of more than a second. Before the
+        change is made they are answered 401 or 403 where they may not, and
+        nothing is changed.
       operationId: updateToken
       security:
         - cookieAuth: []
@@ -9869,9 +9891,13 @@ paths:
                       - $ref: '#/components/schemas/Token'
                     type: object
                     nullable: true
-                    description: Null when the map would not send the caller this token (hidden from them, or on the other plane).
+                    description: Null when the map would not send the caller this token (hidden from them, or on the other plane), and where `map` is null.
                   map:
-                    $ref: '#/components/schemas/Map'
+                    allOf:
+                      - $ref: '#/components/schemas/Map'
+                    type: object
+                    nullable: true
+                    description: Null where the change is made and the map cannot be sent with it.
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -9889,6 +9915,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
     delete:
       tags:
@@ -9944,6 +9972,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   # ============================================
   # WALLS, LIGHTS, & FOG
@@ -10029,6 +10059,7 @@ paths:
                     type: string
                   moved:
                     type: array
+                    description: The tokens as they stand on the target map as this is answered, without any deleted or moved on meanwhile. Empty where the caller is not the GM any more.
                     items:
                       $ref: '#/components/schemas/Token'
         '400':
@@ -10039,6 +10070,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/GameSystemBusy'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/walls:
     parameters:
@@ -10140,6 +10173,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     post:
       tags:
         - Walls & Lighting
@@ -10200,6 +10235,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/walls/batch:
     parameters:
@@ -10313,6 +10350,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/walls/{sid}:
     parameters:
@@ -10345,6 +10384,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     patch:
       tags:
         - Walls & Lighting
@@ -10396,6 +10437,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/drawings:
     parameters:
@@ -10586,6 +10629,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     post:
       tags:
         - Walls & Lighting
@@ -10649,6 +10694,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/lights/{lightId}:
     parameters:
@@ -10715,6 +10762,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     delete:
       tags:
         - Walls & Lighting
@@ -10741,6 +10790,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/fog:
     parameters:
@@ -10887,7 +10938,11 @@ paths:
                 type: object
                 properties:
                   fogState:
-                    $ref: '#/components/schemas/FogState'
+                    allOf:
+                      - $ref: '#/components/schemas/FogState'
+                    type: object
+                    nullable: true
+                    description: The fog as it is as this is answered, with later changes in it. Null where the map has been deleted meanwhile, or the caller is not its GM any more.
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -10908,6 +10963,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/lighting:
     parameters:
@@ -10970,6 +11027,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   # ============================================
   # CREATURE LIBRARY
@@ -19560,6 +19619,20 @@ components:
           example:
             error: Too Many Requests
             message: You have too many requests waiting already. Try again in a moment.
+
+    MapTurnNotInTime:
+      description: >-
+        Service Unavailable - The change waited too long, a minute behind
+        others of the map or half as long for the server to work out what its
+        sender may see, and was given up. Nothing was changed. There is no
+        `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Service Unavailable
+            message: The server is busy with other requests, so nothing was done. Try again in a moment.
 
     MapNotRead:
       description: >-

@@ -10,6 +10,7 @@ import { LEFT_OFF, unlessGone, type InSteps } from '../utils/inSteps';
 import logger from '../utils/logger';
 import { inRoom, type WorkOut } from '../utils/longWork';
 import { inMapTurn } from '../utils/mapTokens';
+import { NotInTime } from '../utils/within';
 import { readOf, tableOf, turnOf, type ToldApart } from './readAgain';
 
 /**
@@ -37,7 +38,8 @@ const READS_FOR_AN_ANSWER = 3;
  * one who was told of a change during each read before, so the wait for the turn
  * tells them no more than those did.
  *
- * Returns false where nothing was answered: the last read failed, or the
+ * Returns false where nothing was answered: a read, or the wait for a place to
+ * make it in (longWork.ts), took too long, the last read failed, or the
  * campaign's table changed during it. They are to ask again. `read`
  * answers a refusal itself, and then returns null. Nothing is read, worked out
  * or gone on with for one who has gone.
@@ -52,7 +54,7 @@ export async function answerAsRead<R, T>(
     try {
       const value = await read();
       if (value === null) return true;
-      const worked = await workOut(unlessGone(work(value), () => isGone() || made.isOutdated() || isOver()), campaignId);
+      const worked = await workOut(unlessGone(work(value), () => isGone() || made.isOutdated() || isOver()));
       if (worked === LEFT_OFF) return isGone();
       if (mayStill && !(await mayStill())) return true;
       if (made.isOutdated() || isOver()) return isGone();
@@ -62,13 +64,15 @@ export async function answerAsRead<R, T>(
       made.over();
     }
   };
-  for (let reads = 1; reads < READS_FOR_AN_ANSWER; reads += 1) {
-    if (await inRoom((workOut) => isDoneWith([tableOf(campaignId), turnOf(mapId)], workOut))) return true;
-  }
+  let reads = 1;
   try {
-    return await inMapTurn(mapId, (turn) => isDoneWith([tableOf(campaignId)], turn.workOut, () => turn.over));
+    for (; reads < READS_FOR_AN_ANSWER; reads += 1) {
+      if (await inRoom(campaignId, (workOut) => isDoneWith([tableOf(campaignId), turnOf(mapId)], workOut))) return true;
+    }
+    return await inMapTurn(campaignId, mapId, (turn) => isDoneWith([tableOf(campaignId)], turn.workOut, () => turn.over));
   } catch (err) {
-    logger.warn('A map that was asked for could not be read in its turn', { err, mapId });
+    if (reads < READS_FOR_AN_ANSWER && !(err instanceof NotInTime)) throw err;
+    logger.warn('A map that was asked for could not be read', { err, mapId });
     return false;
   }
 }

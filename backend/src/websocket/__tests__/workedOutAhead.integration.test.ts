@@ -430,7 +430,7 @@ describe('a page that asks for the lights', () => {
     await open();
     let giveBack = () => { /* set below */ };
     const held = new Promise<void>((resolve) => { giveBack = resolve; });
-    const turn = tellInMapTurn(table.mapId, { tell: () => held, missed: () => undefined });
+    const turn = tellInMapTurn(table.mapId, { campaignId: table.campaignId, tell: () => held, missed: () => undefined });
     try {
       say('player', 'lights:request');
       await table.player.came(1, 'lights:replaced');

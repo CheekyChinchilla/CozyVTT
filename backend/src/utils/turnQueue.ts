@@ -1,3 +1,5 @@
+import { NotInTime } from './within';
+
 /**
  * Turns in this process, by key. A caller waits here for the one before it,
  * holding nothing, and only then opens its transaction: a database lock waits
@@ -7,7 +9,7 @@
  * other process using the same database.
  */
 export interface TurnQueue {
-  /** Wait for this key's turn; the returned function hands it to the next caller. */
+  /** Wait for this key's turn; the returned function hands it to the next caller. Fails with TurnNotInTime once it has waited for as long as the queue has anybody wait, and those behind it go on without it. */
   turnFor(key: string): Promise<() => void>;
   /** Whether somebody has a key's turn, so that whoever asks for it waits. */
   isTaken(key: string): boolean;
@@ -25,30 +27,60 @@ export const TURN_KEPT = { atMostMs: 60_000 };
 /** How many of one member's requests may wait for the one before them, and how many of their events. A page has a few at most. */
 export const WAITING_AT_MOST = 20;
 
-export function createTurnQueue(): TurnQueue {
+/**
+ * How long anyone waits for a turn, where the queue has no limit of its own.
+ * Each turn before it ends in a while (MAP_TURN_LIMITS and its like), and
+ * there may be many: what waits is given up on, so that a line that is not
+ * moving does not grow for as long as the server runs.
+ */
+export const TURN_WAITED = { atMostMs: 5 * 60_000 };
+
+/** What a wait for a turn fails with once it has taken too long: nothing was done. */
+export class TurnNotInTime extends NotInTime {
+  constructor(ms: number) { super(`Waiting for its turn took longer than ${ms / 1000} seconds`); }
+}
+
+/** Until `before` is over, or a failure once it has taken so long. */
+async function waitedFor(before: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([before, new Promise<never>((_, reject) => { timer = setTimeout(() => { reject(new TurnNotInTime(ms)); }, ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** `waited` is how long anyone waits in it: an object, so that it is read as each begins to. */
+export function createTurnQueue(waited: { readonly atMostMs: number } = TURN_WAITED): TurnQueue {
   const lastInLine = new Map<string, Promise<void>>();
   const waiting = new Map<string, number>();
   return {
     isTaken: (key) => lastInLine.has(key),
     waitingFor: (key) => waiting.get(key) ?? 0,
     async turnFor(key) {
-      const before = lastInLine.get(key) ?? Promise.resolve();
-      let release!: () => void;
-      const mine = new Promise<void>((resolve) => { release = resolve; });
-      const tail = before.then(() => mine);
+      const before = lastInLine.get(key);
+      let end!: () => void;
+      const mine = new Promise<void>((resolve) => { end = resolve; });
+      const tail = (before ?? Promise.resolve()).then(() => mine);
+      const release = () => {
+        end();
+        if (lastInLine.get(key) === tail) lastInLine.delete(key);
+      };
       lastInLine.set(key, tail);
       waiting.set(key, (waiting.get(key) ?? 0) + 1);
       try {
-        await before;
+        await (before && waitedFor(before, waited.atMostMs));
+      } catch (error) {
+        end();
+        // Those behind it still wait for the ones ahead of it.
+        void tail.then(release);
+        throw error;
       } finally {
         const left = (waiting.get(key) ?? 1) - 1;
         if (left > 0) waiting.set(key, left);
         else waiting.delete(key);
       }
-      return () => {
-        release();
-        if (lastInLine.get(key) === tail) lastInLine.delete(key);
-      };
+      return release;
     },
   };
 }

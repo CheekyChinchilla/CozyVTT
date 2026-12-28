@@ -315,13 +315,13 @@ describe('changes that come right after one another', () => {
 describe('a map on its way to the pages while its fog is covered', () => {
   afterEach(() => { jest.restoreAllMocks(); });
   /** Cover the whole of this map once the next telling has read it, and before anyone is told. */
-  const coverMeanwhile = (mapId = table.mapId) => whenPagesAreRead(async (read) => {
+  const coverMeanwhile = ({ mapId = table.mapId, answers = 0 } = {}) => whenPagesAreRead(async (read) => {
     const answer = await read();
     table.gm.client.emit('fog:operation', { mapId, operation: { op: 'hide_all' } });
     // Long enough for it to be saved and told, where nothing holds it back.
     await new Promise((resolve) => { setTimeout(resolve, 200); });
     return answer;
-  }, 1);
+  }, 1, answers);
   const goTo = async (mapId: string) => {
     expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${mapId}/set-current`).send({})).status).toBe(200);
   };
@@ -336,13 +336,14 @@ describe('a map on its way to the pages while its fog is covered', () => {
     }
   };
 
-  it.each<[string, () => Promise<unknown>, boolean]>([
-    ['a token is changed by a script', () => table.rest.gm.put(`${mapPath()}/tokens/${GOBLIN}`).send({ name: 'Renamed' }), true],
-    ['one hidden is shown', async () => { table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId: GOBLIN, visible: true }); }, false],
-    ['the GM sends the map', async () => { table.gm.client.emit('map.change', { mapId: table.mapId }); }, true],
-  ])('takes nothing back when %s', async (_what, change, had) => {
+  it.each<[string, () => Promise<unknown>, boolean, number]>([
+    // The script is answered with the map, which is read for that alone.
+    ['a token is changed by a script', () => table.rest.gm.put(`${mapPath()}/tokens/${GOBLIN}`).send({ name: 'Renamed' }), true, 1],
+    ['one hidden is shown', async () => { table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId: GOBLIN, visible: true }); }, false, 0],
+    ['the GM sends the map', async () => { table.gm.client.emit('map.change', { mapId: table.mapId }); }, true, 0],
+  ])('takes nothing back when %s', async (_what, change, had, answers) => {
     await table.set({ tokens: [token(GOBLIN, 3, 3, { visible: had })], revealed: box(3, 3) });
-    const reads = coverMeanwhile();
+    const reads = coverMeanwhile({ answers });
     await coveredBy(change);
     expect(reads.calls).toBe(1);
     expectLeftCovered(had);
@@ -371,7 +372,7 @@ describe('a map on its way to the pages while its fog is covered', () => {
   it('takes nothing back when the table goes to a map as the GM covers it', async () => {
     await table.set({ tokens: [] });
     const { id: next } = await table.anotherMap({ tokens: toJson([token(GOBLIN, 3, 3)]), fogData: toJson(fogWith(box(3, 3))) });
-    const reads = coverMeanwhile(next);
+    const reads = coverMeanwhile({ mapId: next });
     await coveredBy(() => goTo(next));
     expect(reads.calls).toBe(1);
     expectLeftCovered(false);

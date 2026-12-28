@@ -21,11 +21,12 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 import { backgroundWork } from '../../utils/backgroundWork';
+import { bytesHeld } from '../../utils/bytesHeld';
 import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
 import { readLights, toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
 import type { LightSource } from '../../types/walls';
-import { keepNews, mapsWithUntoldNews } from '../../websocket/shared';
+import { keepNews, mapsWithUntoldNews, untoldKept, UNTOLD_KEPT } from '../../websocket/shared';
 import { applyRoleToLiveSockets } from '../../websocket/utils';
 
 jest.setTimeout(20000);
@@ -250,6 +251,28 @@ describe('news that is kept', () => {
       .toEqual([{ userId: null, cells: [] }, { userId: playerId, cells: [5] }]);
   });
 
+  it('keeps so many bytes of what was before and no more, of one map and in all, and its lights are then sent whole', async () => {
+    jest.replaceProperty(UNTOLD_KEPT, 'ofMap', 40_000);
+    jest.replaceProperty(UNTOLD_KEPT, 'inAll', 100_000);
+    await lightItForThePlayer();
+    const toPlayer = eventsOf(player);
+    const lights = (count: number) => Array.from({ length: count }, () => ({ ...LIGHT, id: randomUUID() }));
+    const [small, large] = [bytesHeld(lights(50)), bytesHeld(lights(200))];
+    expect([small < 40_000, large > 40_000]).toEqual([true, true]);
+    // Maps nobody has: what is missed of them is dropped once it is looked for.
+    const others = Array.from({ length: 10 }, () => randomUUID());
+    for (const other of others) keepNews(server.io, campaignId, other, { lights: { before: lights(50) } });
+    expect(untoldKept()).toBeGreaterThan(2 * small);
+    expect(untoldKept()).toBeLessThan(100_000 + 10 * 1_000);
+    for (const other of others) keepNews(server.io, campaignId, other, { deleted: true });
+    // More than is kept of one map: whether its lights are other to a player is not known any more.
+    keepNews(server.io, campaignId, mapId, { lights: { before: lights(200) } });
+    expect(untoldKept()).toBeLessThan(100_000 + 10 * 1_000);
+    await until('its lights', () => names(toPlayer).includes('lights:replaced'));
+    await until('all told', () => mapsWithUntoldNews().length === 0);
+    expect(untoldKept()).toBe(0);
+  });
+
   it('is tried again later each time, and is one entry of its map', async () => {
     const at: number[] = [];
     whenPagesAreRead(() => { at.push(Date.now()); return Promise.reject(new Error('the database is down')); });
@@ -287,7 +310,8 @@ describe('news that is kept', () => {
     let letGo!: () => void;
     const free = new Promise<void>((resolve) => { letGo = resolve; });
     const reads = whenPagesAreRead(async (read) => { const row = await read(); await free; return row; }, 1);
-    const edited = agent.put(address()).send({ name: 'Renamed' }).then(ok);
+    // Answered as made, with the map as it is by then, and there is none.
+    const edited = agent.put(address()).send({ name: 'Renamed' }).then((res) => expect([res.status, res.body]).toEqual([200, { map: null }]));
     await until('its read', () => reads.calls === 1);
     const deleted = agent.delete(address()).then(ok);
     // Long enough for a delete that did not wait for the pages to be told.
@@ -299,6 +323,30 @@ describe('news that is kept', () => {
     await backgroundWork.finished();
     await everythingArrived(otherGm);
     expect(names(toGm).at(-1)).toBe('map.deleted');
+  });
+
+  it.each([
+    ['an edit of the map', () => agent.put(address()).send({ name: 'Renamed' }), { map: null }],
+    ['a fog operation', () => agent.post(`${address()}/fog/operation`).send({ op: 'reveal_all' }), { fogState: null }],
+    ['a move of a token', async () => {
+      const target = await prisma.map.create({ data: { campaignId, name: 'Below', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: [], annotations: [] } });
+      return agent.post(`${address()}/tokens/move`).send({ tokenIds: [TOKEN.id], targetMapId: target.id });
+    }, { message: '1 token(s) moved', moved: [] }],
+  ])('%s is answered as made, with nothing of the map, to one who is not its GM any more once the pages are told', async (_what, change, answer) => {
+    let letGo!: () => void;
+    const free = new Promise<void>((resolve) => { letGo = resolve; });
+    const reads = whenPagesAreRead(async (read) => { const row = await read(); await free; return row; }, 1);
+    const seat = { userId_campaignId: { userId: gmId, campaignId } };
+    const answered = change().then((res) => [res.status, res.body]);
+    try {
+      await until('its read', () => reads.calls === 1);
+      await prisma.campaignMembership.update({ where: seat, data: { role: 'PLAYER' } });
+      letGo();
+      expect(await answered).toEqual([200, answer]);
+    } finally {
+      letGo();
+      await prisma.campaignMembership.update({ where: seat, data: { role: 'GM' } });
+    }
   });
 
   it('that came while the pages were told is not dropped with what they were told', async () => {

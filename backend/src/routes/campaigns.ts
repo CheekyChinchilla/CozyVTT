@@ -8,11 +8,11 @@ import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
 import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, WAITING_TRANSACTION, writeAsGm } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
-import { resendInitiative } from '../websocket/handlers/initiative';
+import { resendInitiativeSoon } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
 import { takeMemberOut, tellTableMemberLeft, type TakeOutRefusal } from '../services/campaignMembers';
-import { resendDrawings, tellNews } from '../websocket/shared';
+import { tellNews } from '../websocket/shared';
 import { clearState as clearCombatState } from '../websocket/initiativeState';
 import { isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
@@ -1164,13 +1164,12 @@ router.post('/:campaignId/leave', campaignMember, async (req: AuthenticatedReque
  */
 async function followNewRoles(campaignId: string, userIds: string[]): Promise<void> {
   for (const userId of userIds) announceRosterChange(userId, [campaignId], 'member.role');
-  await resendInitiative(campaignId);
+  resendInitiativeSoon(campaignId);
   const shown = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
   if (!shown?.currentMapId) return;
-  await tellNews(getSocketInstance(), campaignId, shown.currentMapId, { map: 'everyone', newRoles: userIds });
   // A drawing for the GM alone goes with the seat: the new GM's page is sent
   // it, and the old GM's page is sent the list without it.
-  await resendDrawings(campaignId, shown.currentMapId);
+  await tellNews(getSocketInstance(), campaignId, shown.currentMapId, { map: 'everyone', newRoles: userIds, drawings: true });
 }
 
 /**

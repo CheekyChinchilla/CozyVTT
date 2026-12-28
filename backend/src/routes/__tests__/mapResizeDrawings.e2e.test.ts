@@ -22,7 +22,8 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
-import { resendDrawings } from '../../websocket/shared';
+import { tellNews } from '../../websocket/shared';
+import { getSocketInstance } from '../../websocket/utils';
 import { DRAWING_LIMITS } from '../../validators/drawings';
 import { toJson } from '../../utils/prisma-json';
 
@@ -206,7 +207,7 @@ it('sends the drawings again from under the map\'s lock, with what a write holdi
   let added = '';
   let resent: Promise<void> = Promise.resolve();
   await withMapsLocked([mapId], async (tx) => {
-    resent = resendDrawings(campaignId, mapId);
+    resent = tellNews(getSocketInstance(), campaignId, mapId, { drawings: true });
     await expectNoEvent(playerSocket, 'drawings:state', 400);
     added = (await tx.mapDrawing.create({ data: { mapId, authorId: gmId, kind: 'line', color: '#1a1a1a', width: 2, points: [[0, 0], [5, 5]] } })).id;
   });

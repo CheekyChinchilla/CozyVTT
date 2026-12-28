@@ -1,7 +1,8 @@
 /**
  * What a player is sent of a lit map can take long to work out, and waits for
- * other tables' maps. Whoever signed out meanwhile is not answered with it, and
- * makes no change after it. A change made before that stands.
+ * other tables' maps, and a change of a map waits for those before it. Whoever
+ * signed out meanwhile is not answered with the map, and makes no change after
+ * it. A change made before that stands, and is answered as made.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -10,22 +11,25 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser, prisma, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { prisma as appPrisma } from '../../config/database';
 import { SIGN_IN_ASKED } from '../../middleware/oneAfterAnother';
 import { backgroundWork } from '../../utils/backgroundWork';
+import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
+import * as mapAccess from '../../websocket/mapAccess';
 
 jest.setTimeout(20000);
 
 const app = createTestApp();
 const LIGHT = { id: randomUUID(), x: 100, y: 100, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
 const SCOUT = { id: randomUUID(), name: 'Scout', imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, layer: 'token', visible: true };
-let [gmId, playerId, email, campaignId, mapId] = ['', '', '', '', ''];
+let [gmId, playerId, email, gmEmail, campaignId, mapId] = ['', '', '', '', '', ''];
 
 beforeAll(async () => {
   const stamp = Date.now();
   const [gm, player] = [await createTestUser({ email: `out-gm-${stamp}@test.cozyvtt.local` }), await createTestUser({ email: `out-player-${stamp}@test.cozyvtt.local` })];
-  [gmId, playerId, email] = [gm.id, player.id, player.email];
+  [gmId, playerId, email, gmEmail] = [gm.id, player.id, player.email, gm.email];
   campaignId = (await createTestCampaign(gmId, { name: `Signed out ${stamp}` })).id;
   await prisma.campaignMembership.createMany({
     data: [{ userId: gmId, campaignId, role: 'GM', characterIds: [] }, { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] }],
@@ -53,10 +57,10 @@ afterAll(async () => {
 });
 
 type Agent = ReturnType<typeof request.agent>;
-/** The player, signed in, and how they sign out from another tab. */
-async function signedIn(): Promise<{ player: Agent; signOut: () => Promise<void> }> {
+/** The player, signed in, or whoever has this email, and how they sign out from another tab. */
+async function signedIn(as = email): Promise<{ player: Agent; signOut: () => Promise<void> }> {
   const player = request.agent(app);
-  const res = await player.post('/api/auth/login').send({ email, password: TEST_PASSWORD });
+  const res = await player.post('/api/auth/login').send({ email: as, password: TEST_PASSWORD });
   expect(res.status).toBe(200);
   const cookie = res.get('Set-Cookie') ?? [];
   return { player, signOut: async () => { expect((await request(app).post('/api/auth/logout').set('Cookie', cookie)).status).toBe(200); } };
@@ -119,11 +123,54 @@ it('a token is not changed by whoever signed out while it was looked for', async
   expect(await place()).toEqual({ x: 2, y: 2 });
 });
 
-it('a change stands that was made before its sender signed out, and they are not answered with the map', async () => {
+it('a change stands that was made before its sender signed out, and is answered as one that is, without the map', async () => {
   jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
   const { player, signOut } = await signedIn();
   signedOutDuring('filterMapData', signOut);
   const res = await player.put(path(`/tokens/${SCOUT.id}`)).send({ position: { x: 4, y: 4 } });
-  expect([res.status, Object.keys(res.body as object).sort()]).toEqual([401, ['error', 'message']]);
+  expect([res.status, res.body]).toEqual([200, { message: 'Token updated successfully', token: null, map: null }]);
   expect(await place()).toEqual({ x: 4, y: 4 });
+});
+
+it('and so is one whose sender left the campaign before the map was read for the answer', async () => {
+  const { player } = await signedIn();
+  // In the change's transaction they are a member still, and after it none.
+  const real = mapAccess.roleNow;
+  jest.spyOn(mapAccess, 'roleNow').mockImplementation(async (db, member) => (db === appPrisma ? undefined : real(db, member)));
+  const res = await player.put(path(`/tokens/${SCOUT.id}`)).send({ position: { x: 5, y: 4 } });
+  expect([res.status, res.body]).toEqual([200, { message: 'Token updated successfully', token: null, map: null }]);
+  expect(await place()).toEqual({ x: 5, y: 4 });
+});
+
+/** Changes that wait for the map's turn, by who sends each. */
+const WAITING: Array<[string, () => string, (agent: Agent) => PromiseLike<{ status: number; body: Record<string, unknown> }>]> = [
+  ['the GM’s, of the map’s walls', () => gmEmail, (agent) => agent.put(path('/walls')).send({ segments: [{ id: randomUUID(), x1: 10, y1: 10, x2: 200, y2: 10, type: 'wall' }] })],
+  ['the GM’s, of a token', () => gmEmail, (agent) => agent.put(path(`/tokens/${SCOUT.id}`)).send({ position: { x: 7, y: 7 } })],
+  ['a player’s, of their token', () => email, (agent) => agent.put(path(`/tokens/${SCOUT.id}`)).send({ position: { x: 7, y: 7 } })],
+];
+const asStored = () => prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, wallSegments: true } });
+
+/** The map's turn, taken until it is let go. */
+async function turnHeld(): Promise<() => Promise<void>> {
+  let letGo = () => { /* set below */ };
+  const held = new Promise<void>((resolve) => { letGo = resolve; });
+  let isIn = () => { /* set below */ };
+  const taken = new Promise<void>((resolve) => { isIn = resolve; });
+  const turn = withMapsLocked([mapId], async () => { isIn(); await held; });
+  await taken;
+  return async () => { letGo(); await turn; };
+}
+
+it.each(WAITING)('a change is not made whose turn did not come in time, and its sender may ask again: %s', async (_what, who, change) => {
+  const { player: agent } = await signedIn(who());
+  const before = await asStored();
+  const letGo = await turnHeld();
+  jest.replaceProperty(MAP_TURN_LIMITS, 'waitMs', 200);
+  try {
+    const res = await change(agent);
+    expect([res.status, res.body]).toEqual([503, { error: 'Service Unavailable', message: 'The server is busy with other requests, so nothing was done. Try again in a moment.' }]);
+  } finally {
+    await letGo();
+  }
+  expect(await asStored()).toEqual(before);
 });

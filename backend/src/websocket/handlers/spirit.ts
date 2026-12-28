@@ -12,9 +12,10 @@ import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { isValidSpiritStyle } from '../../utils/styleAllowlists';
 import { Token, broadcastMapData, keepNews, tellMap, withinCeiling, type TokenNews } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
+import { asItStood, type TokenAsItStood } from '../../utils/spirit-layer';
 import { withMapLockedFor, type Refused } from '../mapAccess';
 import { getState as getCombatState } from '../initiativeState';
-import { orderFollows, resendInitiativeState } from './initiative';
+import { orderFollows, resendInitiativeSoon, resendInitiativeState } from './initiative';
 import { tokenNews } from '../fogTokens';
 import { tableOf, toldApart } from '../readAgain';
 import { noteSightChange } from '../sightChanges';
@@ -142,13 +143,13 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
       // lock, like every other write to a map's tokens: a move or an add
       // landing meanwhile used to be written away.
       const campaignId = socket.campaignId;
-      const updated = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ token: Token; held: Token; lightingEnabled: boolean; news: TokenNews } | Refused> => {
+      const updated = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ changed: TokenAsItStood[]; lightingEnabled: boolean; news: TokenNews } | Refused> => {
         const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
         const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
         if (!held) return { refused: 'Token not found' };
         const token: Token = { ...held, visible };
         const row = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
-        return { token, held, lightingEnabled: row.lightingEnabled, news: tokenNews(row, [held]) };
+        return { changed: [held, token].map(asItStood), lightingEnabled: row.lightingEnabled, news: tokenNews(row, [held]) };
       }, {
         gmOnly: TOGGLE_GM_ONLY,
         // The GM's own clients get the toggle with the token. Then the GM and
@@ -161,8 +162,10 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
           if ('refused' in toggle) return null;
           noteSightChange(mapId);
           return {
-            tell: (turn) => tellMap(io, campaignId, mapId, turn, { map: toggle.news }, (members) => {
-              const toggled = { mapId, tokenId, visible, token: toggle.token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
+            campaignId,
+            tell: (turn) => tellMap(io, campaignId, mapId, turn, { map: toggle.news }, (members, map) => {
+              const token = readTokens(map.tokens).find((t) => t.id === tokenId);
+              const toggled = { mapId, tokenId, visible, token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
               const gms = members.map(asPage).filter((page) => page.role === 'GM');
               for (const page of gms) page.emit('spirit_layer.token.toggled', toggled);
               return new Set(gms.flatMap(({ userId }) => userId ?? []));
@@ -177,16 +180,10 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return;
       }
 
-      // The token is saved by now: a failure to tell the table is logged,
-      // not reported to the GM as a failed toggle.
-      await bestEffort('spirit_layer.token.toggle re-send', async () => {
-        // A player's token too: revealing or hiding their own spirit-plane
-        // token moves them between planes, which changes what they are sent
-        // of the whole order, not only an entry of that token.
-        if (getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, updated, [updated.held, updated.token])) {
-          await resendInitiativeState(io, campaignId);
-        }
-      });
+      // A player's token too: revealing or hiding their own spirit-plane
+      // token moves them between planes, which changes what they are sent
+      // of the whole order, not only an entry of that token.
+      if (orderFollows(campaignId, updated, updated.changed)) resendInitiativeSoon(campaignId);
 
       logger.debug('spirit_layer.token.toggle', { tokenId, visible, userId: socket.userId, mapId });
     } catch (error) {

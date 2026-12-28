@@ -25,7 +25,8 @@ import { prisma as appPrisma } from '../../config/database';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
-import { mapsWithUntoldNews, resendDrawings } from '../../websocket/shared';
+import { mapsWithUntoldNews, tellNews } from '../../websocket/shared';
+import { getSocketInstance } from '../../websocket/utils';
 
 jest.setTimeout(20000);
 
@@ -391,7 +392,7 @@ describe('while the pages are told', () => {
     await resize();
     gm.emit('map.change', { mapId });
     await until('both maps', () => held.length === 2);
-    await resendDrawings(campaignId, mapId);
+    await tellNews(getSocketInstance(), campaignId, mapId, { drawings: true });
     expect(held).toEqual([false, false, false]);
   });
 

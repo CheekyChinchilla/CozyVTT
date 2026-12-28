@@ -600,9 +600,11 @@ function tokenPicturesSentTo(mapIds: readonly string[], userId: string): Promise
   return readTables(JSON.stringify([userId, ...mapIds]), async () => {
     const sent = new Set<string>();
     for (const mapId of mapIds) {
-      const addresses = await inRoom(async (workOut) => {
+      const of = await prisma.map.findUnique({ where: { id: mapId }, select: { campaignId: true } });
+      if (!of) continue;
+      const addresses = await inRoom(of.campaignId, async (workOut) => {
         const map = await prisma.map.findUnique({ where: { id: mapId }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true } });
-        return map?.campaign.currentMapId === mapId ? workOut(picturesOfTokensSent(map, userId), map.campaignId) : [];
+        return map?.campaign.currentMapId === mapId ? workOut(picturesOfTokensSent(map, userId)) : [];
       });
       for (const address of addresses) {
         const assetId = extractAssetId(address);

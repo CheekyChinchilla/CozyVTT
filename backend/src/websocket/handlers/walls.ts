@@ -14,15 +14,15 @@ import logger from '../../utils/logger';
 import { inRoom, type WorkOut } from '../../utils/longWork';
 import {
   filterTokensByRole, getSpiritVisibility, playerSightInSteps, viewerIdFor, wallChangeReachesPlayers, wallChangeSentTo,
-  wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo, type PlayerSight,
+  playersWallsMark, wallSentTo, wallsSentTo,
 } from '../../utils/spirit-layer';
-import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed, loadFogState, FogTooLargeError, tellingChange } from '../shared';
+import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed, loadFogState, FogTooLargeError, tellingChange, tellingWallsReplaced } from '../shared';
 import { resendSightAfterChange } from '../sightResend';
 import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readWalls, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap, canToggleDoor } from '../../services/permissions';
 import { wallOutsideMap, WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
-import { isRefused, oneForMember, roleIn, withMapLockedFor } from '../mapAccess';
+import { isRefused, JUDGED_AGAIN_AT_MOST, oneForMember, roleIn, withMapLockedFor } from '../mapAccess';
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
 
@@ -54,28 +54,36 @@ function doorBesideRevealedFog(
  * edits sent together (a door placed on a wall is a remove and up to three
  * adds in one tick) apply one after another instead of each overwriting the
  * last. Each is told in the same turn (withMapsLocked's `telling`), so no page
- * is left on an older list by news that overtook it, and answers the list it
- * changed, for the pages that could not be told (keepNews). A refusal is
- * returned as its message.
+ * is left on an older list by news that overtook it, and answers the mark of
+ * the list it changed (playersWallsMark), for the pages that could not be told
+ * (keepNews). A refusal is returned as its message.
  */
-type Locked<T = object> = { refused: string; current?: WallSegment } | ({ list: unknown } & T);
+type Locked<T = object> = { refused: string; current?: WallSegment } | ({ walls: { before: string } } & T);
+/** The role a player's change of a door is to be asked again as, and the door as it is now where that is because it was moved. */
+interface AskedAgain { nowA: string | undefined; moved?: WallSegment }
+
+/** Whether a player sees a door of a lit map, and where its middle was when that was worked out. */
+interface DoorSeen { x: number; y: number; isSeen: boolean }
 
 /**
- * What a player's tokens can see of a lit map, for which doors they may open
- * or close: null on a map without dynamic lighting, where every door is
- * theirs to try, and on one they may not read, which the toggle then refuses.
- * Read without the map's lock: it reads the player's plane, which is a
- * database read of its own, and casts rays from each of their tokens, with
- * the thread given back now and then. A player can send forty toggles a
- * second, so one of theirs is worked out at a time (oneForMember).
+ * Whether a player's tokens see a door of a lit map, for whether they may open
+ * or close it: null on a map without dynamic lighting, where every door is
+ * theirs to try, and of one that is not there, or on a map they may not read,
+ * which the toggle then refuses. Read without the map's lock: it reads the
+ * player's plane, which is a database read of its own, and casts rays from each
+ * of their tokens, with the thread given back now and then. A player can send
+ * forty toggles a second, so one of theirs is worked out at a time
+ * (oneForMember). What they see is as large as the map, and the toggle waits for
+ * the map's turn after this, so it is asked of the one door here.
  */
-async function doorSightFor(
+async function doorSeenBy(
   mapId: string,
+  doorId: string,
   campaignId: string,
   role: string | undefined,
   userId: string,
   workOut: WorkOut
-): Promise<PlayerSight | null> {
+): Promise<DoorSeen | null> {
   const map = await prisma.map.findUnique({
     where: { id: mapId, campaignId },
     select: {
@@ -86,10 +94,14 @@ async function doorSightFor(
   if (!map || map.campaignId !== campaignId || !map.lightingEnabled) return null;
   if (!canReadMap(role, mapId, map.campaign.currentMapId)) return null;
   const spiritVisible = await getSpiritVisibility(campaignId, userId);
-  return workOut(playerSightInSteps(
+  const sight = await workOut(playerSightInSteps(
     filterTokensByRole(map.tokens, role ?? 'PLAYER', spiritVisible, userId), viewerIdFor(role, userId), map.wallSegments,
     map.width, map.height, map.gridSize, map.lights, map.globalIllumination
-  ), campaignId);
+  ));
+  // Worked out whichever door it is, one that is not there included.
+  const door = readWalls(map.wallSegments).find((wall) => wall.id === doorId);
+  const middle = door && wallMiddle(door);
+  return middle ? { x: middle.x, y: middle.y, isSeen: sight.seesPoint(middle.x, middle.y) } : null;
 }
 
 /** What anyone but the GM is answered. */
@@ -133,6 +145,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
 
       const campaignId = socket.campaignId;
       const added = parsed.data;
+      const opId = echoedOpId(data);
       const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, wallSegments: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
@@ -143,14 +156,14 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         if (existing.some((w) => w.id === added.id)) return { refused: DUPLICATE_WALL_ID_MESSAGE };
 
         await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson([...readJsonArray(map.wallSegments), added]) } });
-        return { list: map.wallSegments };
+        return { walls: { before: playersWallsMark(map.wallSegments) } };
       }, {
         gmOnly: GM_ONLY.add,
         // Stored: answered now, whatever becomes of telling the table.
         saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
         telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'wall:added', (role) => ({
-          event: 'wall:added', data: { mapId, segment: wallSentTo(role, added), ...echoedOpId(data) },
-        }), { walls: { before: edit.list } }),
+          event: 'wall:added', data: { mapId, segment: wallSentTo(role, added), ...opId },
+        }), { walls: edit.walls }),
       });
       if ('refused' in outcome) {
         refuse(outcome.refused);
@@ -179,6 +192,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       if (!mapId || !segmentId) { socket.emit('error', { message: 'mapId and segmentId required' }); return; }
 
       const campaignId = socket.campaignId;
+      const opId = echoedOpId(data);
       const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { campaignId: true, wallSegments: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
@@ -188,12 +202,12 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         // written over, and nobody is told it went.
         if (!existing.some((s) => s.id === segmentId)) return { refused: 'Wall segment not found' };
         await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson(withoutStored(map.wallSegments, segmentId)) } });
-        return { list: map.wallSegments };
+        return { walls: { before: playersWallsMark(map.wallSegments) } };
       }, {
         gmOnly: GM_ONLY.remove,
         telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'wall:removed', () => ({
-          event: 'wall:removed', data: { mapId, segmentId, ...echoedOpId(data) },
-        }), { walls: { before: edit.list } }),
+          event: 'wall:removed', data: { mapId, segmentId, ...opId },
+        }), { walls: edit.walls }),
       });
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
@@ -232,12 +246,13 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       const campaignId = socket.campaignId;
       const userId = socket.userId!;
       const sent = parsed.data;
-      const updateAs = async (role: string | undefined): Promise<Locked<{ before: WallSegment; after: WallSegment }> | { nowA: string | undefined }> => {
-        // A player's sight on a lit map, worked out before the lock is taken,
-        // so no edit of this map waits on it; the door is judged against it
-        // under the lock, where it is and as it is then.
-        const sight = role === 'GM' ? null : await oneForMember(userId, () => inRoom((workOut) => doorSightFor(mapId, campaignId, role, userId, workOut)));
-        return withMapLockedFor(mapId, { campaignId, userId, role }, async (tx, now): Promise<Locked<{ before: WallSegment; after: WallSegment }> | { nowA: string | undefined }> => {
+      const opId = echoedOpId(data);
+      const updateAs = async (role: string | undefined): Promise<Locked<{ before: WallSegment; after: WallSegment }> | AskedAgain> => {
+        // Whether a player sees it on a lit map, worked out before the lock is
+        // taken, so no edit of this map waits on it; the door is judged by it
+        // under the lock, as it is then.
+        const seen = role === 'GM' ? null : await oneForMember(userId, () => inRoom(campaignId, (workOut) => doorSeenBy(mapId, sent.id, campaignId, role, userId, workOut)));
+        return withMapLockedFor(mapId, { campaignId, userId, role }, async (tx, now): Promise<Locked<{ before: WallSegment; after: WallSegment }> | AskedAgain> => {
           // No longer the GM, or a spectator by now: asked again as that, with
           // the sight that takes.
           if (now !== role) return { nowA: now };
@@ -264,17 +279,17 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
             const isDoor = ['door-open', 'door-closed', 'door-locked'].includes(existing[idx].type);
             if (!isDoor) return { refused: 'Players may only toggle doors', current: existing[idx] };
             // Too many of theirs waited for their sight to be worked out.
-            if (isRefused(sight)) return { refused: sight.refused, current: existing[idx] };
+            if (isRefused(seen)) return { refused: seen.refused, current: existing[idx] };
             // On a lit map, only a door one of their tokens can see, by the rule
             // the map shows doors by; asked before whether it is locked, so a
-            // door in the dark tells them nothing. The door is judged where it
-            // is now, so one the GM moved since the sight was worked out is
-            // refused if it went out of it, and on a map lit since then, with
-            // no sight worked out, no door is seen yet. One with no place is
-            // drawn nowhere, so on no map is it seen.
+            // door in the dark tells them nothing. One the GM moved since that
+            // was worked out is asked about again where it is now, and on a map
+            // lit since then, with nothing worked out, no door is seen yet. One
+            // with no place is drawn nowhere, so on no map is it seen.
             const door = existing[idx];
             const middle = wallMiddle(door);
-            if (!middle || (map.lightingEnabled && !(sight?.seesPoint(middle.x, middle.y) ?? false))) {
+            if (middle && map.lightingEnabled && seen && (seen.x !== middle.x || seen.y !== middle.y)) return { nowA: role, moved: door };
+            if (!middle || (map.lightingEnabled && !seen?.isSeen)) {
               return { refused: 'You cannot see that door', current: door };
             }
             // Under manual fog, only a door beside a revealed square: one
@@ -301,23 +316,25 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
           }
 
           await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson(replaceStored(map.wallSegments, updated)) } });
-          return { list: map.wallSegments, before: existing[idx], after: updated };
+          return { walls: { before: playersWallsMark(map.wallSegments) }, before: existing[idx], after: updated };
         }, {
           // A member whose copy of the wall is unchanged, a player's of a closed
           // door locked or unlocked, is told nothing, and is not sent the map again.
           telling: (edit) => 'refused' in edit || 'nowA' in edit ? null : tellingChange(io, campaignId, mapId, 'wall:updated', (reader) =>
-            wallChangeSentTo(reader, mapId, edit.before, edit.after, echoedOpId(data)), { walls: { before: edit.list } }),
+            wallChangeSentTo(reader, mapId, edit.before, edit.after, opId), { walls: edit.walls }),
         });
       };
       let role = socket.role;
       let outcome = await updateAs(role);
-      while ('nowA' in outcome) {
+      for (let again = 1; 'nowA' in outcome; again += 1) {
         role = outcome.nowA;
         if (!canToggleDoor(role)) {
           socket.emit('error', { message: SPECTATORS_LEAVE_DOORS });
           return;
         }
-        outcome = await updateAs(role);
+        // Moved, or the member's role changed, each time it was to be stored.
+        if (again === JUDGED_AGAIN_AT_MOST) outcome = { refused: 'You cannot see that door', current: outcome.moved };
+        else outcome = await updateAs(role);
       }
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
@@ -365,27 +382,28 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
 
       const campaignId = socket.campaignId;
       const next = parsed.data;
-      // Answers the list it replaced, so each member is told only of a change to their copy.
-      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked> => {
+      const opId = echoedOpId(data);
+      // Answers the mark of the list it replaced, so each member is told only of a change to their copy.
+      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked<{ reachesPlayers: boolean }>> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, wallSegments: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         if (wallOutsideMap(next, map, map.wallSegments)) return { refused: WALL_OUTSIDE_MAP_MESSAGE };
 
         await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson(next) } });
-        return { list: map.wallSegments };
+        const before = playersWallsMark(map.wallSegments);
+        return { walls: { before }, reachesPlayers: before !== playersWallsMark(next) };
       }, {
         gmOnly: GM_ONLY.replace,
         saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
         // A player whose walls are as they were, closed doors locked or
         // unlocked, is told nothing, and is not sent the map again.
-        telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'walls:replaced', (role) =>
-          wallsReplacedSentTo(role, mapId, edit.list, next, echoedOpId(data)), { walls: { before: edit.list } }),
+        telling: (edit) => 'refused' in edit ? null : tellingWallsReplaced(io, campaignId, mapId, edit.walls, opId),
       });
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;
       }
-      if (wallListChangeReachesPlayers(outcome.list, next)) resendSightAfterChange(io, campaignId, mapId);
+      if (outcome.reachesPlayers) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
       logger.error('walls:replace failed', { err: error });
       refuse('Failed to replace wall segments');

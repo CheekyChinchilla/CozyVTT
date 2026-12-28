@@ -515,6 +515,7 @@ The web client relies on Socket.io's own heartbeat and does not send `ping`. A s
 - "Token position out of bounds" - Invalid coordinates
 - "Map not found" - Invalid map ID
 - "Too many … at once. …" - A flood ceiling was reached; sent once, then further refusals are silent for ten seconds (see [Flood ceilings](#fog-lighting-and-explored-memory))
+- "The server is busy with other requests, so this one was not made. Try again in a moment." - The event waited too long for its turn and nothing was changed: five minutes behind the user's own events, or a minute behind other changes of the map. One sent with an acknowledgement is answered through it
 - "You have too many requests waiting already. This one was not made: try again in a moment." - The user has too much under way (see [What is under way](#fog-lighting-and-explored-memory)), or 20 of the user's events that need what somebody sees of a map worked out were waiting for one before them, over all the user's connections: a player's `wall:update` (the door as it stands comes after it), every `token.move.start` and `token.move.end`, the GM's too, `initiative.roll`, `initiative.request_state` (sent once in ten seconds), and the GM's `dice.roll` for a token, which answers its acknowledgement with it. A `token.move.start` is looked at twice, for whether its sender may move the token and then for who sees it carried, and is refused at either: nobody else is sent anything of the drag. A `token.move.end` that is refused for another reason may have this message in its place
 - "Rate limit exceeded: too many dice rolls at once. Wait a few seconds, then roll again." - The `dice.roll` ceiling was reached; sent once in the same way
 - "Too many CozyVTT tabs or devices are open on this account at once (the most is 40). Close one, then reload this page." - The user already holds 40 open sockets; the server then closes this connection
@@ -666,8 +667,10 @@ named a map the sender may not read, a token that is not on that map, or one
 the sender is not sent and does not control. A drag also ends when one of its
 frames finds the token gone from the map, when a frame read before its
 `token.move.start` has been judged names a token the sender does not control,
-and when its connection closes or leaves the campaign, so after a reconnect
-send `token.move.start` again before more frames, once `authenticated` has
+when its connection has picked up 20 others since, the most one connection may
+be dragging (the token goes back to where it is stored, on every page its drag
+reached), and when its connection closes or leaves the campaign, so after a
+reconnect send `token.move.start` again before more frames, once `authenticated` has
 arrived. The web client does so for a token held through the reconnect.
 
 **In order:** a drag's frames go out in the order they were sent. One the server
@@ -888,7 +891,7 @@ Three things decide what a player's map shows, and each has one source of truth.
 | `drawing:preview` (preview frames and the laser pointer) | 60 a second, every stroke and socket together; the draw tool sends at most 20 | dropped silently |
 | The requests a client makes when it opens a map or reconnects (`walls:request`, `lights:request`, `fog:request_state`, `exploration:request`, `drawings:request`, `presence.request`, `initiative.request_state`) | 5 a second, each; a client sends each once per load | dropped silently |
 
-An `initiative.request_state` from the GM while nothing is in the order is answered from memory without any database work. A player's or a spectator's is answered after the same reads as during a fight, so how long the answer takes does not tell no fight from one whose combatants they are not sent. For the same reason a drop of a token, an edit of one over REST and a character's new picture do not wait for the `initiative.state` they set off: it follows the answer, or the `token.moved`, one read of the order at a time for a campaign, and once more after it for every change made meanwhile. One that cannot be read is tried twice more, a second apart.
+An `initiative.request_state` from the GM while nothing is in the order is answered from memory without any database work. A player's or a spectator's is answered after the same reads as during a fight, so how long the answer takes does not tell no fight from one whose combatants they are not sent. For the same reason a change of a map, its fog or its tokens, a member's new role and a character's new picture do not wait for the `initiative.state` they set off: it is sent on its own, before or after the change's answer and its other events, one read of the order at a time for a campaign, and once more after it for every change made meanwhile. One that cannot be read is tried twice more, a second apart.
 
 **Connections per user.** One user may hold at most 40 sockets open at once, in every campaign together; each campaign page is one, and a connection that dropped without closing counts until its heartbeat times out, up to 85 seconds later. The next one is answered with `error` ("Too many CozyVTT tabs or devices are open on this account at once …") and closed before it can join anything. Every fan-out to a campaign is worked out per socket, so this bounds how far one account can multiply what everyone else's events cost.
 
@@ -1521,7 +1524,7 @@ _Sent to: map readers are every member while the map is the one the campaign is 
 | `wall:added` | Map readers, as their role sees it | `maps.ts`, `walls.ts` |
 | `wall:removed` | Map readers, as their role sees it | `maps.ts`, `walls.ts` |
 | `wall:updated` | Map readers, as their role sees it; the sender | `maps.ts`, `walls.ts` |
-| `walls:replaced` | Map readers, as their role sees it; the sender | `maps.ts`, `shared.ts`, `walls.ts` |
+| `walls:replaced` | Map readers, as their role sees it; the sender | `shared.ts`, `walls.ts` |
 
 <!-- END GENERATED EVENTS -->
 

@@ -144,6 +144,7 @@ export async function tellLightsSince(io: Server, campaignId: string, mapId: str
   const isAsAnswered = (page: AuthenticatedSocket) => lights !== null && sameLights(lightsHeldBy(page, mapId) ?? lights, lights);
   if (pages.length === 0 || (sightChangesOf(mapId) === readAt && pages.every(isAsAnswered))) return;
   await tellInMapTurn(mapId, {
+    campaignId,
     tell: (turn) => sendAsRead([tableOf(campaignId)], async () => {
       const members = await theirs();
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });

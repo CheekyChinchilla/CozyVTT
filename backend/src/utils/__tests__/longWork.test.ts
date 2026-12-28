@@ -8,7 +8,7 @@ import { setFlagsFromString } from 'v8';
 import { runInNewContext } from 'vm';
 import type { Token } from '../../websocket/shared';
 import * as inSteps from '../inSteps';
-import { inRoom, longWork, ROOMS } from '../longWork';
+import { inRoom, longWork, piecesWaiting, READING, ROOMS } from '../longWork';
 import type * as raycasting from '../raycasting';
 import { tokensAndLightsSentTo } from '../spirit-layer';
 import { TURN_KEPT } from '../turnQueue';
@@ -44,7 +44,7 @@ const wait = (ms = 0) => new Promise<void>((resolve) => { setTimeout(resolve, ms
 function watched() {
   const now = new Map<string, number>();
   const seen = { most: 0, mostOf: new Map<string, number>(), reads: new Map<string, number>(), done: Array<string>() };
-  const ask = (campaignId: string, name = campaignId) => inRoom(async (workOut) => {
+  const ask = (campaignId: string, name = campaignId) => inRoom(campaignId, async (workOut) => {
     const owner = campaignId.split('-')[0];
     seen.reads.set(name, (seen.reads.get(name) ?? 0) + 1);
     now.set(owner, (now.get(owner) ?? 0) + 1);
@@ -57,7 +57,7 @@ function watched() {
           seen.most = Math.max(seen.most, [...now.values()].reduce((sum, theirs) => sum + theirs, 0));
         }
         return `${name} made`;
-      })(), campaignId);
+      })());
       seen.done.push(name);
       return made;
     } finally {
@@ -96,8 +96,8 @@ it('does not wait for room where it is done in the time a short piece has', asyn
 });
 
 it('gives the room back when it fails, in its work or in what follows', async () => {
-  const failing = (then: boolean) => inRoom(async (workOut) => {
-    await workOut((function* () { yield; if (!then) throw new Error('no such light'); })(), 'ash-1');
+  const failing = (then: boolean) => inRoom('ash-1', async (workOut) => {
+    await workOut((function* () { yield; if (!then) throw new Error('no such light'); })());
     throw new Error('no such page');
   });
   for (let i = 0; i < ROOMS.inAll; i += 1) await expect(failing(i % 2 === 0)).rejects.toThrow(i % 2 === 0 ? 'no such page' : 'no such light');
@@ -110,10 +110,10 @@ it('gives it back where a read never comes back, and goes no further when it doe
   const work = function* () { yield; return 'made'; };
   let comeBack = () => { /* set below */ };
   let late: Promise<string> | undefined;
-  const hung = Array.from({ length: ROOMS.ofOwner }, () => inRoom(async (workOut) => {
-    await workOut(work(), 'ash-1');
+  const hung = Array.from({ length: ROOMS.ofOwner }, () => inRoom('ash-1', async (workOut) => {
+    await workOut(work());
     await new Promise<void>((resolve) => { comeBack = resolve; });
-    late = workOut(work(), 'ash-1');
+    late = workOut(work());
     return late;
   }));
   for (const piece of hung) await expect(piece).rejects.toThrow('took longer than');
@@ -124,14 +124,32 @@ it('gives it back where a read never comes back, and goes no further when it doe
   await expect(late).rejects.toThrow('It took too long');
 });
 
+it('gives it back as soon as whoever asked for it waits no more, though its read never comes back', async () => {
+  const asked = Array.from({ length: READING.ofOwner }, () => longWork());
+  let reads = 0;
+  const hung = asked.map(({ inRoom: inItsRoom }) => inItsRoom('ash-1', () => {
+    reads += 1;
+    return new Promise<never>(() => { /* a connection that hangs */ });
+  }));
+  hung.forEach((piece) => { piece.catch(() => { /* never told */ }); });
+  await wait(20);
+  expect(reads).toBe(READING.ofOwner);
+  const { ask } = watched();
+  const next = ask('ash-2');
+  await wait(20);
+  expect(piecesWaiting()).toBe(1);
+  asked.forEach(({ leaveOff }) => { leaveOff(); });
+  expect(await within(1000, 'It', next)).toBe('ash-2 made');
+});
+
 it('counts the time it waits for room as spent on the work', async () => {
   let letGo = () => { /* set below */ };
   const held = new Promise<void>((resolve) => { letGo = resolve; });
   const work = function* () { yield; };
-  const others = Array.from({ length: ROOMS.ofOwner }, () => inRoom(async (workOut) => { await workOut(work(), 'ash-1'); await held; }));
+  const others = Array.from({ length: ROOMS.ofOwner }, () => inRoom('ash-1', async (workOut) => { await workOut(work()); await held; }));
   await wait(20);
   const { inRoom: inItsRoom, spentMs } = longWork();
-  const asked = within(60, 'It', inItsRoom((workOut) => workOut(work(), 'ash-2')), spentMs);
+  const asked = within(60, 'It', inItsRoom('ash-2', (workOut) => workOut(work())), spentMs);
   await wait(150);
   letGo();
   await Promise.all([asked, ...others]);
@@ -165,8 +183,8 @@ describe('the grids of the casts that are part done', () => {
         most = Math.max(most, mockCasts.filter(({ cast, isOver }) => !isOver && cast.deref() !== undefined).length);
       }
     })();
-    const seen = await Promise.all(Array.from({ length: 20 }, (_, i) => inRoom(async (workOut) => {
-      const { tokens } = await workOut(tokensAndLightsSentTo(map(first + i), 'PLAYER', false, 'user-a'), `ash-${i}`);
+    const seen = await Promise.all(Array.from({ length: 20 }, (_, i) => inRoom(`ash-${i}`, async (workOut) => {
+      const { tokens } = await workOut(tokensAndLightsSentTo(map(first + i), 'PLAYER', false, 'user-a'));
       return tokens.length;
     })));
     going = false;

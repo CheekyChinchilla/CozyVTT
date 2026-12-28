@@ -8,7 +8,7 @@ import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import { MAP_TURN_LIMITS, withMapsLocked, type MapChange } from '../utils/mapTokens';
 import { SERIALIZABLE_ATTEMPTS } from '../utils/serializable';
-import { createTurnQueue, TURN_KEPT, WAITING_AT_MOST } from '../utils/turnQueue';
+import { createTurnQueue, TurnNotInTime, TURN_KEPT, WAITING_AT_MOST } from '../utils/turnQueue';
 import { within } from '../utils/within';
 import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
 
@@ -80,6 +80,19 @@ export async function roleSince(socket: AuthenticatedSocket, sent: MapMember): P
 /** What an event is answered whose sender has WAITING_AT_MOST waiting before it. */
 export const TOO_MANY_WAITING: Refused = { refused: 'You have too many requests waiting already. This one was not made: try again in a moment.' };
 
+/** What an event is answered whose turn, its sender's or the map's, did not come in the time it could wait. */
+export const TURN_DID_NOT_COME: Refused = { refused: 'The server is busy with other requests, so this one was not made. Try again in a moment.' };
+
+/** A turn, or that refusal once it has waited too long for it. */
+async function turnOrRefused(turn: Promise<() => void>): Promise<(() => void) | Refused> {
+  try {
+    return await turn;
+  } catch (error) {
+    if (error instanceof TurnNotInTime) return TURN_DID_NOT_COME;
+    throw error;
+  }
+}
+
 /** What becomes of an event whose sender has gone meanwhile, and hears no answer. */
 const SENDER_GONE: Refused = { refused: NOT_IN_CAMPAIGN };
 
@@ -101,7 +114,8 @@ const working = createTurnQueue();
 export async function oneForMember<T>(userId: string | undefined, work: () => Promise<T>, isGone = () => false): Promise<T | Refused> {
   const line = userId ?? '';
   if (working.waitingFor(line) >= WAITING_AT_MOST) return TOO_MANY_WAITING;
-  const release = await working.turnFor(line);
+  const release = await turnOrRefused(working.turnFor(line));
+  if (isRefused(release)) return release;
   const overdue = setTimeout(release, TURN_KEPT.atMostMs);
   try {
     return isGone() ? SENDER_GONE : await work();
@@ -138,7 +152,8 @@ export async function withMapLockedFor<T>(
   fn: (tx: Prisma.TransactionClient, role: string | undefined) => Promise<T>,
   { gmOnly, saved, telling, ...change }: MemberChange<T> = {},
 ): Promise<T | Refused> {
-  const next = await asking.turnFor(`${member.campaignId}:${mapId}`);
+  const next = await turnOrRefused(asking.turnFor(`${member.campaignId}:${mapId}`));
+  if (isRefused(next)) return next;
   let changing: Promise<{ made: T } | Refused>;
   try {
     if (!(await within(MAP_TURN_LIMITS.tellMs, 'Asking whose map it is', mayActOnMap(mapId, member)))) return NOT_THEIR_MAP;
@@ -156,6 +171,11 @@ export async function withMapLockedFor<T>(
   } finally {
     next();
   }
-  const outcome = await changing;
-  return 'made' in outcome ? outcome.made : outcome;
+  try {
+    const outcome = await changing;
+    return 'made' in outcome ? outcome.made : outcome;
+  } catch (error) {
+    if (error instanceof TurnNotInTime) return TURN_DID_NOT_COME;
+    throw error;
+  }
 }

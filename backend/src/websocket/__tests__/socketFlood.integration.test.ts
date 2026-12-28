@@ -28,6 +28,7 @@ import {
 import { tellInMapTurn } from '../../utils/mapTokens';
 import { bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
 import { TOO_MANY_WAITING } from '../mapAccess';
+import { toJson } from '../../utils/prisma-json';
 import {
   MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER, outgoingQueueOf, QUEUED_IN_ALL, queuedBytesInAll, queuedBytesOfUser,
 } from '../outgoingQueue';
@@ -346,12 +347,16 @@ describe('a whole state sent to a connection that has not taken the last one', (
     const socket = serverEnd(client);
     socket.conn.transport.writable = false;
     const fog = buildWsFogState({ width: 20, height: 20, gridSize: 50 });
+    const tellFog = async () => {
+      await prisma.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
+      await tellInMapTurn(mapId, tellingFog(server.io, campaignId, mapId));
+    };
 
-    await tellInMapTurn(mapId, tellingFog(server.io, campaignId, mapId, fog));
+    await tellFog();
     const one = outgoingQueueOf(socket.id)?.bytes ?? 0;
     for (let i = 0; i < 20; i += 1) {
       fog.revealed[i] = true;
-      await tellInMapTurn(mapId, tellingFog(server.io, campaignId, mapId, fog));
+      await tellFog();
     }
 
     expect(one).toBeGreaterThan(0);

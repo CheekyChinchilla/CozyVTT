@@ -106,17 +106,23 @@ export type CampaignLine = <T>(campaignId: string, work: (lend: () => Promise<vo
  */
 export function placeIn(line: CampaignLine, campaignId: string): { enter(): Promise<void>; leave(): void } {
   let entered: Promise<void> | undefined;
+  let hasLeft = false;
   let leave = () => { /* Not in it. */ };
   return {
     enter() {
       entered ??= new Promise((called) => {
         void line(campaignId, () => new Promise<void>((done) => {
           leave = done;
+          // Who left before it was their turn does not keep it.
+          if (hasLeft) done();
           called();
         }));
       });
       return entered;
     },
-    leave: () => leave(),
+    leave() {
+      hasLeft = true;
+      leave();
+    },
   };
 }

@@ -759,25 +759,39 @@ export function wallsSentTo(role: string | undefined, walls: unknown): WallSegme
  * Change type locks or unlocks closed doors.
  */
 export function wallListChangeReachesPlayers(before: unknown, after: unknown): boolean {
-  const was = readWalls(before).map(playersWall);
-  const now = readWalls(after).map(playersWall);
-  return was.length !== now.length || was.some((wall, i) => !sameWall(wall, now[i]));
+  return playersWallsMark(before) !== playersWallsMark(after);
 }
 
 /**
- * What a member is told of a map's walls replaced, from the stored list
- * `before` to `after`: the GM `walls:replaced`; anyone else the walls as
- * they are sent them, and nothing when that is the list they have already
- * (wallListChangeReachesPlayers). `extra` (an operation id) rides on the event.
+ * What tells a list of a map's walls, as anyone but the GM is sent it, from
+ * every other: the same for the same walls in the same order. Kept in place of
+ * the list, which is as large as the map, by whatever waits to tell of a change
+ * to it.
+ */
+export function playersWallsMark(walls: unknown): string {
+  const sent = createHash('sha256');
+  for (const wall of readWalls(walls)) {
+    const { id, x1, y1, x2, y2, type } = playersWall(wall);
+    sent.update(JSON.stringify([id, x1, y1, x2, y2, type]));
+  }
+  return sent.digest('base64');
+}
+
+/**
+ * What a member is told of a map's walls replaced, now `after` and before that
+ * the list `before` is the mark of (playersWallsMark): the GM `walls:replaced`;
+ * anyone else the walls as they are sent them, and nothing when that is the list
+ * they have already (wallListChangeReachesPlayers). `extra` (an operation id)
+ * rides on the event.
  */
 export function wallsReplacedSentTo(
   role: string | undefined,
   mapId: string,
-  before: unknown,
+  before: string,
   after: unknown,
   extra: Record<string, unknown> = {}
 ): { event: string; data: Record<string, unknown> } | null {
-  if (role !== 'GM' && !wallListChangeReachesPlayers(before, after)) return null;
+  if (role !== 'GM' && playersWallsMark(after) === before) return null;
   return { event: 'walls:replaced', data: { mapId, segments: wallsSentTo(role, after), ...extra } };
 }
 
@@ -1041,10 +1055,10 @@ export type MapTokenSight = Pick<
 > & { lights: unknown };
 
 /** Whether a token on a map with fog has its centre on a revealed square (centreCell), wherever it is asked to stand. */
-export function outOfFog(map: Pick<MapRow, 'fogData' | 'width' | 'height'>): (token: Pick<Token, 'position' | 'size'>) => boolean {
-  const revealed = revealedSquares(map.fogData, map);
+export function outOfFog({ fogData, width, height }: Pick<MapRow, 'fogData' | 'width' | 'height'>): (token: Pick<Token, 'position' | 'size'>) => boolean {
+  const revealed = revealedSquares(fogData, { width, height });
   return (token) => {
-    const cell = centreCell(token, map);
+    const cell = centreCell(token, { width, height });
     return cell !== null && revealed(cell);
   };
 }
@@ -1118,7 +1132,7 @@ export function fogChangesLights(
 export function tokenSight(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: string | undefined): TokenSight {
   const sightOf = sightOn(map, forRole, viewer);
   const [left, seen] = [leftByFog(map, viewer), inSight(map, forRole, viewer, sightOf)];
-  return Object.assign((token: TokenPlaced) => left(token) && seen(token), map.lightingEnabled ? { ahead: sightOf.ahead, corners: sightOf.corners } : NO_WORK);
+  return Object.assign((token: TokenPlaced) => left(token) && seen(token), map.lightingEnabled ? workOf(sightOf) : NO_WORK);
 }
 
 /** What of a token decides whether a member is sent it where it stands. */
@@ -1130,10 +1144,12 @@ export interface TokenSight {
   ahead(): InSteps<void>;
   /** The corners of what their tokens look out on, which this keeps from when it is worked out (LOOKED_AT_MOST). */
   corners(): number;
+  /** All the outlines it keeps then: those, and what each light reaches, which it shares with everybody else's of one read. It keeps nothing else of the map but its fog. */
+  outlines(): Outline[];
 }
 
 /** Nothing to work out ahead, and nothing to keep. */
-const NO_WORK = { *ahead(): InSteps<void> { /* Nothing. */ }, corners: () => 0 };
+const NO_WORK = { *ahead(): InSteps<void> { /* Nothing. */ }, corners: () => 0, outlines: (): Outline[] => [] };
 
 /** The GM's: every token, wherever it is. */
 export const EVERY_TOKEN: TokenSight = Object.assign(() => true, NO_WORK);
@@ -1190,28 +1206,30 @@ export function cutShortOn(map: Omit<MapTokenSight, 'tokens'> & { tokens: unknow
 }
 
 /** What anyone but the GM sees of a lit map: worked out once, all that is left of it when it is asked for, or in steps ahead of that. */
-interface SightOfMap extends Pick<TokenSight, 'ahead' | 'corners'> {
+interface SightOfMap extends Pick<TokenSight, 'ahead' | 'corners' | 'outlines'> {
   (): PlayerSight;
 }
+const workOf = ({ ahead, corners, outlines }: SightOfMap) => ({ ahead, corners, outlines });
+
+/** The work of sightOn, by a function apart from it: whoever keeps the answer would keep the map with it otherwise. */
+const sightFrom = (map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: string | undefined) => function* (): InSteps<PlayerSight> {
+  const sight = yield* playerSightInSteps(forRole, viewer, map.wallSegments, map.width, map.height, map.gridSize, map.lights, map.globalIllumination);
+  noteLeftOut(map, viewer, sight.leftOut);
+  sightWorkedOut(map.id, sight.isCutShort);
+  return sight;
+};
 
 /** What anyone but the GM sees of a lit map by their own tokens among `forRole`. */
 function sightOn(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: string | undefined): SightOfMap {
-  let work: InSteps<PlayerSight> | undefined;
-  let sight: PlayerSight | undefined;
+  let known: { sight: PlayerSight } | { begin: () => InSteps<PlayerSight>; work?: InSteps<PlayerSight> } = { begin: sightFrom(map, forRole, viewer) };
   const nextStep = (): PlayerSight | undefined => {
-    if (sight) return sight;
-    const doing = work ?? playerSightInSteps(forRole, viewer, map.wallSegments, map.width, map.height, map.gridSize, map.lights, map.globalIllumination);
+    if ('sight' in known) return known.sight;
+    const { begin, work = begin() } = known;
     // One that fails is begun again by whoever asks next, who is then told of it.
-    work = undefined;
-    const { done, value } = doing.next();
-    if (!done) {
-      work = doing;
-      return undefined;
-    }
-    sight = value;
-    noteLeftOut(map, viewer, sight.leftOut);
-    sightWorkedOut(map.id, sight.isCutShort);
-    return sight;
+    known = { begin };
+    const { done, value } = work.next();
+    known = done ? { sight: value } : { begin, work };
+    return done ? value : undefined;
   };
   const made = () => {
     for (;;) {
@@ -1219,9 +1237,11 @@ function sightOn(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: s
       if (seen) return seen;
     }
   };
+  const looks = () => ('sight' in known ? known.sight.viewers.map(({ sight }) => sight) : []);
   return Object.assign(made, {
     *ahead(): InSteps<void> { while (!nextStep()) yield; },
-    corners: () => (sight ? sight.viewers.reduce((sum, viewer) => sum + cornersOf(viewer.sight), 0) : 0),
+    corners: () => looks().reduce((sum, outline) => sum + cornersOf(outline), 0),
+    outlines: () => [...looks(), ...('sight' in known ? known.sight.lits.map(({ reach }) => reach) : [])],
   });
 }
 
@@ -1265,7 +1285,7 @@ export function* tokensAndLightsSentTo(
   const viewer = viewerIdFor(userRole, userId);
   const sightOf = sightOn(map, forRole, viewer);
   const left = forRole.filter(leftByFog(map, viewer));
-  const sees = Object.assign(inSight(map, forRole, viewer, sightOf), map.lightingEnabled ? { ahead: sightOf.ahead, corners: sightOf.corners } : NO_WORK);
+  const sees = Object.assign(inSight(map, forRole, viewer, sightOf), map.lightingEnabled ? workOf(sightOf) : NO_WORK);
   // Not at all where the fog leaves none but their own to ask it of.
   if (left.some((token) => viewer === undefined || token.controlledBy !== viewer)) yield* sees.ahead();
   const tokens: Token[] = [];
@@ -1289,6 +1309,9 @@ export function listedInOrder(map: Omit<MapTokenSight, 'tokens'>, tokens: unknow
 
 /** What decides whether a token is a member's to see where it stands. */
 export type TokenAsItStood = Pick<Token, 'id' | 'position' | 'size' | 'controlledBy' | 'layer' | 'visible'>;
+
+/** That much of a token, for whoever keeps it while something waits. */
+export const asItStood = ({ id, position, size, controlledBy, layer, visible }: TokenAsItStood): TokenAsItStood => ({ id, position, size, controlledBy, layer, visible });
 
 /** A token as it stood on the table's map before a change of it. `clear` is whether the map's fog, if it has any, left it uncovered there and then. */
 export type TokenVersion = Token & { clear: boolean };
@@ -1357,7 +1380,7 @@ export async function tokenNamed(
   const theirs = tokenOfTheirs(map, userRole, userId, tokenId);
   if (theirs || userRole === 'GM') return theirs;
   const spiritVisible = userId !== undefined && await getSpiritVisibility(map.campaignId, userId);
-  return workOut(tokenKnownTo(map, userRole, spiritVisible, userId, tokenId), map.campaignId);
+  return workOut(tokenKnownTo(map, userRole, spiritVisible, userId, tokenId));
 }
 
 /**

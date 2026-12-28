@@ -324,15 +324,21 @@ it('a token put down past so many that wait goes back where it stands, on every 
   table.gm.clear();
   let found = () => { /* set below */ };
   const named = jest.spyOn(spiritLayer, 'tokenNamed').mockReturnValueOnce(new Promise((resolve) => { found = () => { resolve(undefined); }; }));
-  for (let i = 0; i <= WAITING_AT_MOST; i += 1) say('gm', 'token.move.start', { tokenId: `none-${i}` });
+  // From another page of theirs: one that picks up so many tokens lets go of the first.
+  const second = await table.connect('gm');
+  for (let i = 0; i <= WAITING_AT_MOST; i += 1) second.client.emit('token.move.start', { mapId: table.mapId, tokenId: `none-${i}` });
   await soon(() => named.mock.calls.length > 0);
+  second.client.emit('ping');
+  await second.came(1, 'pong');
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
   say('gm', 'token.move.end', { tokenId: RAT, x: 4, y: 4 });
   expect(await table.player.toldOf(RAT, 3)).toEqual(['start', 'moved 4,5', 'moved 5,5']);
   expect(table.gm.events('error', 'token.moved').map(({ event, data }) => [event, data])).toEqual([
     ['error', { message: TOO_MANY_WAITING.refused }], ['token.moved', { tokenId: RAT, mapId: table.mapId, x: 5, y: 5, movedBy: null }],
   ]);
   found();
-  await table.gm.came(WAITING_AT_MOST + 2, 'error');
+  await second.came(WAITING_AT_MOST + 1, 'error');
+  second.client.disconnect();
   expect((await table.stored(RAT))?.position).toEqual({ x: 5, y: 5 });
 });
 

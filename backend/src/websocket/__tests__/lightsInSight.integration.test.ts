@@ -419,7 +419,7 @@ describe('a member whose pages wait to be told of lights they were just answered
   /** `work`, done while the map's turn is somebody else's. */
   async function whileItsTurnIsHeld(work: () => Promise<void>): Promise<void> {
     let over = () => { /* set below */ };
-    const held = inMapTurn(table.mapId, () => new Promise<void>((done) => { over = done; }));
+    const held = inMapTurn(table.campaignId, table.mapId, () => new Promise<void>((done) => { over = done; }));
     try {
       await work();
     } finally {

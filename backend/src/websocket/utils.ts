@@ -186,7 +186,7 @@ export async function workOutAhead(
   for (const page of members.map(asPage)) {
     const isGone = () => !isOpenOn(page, campaignId);
     if (isGone() || page.role === 'GM' || !canReadMap(page.role, mapId, currentMapId)) continue;
-    await turn.workOut(unlessGone(ahead(page), isGone), campaignId);
+    await turn.workOut(unlessGone(ahead(page), isGone));
   }
 }
 

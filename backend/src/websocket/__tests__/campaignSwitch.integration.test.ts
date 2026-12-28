@@ -244,10 +244,10 @@ describe('authenticating into another campaign on the same socket', () => {
     const gate = new Promise<void>((resolve) => { release = resolve; });
     let reading!: () => void;
     const reached = new Promise<void>((resolve) => { reading = resolve; });
-    const findMany = prisma.map.findMany.bind(prisma.map);
-    const held = jest.spyOn(prisma.map, 'findMany').mockImplementationOnce(((args: never) => {
+    const findUnique = prisma.map.findUnique.bind(prisma.map);
+    const held = jest.spyOn(prisma.map, 'findUnique').mockImplementationOnce(((args: never) => {
       reading();
-      return gate.then(() => findMany(args));
+      return gate.then(() => findUnique(args));
     }) as never);
 
     const sent: string[] = [];

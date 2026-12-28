@@ -6,8 +6,8 @@
  * them waits for in the order it came.
  */
 export interface WaitingByTurns {
-  /** `call` is run, in the step it is called in, once it is their turn. */
-  add(whose: string, call: () => void): void;
+  /** `call` is run, in the step it is called in, once it is their turn. Answers what takes it out again, for who waits no longer. */
+  add(whose: string, call: () => void): () => void;
   /** Call the next of whoever has had least, by `had`, and of those with as little whoever was called longest ago. Nobody who has had `Infinity`. Whether there was one. */
   callNext(had?: (whose: string) => number): boolean;
   has(whose: string): boolean;
@@ -25,6 +25,12 @@ export function waitingByTurns(): WaitingByTurns {
       const theirs = waiting.get(whose);
       if (theirs) theirs.push(call);
       else waiting.set(whose, [call]);
+      return () => {
+        const left = waiting.get(whose)?.filter((other) => other !== call) ?? [];
+        // Whoever has others waiting keeps their place among the people.
+        if (left.length > 0) waiting.set(whose, left);
+        else waiting.delete(whose);
+      };
     },
     callNext(had = () => 0) {
       let next: string | undefined;

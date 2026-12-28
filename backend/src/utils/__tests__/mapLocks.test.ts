@@ -94,8 +94,9 @@ describe("a map's turn", () => {
     let others = 0;
     const seenTo = setInterval(() => { others += 1; }, 1);
     await tellInMapTurn(randomUUID(), {
+      campaignId: 'campaign',
       tell: async (turn) => {
-        const read = await turn.workOut(lasting(400), 'campaign');
+        const read = await turn.workOut(lasting(400));
         turn.send(() => { sent.push(read); return 'everyone'; });
       },
       missed,
@@ -111,8 +112,9 @@ describe("a map's turn", () => {
     const missed = jest.fn();
     const began = performance.now();
     await tellInMapTurn(randomUUID(), {
+      campaignId: 'campaign',
       tell: async (turn) => {
-        await turn.workOut(lasting(200), 'campaign');
+        await turn.workOut(lasting(200));
         await new Promise(() => undefined);
       },
       missed,
@@ -129,6 +131,7 @@ describe("a map's turn", () => {
     const refused = pending<unknown>();
     const missed = jest.fn(() => { sent.push('kept'); });
     const first = tellInMapTurn(mapId, {
+      campaignId: 'campaign',
       tell: async (turn) => {
         turns.push(turn);
         await read.promise;
@@ -141,7 +144,7 @@ describe("a map's turn", () => {
       },
       missed,
     });
-    await tellInMapTurn(mapId, { tell: async (turn) => turn.send(() => { sent.push('second'); return 'everyone'; }), missed: () => undefined });
+    await tellInMapTurn(mapId, { campaignId: 'campaign', tell: async (turn) => turn.send(() => { sent.push('second'); return 'everyone'; }), missed: () => undefined });
     await first;
     // Kept before anyone else has the turn.
     expect(sent).toEqual(['kept', 'second']);
@@ -157,7 +160,7 @@ describe("a map's turn", () => {
     const [mapId, save] = [randomUUID(), pending<string>()];
     jest.spyOn(prisma, '$transaction').mockImplementationOnce((() => save.promise) as never);
     const [tell, missed, telling] = [jest.fn(), jest.fn(), jest.fn()];
-    const saving = withMapsLocked([mapId], async () => '', { timeout: 50, telling: (saved) => { telling(saved); return { tell, missed }; } });
+    const saving = withMapsLocked([mapId], async () => '', { timeout: 50, telling: (saved) => { telling(saved); return { campaignId: 'campaign', tell, missed }; } });
     const next = withMapsLocked([mapId], async () => 'ran');
     await expect(saving).rejects.toThrow('Saving a change of a map took longer than 0.1 seconds');
     await expect(next).resolves.toBe('ran');
@@ -199,7 +202,7 @@ describe("a map's turn", () => {
     }) as never);
     const order: string[] = [];
     const saving = withMapsLocked([mapId], async () => 'saved', {
-      telling: (saved) => ({ tell: async () => { order.push('told'); }, missed: () => { order.push(`kept ${saved}`); } }),
+      telling: (saved) => ({ campaignId: 'campaign', tell: async () => { order.push('told'); }, missed: () => { order.push(`kept ${saved}`); } }),
     });
     const next = withMapsLocked([mapId], async () => { order.push('next'); });
     await expect(saving).rejects.toThrow('Connection terminated unexpectedly');
@@ -235,7 +238,7 @@ describe("a map's turn", () => {
 
   it('says a change is saved once it is, before the pages are told, and not of one whose save was given up on', async () => {
     const [mapId, order]: [string, string[]] = [randomUUID(), []];
-    const change = { saved: (what: string) => { order.push(`saved ${what}`); }, telling: () => ({ tell: async () => { order.push('told'); }, missed: () => { order.push('kept'); } }) };
+    const change = { saved: (what: string) => { order.push(`saved ${what}`); }, telling: () => ({ campaignId: 'campaign', tell: async () => { order.push('told'); }, missed: () => { order.push('kept'); } }) };
     await withMapsLocked([mapId], async () => 'wall', change);
     expect(order).toEqual(['saved wall', 'told']);
     jest.spyOn(prisma, '$transaction').mockImplementationOnce((async (run: (tx: unknown) => Promise<unknown>) => { await run({ $executeRaw: async () => 0, $executeRawUnsafe: async () => 0 }); throw new Error('gone'); }) as never);

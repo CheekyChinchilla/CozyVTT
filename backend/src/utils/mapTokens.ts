@@ -20,7 +20,7 @@ import { gridTypeOf, roundPosition } from './rules/mapGrid';
 import { clampTokenPosition, placeOf, type StoredPosition, type StoredSize } from './tokenCentre';
 import { inBackground } from './backgroundWork';
 import logger from './logger';
-import { longWork, type WorkOut } from './longWork';
+import { isForWantOfPlace, longWork, type WorkOut } from './longWork';
 import { createTurnQueue } from './turnQueue';
 import { within } from './within';
 import { toldApart, turnOf, type ToldTo } from '../websocket/readAgain';
@@ -30,7 +30,7 @@ import { toldApart, turnOf, type ToldTo } from '../websocket/readAgain';
  * writer waits for the one before it, holding nothing, and only then opens its
  * transaction, so a burst of edits to one map cannot take the whole pool.
  */
-const mapTurns = createTurnQueue();
+const mapTurns = createTurnQueue({ get atMostMs() { return MAP_TURN_LIMITS.waitMs; } });
 
 /**
  * How many writers in this process are waiting their turn for a map, not
@@ -41,11 +41,17 @@ export function writersWaitingFor(mapId: string): number {
   return mapTurns.waitingFor(mapId);
 }
 
-/** Wait for the turn of each of the given maps, taken in one order whoever asks; the returned function gives them all back. */
+/** Wait for the turn of each of the given maps, taken in one order whoever asks; the returned function gives them all back. Fails with TurnNotInTime, holding none. */
 async function turnsFor(ids: readonly string[]): Promise<() => void> {
   const releases: Array<() => void> = [];
-  for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
-  return () => { for (const release of releases.reverse()) release(); };
+  const releaseAll = () => { for (const release of releases.reverse()) release(); };
+  try {
+    for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
+  } catch (error) {
+    releaseAll();
+    throw error;
+  }
+  return releaseAll;
 }
 
 /** The longest a caller whose change is saved waits for the pages to be told of it. */
@@ -56,17 +62,19 @@ const TELL_AGAIN_MS = 250;
 
 /**
  * How long a map's turn may be held, so that a read that never comes back
- * holds one map for a while and not until the server restarts.
+ * holds one map for a while and not until the server restarts, and waited for.
  *
  * `tellMs`: for telling its pages, both tries together, less the time spent
  * working out what they are sent (MapTurn's `workOut`), which waits for no
- * database, only for other work of the kind, and comes to its end: seconds on a
- * map of thousands of walls. The rest is a few reads of milliseconds; a try that
- * waits for a connection fails after CONNECT_TIMEOUT_MS (5 seconds), and two of
- * those and the wait between them fit. `saveMs`: beyond the time a change's transaction is given, which it is
- * undone after, so what is saved is not given up on.
+ * database, only for other work of the kind, and has a limit of its own
+ * (LONG_WORK_LIMITS): seconds on a map of thousands of walls. The rest is a few
+ * reads of milliseconds; a try that waits for a connection fails after
+ * CONNECT_TIMEOUT_MS (5 seconds), and two of those and the wait between them fit.
+ * `saveMs`: beyond the time a change's transaction is given, which it is undone
+ * after, so what is saved is not given up on. `waitMs`: for the turn. A change
+ * that waited so long is not made, and news that did is told later.
  */
-export const MAP_TURN_LIMITS = { tellMs: 12_000, saveMs: 5_000 };
+export const MAP_TURN_LIMITS = { tellMs: 12_000, saveMs: 5_000, waitMs: 60_000 };
 
 /** The time Prisma gives a transaction that asks for none. */
 const TRANSACTION_MS = 5000;
@@ -78,9 +86,9 @@ export interface MapTurn {
    * thread given back now and then to everybody else (givingWay). The turn
    * is not given back for the time it takes, a long piece's wait for another
    * campaign's to be done among it. A page's share at a time (workOutAhead in
-   * websocket/utils.ts), so a map with many waits its turn between them.
-   * `campaignId` is the map's. A long piece fails here where there is no room for
-   * it to wait, and all that is done in the turn is begun again (longWork.ts).
+   * websocket/utils.ts), so a map with many waits its turn between them. A long
+   * piece fails here where there is no room for it to wait, and all that is done
+   * in the turn is begun again (longWork.ts).
    */
   workOut: WorkOut;
   /**
@@ -97,8 +105,15 @@ export interface MapTurn {
   readonly over: boolean;
 }
 
-/** How a map's pages are told of something, in its turn. */
+/**
+ * How a map's pages are told of something, in its turn. It waits for the turn,
+ * and for a place to be read in, for as long as other work takes, so neither
+ * function may hold what is as large as a map: `tell` reads that itself, and
+ * holds of the change what names it.
+ */
 export interface MapTelling {
+  /** The campaign the map is of, as whose work the telling counts. */
+  campaignId: string;
   /**
    * Reads what the pages are sent, then sends it through the turn. It holds no
    * connection and no database lock but those of its own reads. It fails when
@@ -108,7 +123,7 @@ export interface MapTelling {
    * again: it would wait for itself.
    */
   tell: (turn: MapTurn) => Promise<void>;
-  /** Called when the pages could not be told, before anyone else has the turn: keeps the news, for later (keepNews in websocket/shared.ts). */
+  /** Called when the pages could not be told, or there was no place for the work in time, before anyone else has the turn: keeps the news, for later (keepNews in websocket/shared.ts). */
   missed: () => void;
 }
 
@@ -119,9 +134,9 @@ export interface MapTelling {
  * turn. All of it is counted (utils/backgroundWork.ts), so a shutdown lets it
  * end. It never fails: what could not be told is `missed`.
  */
-async function tellThenRelease(mapIds: readonly string[], { tell, missed }: MapTelling, release: () => void): Promise<void> {
+async function tellThenRelease(mapIds: readonly string[], { campaignId, tell, missed }: MapTelling, release: () => void): Promise<void> {
   let over = false;
-  const { inRoom, spentMs } = longWork();
+  const { inRoom, spentMs, leaveOff } = longWork();
   const turnWith = (workOut: WorkOut): MapTurn => ({
     get over() { return over; },
     workOut,
@@ -136,7 +151,7 @@ async function tellThenRelease(mapIds: readonly string[], { tell, missed }: MapT
       }
     },
   });
-  const telling = () => inRoom((workOut) => tell(turnWith(workOut)));
+  const telling = () => inRoom(campaignId, (workOut) => tell(turnWith(workOut)));
   let timer: ReturnType<typeof setTimeout> | undefined;
   await new Promise<void>((answer) => {
     const tries = async () => {
@@ -144,6 +159,8 @@ async function tellThenRelease(mapIds: readonly string[], { tell, missed }: MapT
         await telling();
       } catch (error) {
         if (over) return;
+        // Another try would wait for the same places, and those behind for both.
+        if (isForWantOfPlace(error)) throw error;
         logger.warn('The pages could not be told of a change of a map; trying once more', { err: error });
         answer();
         await new Promise((again) => setTimeout(again, TELL_AGAIN_MS));
@@ -160,6 +177,7 @@ async function tellThenRelease(mapIds: readonly string[], { tell, missed }: MapT
         missed();
       } finally {
         over = true;
+        leaveOff();
         release();
         answer();
       }
@@ -180,7 +198,15 @@ async function tellThenRelease(mapIds: readonly string[], { tell, missed }: MapT
  * takes. Returns as tellThenRelease does, and never fails.
  */
 export async function tellInMapTurn(mapId: string, telling: MapTelling): Promise<void> {
-  await tellThenRelease([mapId], telling, await turnsFor([mapId]));
+  let release: () => void;
+  try {
+    release = await turnsFor([mapId]);
+  } catch (error) {
+    logger.warn('The pages were not told of a map yet: its turn did not come', { err: error });
+    telling.missed();
+    return;
+  }
+  await tellThenRelease([mapId], telling, release);
 }
 
 /**
@@ -189,16 +215,18 @@ export async function tellInMapTurn(mapId: string, telling: MapTelling): Promise
  * and sends nothing to anybody else. It fails once it has had the time that
  * telling the pages has (MAP_TURN_LIMITS), and the turn is given back then: it
  * asks whether that is `over` before it answers. It is begun again where what it
- * read has no room to wait (LongWork's `inRoom`).
+ * read has no room to wait (LongWork's `inRoom`), and holds nothing of the map
+ * until it is, as a telling holds nothing.
  */
-export async function inMapTurn<T>(mapId: string, work: (turn: Pick<MapTurn, 'workOut' | 'over'>) => Promise<T>): Promise<T> {
+export async function inMapTurn<T>(campaignId: string, mapId: string, work: (turn: Pick<MapTurn, 'workOut' | 'over'>) => Promise<T>): Promise<T> {
   const release = await turnsFor([mapId]);
   let over = false;
-  const { inRoom, spentMs } = longWork();
+  const { inRoom, spentMs, leaveOff } = longWork();
   try {
-    return await within(MAP_TURN_LIMITS.tellMs, 'Reading a map in its turn', inRoom((workOut) => work({ workOut, get over() { return over; } })), spentMs);
+    return await within(MAP_TURN_LIMITS.tellMs, 'Reading a map in its turn', inRoom(campaignId, (workOut) => work({ workOut, get over() { return over; } })), spentMs);
   } finally {
     over = true;
+    leaveOff();
     release();
   }
 }

@@ -39,7 +39,7 @@ const NEWCOMER = { userId: 'nobody yet', role: 'PLAYER' } as const;
  * token is still in it (`byOrder`).
  */
 export function playersToldOfRoll(campaignId: string, mapId: string, tokenId: string, { byOrder = false } = {}): Promise<ToldOfRoll> {
-  return inRoom(async (workOut) => {
+  return inRoom(campaignId, async (workOut) => {
     const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
     if (!map || map.campaign.currentMapId !== map.id) return { told: new Set(), everyone: false };
     const players = map.campaign.memberships.filter((m) => m.role !== 'GM');
@@ -51,7 +51,7 @@ export function playersToldOfRoll(campaignId: string, mapId: string, tokenId: st
     for (const { role, userId } of asked) {
       const has = fighting
         ? listedInOrder(map, token, role, seesSpirits(userId), userId)
-        : (await workOut(tokensAndLightsSentTo(map, role, seesSpirits(userId), userId), campaignId)).tokens;
+        : (await workOut(tokensAndLightsSentTo(map, role, seesSpirits(userId), userId))).tokens;
       if (has.some((t) => t.id === tokenId)) told.push(userId);
     }
     return { told: new Set(players.length > 0 ? told : []), everyone: told.length === asked.length };

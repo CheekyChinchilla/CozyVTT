@@ -147,8 +147,9 @@ describe('explored areas', () => {
     await until('the reset', async () => (await prisma.mapExploration.count({ where: { mapId } })) === 0);
     await new Promise((resolve) => setTimeout(resolve, 50));
     await letGo();
+    // By that telling, and by the reset's own, which had its turn after it.
+    await until('both tellings', () => page.heard > 1);
     await everythingArrived(player);
-    expect(page.heard).toBeGreaterThan(0);
     expect(page.cells).toEqual([]);
   });
 

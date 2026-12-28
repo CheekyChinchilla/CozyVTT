@@ -7,6 +7,7 @@
 import { setImmediate as nextTurn } from 'timers/promises';
 import { THREAD_HELD, type InSteps } from '../../utils/inSteps';
 import { tellInMapTurn, writersWaitingFor } from '../../utils/mapTokens';
+import { NotInTime } from '../../utils/within';
 import { answerAsRead } from '../answerAsRead';
 import { pageJoined, tableOf, toldApart, turnOf, type ToldTo } from '../readAgain';
 
@@ -122,6 +123,22 @@ it('is begun again with what they were just told, and not first finished as it w
   expect(steps).toBe(11);
 });
 
+it.each([1, 2])('is not given where read %i takes too long, and its asker is to ask again', async (slow) => {
+  let reads = 0;
+  const read = async () => {
+    reads += 1;
+    if (reads === slow) throw new NotInTime('It took too long');
+    return reads;
+  };
+  const answer = jest.fn();
+  expect(await answerAsRead(ASKER, read, workMeeting(1), answer)).toBe(false);
+  expect([reads, answer.mock.calls]).toEqual([slow, []]);
+});
+
+it('is a failure where the first read fails for any other reason', async () => {
+  await expect(answerAsRead(ASKER, () => Promise.reject(new Error('the database is down')), workMeeting(0), jest.fn())).rejects.toThrow('the database is down');
+});
+
 it('is neither read, worked out nor gone on with for one who has gone', async () => {
   let [isGone, steps] = [true, 0];
   const gone = { ...ASKER, isGone: () => isGone };
@@ -166,7 +183,7 @@ describe('the last read', () => {
     /** What a player's drawings come to: a telling as soon as the one before it is done, each sent to the asker. */
     const stream = (async () => {
       while (going) {
-        await tellInMapTurn('map', { tell: async (turn) => { await nextTurn(); turn.send(() => { told += 1; return new Set(['user-a']); }); }, missed: () => undefined });
+        await tellInMapTurn('map', { campaignId: 'campaign', tell: async (turn) => { await nextTurn(); turn.send(() => { told += 1; return new Set(['user-a']); }); }, missed: () => undefined });
       }
     })();
     const read = jest.fn(async () => {
@@ -195,14 +212,14 @@ describe('the last read', () => {
     expect(await answerAsRead(ASKER, read, workMeeting(3), answer)).toBe(false);
     expect(answer).not.toHaveBeenCalled();
     const told = jest.fn(async () => undefined);
-    await tellInMapTurn('map', { tell: told, missed: () => undefined });
+    await tellInMapTurn('map', { campaignId: 'campaign', tell: told, missed: () => undefined });
     expect(told).toHaveBeenCalledTimes(1);
   });
 
   it('is not made for one who has gone while they waited for the turn', async () => {
     let giveBack = () => { /* set below */ };
     const held = new Promise<void>((resolve) => { giveBack = resolve; });
-    const turn = tellInMapTurn('map', { tell: () => held, missed: () => undefined });
+    const turn = tellInMapTurn('map', { campaignId: 'campaign', tell: () => held, missed: () => undefined });
     let isGone = false;
     const [read, answer] = [readsMeeting(0), jest.fn()];
     const answering = answerAsRead({ ...ASKER, isGone: () => isGone }, read, workMeeting(2), answer);
