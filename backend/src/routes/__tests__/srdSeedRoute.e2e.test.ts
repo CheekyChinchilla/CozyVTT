@@ -19,6 +19,7 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { SEED_ADMIN_ONLY } from '../creatures';
+import { endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../../services/restoreState';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 
 const app = createTestApp();
@@ -101,6 +102,21 @@ describe('POST /api/campaigns/:campaignId/creatures/seed', () => {
 
     expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: SEED_ADMIN_ONLY } });
     expect(await prisma.creatureTemplate.count({ where: { source: 'srd', name: `Elk ${run}` } })).toBe(0);
+  });
+
+  it('stores nothing in a database restored since it began to fetch them', async () => {
+    const admin = await signedIn('ADMIN');
+    jest.spyOn(globalThis, 'fetch').mockImplementationOnce(() => {
+      expect(startRestore()).toBe(true);
+      startReplacingDatabase();
+      endRestore();
+      return Promise.resolve(page(['Hare']));
+    });
+
+    const { status, body } = await admin.agent.post(`/api/campaigns/${admin.campaignId}/creatures/seed`);
+
+    expect({ status, body: body as unknown }).toEqual({ status: 503, body: { error: 'Service Unavailable', message: RESTORING_MESSAGE } });
+    expect(await prisma.creatureTemplate.count({ where: { source: 'srd', name: `Hare ${run}` } })).toBe(0);
   });
 
   it('answers 502, saying why, when Open5e cannot be reached', async () => {

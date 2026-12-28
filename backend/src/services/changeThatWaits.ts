@@ -23,16 +23,21 @@
 // A change is given its limit here and nowhere else, so none can be without
 // one: the client gives up on a transaction that has run out of time, but the
 // database would go on waiting for the lock in it.
+//
+// A restore replaces the whole database, and a change asked of the one before
+// is not made on it: each attempt asks whether it still is the one that the
+// change's request or event came to (services/restoreState.ts).
 // ============================================
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { errorMessage, lockWaitRanOut } from '../utils/errors';
-import { keptWhileItWaits } from '../utils/keptMeanwhile';
+import { databaseCameTo, keptWhileItWaits } from '../utils/keptMeanwhile';
 import logger from '../utils/logger';
 import { inSerializableTransaction, isSerializationFailure } from '../utils/serializable';
 import type { TurnQueue } from '../utils/turnQueue';
 import { by, createWaitingRoom, TooManyWaiting, type WaitingRoom } from '../utils/waitingRoom';
+import { databaseReplacedSince, RESTORING_MESSAGE } from './restoreState';
 
 /**
  * What a change does. From `waitForTheRest` on it waits in the database, on its
@@ -73,10 +78,23 @@ export class RowHeld extends Error {
 
 /** A change that gave up: someone had what it needs for all the time it may take. Nothing of it was made. */
 export class WaitedTooLong extends Error {
-  constructor() {
-    super('A change waited as long as it may for what someone else has');
+  constructor(message = 'A change waited as long as it may for what someone else has') {
+    super(message);
   }
 }
+
+/** A change that a restore overtook: the database it was asked of has been replaced, or is just now. Nothing of it was made. */
+export class DatabaseReplaced extends WaitedTooLong {
+  constructor() {
+    super('A restore replaced the database this change was asked of');
+  }
+}
+
+const refuseWhereReplacedSince = (came: number): void => {
+  if (databaseReplacedSince(came)) throw new DatabaseReplaced();
+};
+/** For a request that comes to its change late and makes it another way than changeThatWaits. Asked as its transaction begins. */
+export const refuseWhereARestoreOvertook = (): void => { refuseWhereReplacedSince(databaseCameTo()); };
 
 /** What is thrown for a change that gave up, once it is in the server's log. */
 export const gaveUp = (why: string): WaitedTooLong => {
@@ -121,16 +139,19 @@ export const theServerFor = (id: string): string => `server:${id}`;
  * time for another before `until`: then its last failure is thrown. It holds
  * nothing in between, and is one of `sender`'s changes that wait, of which
  * there may be so many (WAITING_AT_ONCE). `pauseMs` is how long each pause is.
+ * Throws DatabaseReplaced where a restore overtook it.
  */
 export async function untilFree<T>(
   sender: string | undefined,
   attempt: () => Promise<T>,
   { until, isHeld, pauseMs }: { until: number; isHeld: (error: unknown) => boolean; pauseMs: number },
 ): Promise<T> {
+  const came = databaseCameTo();
   const place = waitingRoom.enter(sender ?? NOBODY, undefined, false, keptWhileItWaits());
   try {
     for (;;) {
       try {
+        refuseWhereReplacedSince(came);
         return await attempt();
       } catch (error) {
         if (!isHeld(error) || Date.now() + pauseMs > until) throw error;
@@ -195,17 +216,20 @@ export const beforeALiveChange = (): typeof WAITING_TRANSACTION => ({ ...WAITING
  * Make a change of `sender`'s that may need a row someone else has for long.
  * It holds no connection while it waits, and is run again from its start, so
  * it does nothing but what its transaction undoes. Throws WaitedTooLong where
- * it is not made in the time it has, and TooManyWaiting where too many wait
- * already.
+ * it is not made in the time it has, DatabaseReplaced where a restore overtook
+ * it, and TooManyWaiting where too many wait already.
  */
 export async function changeThatWaits<T>(sender: string | undefined, change: Change<T>, time: TimeToWait = {}): Promise<T> {
   const { maxWait = WAITING_TRANSACTION.maxWait, timeout = WAITING_TRANSACTION.timeout, workMs = WAITING_TRANSACTION.workMs } = time;
   const until = time.until ?? Date.now() + timeout;
   const left = () => until - Date.now();
+  const came = databaseCameTo();
   let begun = false;
   const attempt = (): Promise<T> => {
     const asked = async (tx: Prisma.TransactionClient): Promise<T> => {
       await waitAtMost(tx, Math.min(ASKING.askMs, left()));
+      // Once it has its connection: a load that begins after this meets the locks of the change, or the change those of the load.
+      refuseWhereReplacedSince(came);
       return change(tx, (ms = left()) => { begun = true; return waitAtMost(tx, ms); });
     };
     const limits = { maxWait, timeout: Math.max(workMs, left()) };
@@ -301,6 +325,7 @@ export const NOT_MADE = {
 /** What an event answers whose change could not wait, or waited too long; null for any other error. */
 export function notMade(error: unknown): string | null {
   if (error instanceof TooManyWaiting) return NOT_MADE[error.limit];
+  if (error instanceof DatabaseReplaced) return RESTORING_MESSAGE;
   return error instanceof WaitedTooLong ? NOT_MADE.tooLong : null;
 }
 

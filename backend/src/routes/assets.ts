@@ -9,6 +9,7 @@ import { positiveIntegerFromEnv } from '../config/env';
 import { storedFilePath } from '../utils/storedPath';
 import { UploadRequest, uploadGeneric, handleUploadError } from '../middleware/upload';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
+import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange } from '../utils/keptMeanwhile';
 import { validateFileType, validateFileSize } from '../middleware/fileValidation';
 import {
@@ -455,6 +456,7 @@ router.post(
       next();
     });
   },
+  refuseWhereDatabaseWasReplaced,
   // The form's fields and the file's name, read only now.
   refuseNulCharacters,
   bodyKeptUntilAChange,
@@ -1164,6 +1166,7 @@ router.put(
       next();
     });
   },
+  refuseWhereDatabaseWasReplaced,
   refuseNulCharacters,
   bodyKeptUntilAChange,
   validateFileSize,

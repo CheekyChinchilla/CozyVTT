@@ -54,6 +54,7 @@ import { CAMPAIGN_LIMITS } from '../validators/campaignLimits';
 import { MAX_CHAT_HISTORY_PAGE } from '../validators/chatLimits';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
+import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange } from '../utils/keptMeanwhile';
 import {
   campaignPreviewLimiter,
@@ -2490,7 +2491,7 @@ router.post('/import/system-check', authenticated, async (req: AuthenticatedRequ
  * Requires: Authentication. Per user: CAMPAIGN_ARCHIVE_RATE_LIMIT an hour
  * (20 by default), and one archive operation at a time.
  */
-router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportLimiter, takeImportUpload, refuseNulCharacters, bodyKeptUntilAChange, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportLimiter, takeImportUpload, refuseWhereDatabaseWasReplaced, refuseNulCharacters, bodyKeptUntilAChange, async (req: AuthenticatedRequest, res: Response) => {
   const campaignName: string | undefined = typeof req.body.campaignName === 'string' ? req.body.campaignName.trim() : undefined;
   const importTokens = req.body.importTokens !== 'false'; // default true
   await answerAfterRemovingArchive(req, res, async (archivePath) => {

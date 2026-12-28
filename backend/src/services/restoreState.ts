@@ -10,6 +10,11 @@
  * (middleware/restoreGate.ts). A request that reached the database then would
  * wait behind the load and write its change over the restored rows.
  *
+ * One that came before the load may still be sending a file, or wait for a row
+ * someone has, and would write there too. So each keeps which database it came
+ * to, and is refused as its file is here (middleware/restoreGate.ts) or its
+ * change is made (services/changeThatWaits.ts) where that is another by then.
+ *
  * Kept in memory: a backend stopped mid-restore starts with none running.
  * A shutdown lets a running restore end first (utils/shutdown.ts).
  */
@@ -23,6 +28,10 @@ type RestorePhase = 'none' | 'preparing' | 'replacing';
 
 let phase: RestorePhase = 'none';
 let waiting: (() => void)[] = [];
+/** How many times a restore began to replace the database, whether or not it then could: which database this is. */
+let database = 0;
+/** Which one each request came to, once the gate has let it through. */
+const cameTo = new WeakMap<object, number>();
 
 /** What a refused request or connection is told while the database is replaced. */
 export const RESTORING_MESSAGE = 'The instance is being restored from a backup. Try again in a minute; everyone signs in again once it has finished.';
@@ -37,7 +46,20 @@ export function startRestore(): boolean {
 /** The restore is about to replace the database. */
 export function startReplacingDatabase(): void {
   phase = 'replacing';
+  database += 1;
 }
+
+export const databaseNow = (): number => database;
+
+/** Note which database `request` came to. */
+export function cameToThisDatabase(request: object): void {
+  cameTo.set(request, database);
+}
+
+export const databaseOf = (request: object): number => cameTo.get(request) ?? database;
+
+/** Whether what came to the database `came` would find another now, or once the load is over. */
+export const databaseReplacedSince = (came: number): boolean => phase === 'replacing' || came !== database;
 
 /** The restore has ended, however it went. */
 export function endRestore(): void {

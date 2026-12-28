@@ -273,6 +273,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A restore whose sender leaves just as it begins no longer blocks the next one.** Every restore, and every **Create Backup**, was then refused as though one were running, until the backend was restarted.
 
+- **An upload that a restore overtakes no longer lands in the restored database.** A file still being sent as the backup was loaded was added to it. Its sender is now told that the instance is being restored.
+
 - **Leaving just as a sign-in, a campaign import or export, or a map import begins no longer gets the next one refused.** The server went on counting it as under way until the backend was restarted. The next was told to wait for it, or that there were too many password checks from the address.
 
 - **Changes that wait for one another no longer stop the whole server.** While a large campaign was being deleted, ten changes to it were enough to leave every table without an answer until it was gone. One that waits too long, or while too many wait already, is now given up, and its sender is told that nothing was changed.

@@ -8,6 +8,7 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
+import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
@@ -539,6 +540,7 @@ router.post(
   uploadLimiter,
   oneUvttImportAtATime,
   receiveUvtt,
+  refuseWhereDatabaseWasReplaced,
   refuseNulCharacters,
   bodyKeptUntilAChange,
   async (req: AuthenticatedRequest, res: Response) => {

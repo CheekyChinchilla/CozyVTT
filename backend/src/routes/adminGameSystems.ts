@@ -19,6 +19,7 @@ import multer from 'multer';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
+import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
 import { oneAtATime } from '../utils/oneAtATime';
@@ -144,7 +145,7 @@ const onePackageAtATime = oneAtATime(
   'Another game system package of yours is still being read. Try again when it has finished.'
 );
 
-const takesPackage: RequestHandler[] = [onePackageAtATime, takePackageUpload, refuseNulCharacters, bodyKeptUntilAChange];
+const takesPackage: RequestHandler[] = [onePackageAtATime, takePackageUpload, refuseWhereDatabaseWasReplaced, refuseNulCharacters, bodyKeptUntilAChange];
 
 /** The id in the address, when it could be a system's: a built-in's value or a package id. */
 function systemIdOf(req: Request): string | null {

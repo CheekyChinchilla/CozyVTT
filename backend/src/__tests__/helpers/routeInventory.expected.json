@@ -465,6 +465,7 @@
       "handlers": [
         "<anonymous>",
         "takePackageUpload",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "bodyKeptUntilAChange",
         "<anonymous>"
@@ -476,6 +477,7 @@
       "handlers": [
         "<anonymous>",
         "takePackageUpload",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "bodyKeptUntilAChange",
         "<anonymous>"
@@ -488,6 +490,7 @@
         "installedPackage",
         "<anonymous>",
         "takePackageUpload",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "bodyKeptUntilAChange",
         "<anonymous>"
@@ -942,6 +945,7 @@
         "oneCampaignArchiveAtATime",
         "<anonymous>",
         "takeImportUpload",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "bodyKeptUntilAChange",
         "<anonymous>"
@@ -1242,6 +1246,7 @@
         "requireAuth",
         "<anonymous>",
         "<anonymous>",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "bodyKeptUntilAChange",
         "<anonymous>",
@@ -1299,6 +1304,7 @@
         "<anonymous>",
         "<anonymous>",
         "<anonymous>",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "bodyKeptUntilAChange",
         "validateFileSize",
@@ -1400,6 +1406,7 @@
         "<anonymous>",
         "<anonymous>",
         "receiveUvtt",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "bodyKeptUntilAChange",
         "<anonymous>"

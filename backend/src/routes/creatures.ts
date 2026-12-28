@@ -21,7 +21,7 @@ import {
 } from '../services/statBlockInCampaign';
 import { toJson } from '../utils/prisma-json';
 import { lockWaitRanOut } from '../utils/errors';
-import { NOT_MADE } from '../services/changeThatWaits';
+import { NOT_MADE, notMade } from '../services/changeThatWaits';
 import { NotAnAdminNow } from '../services/platformAdmins';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -123,6 +123,8 @@ router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest,
       return failed(502, 'Bad Gateway', error.message);
     }
     if (error instanceof NotAnAdminNow) return failed(403, 'Forbidden', SEED_ADMIN_ONLY);
+    const overtaken = notMade(error);
+    if (overtaken !== null) return failed(503, 'Service Unavailable', overtaken);
     logger.error('Error seeding SRD creatures:', error);
     if (lockWaitRanOut(error)) return failed(503, 'Service Unavailable', NOT_MADE.tooLong);
     return failed(500, 'Internal Server Error', 'The SRD creatures could not be imported. Check that the server can reach api.open5e.com.');

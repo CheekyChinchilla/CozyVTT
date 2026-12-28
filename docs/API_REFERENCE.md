@@ -2103,7 +2103,9 @@ more than 100,000 entries, a file name it cannot write, not a complete CozyVTT b
 the one `DATABASE_URL` names, or an upload that could not be read, such as one cut off) or `413` (over 4 GB, or
 unpacking to more than 10 GiB), with the reason. While the database is being replaced,
 live connections are closed and every other API request, a second restore included,
-answers `503` with `Retry-After: 60` until the restore ends.
+answers `503` with `Retry-After: 60` until the restore ends. A request from before that which was
+still sending a file, fetching the SRD creatures, or whose change still waited for its turn, answers
+`503` with the same message, and nothing of it lands in the restored database.
 
 ---
 

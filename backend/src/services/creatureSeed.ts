@@ -12,7 +12,7 @@ import { randomUUID } from 'crypto';
 import { normalizeSkillKey } from '../utils/rules/fifthEdition';
 import { NpcStatBlockSchema } from '../validators/statBlock';
 import { toJson } from '../utils/prisma-json';
-import { waitAtMost } from './changeThatWaits';
+import { refuseWhereARestoreOvertook, waitAtMost } from './changeThatWaits';
 import { holdToAdmin } from './platformAdmins';
 import logger from '../utils/logger';
 import { firstIssueMessage } from '../validators/issueMessages';
@@ -354,6 +354,7 @@ export async function seedSrdCreatures(prisma: PrismaClient, options: SeedOption
 
   return prisma.$transaction(async (tx: Prisma.TransactionClient): Promise<SeedResult> => {
     await waitAtMost(tx, SEED_WAIT.lockMs);
+    refuseWhereARestoreOvertook();
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SEED_LOCK_KEY})`;
 
     // Which SRD creatures already exist (and whether they carry HP)

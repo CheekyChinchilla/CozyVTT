@@ -13,15 +13,17 @@
  * what a schema made of it (keepsNoBody.test.ts).
  *
  * This goes with the request or the event wherever that goes on to, so whoever
- * makes a change need not hand it down. Something with neither, such as a
+ * makes a change need not hand it down, and so does which database it came to,
+ * which a restore may have replaced by then. Something with neither, such as a
  * change the server makes at an hour of its own, keeps next to nothing.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { RequestHandler } from 'express';
+import { databaseNow, databaseOf } from '../services/restoreState';
 
-/** What came, in bytes, and what empties it. */
-const came = new AsyncLocalStorage<{ bytes: number; readonly letGo: () => void }>();
+/** What came, in bytes, what empties it, and which database it came to. */
+const came = new AsyncLocalStorage<{ bytes: number; readonly letGo: () => void; readonly database: number }>();
 
 /**
  * What V8 gives, in bytes, each thing JSON is made of. Measured on Node 26 as
@@ -105,13 +107,16 @@ export function takeSheet(checked: { data?: unknown }): unknown {
 }
 
 /** Run `next`, and all it goes on to, as what an event that came with `args` asks for. */
-export const eventCameWith = <T>(args: readonly unknown[], next: () => T): T => came.run({ bytes: bytesOf(args), letGo: () => { args.forEach(empty); } }, next);
+export const eventCameWith = <T>(args: readonly unknown[], next: () => T): T => came.run({ bytes: bytesOf(args), letGo: () => { args.forEach(empty); }, database: databaseNow() }, next);
 
 /** Has a request let go of its body as its first change begins. After the body is read, and the session, whose store answers from outside the request. */
 export const bodyKeptUntilAChange: RequestHandler = (req, _res, next) => {
   const letGo = () => { empty(req.body); req.body = undefined; };
-  came.run({ bytes: bytesOf(req.body), letGo }, next);
+  came.run({ bytes: bytesOf(req.body), letGo, database: databaseOf(req) }, next);
 };
+
+/** Which database the request or the event that this is asked in came to; for something with neither, the one there is. */
+export const databaseCameTo = (): number => came.getStore()?.database ?? databaseNow();
 
 /** Count `made` among what this request's changes keep, where that is no part of its body: what was read out of a file it sent. */
 export function keepsToo(made: unknown): void {
