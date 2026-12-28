@@ -121,6 +121,11 @@ they should stay in line, or `focus-inside`. `src/test/ringRoom.ts` finds the bo
 off, across the components a control is drawn through. The line of what is chosen lies inside its own
 edge, so that it is told from the ring outside.
 
+Never put a control inside another. A card that opens on a press anywhere is a plain box that takes the
+click and holds a button of its own for the keyboard, laid over the box with `pointer-events-none`,
+beside its other buttons (`components/character/CharacterCard.tsx`).
+`src/__tests__/nestedControls.test.ts` finds a control inside another anywhere in the app.
+
 A small menu or box that opens over the page beside its button takes its keys from `useSmallMenu`
 (`src/hooks/useSmallMenu.ts`): Escape and a choice put the focus back on the button, and Tab past its end
 closes it. One drawn on the body with `FloatingLayer` takes them from `useMenuOnBody` in the same file.

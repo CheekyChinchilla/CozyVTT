@@ -38,7 +38,7 @@ function CharacterCardInner({
   onExport,
 }: CharacterCardProps) {
   const [showMenu, setShowMenu] = useState(false);
-  const menuId = useId();
+  const [menuId, nameId] = [useId(), useId()];
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   useSmallMenu({ open: showMenu, menuRef, openerRef: menuButtonRef, onClose: () => setShowMenu(false) });
@@ -95,26 +95,22 @@ function CharacterCardInner({
         />
       )}
 
+      {/* A press anywhere on the card opens the sheet; the keyboard's way to
+          do so is the button in it, which has the ring of the whole card and
+          stands beside the menu's button. */}
       <div
         onClick={handleCardClick}
         className={`group relative glass-panel p-6 text-left transition-all duration-300
                    hover:scale-105 hover:shadow-xl hover:shadow-moss-green/20
-                   focus-visible:scale-105
+                   has-[>button:focus-visible]:scale-105
                    active:scale-100 w-full cursor-pointer ${showMenu ? 'z-50' : 'z-0'}`}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          // The menu's button and its items take their own keys.
-          if (e.target !== e.currentTarget) return;
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            handleCardClick();
-          }
-        }}
         style={{
           transformStyle: 'preserve-3d',
         }}
       >
+        {/* A key on it is a click, which the card around it answers. Pointers go straight through it. */}
+        <button type="button" aria-labelledby={nameId} className="pointer-events-none absolute -inset-px rounded-cozy" />
+
         {/* Actions Menu Button (Top Right) */}
         <div className="absolute top-4 right-4 z-20">
           <button
@@ -215,7 +211,7 @@ function CharacterCardInner({
 
           <div className="flex-1 min-w-0 pr-8">
             {/* Character Name */}
-            <h3 onMouseEnter={titleWhenCut} className="text-xl font-semibold text-brand-ink mb-1 truncate
+            <h3 id={nameId} onMouseEnter={titleWhenCut} className="text-xl font-semibold text-brand-ink mb-1 truncate
                          group-hover:text-spirit-ink transition-colors">
               {character.name}
             </h3>

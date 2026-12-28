@@ -101,11 +101,26 @@ describe('the character card menu from the keyboard', () => {
     expect(isOpen()).toBe(false);
   });
 
-  it('still opens the sheet with Enter on the card itself', async () => {
-    const { onView, button } = card();
-    button.parentElement!.parentElement!.focus();
+  it('opens the sheet once with Enter or Space on the card, and with a press anywhere on it', async () => {
+    const { onView } = card();
+    screen.getByRole('button', { name: 'Aria' }).focus();
     await userEvent.keyboard('{Enter}');
     expect(onView).toHaveBeenCalledTimes(1);
+    await userEvent.keyboard(' ');
+    expect(onView).toHaveBeenCalledTimes(2);
+    await userEvent.click(screen.getByText('Not assigned to any campaign'));
+    expect(onView).toHaveBeenCalledTimes(3);
+  });
+
+  it('is reached after the card, which it does not stand inside', async () => {
+    const { button } = card();
+    const open = screen.getByRole('button', { name: 'Aria' });
+    expect(open).not.toContainElement(button);
+    open.focus();
+    await userEvent.tab();
+    expect(button).toHaveFocus();
+    // The keyboard's button lets the pointer through to what it covers, as a cut name's title.
+    expect(open).toHaveClass('pointer-events-none', 'absolute');
   });
 });
 
