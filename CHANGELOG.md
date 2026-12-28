@@ -339,7 +339,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A change, a message or a roll is made only if its sender may still make it.** One still waiting when its sender stopped being the GM, was removed from the campaign or lost the right to what it changed or deleted went through all the same. It is now refused, and nothing is changed.
 
-- **An administrator who loses the role can no longer finish what they had started.** Restoring a backup, or a change to an account, a game system, the instance's settings or how people sign in, went through all the same if it was still under way, and so did one to someone else's character template by a person who had just lost the right to edit those. So did a restore whose sign-in had ended, such as by a new password; a refused restore now says that nothing was restored.
+- **An administrator who loses the role can no longer finish what they had started.** A restore from a backup, or a change to an account, a game system, the instance's settings, how people sign in or someone else's character template, is now refused if whoever asked for it loses the right to it before it is made. So is a restore whose sign-in has ended, such as by a new password set in another browser, and a refused restore says that nothing was restored.
 
 - **The first answer to an invitation is the one that counts.** Accepting and declining one at the same moment, in two tabs, could leave you in the campaign with the invitation declined. The second answer is now refused.
 
