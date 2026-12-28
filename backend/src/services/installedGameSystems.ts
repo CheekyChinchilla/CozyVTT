@@ -46,6 +46,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { errorCode, lockWaitRanOut } from '../utils/errors';
+import logger from '../utils/logger';
 import { toJson } from '../utils/prisma-json';
 import { packageChanges, changesStoredCreatures, type PackageChangeReport } from '../game-systems/packageChanges';
 import { packageEntry } from '../game-systems/packageEntry';
@@ -695,17 +696,18 @@ export interface HeavyAccount {
  *
  * It names accounts by their email, up to a minute after they were asked for,
  * so `adminId`, who asked, is first asked for their role again: 'notAnAdmin'
- * where they are none, or where that could not be read.
+ * where they are none. Where that cannot be read it is null too, and logged.
  */
 export async function heaviestAccountsOn(id: string, adminId: string): Promise<HeavyAccount[] | 'notAnAdmin' | null> {
-  let admin = false;
+  // What the reading found: nothing yet, or whether they are one.
+  const asked: { admin: boolean | null } = { admin: null };
   try {
     return await prisma.$transaction(async (tx) => {
       const until = Date.now() + HEAVIEST_ACCOUNTS_QUERY_MS;
       const endStatementsAfter = (ms: number) => tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${ms}ms'`);
       await endStatementsAfter(HEAVIEST_ACCOUNTS_QUERY_MS);
-      admin = await isAdminNow(tx, adminId, true);
-      if (!admin) return 'notAnAdmin';
+      asked.admin = await isAdminNow(tx, adminId, true);
+      if (!asked.admin) return 'notAnAdmin';
       const left = until - Date.now();
       if (left <= 0) return null;
       await endStatementsAfter(left);
@@ -724,8 +726,10 @@ export async function heaviestAccountsOn(id: string, adminId: string): Promise<H
         LIMIT ${HEAVIEST_ACCOUNTS_LISTED}`;
       return rows.map((row) => ({ displayName: row.displayName, email: row.email, sheets: Number(row.sheets), bytes: Number(row.bytes) }));
     }, HEAVIEST_ACCOUNTS_TRANSACTION);
-  } catch {
-    return admin ? null : 'notAnAdmin';
+  } catch (error) {
+    if (asked.admin === false) return 'notAnAdmin';
+    if (asked.admin === null) logger.error('Could not read whether someone still is an administrator, so an answer names no accounts', { userId: adminId, err: error });
+    return null;
   }
 }
 

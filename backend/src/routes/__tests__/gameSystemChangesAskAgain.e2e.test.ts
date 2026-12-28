@@ -13,6 +13,8 @@
 import { randomUUID } from 'crypto';
 import request from 'supertest';
 import type { Prisma } from '@prisma/client';
+import logger from '../../utils/logger';
+import { prisma as appPrisma } from '../../config/database';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { installPackage, packageOf, uninstallPackage, type PackageFile } from '../../__tests__/helpers/installedPackage';
@@ -158,10 +160,27 @@ describe('a removal that ran out of time, asked for by one who still is an admin
     });
   });
 
-  it('names nobody where whether they are one cannot be read', async () => {
-    const read = jest.spyOn(permissions, 'isAdminNow').mockRejectedValueOnce(new Error('the connection has gone'));
+  it.each([
+    ['cannot be read', () => jest.spyOn(permissions, 'isAdminNow')],
+    ['cannot be asked for lack of a connection', () => jest.spyOn(appPrisma, '$transaction')],
+  ])('says that it ran out of time and names nobody where whether they are one %s, and logs it', async (_why, reading) => {
+    const err = new Error('the connection has gone');
+    const read = reading().mockRejectedValueOnce(err);
+    const logged = jest.spyOn(logger, 'error').mockImplementation(() => logger);
     const { status, body } = await remove();
     expect(read).toHaveBeenCalledTimes(1);
+    expect({ status, body: body as unknown }).toEqual({ status: 409, body: TOO_LONG });
+    expect(logged.mock.calls).toEqual([[expect.stringContaining('still is an administrator'), { userId: ids.admin, err }]]);
+  });
+
+  it('refuses one found to be none, also where the reading fails after that', async () => {
+    jest.spyOn(permissions, 'isAdminNow').mockResolvedValueOnce(false);
+    const transaction = appPrisma.$transaction.bind(appPrisma);
+    jest.spyOn(appPrisma, '$transaction').mockImplementationOnce(async (read, options) => {
+      await transaction(read, options);
+      throw new Error('the connection has gone');
+    });
+    const { status, body } = await remove();
     expect({ status, body: body as unknown }).toEqual(REFUSED);
   });
 

@@ -18839,9 +18839,9 @@ components:
         as an update, restore, removal or preview that ran out of time names
         it in `heaviestAccounts` (up to 10, the largest first; left out when
         they could not be counted within 2.5 seconds). It is sent only to one
-        who still is an administrator: that is asked again in the same time,
-        and one who is none by then, or whose role cannot be read, is
-        answered 403 with no account named.
+        who still is an administrator, which is asked again in the same
+        time. One who is none by then is answered 403 with no account named;
+        where that cannot be read, it is left out of the answer.
       required: [displayName, email, sheets, bytes]
       properties:
         displayName:

@@ -273,8 +273,9 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
 /**
  * A change or a preview that ran out of time, answered with who holds the
  * most on the package (heaviestAccountsOn), so the administrator knows whom
- * to ask; without them where that could not be counted in its time. One who
- * is no administrator by then is answered as anyone else.
+ * to ask; without them where that could not be counted in its time, or where
+ * it could not be read whether they still are an administrator. One found to
+ * be none by then is answered as anyone else.
  */
 async function timedOut(req: Request, res: Response, id: string, answer: { error: string; message: string }): Promise<Response> {
   const heaviestAccounts = await heaviestAccountsOn(id, req.session.userId!);
