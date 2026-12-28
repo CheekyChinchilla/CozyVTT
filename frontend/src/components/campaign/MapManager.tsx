@@ -147,6 +147,7 @@ function MapCard({
             onClick={() => onSetActive(map)}
             disabled={isActive || isSwitchingToThis}
             title={isActive ? 'Already active' : 'Set as active map'}
+            aria-label={`${isActive ? 'Active' : 'Set Active'}: ${map.name}`}
             className={`touch-target flex-1 text-xs py-1.5 px-2 rounded-lg transition-colors flex items-center justify-center gap-1 ${
               isActive
                 ? 'bg-moss-green/10 text-brand-ink/50 cursor-not-allowed'
@@ -168,6 +169,7 @@ function MapCard({
               onClick={() => onOpenToPrepare(map)}
               disabled={isPrepared || isOpeningThis}
               title={isPrepared ? 'On your screen now, while the players stay on the active map' : 'Open on your screen only, while the players stay on the active map'}
+              aria-label={`${isPrepared ? 'Preparing' : 'Open to prepare'}: ${map.name}`}
               className={`touch-target flex-1 text-xs py-1.5 px-2 rounded-lg transition-colors flex items-center justify-center gap-1 ${
                 isPrepared
                   ? 'bg-info/10 text-info-ink/60 cursor-not-allowed'

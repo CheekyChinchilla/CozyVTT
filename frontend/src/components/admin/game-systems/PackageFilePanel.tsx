@@ -239,6 +239,8 @@ export function PackageFilePanel({ mode, onChanged, onOpenBackups }: PackageFile
 
   const accepted = previewed?.preview.ok ? previewed.preview.summary : null;
   const action = mode.kind === 'import' ? 'Import' : 'Update';
+  /** Each installed package's row may have this panel open under it. */
+  const ofRow = mode.kind === 'import' ? '' : `: ${mode.name}`;
 
   return (
     <section
@@ -264,6 +266,7 @@ export function PackageFilePanel({ mode, onChanged, onOpenBackups }: PackageFile
         />
         <Button
           onClick={() => inputRef.current?.click()}
+          aria-label={`${chosen ? 'Change File' : 'Choose File'}${ofRow}`}
           disabled={busy !== null}
           variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
         >
@@ -272,6 +275,7 @@ export function PackageFilePanel({ mode, onChanged, onOpenBackups }: PackageFile
         </Button>
         <Button
           onClick={() => { void preview(); }}
+          aria-label={`Preview${ofRow}`}
           disabled={!chosen || busy !== null}
           variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
         >

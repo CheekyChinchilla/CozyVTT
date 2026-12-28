@@ -19,6 +19,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, onUpdate }) =
   // FLEXIBLE_MAX_ROWS rows in a table, so each add button turns off there.
   const columnsFull = listIsFull(section.columns, FLEXIBLE_MAX_COLUMNS);
   const rowsFull = listIsFull(section.rows, FLEXIBLE_MAX_ROWS);
+  const tableName = section.title.trim() || 'Table';
   const addColumn = () => {
     if (columnsFull) return;
     const newColumn = {
@@ -78,7 +79,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, onUpdate }) =
       <table className="w-full border-collapse">
         <thead>
           <tr className="bg-moss-green/10 border-b-2 border-moss-green/30">
-            {section.columns.map((column) => (
+            {section.columns.map((column, columnIndex) => (
               <th key={column.id} className="px-2 py-2 relative group" style={{ width: column.width }}>
                 <div className="flex items-center gap-2">
                   <input
@@ -94,6 +95,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, onUpdate }) =
                       onClick={() => removeColumn(column.id)}
                       className="touch-target inline-flex items-center justify-center p-1 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15"
                       title="Remove column"
+                      aria-label={`Remove column ${column.name.trim() || columnIndex + 1} of ${tableName}`}
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -107,6 +109,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, onUpdate }) =
                 disabled={columnsFull}
                 className={`p-1 rounded-sm bg-moss-green/10 text-brand-ink hover:bg-moss-green/15 ${ADD_BUTTON_OFF}`}
                 title="Add column"
+                aria-label={`Add column: ${tableName}`}
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -138,6 +141,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, onUpdate }) =
                   onClick={() => removeRow(row.id)}
                   className="touch-target inline-flex items-center justify-center p-1 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15"
                   title="Remove row"
+                  aria-label={`Remove row ${rowIndex + 1} of ${tableName}`}
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -151,6 +155,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, onUpdate }) =
       <button
         onClick={addRow}
         disabled={rowsFull}
+        aria-label={`Add Row: ${tableName}`}
         className={`flex items-center gap-2 px-4 py-2 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
       >
         <Plus className="w-4 h-4" />

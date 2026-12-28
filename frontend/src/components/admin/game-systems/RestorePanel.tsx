@@ -102,7 +102,7 @@ export function RestorePanel({ system, name, version, onChanged, onOpenBackups }
           <BackupNotice onOpenBackups={onOpenBackups} disabled={busy}>
             Download a backup first: a restore changes what characters and creatures hold, and it cannot be undone except by restoring a backup.
           </BackupNotice>
-          <Button onClick={() => { void restore(); }} disabled={busy} className="flex items-center gap-2 text-sm py-1.5 px-3">
+          <Button onClick={() => { void restore(); }} aria-label={`Restore ${name}`} disabled={busy} className="flex items-center gap-2 text-sm py-1.5 px-3">
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <History className="w-3.5 h-3.5" aria-hidden="true" />}
             Restore
           </Button>

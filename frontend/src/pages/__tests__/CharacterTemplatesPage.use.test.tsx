@@ -79,7 +79,7 @@ describe('using a template', () => {
     client.setQueryData<Character[]>(queryKeys.characters, [existing]);
     renderPage(client);
 
-    await userEvent.click(await screen.findByRole('button', { name: /^Use$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Use / }));
     await screen.findByText('Editor');
 
     await waitFor(() =>
@@ -91,7 +91,7 @@ describe('using a template', () => {
   it('makes the character from the sheet fetched by id', async () => {
     renderPage(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
 
-    await userEvent.click(await screen.findByRole('button', { name: /^Use$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Use / }));
     await screen.findByText('Editor');
 
     expect(getCharacterTemplate).toHaveBeenCalledWith('tpl-1');
@@ -111,7 +111,7 @@ describe('using a template', () => {
     });
     renderPage(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
 
-    await userEvent.click(await screen.findByRole('button', { name: /^Use$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Use / }));
     await screen.findByText('Editor');
 
     expect(createCharacter).toHaveBeenCalledWith(expect.objectContaining({ data: { characterName: 'Old template' } }));
@@ -121,7 +121,7 @@ describe('using a template', () => {
     getCharacterTemplate.mockResolvedValue({ ...summary, gameSystem: null, data: { converted: 'kept' } });
     renderPage(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
 
-    await userEvent.click(await screen.findByRole('button', { name: /^Use$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Use / }));
     await screen.findByText('Editor');
 
     expect(createCharacter).toHaveBeenCalledWith(expect.objectContaining({ data: { converted: 'kept' } }));
@@ -139,7 +139,7 @@ describe('using a template whose game system was updated meanwhile', () => {
     const fetchQuery = vi.spyOn(client, 'fetchQuery');
     renderPage(client);
 
-    await userEvent.click(await screen.findByRole('button', { name: /^Use$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Use / }));
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(message, 'error'));
     expect(fetchQuery).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['gameSystems'] }));

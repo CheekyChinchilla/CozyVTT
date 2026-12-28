@@ -995,6 +995,7 @@ function CreatureRow({
             <button
               onClick={onPlace}
               disabled={isPlacing}
+              aria-label={`${isPlacing ? 'Placing...' : 'Place on Map'}: ${creature.name}`}
               className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy bg-moss-green/10 text-brand-ink border border-moss-green/30 hover:bg-moss-green/15 transition-colors font-medium"
             >
               {isPlacing ? (
@@ -1010,6 +1011,7 @@ function CreatureRow({
                 onClick={(e) => onEdit(e.currentTarget)}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-brand-ink hover:bg-moss-green/10 transition-colors"
                 title="Edit creature"
+                aria-label={`Edit ${creature.name}`}
               >
                 <Pencil className="w-3 h-3" /> Edit
               </button>
@@ -1018,6 +1020,7 @@ function CreatureRow({
               onClick={onDuplicate}
               className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-stone-gray hover:border-moss-green/40 transition-colors"
               title="Duplicate as custom creature"
+              aria-label={`Duplicate ${creature.name}`}
             >
               <Copy className="w-3 h-3" /> Duplicate
             </button>

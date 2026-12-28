@@ -62,6 +62,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
               onClick={() => removeField(field.id)}
               className="absolute top-2 right-2 touch-target inline-flex items-center justify-center p-1 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15"
               title="Remove stat"
+              aria-label={`Remove ${field.name.trim() || 'stat'}`}
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -98,6 +99,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
       <button
         onClick={addField}
         disabled={statsFull}
+        aria-label={`Add Stat: ${section.title.trim() || 'Stats'}`}
         className={`flex items-center gap-2 px-4 py-2 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
       >
         <Plus className="w-4 h-4" />

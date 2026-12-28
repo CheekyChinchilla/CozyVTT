@@ -66,6 +66,7 @@ export default function DeletionBlockers({ campaigns, onCleared, onError }: Dele
                   type="button"
                   onClick={() => act(c.id, () => api.transferGM(c.id, heir), 'Failed to hand over the campaign')}
                   disabled={busy || heir === ''}
+                  aria-label={`Make GM of ${c.name}`}
                   className="flex items-center gap-1 px-3 py-1.5 rounded-lg font-medium bg-moss-green text-brand-text disabled:opacity-50"
                 >
                   {busy && <Loader2 className="w-3 h-3 animate-spin" />}
@@ -86,12 +87,12 @@ export default function DeletionBlockers({ campaigns, onCleared, onError }: Dele
                 >
                   {`Delete ${c.name} for good`}
                 </button>
-                <button type="button" onClick={() => setConfirming(null)} className="underline">
+                <button type="button" onClick={() => setConfirming(null)} aria-label={`Keep it: ${c.name}`} className="underline">
                   Keep it
                 </button>
               </div>
             ) : (
-              <button type="button" onClick={() => setConfirming(c.id)} disabled={busy} className="text-danger-ink underline disabled:opacity-50">
+              <button type="button" onClick={() => setConfirming(c.id)} disabled={busy} aria-label={`Delete campaign ${c.name}`} className="text-danger-ink underline disabled:opacity-50">
                 Delete campaign
               </button>
             )}

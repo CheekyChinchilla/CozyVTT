@@ -657,11 +657,13 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                           onClick={() => onHpDelta(character.id, -5)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
                           title={`−5 ${hpLabel}`}
+                          aria-label={`−5 ${hpLabel}: ${character.name}`}
                         >−5</button>
                         <button
                           onClick={() => onHpDelta(character.id, -1)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
                           title={`−1 ${hpLabel}`}
+                          aria-label={`−1 ${hpLabel}: ${character.name}`}
                         ><Minus className="w-3 h-3" /></button>
                       </div>
                       <span className="flex-1 text-center text-xs font-semibold text-stone-gray">
@@ -673,11 +675,13 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                           onClick={() => onHpDelta(character.id, 1)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
                           title={`+1 ${hpLabel}`}
+                          aria-label={`+1 ${hpLabel}: ${character.name}`}
                         ><Plus className="w-3 h-3" /></button>
                         <button
                           onClick={() => onHpDelta(character.id, 5)}
                           className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
                           title={`+5 ${hpLabel}`}
+                          aria-label={`+5 ${hpLabel}: ${character.name}`}
                         >+5</button>
                       </div>
                     </div>

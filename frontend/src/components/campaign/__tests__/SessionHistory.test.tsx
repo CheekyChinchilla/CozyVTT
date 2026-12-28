@@ -82,7 +82,7 @@ describe('SessionHistory', () => {
     fireEvent.change(screen.getByLabelText('Notes for session 1'), {
       target: { value: 'A tidier account.' },
     });
-    fireEvent.click(screen.getByLabelText('Save notes'));
+    fireEvent.click(screen.getByLabelText('Save notes for session 1'));
 
     await waitFor(() =>
       expect(updateSessionNotes).toHaveBeenCalledWith('camp-1', 's1', 'A tidier account.')
@@ -100,7 +100,7 @@ describe('SessionHistory', () => {
     // discovered.
     expect(screen.getByText('Saving empty will clear these notes.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByLabelText('Save notes'));
+    fireEvent.click(screen.getByLabelText('Save notes for session 1'));
     await waitFor(() => expect(updateSessionNotes).toHaveBeenCalledWith('camp-1', 's1', ''));
     expect(await screen.findByText('No notes were written.')).toBeInTheDocument();
   });
@@ -113,7 +113,7 @@ describe('SessionHistory', () => {
     fireEvent.change(screen.getByLabelText('Notes for session 1'), {
       target: { value: 'discard me' },
     });
-    fireEvent.click(screen.getByLabelText('Cancel editing'));
+    fireEvent.click(screen.getByLabelText('Cancel editing the notes for session 1'));
 
     expect(updateSessionNotes).not.toHaveBeenCalled();
     expect(screen.getByText('The party met the twisted tree.')).toBeInTheDocument();
@@ -128,7 +128,7 @@ describe('SessionHistory', () => {
     fireEvent.change(screen.getByLabelText('Notes for session 1'), {
       target: { value: 'worth keeping' },
     });
-    fireEvent.click(screen.getByLabelText('Save notes'));
+    fireEvent.click(screen.getByLabelText('Save notes for session 1'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save those notes.');
 

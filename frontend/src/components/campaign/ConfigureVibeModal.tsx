@@ -85,6 +85,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
   const filterVals = parseFilter(period.filter ?? '');
   // Each label names its control by an id made from this, one set per period.
   const fieldId = useId();
+  const periodName = period.name.trim() || `period ${index + 1}`;
 
   const updateFilterVal = (key: keyof FilterValues, val: number) => {
     const updated = { ...filterVals, [key]: val };
@@ -111,6 +112,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
           onClick={() => onDelete(index)}
           disabled={!canDelete}
           title={canDelete ? 'Remove this period' : 'Cannot remove the only period'}
+          aria-label={canDelete ? `Remove ${periodName}` : `Cannot remove ${periodName}, the only period`}
           className="touch-target mt-5 inline-flex items-center justify-center p-2 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
         >
           <Trash2 className="w-4 h-4" />

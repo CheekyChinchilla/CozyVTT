@@ -281,6 +281,7 @@ export default function CharacterTemplatesPage() {
                   {isSupportedOrNoSystem(template.gameSystem) && (
                     <Button
                       onClick={() => handleUse(template)}
+                      aria-label={`Use ${template.name}`}
                       loading={usingId === template.id}
                       className="flex items-center gap-1.5 flex-1"
                     >

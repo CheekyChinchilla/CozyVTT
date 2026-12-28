@@ -525,6 +525,7 @@ function TemplateRow({
             <button
               onClick={onPlace}
               disabled={isPlacing}
+              aria-label={`${isPlacing ? 'Placing...' : 'Place on Map'}: ${template.name}`}
               className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy bg-moss-green/10 text-brand-ink border border-moss-green/30 hover:bg-moss-green/15 transition-colors font-medium"
             >
               {isPlacing ? <Loader2 className="w-3 h-3 animate-spin" /> : <MapPin className="w-3 h-3" />}
@@ -535,6 +536,7 @@ function TemplateRow({
               onClick={(e) => onEdit(e.currentTarget)}
               className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-brand-ink hover:bg-moss-green/10 transition-colors"
               title="Edit template"
+              aria-label={`Edit ${template.name}`}
             >
               <Pencil className="w-3 h-3" /> Edit
             </button>
@@ -546,6 +548,7 @@ function TemplateRow({
                 aria-controls={copyMenuId}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-stone-gray hover:border-moss-green/40 transition-colors"
                 title="Copy to another campaign"
+                aria-label={`Copy ${template.name} to another campaign`}
               >
                 <Copy className="w-3 h-3" /> Copy
               </button>

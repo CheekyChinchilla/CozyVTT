@@ -152,6 +152,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
       <button
         onClick={addItem}
         disabled={itemsFull}
+        aria-label={`Add Item: ${listName}`}
         className={`flex items-center gap-2 px-4 py-2 pointer-coarse:min-h-11 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
       >
         <Plus className="w-4 h-4" />

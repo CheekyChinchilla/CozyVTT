@@ -51,7 +51,7 @@ it("sends a typed amount of damage for the character whose box it was typed in",
   await screen.findByText("Ash's hero");
 
   fireEvent.change(screen.getByRole('textbox', { name: "Hit points to change, Ash's hero" }), { target: { value: '23' } });
-  fireEvent.click(screen.getAllByRole('button', { name: 'Damage' })[0]);
+  fireEvent.click(screen.getByRole('button', { name: "Damage Ash's hero" }));
 
   expect(emitCharacterHpUpdate).toHaveBeenCalledWith({ characterId: 'p1-char', delta: -23 });
 });
@@ -61,7 +61,7 @@ it('sends a typed amount of healing', async () => {
   await screen.findByText("Bryn's hero");
 
   fireEvent.change(screen.getByRole('textbox', { name: "Hit points to change, Bryn's hero" }), { target: { value: '8' } });
-  fireEvent.click(screen.getAllByRole('button', { name: 'Heal' })[1]);
+  fireEvent.click(screen.getByRole('button', { name: "Heal Bryn's hero" }));
 
   expect(emitCharacterHpUpdate).toHaveBeenCalledWith({ characterId: 'p2-char', delta: 8 });
 });

@@ -185,6 +185,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                     type="button"
                     variant="secondary"
                     onClick={() => setReading(doc)}
+                    aria-label={`Read ${doc.name}`}
                     className="flex items-center gap-1.5 text-xs"
                   >
                     <BookOpen className="w-3.5 h-3.5" />
@@ -288,6 +289,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                           type="button"
                           variant="secondary"
                           onClick={() => handleShare(asset)}
+                          aria-label={`Share ${asset.name}`}
                           disabled={busyId === asset.id}
                           className="text-xs"
                         >

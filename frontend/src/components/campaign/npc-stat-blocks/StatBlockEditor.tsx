@@ -342,6 +342,7 @@ function BuiltInStatBlockEditor({
             {isExpanded(field) && (
               <div id={bodyId(field)}>
                 <ActionListEditor
+                  title={titles[field]}
                   items={items}
                   onChange={(updated) => updateActionList(field, updated)}
                 />
@@ -401,9 +402,12 @@ function SectionHeader({
 
 
 function ActionListEditor({
+  title,
   items,
   onChange,
 }: {
+  /** The list's heading, which tells its Add entry from another list's. */
+  title: string;
   items: ActionEntry[];
   onChange: (updated: ActionEntry[]) => void;
 }) {
@@ -445,6 +449,7 @@ function ActionListEditor({
             onClick={() => removeItem(i)}
             className="p-1 mt-1 text-ink-muted hover:text-danger-ink transition-colors shrink-0"
             title="Remove"
+            aria-label={`Remove ${item.name.trim() || `entry ${i + 1}`} from ${title}`}
           >
             <X className="w-3 h-3" />
           </button>
@@ -454,6 +459,7 @@ function ActionListEditor({
         type="button"
         onClick={addItem}
         disabled={items.length >= STAT_BLOCK_LIMITS.maxListEntries}
+        aria-label={`Add entry: ${title}`}
         className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-ink transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <Plus className="w-3 h-3" /> Add entry

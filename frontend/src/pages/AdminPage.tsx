@@ -1480,6 +1480,7 @@ export default function AdminPage() {
                                         onClick={() => handleResendInvite(u.id)}
                                         disabled={resendingInviteId === u.id}
                                         title="Email a fresh invitation link (invalidates any previous one)"
+                                        aria-label={`Invite ${u.displayName} again`}
                                         className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/5 transition-colors disabled:opacity-50"
                                       >
                                         {resendingInviteId === u.id
@@ -1493,6 +1494,7 @@ export default function AdminPage() {
                                       <button
                                         onClick={() => setLockToClear(u)}
                                         title="Let this account sign in again at once (asks to confirm)"
+                                        aria-label={`Clear lock of ${u.displayName}`}
                                         className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors whitespace-nowrap"
                                       >
                                         <LockOpen className="w-3 h-3" />
@@ -1505,6 +1507,7 @@ export default function AdminPage() {
                                         onClick={() => handleApproveUser(u.id)}
                                         disabled={isApproving}
                                         title="Approve this account"
+                                        aria-label={`Approve ${u.displayName}`}
                                         className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-success/30 text-success-ink hover:bg-success/10 transition-colors disabled:opacity-50"
                                       >
                                         {isApproving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
@@ -1527,6 +1530,7 @@ export default function AdminPage() {
                                         }}
                                         disabled={isSelf}
                                         title={isSelf ? 'Cannot reset your own MFA here' : 'Reset MFA'}
+                                        aria-label={`MFA, reset: ${u.displayName}`}
                                         className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
                                           isSelf
                                             ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'
@@ -1552,6 +1556,7 @@ export default function AdminPage() {
                                       }}
                                       disabled={isSelf}
                                       title={isSelf ? 'Cannot reset your own password here' : 'Reset password'}
+                                      aria-label={`Pwd, reset password: ${u.displayName}`}
                                       variant="secondary" className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}`}
                                     >
                                       <RefreshCw className="w-3 h-3" />
@@ -1568,6 +1573,7 @@ export default function AdminPage() {
                                       }}
                                       disabled={isSelf || loadingDeleteWarning === u.id}
                                       title={isSelf ? 'Cannot delete your own account' : 'Delete user'}
+                                      aria-label={`Delete ${u.displayName}`}
                                       className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
                                         isSelf
                                           ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'
@@ -2522,6 +2528,7 @@ export default function AdminPage() {
                               <a
                                 href={adminService.getBackupDownloadUrl(b.filename)}
                                 download={b.filename}
+                                aria-label={`Download ${b.filename}`}
                                 className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/10 transition-colors"
                               >
                                 <Download className="w-3 h-3" />

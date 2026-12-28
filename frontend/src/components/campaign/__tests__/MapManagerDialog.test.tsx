@@ -98,13 +98,16 @@ it('gives its two buttons a row of their own on a phone, under the title and Clo
 });
 
 // They showed only an icon, with the name in a tooltip.
-it("names a map card's icon buttons as their tooltips do, with the map's name", async () => {
+it("names a map card's buttons as their tooltips and words do, with the map's name", async () => {
   render(<MapManager isOpen onClose={() => {}} />);
   await screen.findByText('Cave');
 
   for (const [title, name] of [['Edit map', 'Edit map Cave'], ['Export as .uvtt file', 'Export Cave as .uvtt file'], ['Delete map', 'Delete map Cave']]) {
     expect(screen.getByTitle(title)).toHaveAccessibleName(name);
   }
+  // The buttons with words on them, which are on every card too.
+  expect(screen.getByRole('button', { name: 'Set Active: Cave' })).toHaveTextContent('Set Active');
+  expect(screen.getByRole('button', { name: 'Open to prepare: Cave' })).toHaveTextContent('Open to prepare');
 });
 
 it('puts one map card to a row on a phone, so every button of a card is on it', async () => {

@@ -63,7 +63,7 @@ describe('the boxes', () => {
     open({ attacks: [{ ...spear, properties }] });
     tab(/Combat/);
     expect(screen.getByRole('button', { name: 'finesse' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Add property to / })).toBeDisabled();
     // One already on can still be taken off.
     expect(screen.getByRole('button', { name: 'rune 0 ×' })).toBeEnabled();
   });

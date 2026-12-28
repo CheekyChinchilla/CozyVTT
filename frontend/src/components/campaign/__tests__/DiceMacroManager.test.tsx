@@ -283,7 +283,7 @@ describe('DiceMacroManager', () => {
 
       fireEvent.click(screen.getByLabelText('Edit Second'));
       fireEvent.change(screen.getByLabelText('Name for Second'), { target: { value: 'Discarded' } });
-      fireEvent.click(screen.getByLabelText('Cancel editing'));
+      fireEvent.click(screen.getByLabelText('Cancel editing Second'));
 
       expect(updateDiceMacro).not.toHaveBeenCalled();
       expect(screen.getByText('Second')).toBeInTheDocument();

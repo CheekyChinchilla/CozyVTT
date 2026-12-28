@@ -2347,6 +2347,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     type="button"
                     onClick={() => commitCustomProperty(index, attack.properties || [])}
                     disabled={propertiesFull(attack.properties)}
+                    aria-label={`Add property to ${attack.name || `attack ${index + 1}`}`}
                     className={`px-3 py-1 text-sm font-medium text-accent-ink hover:text-ink ${ADD_BUTTON_OFF}`}
                   >
                     Add
@@ -2372,6 +2373,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       ])
                     }
                     disabled={listIsFull(attack.additionalDamage, FIFTH_EDITION_ATTACK_DAMAGE_ROLLS_MAX)}
+                    aria-label={`Add Damage Roll: ${attack.name || `attack ${index + 1}`}`}
                     className={`px-2 py-0.5 text-xs font-medium text-accent-ink hover:text-ink ${ADD_BUTTON_OFF}`}
                   >
                     + Add Damage Roll

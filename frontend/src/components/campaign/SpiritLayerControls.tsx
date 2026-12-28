@@ -487,6 +487,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                           : 'text-stone-gray hover:bg-stone-gray/10'
                       }`}
                       title={token.visible ? 'Hide token' : 'Show token'}
+                      aria-label={`${token.visible ? 'Hide' : 'Show'} ${token.name}`}
                     >
                       {isToggling ? (
                         <Loader2 className="w-4 h-4 animate-spin" />

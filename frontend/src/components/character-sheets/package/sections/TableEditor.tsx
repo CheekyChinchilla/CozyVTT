@@ -190,6 +190,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, editing, maxR
               type="button"
               onClick={() => editing.change(section.id, (stored) => (listIsFull(rowsOf(stored), maxRows) ? stored : [...rowsOf(stored), { id: randomId() }]))}
               disabled={full}
+              aria-label={`Add Row: ${section.title}`}
               className={`flex items-center gap-2 px-4 py-2 pointer-coarse:min-h-11 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
             >
               <Plus className="w-4 h-4" aria-hidden="true" />

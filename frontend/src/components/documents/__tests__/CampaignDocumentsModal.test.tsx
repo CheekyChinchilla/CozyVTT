@@ -172,7 +172,7 @@ describe('CampaignDocumentsModal', () => {
 
       // d1 is shared already; only d2 should be offered.
       expect(screen.getByText('House Rules')).toBeInTheDocument();
-      const shareButtons = screen.getAllByRole('button', { name: /^share$/i });
+      const shareButtons = screen.getAllByRole('button', { name: /^share (?!existing)/i });
       expect(shareButtons).toHaveLength(1);
     });
 
@@ -227,7 +227,7 @@ describe('CampaignDocumentsModal', () => {
       render(<CampaignDocumentsModal isOpen onClose={vi.fn()} campaignId="c1" isGM />);
       await screen.findByText('Core Rules');
       fireEvent.click(screen.getByRole('button', { name: /share existing/i }));
-      fireEvent.click(screen.getByRole('button', { name: /^share$/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^share (?!existing)/i }));
 
       await waitFor(() => expect(linkCampaignDocument).toHaveBeenCalledWith('c1', 'd2'));
       await waitFor(() => expect(listCampaignDocuments).toHaveBeenCalledTimes(2));
@@ -372,7 +372,7 @@ describe('CampaignDocumentsModal', () => {
     render(<CampaignDocumentsModal isOpen onClose={vi.fn()} campaignId="c1" isGM />);
     await screen.findByText('Core Rules');
     fireEvent.click(screen.getByRole('button', { name: /share existing/i }));
-    fireEvent.click(screen.getByRole('button', { name: /^share$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^share (?!existing)/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/document not found/i);
   });
 });

@@ -99,6 +99,6 @@ it('tells a screen reader whether Copy\'s list is open, and calls it no menu', a
   await userEvent.click(await screen.findByText('Goblin'));
   await waitFor(() => expect(api.listCampaigns).toHaveBeenCalled());
   // A menu would promise items of a menu, and these are plain buttons.
-  expect(screen.getByRole('button', { name: 'Copy' })).not.toHaveAttribute('aria-haspopup');
-  await expectFolds('Copy', () => screen.getByRole('button', { name: 'Curse of the Crow' }), false);
+  expect(screen.getByRole('button', { name: 'Copy Goblin to another campaign' })).not.toHaveAttribute('aria-haspopup');
+  await expectFolds('Copy Goblin to another campaign', () => screen.getByRole('button', { name: 'Curse of the Crow' }), false);
 });

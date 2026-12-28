@@ -203,7 +203,7 @@ export default function SessionHistory() {
                           disabled={savingNotes}
                           className="p-1 rounded-sm border border-warm-amber/30 text-stone-gray hover:text-brand-ink disabled:opacity-50"
                           title="Cancel"
-                          aria-label="Cancel editing"
+                          aria-label={`Cancel editing the notes for session ${session.sessionNumber}`}
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -212,7 +212,7 @@ export default function SessionHistory() {
                           disabled={savingNotes}
                           className="p-1 rounded-sm border border-moss-green/40 bg-moss-green/10 text-brand-ink hover:bg-moss-green/15 disabled:opacity-50"
                           title="Save"
-                          aria-label="Save notes"
+                          aria-label={`Save notes for session ${session.sessionNumber}`}
                         >
                           <Check className="w-3.5 h-3.5" />
                         </button>

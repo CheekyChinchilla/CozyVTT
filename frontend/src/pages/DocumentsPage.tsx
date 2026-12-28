@@ -173,6 +173,7 @@ export default function DocumentsPage() {
                       type="button"
                       variant="secondary"
                       onClick={() => setReading(doc)}
+                      aria-label={`Read ${doc.name}`}
                       className="flex items-center gap-2 text-sm"
                     >
                       <BookOpen className="w-4 h-4" />

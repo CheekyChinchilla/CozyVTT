@@ -51,8 +51,8 @@ it('offers Invite for an account with a password to set, and not for one the pro
   );
   await userEvent.click(screen.getByRole('tab', { name: 'Users' }));
   const row = async (name: string) => (await screen.findByText(name)).closest('tr')!;
-  expect(within(await row('Sam Invited')).getByRole('button', { name: 'Invite' })).toBeInTheDocument();
-  expect(within(await row('Wren Provider')).queryByRole('button', { name: 'Invite' })).not.toBeInTheDocument();
+  expect(within(await row('Sam Invited')).getByRole('button', { name: 'Invite Sam Invited again' })).toBeInTheDocument();
+  expect(within(await row('Wren Provider')).queryByRole('button', { name: 'Invite Wren Provider again' })).not.toBeInTheDocument();
 });
 
 it('names each permission badge for its account, and says whether it is on', async () => {

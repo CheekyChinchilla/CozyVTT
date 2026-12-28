@@ -256,7 +256,7 @@ export default function DiceMacroManager({
                       <button
                         type="button"
                         onClick={() => setEditingId(null)}
-                        aria-label="Cancel editing"
+                        aria-label={`Cancel editing ${macro.name}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-ink-secondary hover:bg-surface"
                       >
                         <X className="w-4 h-4" />

@@ -1852,7 +1852,7 @@ min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} va
           <div key={key} className="bg-ink/5 border-2 border-ink/10 rounded-lg p-4">
             <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 mb-3">
               <h3 className="text-lg font-bold text-ink">{label}</h3>
-              <Button variant="primary" size="sm" onClick={() => { const currentFeats = formData.feats?.[key] || []; const newFeats = [...currentFeats, { name: 'New Feat', level: formData.level || 1, description: '' }]; updateField(`feats.${key}`, newFeats); }} disabled={listIsFull(formData.feats?.[key])} className="flex items-center space-x-1">
+              <Button variant="primary" size="sm" aria-label={`Add Feat: ${label}`} onClick={() => { const currentFeats = formData.feats?.[key] || []; const newFeats = [...currentFeats, { name: 'New Feat', level: formData.level || 1, description: '' }]; updateField(`feats.${key}`, newFeats); }} disabled={listIsFull(formData.feats?.[key])} className="flex items-center space-x-1">
                 <Plus className="w-4 h-4" />
                 <span>Add Feat</span>
               </Button>

@@ -190,14 +190,14 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
       {restoring && !system.builtIn && system.previousVersion !== null && (
         <div className="border border-moss-green/20 rounded-lg p-3 space-y-2">
           <RestorePanel system={system} name={name} version={system.previousVersion} onChanged={onChanged} onOpenBackups={onOpenBackups} />
-          <Button onClick={() => setRestoring(false)} variant="ghost" className="text-xs py-1 px-2">Close</Button>
+          <Button onClick={() => setRestoring(false)} aria-label={`Close the restore of ${name}`} variant="ghost" className="text-xs py-1 px-2">Close</Button>
         </div>
       )}
 
       {updating && !system.builtIn && (
         <div className="border border-moss-green/20 rounded-lg p-3 space-y-2">
           <PackageFilePanel mode={{ kind: 'update', system, name }} onChanged={onChanged} onOpenBackups={onOpenBackups} />
-          <Button onClick={() => setUpdating(false)} variant="ghost" className="text-xs py-1 px-2">Close</Button>
+          <Button onClick={() => setUpdating(false)} aria-label={`Close the update of ${name}`} variant="ghost" className="text-xs py-1 px-2">Close</Button>
         </div>
       )}
 
