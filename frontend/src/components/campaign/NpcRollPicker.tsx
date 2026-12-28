@@ -19,7 +19,7 @@
  * written (useCreatureRollNumbers). Left alone, the picker rolls as it did.
  */
 
-import React, { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useState } from 'react';
+import React, { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Dices, X, ChevronDown } from 'lucide-react';
 import type { Token } from '@/types';
 import type { RollOption, CharacterRolls } from '@/utils/characterRolls';
@@ -43,6 +43,7 @@ import { RollNumberControl } from '@/components/character-sheets/package/RollNum
 import { useRollNumbersOffered } from '@/components/character-sheets/package/rollNumbers';
 import { isSheetObject, ownKeys } from '@/components/character-sheets/package/sheetValues';
 import { useCreatureRollNumbers } from './npc-stat-blocks/useCreatureRollNumbers';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -138,6 +139,9 @@ export default function NpcRollPicker({
   const [mode, setMode] = useState<RollMode>('normal');
   const [modeOpen, setModeOpen] = useState(false);
   const modeMenuId = useId();
+  const modeMenuRef = useRef<HTMLDivElement>(null);
+  const modeButtonRef = useRef<HTMLButtonElement>(null);
+  useSmallMenu({ open: modeOpen, menuRef: modeMenuRef, openerRef: modeButtonRef, onClose: () => setModeOpen(false) });
   // Drawn again when the page comes to hold an installed package's
   // definition, which its creature's rolls and roll modes wait for.
   const installed = useInstalledSystems();
@@ -234,6 +238,7 @@ export default function NpcRollPicker({
           <div className="text-xs text-warm-gray mb-1">Roll mode</div>
           <div className="relative">
             <button
+              ref={modeButtonRef}
               onClick={() => setModeOpen((o) => !o)}
               aria-label={`Roll mode: ${modeLabels[mode]}`}
               aria-expanded={modeOpen}
@@ -246,7 +251,7 @@ export default function NpcRollPicker({
               <ChevronDown className="w-3.5 h-3.5 text-warm-gray" />
             </button>
             {modeOpen && (
-              <div id={modeMenuId} className="focus-inside absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
+              <div ref={modeMenuRef} id={modeMenuId} className="focus-inside absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
                 {ROLL_MODES.map((m) => (
                   <button
                     key={m}

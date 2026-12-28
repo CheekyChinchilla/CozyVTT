@@ -5,7 +5,8 @@
  * card leaves Edit out.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { render, screen, fireEvent } from '@testing-library/react';
 import CharacterCard from '../CharacterCard';
 import { expectFolds } from '@/test/foldingHeading';
@@ -48,6 +49,64 @@ it('tells a screen reader whether the card menu is open', async () => {
     />
   );
   await expectFolds('Character actions', () => screen.getByText('Copy/Duplicate'), false);
+});
+
+describe('the character card menu from the keyboard', () => {
+  function card() {
+    const [onView, onCopy] = [vi.fn(), vi.fn()];
+    render(
+      <>
+        <CharacterCard
+          character={character} campaign={null} onView={onView} onEdit={noop}
+          onCopy={onCopy} onDelete={noop} onAssign={noop} onExport={noop}
+        />
+        <button type="button">After</button>
+      </>
+    );
+    const button = screen.getByRole('button', { name: 'Character actions' });
+    button.focus();
+    return { onView, onCopy, button, isOpen: () => button.getAttribute('aria-expanded') === 'true' };
+  }
+
+  it.each(['{Enter}', ' '])('opens with %j on its button, and not the sheet', async (key) => {
+    const { onView, isOpen } = card();
+    await userEvent.keyboard(key);
+    expect(isOpen()).toBe(true);
+    expect(onView).not.toHaveBeenCalled();
+  });
+
+  it('runs an item with Enter, with the keyboard back on its button', async () => {
+    const { onView, onCopy, button, isOpen } = card();
+    await userEvent.keyboard('{Enter}');
+    screen.getByRole('button', { name: 'Copy/Duplicate' }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(onView).not.toHaveBeenCalled();
+    expect(isOpen()).toBe(false);
+    expect(button).toHaveFocus();
+  });
+
+  it('closes on Escape, with the keyboard back on its button, and when Tab leaves it', async () => {
+    const { button, isOpen } = card();
+    await userEvent.keyboard('{Enter}');
+    screen.getByRole('button', { name: 'Copy/Duplicate' }).focus();
+    await userEvent.keyboard('{Escape}');
+    expect(isOpen()).toBe(false);
+    expect(button).toHaveFocus();
+
+    await userEvent.keyboard('{Enter}');
+    screen.getByRole('button', { name: 'Delete Character' }).focus();
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: 'After' })).toHaveFocus();
+    expect(isOpen()).toBe(false);
+  });
+
+  it('still opens the sheet with Enter on the card itself', async () => {
+    const { onView, button } = card();
+    button.parentElement!.parentElement!.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onView).toHaveBeenCalledTimes(1);
+  });
 });
 
 // A name too long for the card was cut with nothing to show the rest.

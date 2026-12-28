@@ -13,6 +13,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { MENU_ROW_CLASSES, commandLook, flipOntoScreen, type FlatMenuItem, type MenuAction } from '@/components/ui/menu';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
+import { useMenuOnBody } from '@/hooks/useSmallMenu';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import ActionSheet from '@/components/campaign/compact/ActionSheet';
 
@@ -58,6 +59,18 @@ export default function CharacterContextMenu({
   // is a menu on the screen, so the tap on the map that closes it is not the
   // first of a double tap to ping.
   const drawn = items.length > 0;
+  // What had the keyboard as it opened, a name in the list or its row, has it
+  // again as the menu goes, if the keyboard is in the menu.
+  const [opener] = useState(() => document.activeElement);
+  const giveBack = () => {
+    if (menuRef.current?.contains(document.activeElement) && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+  };
+  const leave = () => {
+    giveBack();
+    onClose();
+  };
+  useMenuOnBody({ open: drawn && !compact, menuRef, onLeave: leave });
+  const leaveByEscape = useEffectEvent(leave);
   useEffect(() => {
     if (!drawn) return;
     menuOpened();
@@ -98,7 +111,7 @@ export default function CharacterContextMenu({
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        leaveByEscape();
       }
     };
 
@@ -106,7 +119,7 @@ export default function CharacterContextMenu({
     return () => {
       document.removeEventListener('keydown', handleEscape);
     };
-  }, [onClose, compact]);
+  }, [compact]);
 
   if (items.length === 0) {
     return null;
@@ -151,6 +164,7 @@ export default function CharacterContextMenu({
                   title={item.title}
                   disabled={item.busy?.active}
                   onClick={() => {
+                    if (!item.keepsOpen) giveBack();
                     item.run();
                     if (!item.keepsOpen) onClose();
                   }}

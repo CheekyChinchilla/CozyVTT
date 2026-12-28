@@ -35,6 +35,7 @@ import { PAINT_TEXTURES } from './map/paint/paintTextures';
 import { labelFontSize } from './map/drawingGeometry';
 import { HINTS, nameOf, nextTurn, SELECTION_BUTTONS, squaresLabel, TEXTURED_TOOLS, textureOf, turnLabel, WIDTHLESS_TOOLS, SLOTS, STYLES, TOOLS, type PaintControlsProps, type Slot } from './PaintControls';
 import { PICKER, PICKER_CHOSEN, SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 /** A slider a finger can take. */
 const SLIDER = 'h-11 w-full';
@@ -51,11 +52,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
   const [overOpen, setOverOpen] = useState(false);
   const overRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  /** Close the pop-over, the keyboard back on its button. */
-  const closeOver = () => {
-    setOverOpen(false);
-    toggleRef.current?.focus({ preventScroll: true });
-  };
+  useSmallMenu({ open: overOpen, menuRef: overRef, openerRef: toggleRef, onClose: () => setOverOpen(false) });
   // Open, it has the keyboard, and a press anywhere else (the map, the
   // strip) closes it.
   useEffect(() => {
@@ -132,12 +129,6 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
       id={overId}
       role="group"
       aria-label="Colour and width"
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.preventDefault();
-        e.stopPropagation();
-        closeOver();
-      }}
       className="absolute bottom-full left-[max(1rem,env(safe-area-inset-left))] z-10 mb-2 flex max-h-[calc(50cqh-1rem)] w-[min(22rem,calc(100cqw-2rem))] flex-col gap-2 overflow-y-auto overscroll-contain rounded-cozy border border-brand/20 bg-surface-light p-2 shadow-2xl short:w-[min(40rem,calc(100cqw-2rem))] short:flex-row short:items-start"
     >
       <div className="flex flex-col gap-2 short:w-60 short:shrink-0">
@@ -206,7 +197,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
             title={colour.name}
             onClick={() => {
               onSettingsChange({ [slot]: colour.value });
-              closeOver();
+              setOverOpen(false);
             }}
             className="inline-flex size-11 shrink-0 items-center justify-center rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
           >

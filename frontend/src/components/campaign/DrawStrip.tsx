@@ -26,7 +26,7 @@
  * colours, hints and questions, so the two cannot drift.
  */
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import ActionSheet from '@/components/campaign/compact/ActionSheet';
 import ToolStrip, { CHIP, HEADER_BUTTON, squareButton } from '@/components/campaign/compact/ToolStrip';
 import type { MenuItem } from '@/components/ui/menu';
@@ -38,6 +38,7 @@ import {
   type ClearAsking, type DrawControlsProps,
 } from './DrawControls';
 import { PICKER, PICKER_CHOSEN, SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 export default function DrawStrip({
   kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = false, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
@@ -46,6 +47,9 @@ export default function DrawStrip({
   const [clearChoicesOpen, setClearChoicesOpen] = useState(false);
   const [coloursOpen, setColoursOpen] = useState(false);
   const coloursId = useId();
+  const coloursRef = useRef<HTMLDivElement>(null);
+  const coloursButtonRef = useRef<HTMLButtonElement>(null);
+  useSmallMenu({ open: coloursOpen && kind !== 'eraser', menuRef: coloursRef, openerRef: coloursButtonRef, onClose: () => setColoursOpen(false) });
   const named = DRAWING_LIMITS.namedColors.indexOf(settings.color as (typeof DRAWING_LIMITS.namedColors)[number]);
   const colourName = isNamedColour(settings.color) ? COLOUR_NAMES[named] : 'Another colour';
   const polygonOpen = kind === 'polygon' && polygonCorners > 0;
@@ -138,6 +142,7 @@ export default function DrawStrip({
         <>
           <div className="flex items-center gap-3 pr-2">
             <button
+              ref={coloursButtonRef}
               type="button"
               onClick={() => setColoursOpen((open) => !open)}
               aria-expanded={coloursOpen}
@@ -169,7 +174,7 @@ export default function DrawStrip({
           </div>
 
           {coloursOpen && (
-            <div id={coloursId} role="group" aria-label="Colour" className="flex flex-wrap gap-1 pr-2">
+            <div ref={coloursRef} id={coloursId} role="group" aria-label="Colour" className="flex flex-wrap gap-1 pr-2">
               {DRAWING_LIMITS.namedColors.map((colour, i) => (
                 <button
                   key={colour}

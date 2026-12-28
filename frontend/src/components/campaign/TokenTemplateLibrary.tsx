@@ -50,6 +50,7 @@ import { autoPlacement } from './map/viewCentre';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { systemEntry } from '@/game-systems/registry';
 import { creatureHitPointWords } from '@/game-systems/hitPointWords';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 // ============================================
 // Props
@@ -468,6 +469,9 @@ function TemplateRow({
   const { campaign } = useCampaign();
   const detailsId = useId();
   const copyMenuId = useId();
+  const copyMenuRef = useRef<HTMLDivElement>(null);
+  const copyButtonRef = useRef<HTMLButtonElement>(null);
+  useSmallMenu({ open: showCopyMenu, menuRef: copyMenuRef, openerRef: copyButtonRef, onClose: onToggleCopyMenu });
   const typeColors: Record<string, string> = {
     object: 'bg-warning/10 text-warning-ink',
     npc: 'bg-danger/10 text-danger-ink',
@@ -536,6 +540,7 @@ function TemplateRow({
             </button>
             <div className="relative">
               <button
+                ref={copyButtonRef}
                 onClick={onToggleCopyMenu}
                 aria-expanded={showCopyMenu}
                 aria-controls={copyMenuId}
@@ -545,7 +550,7 @@ function TemplateRow({
                 <Copy className="w-3 h-3" /> Copy
               </button>
               {showCopyMenu && gmCampaigns.length > 0 && (
-                <div id={copyMenuId} className="focus-inside absolute left-0 top-full mt-1 z-20 bg-paper-white border border-moss-green/20 rounded-cozy shadow-lg py-1 min-w-[180px] max-h-48 overflow-y-auto">
+                <div ref={copyMenuRef} id={copyMenuId} className="focus-inside absolute left-0 top-full mt-1 z-20 bg-paper-white border border-moss-green/20 rounded-cozy shadow-lg py-1 min-w-[180px] max-h-48 overflow-y-auto">
                   <div className="px-2 py-1 text-[9px] text-stone-gray uppercase tracking-wide font-semibold">
                     Copy to campaign
                   </div>
@@ -562,7 +567,7 @@ function TemplateRow({
                 </div>
               )}
               {showCopyMenu && gmCampaigns.length === 0 && (
-                <div id={copyMenuId} className="absolute left-0 top-full mt-1 z-20 bg-paper-white border border-moss-green/20 rounded-cozy shadow-lg p-3 min-w-[180px]">
+                <div ref={copyMenuRef} id={copyMenuId} className="absolute left-0 top-full mt-1 z-20 bg-paper-white border border-moss-green/20 rounded-cozy shadow-lg p-3 min-w-[180px]">
                   <p className="text-[10px] text-stone-gray">No other campaigns where you are GM.</p>
                 </div>
               )}

@@ -15,6 +15,7 @@ import {
   Table,
 } from 'lucide-react';
 import type { SectionTemplate } from '../../../../types/flexible-character-sheet';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
 import { getCommonTemplates, getBlankTemplates } from '../utils/section-templates';
 
 interface AddSectionMenuProps {
@@ -41,6 +42,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
 
 export const AddSectionMenu: React.FC<AddSectionMenuProps> = ({ id, toggleRef, onSelect, onClose }) => {
   const menuRef = useRef<HTMLDivElement>(null);
+  useSmallMenu({ open: true, menuRef, openerRef: toggleRef, onClose });
 
   // Close menu when clicking outside
   useEffect(() => {

@@ -155,7 +155,7 @@ describe('the ring the app gives a control that draws none', () => {
     expect(unknown.filter((file) => !headers.includes(file))).toEqual([]);
     for (const [file, source] of sources.filter(([, text]) => text.includes('data-sheet-header'))) {
       expect(source.match(/\$\{ink\.ring\} p-3 sm:p-6/g), file).toHaveLength(2);
-      if (source.includes('id={colorPickerId}')) expect(source, file).toContain('<div id={colorPickerId} className="focus-on-page ');
+      if (source.includes('id={colorPickerId}')) expect(source, file).toContain(' id={colorPickerId} className="focus-on-page ');
     }
   });
 });

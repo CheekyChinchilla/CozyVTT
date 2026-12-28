@@ -219,6 +219,10 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader says whether a folding heading is open.** **Filters**, **Favorites** and **Advanced Stats** in the Creature Library, a row and **Stat Block** in Token Templates, the headings of a creature's stat block, the Token Roster and the Initiative Tracker showed it by an arrow alone.
 
+- **A character card's menu opens from the keyboard.** **Enter** or **Space** on its three dots opened the character's sheet instead of the menu.
+
+- **A small menu closes when Tab leaves it.** **Copy** in Token Templates, **Add Section**, a sheet's colours and the menus of character cards, the map, the roster and the initiative tracker stayed open over the page. **Esc** closes each too, and the keyboard goes back to where you opened it from.
+
 - **A screen reader says whether more menus and sections are open, and which roll mode or theme colour is picked.** This covers **Backup Codes**, **Disable**, **Roll mode**, **Copy** in Token Templates, **Character actions**, **Add Section** and **Change theme color**. A Flexible sheet's section buttons now name their sections.
 
 - **A screen reader reads more notices as they come up.** A failed **Copy**, what **Profile** or the sign-in settings saved, a moved asset, a full list on a sheet, a drawn map too large to make and the outcome of importing a map, creatures or a character file were often passed over. A moved asset's note could also disappear unseen.

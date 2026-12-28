@@ -87,6 +87,7 @@ import {
 import { COLOR_PRESETS } from './colorPresets';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
 import { stillAsked, type Refusals } from '../refusals';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 /**
  * The sheet as this editor holds it.
@@ -435,6 +436,9 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
   const [isSaving, setIsSaving] = useState(false);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const colorPickerId = useId();
+  const colorPickerRef = useRef<HTMLDivElement>(null);
+  const colorButtonRef = useRef<HTMLButtonElement>(null);
+  useSmallMenu({ open: showColorPicker, menuRef: colorPickerRef, openerRef: colorButtonRef, onClose: () => setShowColorPicker(false) });
   const [said, setErrors] = useState<Refusals>({});
   const { data: serverConfig } = useServerConfigQuery();
 
@@ -1031,12 +1035,12 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
           </button>
         </div>
 
-        <button onClick={() => setShowColorPicker(!showColorPicker)} className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`} title="Change theme color" aria-expanded={showColorPicker} aria-controls={colorPickerId}>
+        <button ref={colorButtonRef} onClick={() => setShowColorPicker(!showColorPicker)} className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`} title="Change theme color" aria-expanded={showColorPicker} aria-controls={colorPickerId}>
           <Palette className="w-5 h-5" />
         </button>
 
         {showColorPicker && (
-          <div id={colorPickerId} className="focus-on-page absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
+          <div ref={colorPickerRef} id={colorPickerId} className="focus-on-page absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
             <h4 className="font-semibold mb-3">Theme Color</h4>
             <div className="grid grid-cols-3 gap-2 mb-4">
               {COLOR_PRESETS.map((color) => (

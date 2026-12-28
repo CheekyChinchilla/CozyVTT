@@ -78,6 +78,7 @@ import { useServerConfigQuery } from '@/hooks/queries';
 import { COLOR_PRESETS } from './colorPresets';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
 import { stillAsked, type Refusals } from '../refusals';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 interface HorrorD100CharacterEditorProps {
   onDirtyChange?: (dirty: boolean) => void;
@@ -185,6 +186,9 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const [unlistedColor, setUnlistedColor] = useState<string | null>(null);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const colorPickerId = useId();
+  const colorPickerRef = useRef<HTMLDivElement>(null);
+  const colorButtonRef = useRef<HTMLButtonElement>(null);
+  useSmallMenu({ open: showColorPicker, menuRef: colorPickerRef, openerRef: colorButtonRef, onClose: () => setShowColorPicker(false) });
   const [said, setErrors] = useState<Refusals>({});
   const { data: serverConfig } = useServerConfigQuery();
 
@@ -417,6 +421,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
       <div data-sheet-header className={headerClasses} style={headerStyle}>
         {/* Color Picker Button */}
         <button
+          ref={colorButtonRef}
           onClick={() => setShowColorPicker(!showColorPicker)}
           className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`}
           title="Change theme color"
@@ -428,7 +433,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
 
         {/* Color Picker Dropdown */}
         {showColorPicker && (
-          <div id={colorPickerId} className="focus-on-page absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
+          <div ref={colorPickerRef} id={colorPickerId} className="focus-on-page absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
             <h4 className="font-semibold mb-3">Theme Color</h4>
 
             {/* Preset Colors */}

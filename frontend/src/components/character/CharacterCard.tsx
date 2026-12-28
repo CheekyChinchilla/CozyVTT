@@ -3,13 +3,14 @@
 // Displays character info with glassmorphism style
 // ============================================
 
-import { memo, useId, useState } from 'react';
+import { memo, useId, useRef, useState } from 'react';
 import type { CharacterSummary, Campaign } from '@/types';
 import { User, Calendar, Link2, MoreVertical, Edit, Copy, Trash2, FileDown, Link as LinkIcon } from 'lucide-react';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import { titleWhenCut } from '@/utils/titleWhenCut';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMotionExit } from '@/utils/motion';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 interface CharacterCardProps {
   character: CharacterSummary;
@@ -38,6 +39,9 @@ function CharacterCardInner({
 }: CharacterCardProps) {
   const [showMenu, setShowMenu] = useState(false);
   const menuId = useId();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  useSmallMenu({ open: showMenu, menuRef, openerRef: menuButtonRef, onClose: () => setShowMenu(false) });
   const menuExit = useMotionExit({ opacity: 0, scale: 0.95, y: -10 });
 
   // Format date
@@ -100,6 +104,8 @@ function CharacterCardInner({
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
+          // The menu's button and its items take their own keys.
+          if (e.target !== e.currentTarget) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             handleCardClick();
@@ -112,6 +118,7 @@ function CharacterCardInner({
         {/* Actions Menu Button (Top Right) */}
         <div className="absolute top-4 right-4 z-20">
           <button
+            ref={menuButtonRef}
             onClick={handleMenuToggle}
             className="p-2 rounded-lg hover:bg-warm-gray/20 transition-colors"
             aria-label="Character actions"
@@ -126,6 +133,7 @@ function CharacterCardInner({
           <AnimatePresence>
             {showMenu && (
               <motion.div
+                ref={menuRef}
                 id={menuId}
                 initial={{ opacity: 0, scale: 0.95, y: -10 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}

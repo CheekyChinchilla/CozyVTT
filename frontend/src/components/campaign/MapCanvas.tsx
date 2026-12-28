@@ -135,6 +135,7 @@ import { createTokenChanges } from './map/tokenChanges';
 import { createDrawFailures } from './map/drawFailures';
 import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
+import { useMenuOnBody } from '@/hooks/useSmallMenu';
 import { doorMenuItems } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
@@ -476,6 +477,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     setTokenMenuSubmenu(null);
     if (hadFocus) layersRef.current?.focus({ preventScroll: true });
   }, []);
+  useMenuOnBody({ open: contextMenu !== null && !compact, menuRef: contextMenuRef, onLeave: closeTokenMenu });
+  const leaveDoorMenu = () => {
+    if (doorMenuRef.current?.contains(document.activeElement)) layersRef.current?.focus({ preventScroll: true });
+    setDoorContextMenu(null);
+  };
+  useMenuOnBody({ open: doorContextMenu !== null && !compact, menuRef: doorMenuRef, onLeave: leaveDoorMenu });
   // The token whose Remove from Map is waiting for confirmation.
   const [removingToken, setRemovingToken] = useState<Token | null>(null);
   const [isMoveToMapLoading, setIsMoveToMapLoading] = useState(false);
@@ -5683,7 +5690,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           >
             <MapMenuRows
               items={doorMenuItems(doorContextMenu.door, { role: userRole, actions: { setType: setDoorType } })}
-              onClose={() => setDoorContextMenu(null)}
+              onClose={leaveDoorMenu}
             />
           </div>
         </FloatingLayer>
