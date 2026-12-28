@@ -2,10 +2,10 @@
 // Telling the GM whose sight was given up on
 //
 // Casting the rays of a token or a light past thousands of walls close
-// together may cost more than the server spends on one (SIGHT_LIMITS). The
-// token then sees nothing and the light lights nothing, and only the GM can
-// put it right: so the GM's pages are told which they are, and the log says
-// so. Nobody else is: a player would learn of a light or walls out of sight.
+// together may cost more than the server spends on one, and all of one
+// player's tokens more than it spends on a player (SIGHT_LIMITS). The token
+// then sees nothing and the light lights nothing, and only the GM can put it
+// right: so the GM's pages are told which they are, and the log says so. Nobody else is: a player would learn of a light or walls out of sight.
 //
 // The GM is told of all of them as the map stands, and again only where that
 // has changed, however often the players' tokens move. It is looked up
@@ -79,7 +79,7 @@ async function look(io: Server, mapId: string, map: Followed): Promise<void> {
   };
   const [tokenIds, lightIds] = [told.tokens.map(({ id }) => id), told.lights.map(({ id }) => id)];
   if (tokenIds.some((id) => !map.tokens.has(id)) || lightIds.some((id) => !map.lights.has(id))) {
-    logger.warn('Tokens see nothing or lights light nothing: too many walls lie close together near them', { mapId, tokenIds, lightIds });
+    logger.warn('Tokens see nothing or lights light nothing: too many walls lie close together near them, or one player has too many tokens on the map', { mapId, tokenIds, lightIds });
   }
   Object.assign(map, { campaignId, tokens: new Set(tokenIds), lights: new Set(lightIds) });
   if (tokenIds.length + lightIds.length === 0 && !map.waiting) letGo(mapId);

@@ -28,13 +28,14 @@ beforeEach(() => {
 });
 
 describe('what it says', () => {
-  const WHY = 'Too many walls lie close together there. Use fewer, longer walls, or move';
+  const WHY = 'Too many walls lie close together there, or one player has too many tokens here. Use fewer, longer walls, or move';
+  const WHY_DARK = 'Too many walls lie close together there. Use fewer, longer walls, or move';
   it.each<[string, SightLimitedBroadcast, string]>([
     ['one token', told(['Mira']), `Mira sees nothing on this map. ${WHY} the token.`],
     ['several', told(['Mira', 'Tobin']), `Mira and Tobin see nothing on this map. ${WHY} the tokens.`],
     ['more than it names', told(['Mira', 'Tobin', 'Oda', 'Wren', 'Pip']), `Mira, Tobin, Oda and 2 more see nothing on this map. ${WHY} the tokens.`],
-    ['a light, by the square the corner of the map calls it', told([], [[125, 60]]), `The light at (2, 8) lights nothing. ${WHY} the light.`],
-    ['lights', told([], [[125, 60], [0, 0]]), `The lights at (2, 8) and (0, 9) light nothing. ${WHY} the lights.`],
+    ['a light, by the square the corner of the map calls it', told([], [[125, 60]]), `The light at (2, 8) lights nothing. ${WHY_DARK} the light.`],
+    ['lights', told([], [[125, 60], [0, 0]]), `The lights at (2, 8) and (0, 9) light nothing. ${WHY_DARK} the lights.`],
     ['a token and a light', told(['Mira'], [[125, 60]]), `Mira sees nothing on this map. The light at (2, 8) lights nothing. ${WHY} them.`],
   ])('of %s', (_what, of, said) => {
     expect(sightLimitedText(of, h.map)).toBe(said);

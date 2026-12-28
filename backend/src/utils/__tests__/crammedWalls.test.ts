@@ -100,6 +100,40 @@ describe('what a token and a light may each cost', () => {
   });
 });
 
+describe('the tokens of a player past what may be looked through for them', () => {
+  // Enough walls that a ray is tested by the cell, in the way of nothing.
+  const few = Array.from({ length: 300 }, (_, i) => wall(i, 3000 + i, 200, 3000 + i, 260));
+  // The rat is somebody else's: with none to look at, nobody's sight is worked out.
+  const [mine, lent, late, rat] = [token('mine', 3, 3), token('lent', 5, 70), token('late', 9, 40), token('rat', 6, 6, null)];
+  /** Who sees nothing on it, by what was last worked out. */
+  const blindOn = (table: ReturnType<typeof map>) => cutShortOn(table).tokens.map(({ id }) => id);
+
+  it.each(['testsOfMember', 'cornersOfMember'] as const)('are known at %s, until there is room to look through them', (limit) => {
+    jest.replaceProperty(LOOKED_AT_MOST, limit, 1);
+    // One on the spot of another is looked through with it.
+    const all = [mine, token('beside', 3, 3), lent, token('theirs', 5, 60, 'user-b'), late, rat];
+    const table = map(all, [], few);
+    tokensOf(table);
+    expect(blindOn(table)).toEqual(['lent', 'late']);
+    atOnce(tokensAndLightsSentTo(table, 'PLAYER', false, 'user-b'));
+    expect(blindOn(table)).toEqual(['lent', 'late']);
+    // Another map, other walls, or a token somebody else has by now.
+    expect(blindOn({ ...table, id: 'another map' })).toEqual([]);
+    expect(blindOn({ ...table, wallSegments: map([], [], few.slice(1)).wallSegments })).toEqual([]);
+    expect(blindOn({ ...table, tokens: all.map((t) => (t.id === 'late' ? { ...t, controlledBy: 'user-b' } : t)) })).toEqual(['lent']);
+
+    const fewer = map([mine, rat], [], few);
+    tokensOf(fewer);
+    expect(blindOn(table)).toEqual([]);
+  });
+
+  it('are none on a map of ordinary size', () => {
+    const table = map([mine, lent, late, rat], [], few);
+    tokensOf(table);
+    expect(blindOn(table)).toEqual([]);
+  });
+});
+
 describe('a cast that costs more than it may', () => {
   const rat = token('rat', 6, 6, null);
   /** Beside the rat, and not as far as the player's own token: a light that reaches one of those is sent whatever the token sees. */

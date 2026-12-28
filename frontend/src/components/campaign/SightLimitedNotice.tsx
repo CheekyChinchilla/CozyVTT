@@ -2,7 +2,8 @@
 // Says whose sight on the map was given up on
 //
 // Past thousands of walls close together the server gives up casting a
-// token's rays, or a light's (SIGHT_LIMITS). The player then sees nothing by
+// token's rays, or a light's, and looks through no more of one player's tokens
+// than come to so much together (SIGHT_LIMITS). The player then sees nothing by
 // that token, and the preview of them shows the same. The GM is told which it
 // is and what puts it right, over the map, until it is or they put it away.
 // Only the GM is sent it (`sight:limited`), and only their page shows it.
@@ -34,7 +35,9 @@ export function sightLimitedText({ tokens, lights }: SightLimitedBroadcast, map:
     ...(lights.length > 0 ? [`The ${shines} at ${firstOf(lights.map(placeOf))} ${lights.length === 1 ? 'lights' : 'light'} nothing.`] : []),
   ];
   const moved = tokens.length > 0 && lights.length > 0 ? 'them' : tokens.length > 0 ? `the ${tokens.length === 1 ? 'token' : 'tokens'}` : `the ${shines}`;
-  return `${said.join(' ')} Too many walls lie close together there. Use fewer, longer walls, or move ${moved}.`;
+  // A token is named too where its player's others come to all that is looked at for one player.
+  const orMany = tokens.length > 0 ? ', or one player has too many tokens here' : '';
+  return `${said.join(' ')} Too many walls lie close together there${orMany}. Use fewer, longer walls, or move ${moved}.`;
 }
 
 export default function SightLimitedNotice() {

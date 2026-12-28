@@ -127,6 +127,21 @@ it('tells the GM which token and light it was, once until it changes, and nobody
   expect(toOthers).toEqual([[], []]);
 });
 
+it('tells the GM which tokens of a player with too many of them are not looked through', async () => {
+  const [gm, player] = [await open('gm'), await open('player')];
+  const [toGm, toPlayer] = [gm, player].map(toldTo);
+  const OWL = token('Owl', { position: { x: 9, y: 4 }, controlledBy: ids.player });
+  await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([scout(), RAT, OWL]) } });
+  jest.replaceProperty(LOOKED_AT_MOST, 'cornersOfMember', 1);
+  await look(player);
+  await look(player);
+  expect(toGm).toEqual([{ mapId, tokens: [{ id: OWL.id, name: 'Owl' }], lights: [] }]);
+  await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([scout(), RAT]) } });
+  await look(player);
+  expect(toGm.slice(1)).toEqual([{ mapId, tokens: [], lights: [] }]);
+  expect(toPlayer).toEqual([]);
+});
+
 it('tells a GM who opens the campaign later', async () => {
   const player = await open('player');
   castsMayCost(1);

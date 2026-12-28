@@ -410,6 +410,29 @@ function noteCutShort(key: string): void {
   cutShort.delete(oldest);
 }
 
+/**
+ * The tokens no more was looked through for, past all that one member's may cost
+ * and come to (LOOKED_AT_MOST), as it was when their sight of a map was last
+ * worked out: by the map and the member, with the walls it was worked out from.
+ */
+const leftOut = new Map<string, { of: string; tokens: ReadonlySet<string> }>();
+const LEFT_OUT_KEPT = 200;
+const leftOutKey = (mapId: string, viewer: string): string => JSON.stringify([mapId, viewer]);
+/** What decides how much one token's look costs, besides where it stands. */
+const looksThrough = (map: Pick<MapTokenSight, 'width' | 'height' | 'gridSize' | 'wallSegments'>): string =>
+  JSON.stringify([wallsFingerprint(map.wallSegments, readWalls(map.wallSegments)), map.width, map.height, map.gridSize]);
+
+function noteLeftOut(map: Omit<MapTokenSight, 'tokens'>, viewer: string | undefined, tokens: readonly string[]): void {
+  if (viewer === undefined) return;
+  const key = leftOutKey(map.id, viewer);
+  leftOut.delete(key);
+  if (tokens.length === 0) return;
+  leftOut.set(key, { of: looksThrough(map), tokens: new Set(tokens) });
+  if (leftOut.size <= LEFT_OUT_KEPT) return;
+  const [oldest] = leftOut.keys();
+  leftOut.delete(oldest);
+}
+
 /** Whether a cast was given up on (SightCast): one that came to its end has a corner at least. */
 const isCutShort = (outline: Outline): boolean => cornersOf(outline) === 0;
 
@@ -518,8 +541,10 @@ export interface PlayerSight {
   /** What they look out from, and what each of the map's lights that shine reaches, in the lights' order: none of either where they have no token to look through. */
   viewers: readonly Viewer[];
   lits: readonly Lit[];
-  /** Whether one of those was given up on for what it cost, and so sees or lights nothing (SIGHT_LIMITS). */
+  /** Whether one of those was given up on for what it cost, and so sees or lights nothing (SIGHT_LIMITS), or a token was left out. */
   isCutShort: boolean;
+  /** The tokens of theirs, by id, that were not looked through, past all that one member's may cost. */
+  leftOut: readonly string[];
 }
 
 /**
@@ -559,15 +584,16 @@ const tokensLookedThrough = (tokens: readonly Token[], playerUserId: string | un
  *
  * Tokens on one spot look out on the same, so they are one viewer, with the
  * best of what each makes out. One spot a step, and as many as LOOKED_AT_MOST
- * lets there be.
+ * lets there be: the tokens past them are `leftOut`, by their ids.
  */
 function* viewersAmong(
   tokens: readonly Token[], playerUserId: string | undefined, walls: unknown, wallSegs: WallSegment[],
   map: MapSize
-): InSteps<Viewer[]> {
+): InSteps<{ viewers: Viewer[]; leftOut: string[] }> {
   const { height, gridSize } = map;
   const wallsKey = wallsFingerprint(walls, wallSegs);
   const viewers = new Map<string, Viewer>();
+  const leftOut: string[] = [];
   let corners = 0;
   let cost = 0;
   for (const t of tokensLookedThrough(tokens, playerUserId)) {
@@ -586,14 +612,17 @@ function* viewersAmong(
       viewers.set(spot, { ...there, darkvisionPx: Math.max(there.darkvisionPx, darkvisionPx), selfPx: Math.max(there.selfPx, selfPx) });
       continue;
     }
-    if (corners >= LOOKED_AT_MOST.cornersOfMember || cost >= LOOKED_AT_MOST.testsOfMember) continue;
+    if (corners >= LOOKED_AT_MOST.cornersOfMember || cost >= LOOKED_AT_MOST.testsOfMember) {
+      leftOut.push(t.id);
+      continue;
+    }
     const { outline: sight, tests } = yield* reachFrom(centre, 0, LOOKED_AT_MOST.testsOfToken, wallsKey, wallSegs, map);
     corners += cornersOf(sight);
     cost += tests;
     viewers.set(spot, { cx: centre.x, cy: centre.y, sight, darkvisionPx, selfPx });
     yield;
   }
-  return [...viewers.values()];
+  return { viewers: [...viewers.values()], leftOut };
 }
 
 /**
@@ -623,11 +652,11 @@ export function* playerSightInSteps(
   // Lights deliberately do not help here — a light is not a viewer, and a
   // token-less player receiving every visible token was a position leak.
   if (tokensLookedThrough(tokens, playerUserId).length === 0) {
-    return { seesToken: () => false, seesPoint: () => false, viewers: [], lits: [], isCutShort: false };
+    return { seesToken: () => false, seesPoint: () => false, viewers: [], lits: [], isCutShort: false, leftOut: [] };
   }
 
   const map: MapSize = { width: mapWidth, height: mapHeight, gridSize };
-  const { value: viewers, heldMs: forTokens } = yield* timed(viewersAmong(tokens, playerUserId, walls, wallSegs, map));
+  const { value: { viewers, leftOut: notLookedThrough }, heldMs: forTokens } = yield* timed(viewersAmong(tokens, playerUserId, walls, wallSegs, map));
   // What each light reaches, bounded by its own walls: the same for every
   // player, so mostly there still from the one before (litsOfRead, reaches).
   const { value: lits, heldMs: forLights } = yield* timed(litsFor(walls, lights, wallSegs, enabledLights, map));
@@ -645,7 +674,8 @@ export function* playerSightInSteps(
   return {
     viewers,
     lits,
-    isCutShort: viewers.some(({ sight }) => isCutShort(sight)) || lits.some(({ reach }) => isCutShort(reach)),
+    leftOut: notLookedThrough,
+    isCutShort: notLookedThrough.length > 0 || viewers.some(({ sight }) => isCutShort(sight)) || lits.some(({ reach }) => isCutShort(reach)),
     seesToken: (t) => {
       const centre = tokenCentre(t, gridSize, mapHeight);
       return centre !== null
@@ -1099,19 +1129,25 @@ export function onSightWorkedOut(listener: typeof sightWorkedOut): void {
 
 /**
  * The players' tokens of a map that see nothing, and the lights that light
- * nothing, as it stands, because casting their rays was given up on
- * (SIGHT_LIMITS). Nothing is cast for it: it is what players' sight of the map
- * came to when it was last worked out, and says nothing of a token or a light
- * nobody's sight was asked of.
+ * nothing, as it stands, because casting their rays was given up on, or for a
+ * token because its player's others had come to all that may be looked at for
+ * one (SIGHT_LIMITS). Nothing is cast for it: it is what players' sight of the
+ * map came to when it was last worked out, and says nothing of a token or a
+ * light nobody's sight was asked of.
  */
 export function cutShortOn(map: Omit<MapTokenSight, 'tokens'> & { tokens: unknown }): { tokens: Token[]; lights: LightSource[] } {
-  if (!map.lightingEnabled || cutShort.size === 0) return { tokens: [], lights: [] };
+  if (!map.lightingEnabled || cutShort.size + leftOut.size === 0) return { tokens: [], lights: [] };
   const wallsKey = wallsFingerprint(map.wallSegments, readWalls(map.wallSegments));
   const isGivenUpOn = (from: { x: number; y: number }, radiusPx: number, testsAtMost: number) => cutShort.has(reachKey(from, radiusPx, testsAtMost, wallsKey, map));
+  const looks = looksThrough(map);
+  const isLeftOut = ({ id, controlledBy }: Token) => {
+    const theirs = controlledBy ? leftOut.get(leftOutKey(map.id, controlledBy)) : undefined;
+    return theirs !== undefined && theirs.of === looks && theirs.tokens.has(id);
+  };
   return {
     tokens: readTokens(map.tokens).filter((token) => {
       const centre = tokenCentre(token, map.gridSize, map.height);
-      return !!token.controlledBy && token.visible && centre !== null && isGivenUpOn(centre, 0, LOOKED_AT_MOST.testsOfToken);
+      return !!token.controlledBy && token.visible && centre !== null && (isGivenUpOn(centre, 0, LOOKED_AT_MOST.testsOfToken) || isLeftOut(token));
     }),
     lights: lightsThatShine(readLights(map.lights)).filter((light) => isGivenUpOn(light, light.dimRadius * map.gridSize, LOOKED_AT_MOST.testsOfLight)),
   };
@@ -1137,6 +1173,7 @@ function sightOn(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: s
       return undefined;
     }
     sight = value;
+    noteLeftOut(map, viewer, sight.leftOut);
     sightWorkedOut(map.id, sight.isCutShort);
     return sight;
   };
