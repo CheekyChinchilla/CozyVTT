@@ -58,6 +58,17 @@ describe('nothing fades a label out of sight of the measuring', () => {
 });
 
 describe('what an element draws', () => {
+  it('is read with the classes the shared button gives each variant', () => {
+    const button = sources['/src/components/ui/Button.tsx'];
+    for (const variant of ['primary', 'secondary', 'danger']) {
+      expect(button).toContain(`${variant}: 'btn-${variant}'`);
+      expect(drawnColours(`<Button variant="${variant}">Go</Button>`)).toEqual(drawnColours(`<button className="btn-${variant}">Go</button>`));
+    }
+    const ghost = /ghost:\s*((?:'[^']*'[\s+]*)+)/.exec(button)?.[1].match(/(?<=[' ])(?:hover:)?(?:bg|text)-(?!transparent)[a-z-]+(?=[' ])/g);
+    expect(ghost).toEqual(['text-ink', 'hover:bg-surface']);
+    expect(drawnColours('<Button variant="ghost">Go</Button>')).toEqual(drawnColours('<button className="text-ink hover:bg-surface">Go</button>'));
+  });
+
   const drawn = (jsx: string): Omit<DrawnColour, 'line'>[] => drawnColours(jsx).map(({ what, colour, fills }) => ({ what, colour, fills }));
 
   it('stands on every part-clear fill around it, down to the first solid one', () => {
