@@ -63,6 +63,8 @@ export interface OrphanDeletion {
   skipped: string[];
   /** Leftover files that could not be removed. */
   failed: string[];
+  /** Those of `failed` that nobody tried to remove, as a backup had begun to be restored. */
+  leftForRestore: string[];
 }
 
 interface FoundFile {
@@ -157,8 +159,8 @@ export async function findOrphanedFiles(now: number = Date.now()): Promise<Orpha
  * That question can wait for the account's row, and a restore can bring back
  * the row of a file the scan found without one. So the rows are read again
  * after it, and nothing is deleted while a restore runs: RestoreUnderWay
- * before the first file, and the files still to come are left as `failed`
- * when one starts later.
+ * before the first file, and the files still to come are left, as `failed`
+ * and `leftForRestore`, when one starts later.
  */
 export async function deleteOrphanedFiles(paths: string[], adminId: string, now: number = Date.now()): Promise<OrphanDeletion> {
   const { orphans } = await scan(now);
@@ -166,8 +168,7 @@ export async function deleteOrphanedFiles(paths: string[], adminId: string, now:
   const named = await namedFileNames();
   if (restoreRunning()) throw new RestoreUnderWay('A backup is being restored');
   const byPath = new Map(orphans.filter((f) => !named.has(path.basename(f.absolute))).map((f) => [f.relative, f]));
-  const result: OrphanDeletion = { deleted: [], skipped: [], failed: [] };
-  let leftForRestore = 0;
+  const result: OrphanDeletion = { deleted: [], skipped: [], failed: [], leftForRestore: [] };
   for (const requested of new Set(paths)) {
     const file = byPath.get(requested);
     if (!file) {
@@ -175,8 +176,8 @@ export async function deleteOrphanedFiles(paths: string[], adminId: string, now:
       continue;
     }
     if (restoreRunning()) {
-      leftForRestore += 1;
       result.failed.push(requested);
+      result.leftForRestore.push(requested);
       continue;
     }
     try {
@@ -187,6 +188,6 @@ export async function deleteOrphanedFiles(paths: string[], adminId: string, now:
       result.failed.push(requested);
     }
   }
-  if (leftForRestore > 0) logger.warn('Left leftover uploads in place, as a backup is being restored', { files: leftForRestore });
+  if (result.leftForRestore.length > 0) logger.warn('Left leftover uploads in place, as a backup is being restored', { files: result.leftForRestore.length });
   return result;
 }

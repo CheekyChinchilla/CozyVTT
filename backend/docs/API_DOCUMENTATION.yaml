@@ -14163,7 +14163,8 @@ paths:
         none by then is answered 403, and nothing is deleted. What the asset
         rows name is read again after that, and nothing is deleted while a
         backup is being restored: 409 when one is, and where one starts part
-        way the files not reached yet are in `failed`. Logged to
+        way the files not reached yet are in `failed` and in
+        `leftForRestore`. Logged to
         SystemLog when anything was deleted or failed.
       security:
         - cookieAuth: []
@@ -14191,7 +14192,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [deleted, skipped, failed]
+                required: [deleted, skipped, failed, leftForRestore]
                 properties:
                   deleted:
                     type: array
@@ -14205,6 +14206,11 @@ paths:
                   failed:
                     type: array
                     description: Leftover files that could not be removed, or that a restore starting meanwhile left in place; the server log says why.
+                    items:
+                      type: string
+                  leftForRestore:
+                    type: array
+                    description: Those of `failed` that were left in place because a restore started. List the leftover files again once it has finished. Empty otherwise.
                     items:
                       type: string
         '400':

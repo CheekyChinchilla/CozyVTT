@@ -58,7 +58,7 @@ describe('OrphanedFilesPanel', () => {
   });
 
   it('asks before deleting, sends the listed files, and reports the result', async () => {
-    deleteOrphanedFiles.mockResolvedValue({ deleted: ['documents/global/a.md'], skipped: ['maps/global/thumb_b.png'], failed: [] });
+    deleteOrphanedFiles.mockResolvedValue({ deleted: ['documents/global/a.md'], skipped: ['maps/global/thumb_b.png'], failed: [], leftForRestore: [] });
     render(<OrphanedFilesPanel />);
     fireEvent.click(screen.getByRole('button', { name: 'Check for Leftover Files' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete 2 Files' }));
@@ -75,6 +75,25 @@ describe('OrphanedFilesPanel', () => {
     expect(await screen.findByText(/Deleted 1 file\. 1 was kept because it is no longer a leftover file\./)).toBeInTheDocument();
     expect(places.filter((at) => /^Deleted 1 file\./.test(at.textContent ?? ''))).toHaveLength(1);
     expect(screen.queryByText('documents/global/a.md')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['one was left because a restore started', { deleted: ['documents/global/a.md'], failed: ['maps/global/thumb_b.png'], leftForRestore: ['maps/global/thumb_b.png'] },
+      'Deleted 1 file. A restore started, so 1 file was left where it is. Check again once the restore has finished.'],
+    ['both were left because a restore started', { deleted: [], failed: ['documents/global/a.md', 'maps/global/thumb_b.png'], leftForRestore: ['documents/global/a.md', 'maps/global/thumb_b.png'] },
+      'Deleted 0 files. A restore started, so 2 files were left where they are. Check again once the restore has finished.'],
+    ['one could not be removed before a restore started and left the other', { deleted: [], failed: ['documents/global/a.md', 'maps/global/thumb_b.png'], leftForRestore: ['maps/global/thumb_b.png'] },
+      'Deleted 0 files. 1 file could not be deleted; the server log says why. A restore started, so 1 file was left where it is. Check again once the restore has finished.'],
+    ['one could not be removed', { deleted: ['documents/global/a.md'], failed: ['maps/global/thumb_b.png'], leftForRestore: [] },
+      'Deleted 1 file. 1 file could not be deleted; the server log says why.'],
+  ])('says why files are still there: %s', async (_what, outcome, said) => {
+    deleteOrphanedFiles.mockResolvedValue({ skipped: [], ...outcome });
+    render(<OrphanedFilesPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Check for Leftover Files' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete 2 Files' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete Files' }));
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    for (const path of outcome.failed) expect(screen.getByText(path)).toBeInTheDocument();
   });
 
   it('cancelling the question deletes nothing', async () => {

@@ -26,9 +26,14 @@ function deletionSummary(result: OrphanedFilesDeletion): string {
       `${result.skipped.length.toLocaleString()} ${result.skipped.length === 1 ? 'was' : 'were'} kept because ${result.skipped.length === 1 ? 'it is' : 'they are'} no longer a leftover file.`
     );
   }
-  if (result.failed.length > 0) {
+  const left = result.leftForRestore.length;
+  const refused = result.failed.length - left;
+  if (refused > 0) {
+    parts.push(`${plural(refused, 'file', 'files')} could not be deleted; the server log says why.`);
+  }
+  if (left > 0) {
     parts.push(
-      `${plural(result.failed.length, 'file', 'files')} could not be deleted; the server log says why.`
+      `A restore started, so ${plural(left, 'file was left where it is', 'files were left where they are')}. Check again once the restore has finished.`
     );
   }
   return parts.join(' ');

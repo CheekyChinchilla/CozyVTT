@@ -679,6 +679,8 @@ export interface OrphanedFilesDeletion {
   /** Named, but not a leftover file by the time of the delete. */
   skipped: string[];
   failed: string[];
+  /** Those of `failed` left where they are because a restore started. */
+  leftForRestore: string[];
 }
 
 export interface AuthResponse {

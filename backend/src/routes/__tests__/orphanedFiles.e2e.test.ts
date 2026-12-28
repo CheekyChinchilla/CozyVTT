@@ -193,7 +193,7 @@ describe('a restore between the look through the folder and the delete', () => {
       // Nobody's: a row that names the administrator would wait for theirs.
       meanwhile: () => assetNaming(back, null, null),
     });
-    expect({ status, body: body as unknown }).toEqual({ status: 200, body: { deleted: [left], skipped: [back], failed: [] } });
+    expect({ status, body: body as unknown }).toEqual({ status: 200, body: { deleted: [left], skipped: [back], failed: [], leftForRestore: [] } });
     expect([exists(back), exists(left)]).toEqual([true, false]);
   });
 
@@ -206,10 +206,10 @@ describe('a restore between the look through the folder and the delete', () => {
     });
     expect(exists(left)).toBe(true);
     endRestore();
-    expect((await remove([left])).body).toEqual({ deleted: [left], skipped: [], failed: [] });
+    expect((await remove([left])).body).toEqual({ deleted: [left], skipped: [], failed: [], leftForRestore: [] });
   });
 
-  it('leaves the rest of the files when one starts part way', async () => {
+  it('leaves the rest of the files when one starts part way, and says which', async () => {
     const [first, second] = [plant(`maps/global/${randomUUID()}.png`), plant(`maps/global/${randomUUID()}.png`)];
     const unlink = fileUtils.deleteFile;
     jest.spyOn(fileUtils, 'deleteFile').mockImplementationOnce(async (file) => {
@@ -218,10 +218,10 @@ describe('a restore between the look through the folder and the delete', () => {
       return gone;
     });
     const { status, body } = await remove([first, second]);
-    expect({ status, body: body as unknown }).toEqual({ status: 200, body: { deleted: [first], skipped: [], failed: [second] } });
+    expect({ status, body: body as unknown }).toEqual({ status: 200, body: { deleted: [first], skipped: [], failed: [second], leftForRestore: [second] } });
     expect([exists(first), exists(second)]).toEqual([false, true]);
     endRestore();
-    expect((await remove([second])).body).toEqual({ deleted: [second], skipped: [], failed: [] });
+    expect((await remove([second])).body).toEqual({ deleted: [second], skipped: [], failed: [], leftForRestore: [] });
   });
 });
 
