@@ -36,3 +36,12 @@ export function doorMenuItems(door: WallSegment, ctx: DoorMenuContext): MenuItem
   if (!isGM && door.type === 'door-locked') items.push({ kind: 'text', id: 'locked', label: 'This door is locked.' });
   return items;
 }
+
+/**
+ * What a screen reader calls the menu: the door's state, and for a door
+ * reached by the keyboard which of the doors offered it is.
+ */
+export function doorMenuName(door: WallSegment, stepped?: { place: number; of: number }): string {
+  const state = door.type === 'door-closed' ? 'Closed door' : door.type === 'door-open' ? 'Open door' : 'Locked door';
+  return stepped ? `${state}, ${stepped.place} of ${stepped.of}` : state;
+}

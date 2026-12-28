@@ -109,7 +109,7 @@ import { distanceText, STARTING_SCALE } from '@/utils/distance';
 import { gridTypeOf, mapScale } from '@/utils/rules/mapGrid';
 import { areaSizes } from './map/aoeSize';
 import DistanceBox from './DistanceBox';
-import type { DoorViewer } from './map/doorAccess';
+import { offeredDoorsInOrder, type DoorViewer } from './map/doorAccess';
 import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
 import { droppedPosition, exactPositionAt, gridExtentPx, gridSquaresToPx, hasGridLines, isHex, mapCells, mapGrid, measuredAt, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
@@ -136,7 +136,7 @@ import { createDrawFailures } from './map/drawFailures';
 import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
 import { useMenuOnBody } from '@/hooks/useSmallMenu';
-import { doorMenuItems } from './map/doorMenuItems';
+import { doorMenuItems, doorMenuName } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
 import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
@@ -245,6 +245,23 @@ const DOCK_FOOT = 8;
  */
 const AOE_SIDE = '[--aoe-side:min(18rem,calc(100%_-_max(0.5rem,env(safe-area-inset-left))_-_max(0.5rem,env(safe-area-inset-right))_-_15.5rem))] [--beside-aoe:calc(max(0.5rem,env(safe-area-inset-left))_+_var(--aoe-side)_+_0.5rem)]';
 const DOCK_ROW_BESIDE_AOE = 'short:pl-(--beside-aoe)';
+
+/**
+ * Where a menu opened at page point `at` stands: flipped to stay on the
+ * screen, or, opened by a key at a token or a door, which may be near any
+ * edge of the map, held inside the map on all four.
+ */
+function menuPlace(at: { x: number; y: number; fromKeyboard?: boolean }, menu: HTMLElement, map: HTMLElement | null): { x: number; y: number } {
+  const size = menu.getBoundingClientRect();
+  const area = at.fromKeyboard ? map?.getBoundingClientRect() : undefined;
+  if (area && area.width > 0 && area.height > 0) {
+    return {
+      x: Math.max(area.left, Math.min(at.x, area.right - size.width)),
+      y: Math.max(area.top, Math.min(at.y, area.bottom - size.height)),
+    };
+  }
+  return flipOntoScreen(at, size, { width: window.innerWidth, height: window.innerHeight });
+}
 
 /** The screen's pixel ratio; 1 where there is no window to ask. */
 function readDeviceRatio(): number {
@@ -453,11 +470,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     fromKeyboard?: boolean;
   } | null>(null);
 
-  // Door context menu state (right-click on a door segment)
+  // Door context menu state (right-click on a door segment). One opened by
+  // D is held inside the map, and says which of the doors offered it is.
   const [doorContextMenu, setDoorContextMenu] = useState<{
     door: WallSegment;
     x: number; // viewport x
     y: number; // viewport y
+    fromKeyboard?: { place: number; of: number };
   } | null>(null);
   const doorMenuRef = useRef<HTMLDivElement>(null);
   const [doorMenuPos, setDoorMenuPos] = useState<{ x: number; y: number } | null>(null);
@@ -1974,6 +1993,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     carryWallHistory, socket, ownEdits, showToast, markDirty,
   });
 
+  /** The door whose menu is open, drawn lit as one pointed at is. */
+  const menuDoorId = doorContextMenu?.door.id ?? null;
+
   /**
    * Draw the TERRAIN layer (bottom canvas): map image, grid, manual fog,
    * spirit imagery. Static during a token drag. The three layers stack
@@ -2234,9 +2256,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           wallSegments,
           isGM: renderIsGM,
           wallColor,
-          hoveredWallId,
+          hoveredWallId: hoveredWallId ?? menuDoorId,
           selectedWallIds,
-          hoveredDoorId,
+          hoveredDoorId: menuDoorId ?? hoveredDoorId,
           showEndpoints: wallMode !== null,
           dragEndpoint: wallDragEndpointRef.current?.point ?? null,
           selectedEndpoint,
@@ -2429,7 +2451,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         drawPings(ctx, { pings, now: Date.now(), reducedMotion: prefersReducedMotion }, viewport);
       }
     });
-  }, [currentMap, mapShown, mapControls.zoom, mapControls.panOffset, dpr, campaign?.gameSystem, tokens, lightSources, selectedLightId, lightMode, wallSegments, wallColor, hoveredWallId, selectedWallIds, hoveredDoorId, wallMode, selectedEndpoint, wallInProgress, wallType, brushSize, splitHoverPoint, polygonPoints, showRuler, rulerColor, effectiveRulerOrigin, rulerEnd, rulerStartByTouch, showAoE, aoeConfig, aoeAnchor, aoeSnap, hoverCoords, fogMode, isGM, fogState, viewerRevealed, viewerOwn, previewing, ruleFor, ownTokenCells, tokenDrawState, explorationEnabled, exploringAs, exploredCells, exploredRaster, socket, fogDragCurrent, wallMarquee, pings, prefersReducedMotion, POLYGON_CLOSE_RADIUS, WALL_ERASE_RADIUS, addExplored, aoeAimRef, aoeAltHeldRef, findWallAtPoint, fogDragAnchorRef, revealOpacityRef, snapPoint, wallBrushPointsRef, wallDragEndpointRef, wallErasedIdsRef, mapDrawings.previews, mapDrawings.drawings, drawingCache, canvasSize.width, canvasSize.height, drawTool, paintStrokes, drawFailures]);
+  }, [currentMap, mapShown, mapControls.zoom, mapControls.panOffset, dpr, campaign?.gameSystem, tokens, lightSources, selectedLightId, lightMode, wallSegments, wallColor, hoveredWallId, selectedWallIds, hoveredDoorId, menuDoorId, wallMode, selectedEndpoint, wallInProgress, wallType, brushSize, splitHoverPoint, polygonPoints, showRuler, rulerColor, effectiveRulerOrigin, rulerEnd, rulerStartByTouch, showAoE, aoeConfig, aoeAnchor, aoeSnap, hoverCoords, fogMode, isGM, fogState, viewerRevealed, viewerOwn, previewing, ruleFor, ownTokenCells, tokenDrawState, explorationEnabled, exploringAs, exploredCells, exploredRaster, socket, fogDragCurrent, wallMarquee, pings, prefersReducedMotion, POLYGON_CLOSE_RADIUS, WALL_ERASE_RADIUS, addExplored, aoeAimRef, aoeAltHeldRef, findWallAtPoint, fogDragAnchorRef, revealOpacityRef, snapPoint, wallBrushPointsRef, wallDragEndpointRef, wallErasedIdsRef, mapDrawings.previews, mapDrawings.drawings, drawingCache, canvasSize.width, canvasSize.height, drawTool, paintStrokes, drawFailures]);
 
   // ── Layer draw dispatch + dirty-flag scheduling ──────────
   // A single rAF coalesces every repaint request; only the dirty layers
@@ -2489,7 +2511,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // Overlay content — walls, lights, GM tools, measurement, pings, fog cursor.
   useEffect(() => {
     markDirty('overlay');
-  }, [markDirty, wallSegments, wallColor, wallMode, wallInProgress, polygonPoints, hoveredWallId, selectedWallIds, hoveredDoorId, splitHoverPoint, selectedEndpoint, wallType, snapToGrid, brushSize, lightSources, selectedLightId, lightMode, gmPreviewPlayerView, showRuler, rulerOrigin, rulerEnd, rulerStartByTouch, rulerColor, effectiveRulerOrigin, showAoE, aoeConfig, aoeAnchor, aoeSnap, fogMode, fogDragCurrent, fogState, viewerRevealed, previewing, ownTokenCells, exploredRaster, pings, mapDrawings.drawings]);
+  }, [markDirty, wallSegments, wallColor, wallMode, wallInProgress, polygonPoints, hoveredWallId, selectedWallIds, hoveredDoorId, menuDoorId, splitHoverPoint, selectedEndpoint, wallType, snapToGrid, brushSize, lightSources, selectedLightId, lightMode, gmPreviewPlayerView, showRuler, rulerOrigin, rulerEnd, rulerStartByTouch, rulerColor, effectiveRulerOrigin, showAoE, aoeConfig, aoeAnchor, aoeSnap, fogMode, fogDragCurrent, fogState, viewerRevealed, previewing, ownTokenCells, exploredRaster, pings, mapDrawings.drawings]);
 
   // ============================================
   // Token Hit Testing
@@ -3589,15 +3611,18 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const selectedShown = (): Token | undefined =>
     selectedTokenId && drawnIds.has(selectedTokenId) ? useGameStore.getState().tokens[selectedTokenId] : undefined;
 
-  /**
-   * Pan just enough to bring a token's centre two squares inside the view (at
-   * least 48 px, `keepInViewMargin`), and
-   * say how far it panned, in canvas pixels.
-   */
+  /** `keepPointInView` for a token's centre; one with no place on the map pans nothing. */
   const keepInView = (token: Token, area: { width: number; height: number } = canvasSize): { dx: number; dy: number } => {
-    if (!currentMap) return { dx: 0, dy: 0 };
-    const centre = tokenCentre(token, currentMap.gridSize, currentMap.height);
-    if (!centre) return { dx: 0, dy: 0 };
+    const centre = currentMap && tokenCentre(token, currentMap.gridSize, currentMap.height);
+    return centre ? keepPointInView(centre, area) : { dx: 0, dy: 0 };
+  };
+
+  /**
+   * Pan just enough to bring a point of the map two squares inside the view
+   * (at least 48 px, `keepInViewMargin`), and say how far it panned, in
+   * canvas pixels.
+   */
+  const keepPointInView = (centre: { x: number; y: number }, area: { width: number; height: number } = canvasSize): { dx: number; dy: number } => {
     const onScreen = {
       x: centre.x * mapControls.zoom + mapControls.panOffset.x,
       y: centre.y * mapControls.zoom + mapControls.panOffset.y,
@@ -3688,10 +3713,47 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     setContextMenu({ token, x, y, fromKeyboard: true });
   };
 
+  /** The door D last opened the menu of, and where the selected token stood then. */
+  const lastDoorRef = useRef<{ id: string; standing: string } | null>(null);
+
+  /**
+   * Open the menu of the next door the map offers this viewer, as a
+   * right-click on it does, with the cursor on its first item: the nearest to
+   * the selected token first and then the ones further off, or with none
+   * selected by row from the top. Pressed again it goes on to the next door,
+   * and starts over once the token has moved. False when a tool has
+   * the map (a GM's, Draw or Mapmaker), as a right-click opens nothing then,
+   * or no door is offered.
+   */
+  const openNextDoorMenu = (repeat: boolean): boolean => {
+    if (!canvasRef.current || !currentMap || inputOwner !== null) return false;
+    const selected = selectedShown();
+    const from = selected ? tokenCentre(selected, currentMap.gridSize, currentMap.height) : null;
+    const doors = offeredDoorsInOrder(wallSegments, doorViewer(), from);
+    if (doors.length === 0) return false;
+    if (repeat) return true;
+    const standing = selected && from ? `${selected.id} ${from.x} ${from.y}` : '';
+    const last = lastDoorRef.current?.standing === standing ? lastDoorRef.current.id : null;
+    const at = (doors.findIndex(({ door }) => door.id === last) + 1) % doors.length;
+    const { door, middle } = doors[at];
+    lastDoorRef.current = { id: door.id, standing };
+    if (draggedToken) cancelHold();
+    closeTokenMenu();
+    const { dx, dy } = keepPointInView(middle);
+    const rect = canvasRef.current.getBoundingClientRect();
+    setDoorContextMenu({
+      door,
+      x: rect.left + middle.x * mapControls.zoom + mapControls.panOffset.x + dx,
+      y: rect.top + middle.y * mapControls.zoom + mapControls.panOffset.y + dy,
+      fromKeyboard: { place: at + 1, of: doors.length },
+    });
+    return true;
+  };
+
   /**
    * The keys that act on the selected token: the arrows move it, [ and ]
-   * turn it, , and . step the selection, Enter opens its menu; and ? asks
-   * for the shortcuts window. True when the map used the key; only then is
+   * turn it, , and . step the selection, Enter opens its menu; D opens a
+   * door's menu; and ? asks for the shortcuts window. True when the map used the key; only then is
    * the browser kept from doing anything with it. A held [, ], , . or ?
    * acts once per press, and a held arrow at the pacer's rate.
    */
@@ -3714,6 +3776,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       case 'menu':
         if (!selected || !tokenMenuHasItems(selected, tokenMenuView(selected))) return false;
         if (!e.repeat) openTokenMenuAt(selected);
+        break;
+      case 'door':
+        if (!openNextDoorMenu(e.repeat)) return false;
         break;
       case 'shortcuts':
         if (!onShowShortcuts) return false;
@@ -4061,27 +4126,17 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       setContextMenuPos(null);
       return;
     }
-    const rect = contextMenuRef.current.getBoundingClientRect();
-    let { x: adjustedX, y: adjustedY } = flipOntoScreen(contextMenu, rect, { width: window.innerWidth, height: window.innerHeight });
-    // A menu opened by Enter sits at a token, which may be near any edge of
-    // the map: it is held inside the map on all four.
-    const area = contextMenu.fromKeyboard ? canvasRef.current?.getBoundingClientRect() : undefined;
-    if (area && area.width > 0 && area.height > 0) {
-      adjustedX = Math.max(area.left, Math.min(contextMenu.x, area.right - rect.width));
-      adjustedY = Math.max(area.top, Math.min(contextMenu.y, area.bottom - rect.height));
-    }
-    setContextMenuPos({ x: adjustedX, y: adjustedY });
+    setContextMenuPos(menuPlace(contextMenu, contextMenuRef.current, canvasRef.current));
     // `compact`: a menu open as the layout turns from the compact one, which
     // drew it as an action sheet, is placed as the popover and shown.
   }, [contextMenu, tokenMenuSubmenu, compact]);
-  // The door menu is placed as the token menu is, flipped to stay on the screen.
+  // The door menu is placed as the token menu is.
   useEffect(() => {
     if (!doorContextMenu || !doorMenuRef.current) {
       setDoorMenuPos(null);
       return;
     }
-    const rect = doorMenuRef.current.getBoundingClientRect();
-    setDoorMenuPos(flipOntoScreen(doorContextMenu, rect, { width: window.innerWidth, height: window.innerHeight }));
+    setDoorMenuPos(menuPlace({ ...doorContextMenu, fromKeyboard: doorContextMenu.fromKeyboard !== undefined }, doorMenuRef.current, canvasRef.current));
   }, [doorContextMenu, compact]);
 
   // A menu opened from the keyboard puts the cursor on its first item once
@@ -4091,6 +4146,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     focusMenuOnOpenRef.current = false;
     contextMenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
   }, [contextMenuPos]);
+  // So does a door's, opened by D. A locked door gives a player nothing to
+  // press, only a line to read: the menu itself takes the keyboard then.
+  const doorMenuByKey = doorContextMenu?.fromKeyboard !== undefined;
+  useEffect(() => {
+    if (!doorMenuPos || !doorMenuByKey) return;
+    (doorMenuRef.current?.querySelector<HTMLButtonElement>('button') ?? doorMenuRef.current)?.focus();
+  }, [doorMenuPos, doorMenuByKey]);
 
   // (Token tween + fog reveal rAF loops live in ./map/useMapAnimations)
 
@@ -5680,6 +5742,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <FloatingLayer>
           <div
             ref={doorMenuRef}
+            role="group"
+            aria-label={doorMenuName(doorContextMenu.door, doorContextMenu.fromKeyboard)}
+            tabIndex={-1}
             className="focus-inside fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
             style={{
               left: `${doorMenuPos ? doorMenuPos.x : doorContextMenu.x}px`,
