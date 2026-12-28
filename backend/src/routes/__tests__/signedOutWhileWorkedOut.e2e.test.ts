@@ -14,7 +14,7 @@ import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser, pri
 import { prisma as appPrisma } from '../../config/database';
 import { SIGN_IN_ASKED } from '../../middleware/oneAfterAnother';
 import { backgroundWork } from '../../utils/backgroundWork';
-import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
+import { MAP_TURN_LIMITS, withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
 import * as mapAccess from '../../websocket/mapAccess';
@@ -160,6 +160,22 @@ async function turnHeld(): Promise<() => Promise<void>> {
   await taken;
   return async () => { letGo(); await turn; };
 }
+const soon = async (is: () => boolean) => { for (let tries = 0; tries < 200 && !is(); tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); }); };
+
+it.each(WAITING)('a change is not made whose sender signed out while it waited for the map: %s', async (_what, who, change) => {
+  jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 100);
+  const { player: agent, signOut } = await signedIn(who());
+  const before = await asStored();
+  const letGo = await turnHeld();
+  const asked = Promise.resolve(change(agent));
+  await soon(() => writersWaitingFor(mapId) === 1);
+  await signOut();
+  await new Promise((resolve) => { setTimeout(resolve, 150); });
+  await letGo();
+  const res = await asked;
+  expect([res.status, res.body]).toEqual([401, { error: 'Unauthorized', message: 'You must be logged in to access this resource' }]);
+  expect(await asStored()).toEqual(before);
+});
 
 it.each(WAITING)('a change is not made whose turn did not come in time, and its sender may ask again: %s', async (_what, who, change) => {
   const { player: agent } = await signedIn(who());

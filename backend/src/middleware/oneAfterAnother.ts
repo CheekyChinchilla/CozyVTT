@@ -45,6 +45,11 @@ const foundAt = new WeakMap<Request, number>();
 /** Whether that is so long ago that it is asked again. */
 const isToBeAskedAgain = (req: Request): boolean => performance.now() - (foundAt.get(req) ?? -Infinity) >= SIGN_IN_ASKED.againAfterMs;
 
+/** Note, before a request waits for something, that its guards have just found its sender signed in. */
+export function noteSignedIn(req: Request): void {
+  if (!foundAt.has(req)) foundAt.set(req, performance.now());
+}
+
 /** What a request is answered whose sender may not send it any more. */
 export type SignInRefusal = KeyRefusal & { code?: string };
 

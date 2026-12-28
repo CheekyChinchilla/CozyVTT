@@ -302,9 +302,11 @@ info:
     A change of a map, its tokens, walls, lights and fog waits for the changes
     of that map ahead of it, for a minute at most. Past that it answers 503
     (`The server is busy with other requests, so nothing was done. Try again
-    in a moment.`), with no `Retry-After` and nothing changed. Its sender's
-    role is asked again when it is made: one who has left or is not the GM any
-    more is answered 403 as at any other time, and nothing is changed.
+    in a moment.`), with no `Retry-After` and nothing changed. After a wait of
+    more than a second its sender's sign-in, or what their key may do, is
+    asked again, and their role each time: one who is signed out, has left or
+    is not the GM any more is answered 401 or 403 as at any other time, and
+    nothing is changed.
 
     A change that is made answers so, whatever has become of its sender or of
     the map before the answer. Where they may not be sent the map any more, or

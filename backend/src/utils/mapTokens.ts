@@ -234,6 +234,12 @@ export async function inMapTurn<T>(campaignId: string, mapId: string, work: (tur
 /** What withMapsLocked may be given beside the change itself. */
 export interface MapChange<T> {
   /**
+   * Runs once the maps' turn has come, before the transaction and holding no
+   * connection: asks whether the change may be made still, which may have
+   * waited long. One that fails ends the change there, with nothing made.
+   */
+  atTurn?: () => Promise<void>;
+  /**
    * Runs in the transaction before any map is locked: a write of a stat
    * block takes its package's row there (holdToPackage in
    * services/statBlockInCampaign.ts), as a change of the package takes the
@@ -285,10 +291,16 @@ export interface MapChange<T> {
 export async function withMapsLocked<T>(
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  { first, timeout = TRANSACTION_MS, saved, telling }: MapChange<T> = {},
+  { atTurn, first, timeout = TRANSACTION_MS, saved, telling }: MapChange<T> = {},
 ): Promise<T> {
   const ids = [...new Set(mapIds)].sort();
   const release = await turnsFor(ids);
+  try {
+    if (atTurn) await within(MAP_TURN_LIMITS.saveMs, 'Asking whether a change of a map may still be made', atTurn());
+  } catch (error) {
+    release();
+    throw error;
+  }
   const howTold = (result: T): MapTelling | null => {
     try {
       return telling?.(result) ?? null;

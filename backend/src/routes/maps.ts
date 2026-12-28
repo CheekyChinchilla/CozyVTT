@@ -8,7 +8,7 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { NO_TURN, oneAfterAnother } from '../middleware/oneAfterAnother';
+import { NO_TURN, noteSignedIn, oneAfterAnother, signInRefusal, type SignInRefusal } from '../middleware/oneAfterAnother';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
@@ -2006,7 +2006,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
     // between this route's read and the lock used to be judged by the old
     // token, leaving it off the map's edge or its metadata written over.
     const requested = shapes.value.position;
-    const written = await untilPackageFree(() => withMapsLockedForRequest([mapId], async (tx): Promise<LockedEdit<EditedToken> | NotTheirToken> => {
+    const written = await untilPackageFree(() => withMapsLockedForRequest(req, [mapId], async (tx): Promise<LockedEdit<EditedToken> | NotTheirToken> => {
       const fresh = await tx.map.findUniqueOrThrow({
         where: { id: mapId }, select: { ...TOKEN_SIGHT_SELECT, gridType: true, campaign: { select: { status: true, ...PLANES_SELECT } } },
       });
@@ -2340,18 +2340,32 @@ interface NotTheirToken { notTheirs: Refusal; role: string }
 /** A token changed: as it stood and as it is, by whom, and what is told of it. Of the map no more than is needed: the answer waits. */
 interface EditedToken { was: TokenAsItStood; token: Token; role: string; news: TokenNews; lightingEnabled: boolean }
 
+/** Thrown at a map's turn for a request whose sender may not send it any more, with what it is answered. */
+class SentByNobodyNow extends Error {
+  constructor(readonly refusal: SignInRefusal) { super('The sender of a change is not signed in any more'); }
+}
+
 /**
- * withMapsLocked, for a request. One whose turn does not come in time is told
- * so, and nothing is changed.
+ * withMapsLocked, for a request. Its sender is asked again whether they are
+ * signed in once the map's turn has come, where that took a while, and is
+ * refused as its guards refuse them otherwise. One whose turn does not come
+ * in time is told so. Nothing is changed of either.
  */
 async function withMapsLockedForRequest<T>(
+  req: AuthenticatedRequest,
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  change: Omit<MapChange<T>, 'saved'> = {},
+  change: Omit<MapChange<T>, 'saved' | 'atTurn'> = {},
 ): Promise<T | Refusal> {
+  noteSignedIn(req);
+  const atTurn = async () => {
+    const refusal = await signInRefusal(req);
+    if (refusal) throw new SentByNobodyNow(refusal);
+  };
   try {
-    return await withMapsLocked<T>(mapIds, fn, change);
+    return await withMapsLocked<T>(mapIds, fn, { ...change, atTurn });
   } catch (error) {
+    if (error instanceof SentByNobodyNow) return error.refusal;
     if (error instanceof TurnNotInTime) return NO_TURN;
     throw error;
   }
@@ -2367,9 +2381,9 @@ async function withMapsLockedForGm<T>(
   req: AuthenticatedRequest,
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  { telling, ...change }: Omit<MapChange<T>, 'saved'> = {},
+  { telling, ...change }: Omit<MapChange<T>, 'saved' | 'atTurn'> = {},
 ): Promise<T | Refusal> {
-  const outcome = await withMapsLockedForRequest<{ made: T } | { refusal: Refusal }>(mapIds, async (tx) => {
+  const outcome = await withMapsLockedForRequest<{ made: T } | { refusal: Refusal }>(req, mapIds, async (tx) => {
     const role = await roleNow(tx, senderOf(req));
     if (role !== 'GM') return { refusal: gmRefusalFor(role) };
     return { made: await fn(tx) };
