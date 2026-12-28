@@ -29,7 +29,7 @@ const token = (id: string, x: number, y: number, over: Partial<Token> = {}): Tok
 });
 interface Table { tokens?: Token[]; walls?: WallSegment[]; lights?: LightSource[]; lit?: boolean; globalIllumination?: boolean; fog?: FogState }
 const map = ({ tokens = [token('scout', 3, 8)], walls = [], lights = [], lit = true, globalIllumination = false, fog }: Table) => ({
-  width: COLS, height: ROWS, gridSize: CELL, fogEnabled: fog !== undefined, fogData: fog ? { ...fog } : null, lightingEnabled: lit, globalIllumination,
+  id: 'map', width: COLS, height: ROWS, gridSize: CELL, fogEnabled: fog !== undefined, fogData: fog ? { ...fog } : null, lightingEnabled: lit, globalIllumination,
   tokens: tokens.map((t) => ({ ...t })), wallSegments: walls.map((w) => ({ ...w })), lights: lights.map((l) => ({ ...l })),
 });
 const lightsSentTo = (...asked: Parameters<typeof lightsInSteps>) => atOnce(lightsInSteps(...asked));

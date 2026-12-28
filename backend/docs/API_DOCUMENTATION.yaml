@@ -10448,7 +10448,8 @@ paths:
         or a light that only the later ones see is not sent, here or anywhere.
         One token's look, and one light's reach, have a limit too: a token or
         a light with thousands of walls heaped on one spot near it sees or
-        lights nothing.
+        lights nothing. The GM's connections are told which by the socket
+        event `sight:limited`.
 
 
         One user's requests here are answered one after another with those to

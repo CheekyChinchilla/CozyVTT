@@ -21,6 +21,7 @@ import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGameStore } from '@/stores/gameStore';
 import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings, CharacterHpUpdatedBroadcast, GmTransferredBroadcast, MemberRoleChangedBroadcast, VibeSettingsUpdatedBroadcast, CampaignSettingsUpdatedBroadcast, GameSystemChangedBroadcast, MapSettingsBroadcast } from '@/types';
+import type { SightLimitedBroadcast } from '@/types/walls';
 import { queryClient } from '@/lib/queryClient';
 import { refetchGameSystems } from '@/hooks/queries';
 import socketClient from '@/services/socket';
@@ -1134,6 +1135,19 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
       socketClient.off('roster.updated', handleRosterUpdated);
     };
   }, [rereadCampaign]);
+
+  // Whose sight the server gave up on, told to the GM alone. A new connection
+  // is told it anew, and nothing where there is no more of it.
+  useEffect(() => {
+    const handleSightLimited = (told: SightLimitedBroadcast) => { useGameStore.getState().setSightLimited(told); };
+    const handleAuthenticated = () => { useGameStore.getState().setSightLimited(null); };
+    socketClient.on('sight:limited', handleSightLimited);
+    socketClient.on('authenticated', handleAuthenticated);
+    return () => {
+      socketClient.off('sight:limited', handleSightLimited);
+      socketClient.off('authenticated', handleAuthenticated);
+    };
+  }, []);
 
   // A map deleted from another of the GM's pages, or by a script: the GM's
   // sockets are told, so a page preparing it goes back to the table's.

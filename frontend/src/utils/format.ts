@@ -22,6 +22,11 @@ export function formatDateTime(date: string | Date): string {
   });
 }
 
+/** Names as a sentence lists them: "A", "A and B", "A, B and C". */
+export function listed(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 export interface RelativeTimeOptions {
   /** The moment to count back from, in milliseconds; the current time when left out. */
   now?: number;

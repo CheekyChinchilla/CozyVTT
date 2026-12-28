@@ -38,6 +38,7 @@ import { useStoreWithEqualityFn } from 'zustand/traditional';
 import type { CombatState, Position, Token } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import type { Drawing } from '@/types/drawings';
+import type { SightLimitedBroadcast } from '@/types/walls';
 import { sizeInCells } from '@/utils/tokenCentre';
 import { drawingOrder } from '@/components/campaign/map/drawingGeometry';
 import { isSessionTab, type SessionTab } from '@/components/campaign/sessionTabs';
@@ -102,6 +103,8 @@ interface GameState {
    * again (setTokens), the page says so and offers to try again.
    */
   isMapNotRead: boolean;
+  /** The tokens that see nothing and the lights that light nothing on one map, as the GM's page was last told; null where there are none. */
+  sightLimited: SightLimitedBroadcast | null;
   heldTokenEvents: ReadonlyArray<() => void>;
   /** Render/list order (server order preserved from the last full set). */
   tokenOrder: string[];
@@ -238,6 +241,8 @@ interface GameState {
   removeDrawing: (drawingId: string) => void;
   /** `drawings:cleared`, or a role that may not have some of them. */
   removeDrawings: (match: (drawing: Drawing) => boolean) => void;
+  /** `sight:limited`; null once the connection is a new one, which is told anew. One that says a map has none leaves another map's. */
+  setSightLimited: (told: SightLimitedBroadcast | null) => void;
   /** Open a session panel. Opening the chat reads what arrived meanwhile. */
   setSessionTab: (tab: SessionTab) => void;
   /** `chat.message` from someone else: one more unread, unless the chat is on screen. */
@@ -275,6 +280,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   tokensMapId: null,
   loadingTokensOf: null,
   isMapNotRead: false,
+  sightLimited: null,
   heldTokenEvents: [],
   tokenOrder: [],
   combat: EMPTY_COMBAT,
@@ -308,6 +314,11 @@ export const useGameStore = create<GameState>((set, get) => ({
   expectTokensOf: (mapId) => set({ loadingTokensOf: mapId, heldTokenEvents: [] }),
 
   tokensNotRead: (mapId) => set((s) => ({ isMapNotRead: true, ...(s.loadingTokensOf === mapId ? { loadingTokensOf: null, heldTokenEvents: [] } : {}) })),
+
+  setSightLimited: (told) => set((s) => {
+    if (!told || told.tokens.length + told.lights.length > 0) return { sightLimited: told };
+    return s.sightLimited?.mapId === told.mapId ? { sightLimited: null } : {};
+  }),
 
   onMapTokens: (mapId, apply, options) => {
     if (mapId === get().loadingTokensOf && options?.hold !== false) {
@@ -438,7 +449,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   clearGameState: () =>
     set({
-      tokens: {}, tokensMapId: null, loadingTokensOf: null, heldTokenEvents: [], isMapNotRead: false,
+      tokens: {}, tokensMapId: null, loadingTokensOf: null, heldTokenEvents: [], isMapNotRead: false, sightLimited: null,
       tokenOrder: [], heldAt: {}, combat: EMPTY_COMBAT, peekTokenId: null, peekSource: null, selectedTokenId: null,
       characterHp: {}, characterHpHeard: {}, onlineUserIds: new Set(), drawings: [], drawingsMapId: null,
       sessionTab: storedSessionTab(), unreadChat: 0,

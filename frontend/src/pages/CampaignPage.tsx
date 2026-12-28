@@ -30,6 +30,7 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 import CampaignInfo from '@/components/campaign/CampaignInfo';
 import PreparingBanner from '@/components/campaign/PreparingBanner';
 import MapLoadNotice from '@/components/campaign/MapLoadNotice';
+import SightLimitedNotice from '@/components/campaign/SightLimitedNotice';
 import CampaignRoster from '@/components/campaign/CampaignRoster';
 // Lazy-loaded — MapCanvas is by far the largest component in the app; splitting
 // it into its own chunk keeps the CampaignPage shell fast to load and paints
@@ -258,10 +259,11 @@ function CampaignPageContent() {
   const tableParts: Record<TablePart, ReactNode> = {
     map: (
       // The banner over a map the GM is preparing, and that the map could not
-      // be loaded, then the map below them.
+      // be loaded or that sight on it was given up on, then the map below them.
       <div className="flex h-full w-full flex-col">
         <PreparingBanner />
         <MapLoadNotice />
+        <SightLimitedNotice />
         <div className="min-h-0 flex-1">
           <Suspense
             fallback={

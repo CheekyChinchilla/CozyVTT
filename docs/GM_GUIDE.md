@@ -1915,8 +1915,15 @@ the first of them. The server looks through at least 6 of one player's tokens,
 in the order they were put on the map, and through more than a hundred on most
 maps. The others stay on that player's screen and move as before, but a creature
 or a lamp that only they could see is missing there. You still see all of it.
-A token or a lamp right beside thousands of walls drawn on one spot is taken to
-see or light nothing.
+
+**If a line over your map says that a token sees nothing, or a light lights
+nothing,** too many walls lie close together there, as on a map whose walls were
+traced in very short pieces or drawn over each other many times. The player who
+controls the token sees only their own tokens, and **Preview Player View** shows
+you the same. Only you are told. Delete the walls there and draw fewer, longer
+ones, or move the token or the light. The line goes by itself some seconds after
+the token sees again; **Dismiss** puts it away until the server has another to
+name.
 
 > Maps made before 1.5.0 have **Global Illumination** on, so a lit room is
 > visible to everyone with line of sight into it, as it always was. Untick it

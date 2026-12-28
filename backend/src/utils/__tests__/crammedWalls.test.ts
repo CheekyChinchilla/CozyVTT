@@ -11,7 +11,7 @@ import type { Token } from '../../websocket/shared';
 import { atOnce } from '../inSteps';
 import { cornersOf } from '../outline';
 import * as raycasting from '../raycasting';
-import { lightsSentTo, LOOKED_AT_MOST, playerSightInSteps, tokensAndLightsSentTo, tokensSentTo } from '../spirit-layer';
+import { cutShortOn, lightsSentTo, LOOKED_AT_MOST, playerSightInSteps, tokensAndLightsSentTo, tokensSentTo } from '../spirit-layer';
 
 /** What each cast came to, in the order they were done. */
 const mockCasts: raycasting.SightCast[] = [];
@@ -55,7 +55,7 @@ const light = (id: string, x: number, y: number): LightSource => ({ id, x, y, br
 const BESIDE = CELLS - 1 - Math.floor(1012 / CELL);
 const crowd = (count: number) => Array.from({ length: count }, (_, i) => token(`t${i}`, i % 30, BESIDE - Math.floor(i / 30)));
 const map = (tokens: Token[], lights: LightSource[], walls: WallSegment[]): Parameters<typeof lightsSentTo>[0] => ({
-  width: CELLS, height: CELLS, gridSize: CELL, fogEnabled: false, fogData: null, lightingEnabled: true, globalIllumination: false,
+  id: 'map', width: CELLS, height: CELLS, gridSize: CELL, fogEnabled: false, fogData: null, lightingEnabled: true, globalIllumination: false,
   tokens: tokens.map((t) => ({ ...t })), wallSegments: walls.map((w) => ({ ...w })), lights: lights.map((l) => ({ ...l })),
 });
 
@@ -112,6 +112,21 @@ describe('a cast that costs more than it may', () => {
     expect(atOnce(lightsSentTo(table, 'PLAYER', false, 'user-a'))).toEqual([]);
     expect(tokensSentTo({ ...table, wallSegments: crammed.map((w) => ({ ...w })) }, 'PLAYER', false, 'user-a')).toHaveLength(1);
     expect(mockCasts).toHaveLength(made);
+  });
+
+  it('is known by its token and its light, for as long as the map is as it was', () => {
+    const near = { ...light('near', 60, 1012), brightRadius: 2, dimRadius: 100 };
+    const others = [token('hidden', 9, 9), rat].map((t) => ({ ...t, visible: t.id !== 'hidden' }));
+    // One wall of its own, so that nothing is known of it yet.
+    const walls = [...heaps['side by side along the whole map'], wall(WALLS, 3900, 3950, 3940, 3950)];
+    const table = map([token('mine', 3, 3), ...others], [lamp, near], walls);
+    expect(cutShortOn(table)).toEqual({ tokens: [], lights: [] });
+    tokensSentTo(table, 'PLAYER', false, 'user-a');
+    const cut = cutShortOn(table);
+    expect([cut.tokens, cut.lights].map((all) => all.map(({ id }) => id))).toEqual([['mine'], ['near']]);
+    expect(cutShortOn({ ...table, lightingEnabled: false })).toEqual({ tokens: [], lights: [] });
+    expect(cutShortOn({ ...table, wallSegments: map([], [], walls.slice(1)).wallSegments })).toEqual({ tokens: [], lights: [] });
+    expect(cutShortOn({ ...table, tokens: [token('mine', 3, 4)] }).tokens).toEqual([]);
   });
 
   it('leaves a player with less than they would be sent, and nothing they would not be', () => {

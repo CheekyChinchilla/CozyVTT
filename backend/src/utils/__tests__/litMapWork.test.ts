@@ -49,7 +49,7 @@ interface Table { tokens: Token[]; lights: LightSource[]; walls?: WallSegment[];
 const map = ({ tokens, lights, walls = [WALL], revealed }: Table): Parameters<typeof lightsSentTo>[0] => {
   const fog: FogState | null = revealed ? { fogCols: COLS, fogRows: ROWS, cellPx: CELL, revealed: Array.from({ length: COLS * ROWS }, (_, square) => revealed(square)) } : null;
   return {
-    width: COLS, height: ROWS, gridSize: CELL, fogEnabled: fog !== null, fogData: fog && { ...fog }, lightingEnabled: true, globalIllumination: false,
+    id: 'map', width: COLS, height: ROWS, gridSize: CELL, fogEnabled: fog !== null, fogData: fog && { ...fog }, lightingEnabled: true, globalIllumination: false,
     tokens: tokens.map((t) => ({ ...t })), wallSegments: walls.map((w) => ({ ...w })), lights: lights.map((l) => ({ ...l })),
   };
 };

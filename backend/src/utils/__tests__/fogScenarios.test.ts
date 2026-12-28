@@ -31,7 +31,7 @@ const revealing = (revealed: Scenario['revealed']) => ({
 
 /** A map with fog on and no dynamic lighting, holding what a scenario says. */
 const foggedMap = (s: Scenario, over: Partial<MapTokenSight> = {}): MapTokenSight => ({
-  width, height, gridSize, tokens: s.tokens.map(toToken), fogEnabled: true, fogData: revealing(s.revealed),
+  id: 'map', width, height, gridSize, tokens: s.tokens.map(toToken), fogEnabled: true, fogData: revealing(s.revealed),
   lightingEnabled: false, globalIllumination: false, wallSegments: [], lights: [], ...over,
 });
 

@@ -18,6 +18,7 @@ import { roleIn } from './mapAccess';
 import { registerTokenHandlers } from './handlers/tokens';
 import { registerDiceHandlers } from './handlers/dice';
 import { registerChatHandlers } from './handlers/chat';
+import { tellGmsOfCutSights, tellGmWhoJoined } from './cutSights';
 import { forgetLights } from './lightsHeld';
 import { pageJoined } from './readAgain';
 import { registerSpiritHandlers } from './handlers/spirit';
@@ -48,6 +49,8 @@ import { registerDrawingHandlers } from './handlers/drawings';
  * @param io - Socket.io server instance
  */
 export function registerEventHandlers(io: Server): void {
+  tellGmsOfCutSights(io);
+
   io.on('connection', async (socket: AuthenticatedSocket) => {
     logger.debug('ws connection attempt', { socketId: socket.id });
 
@@ -218,6 +221,7 @@ export function registerEventHandlers(io: Server): void {
           role: socket.role,
           timestamp: new Date().toISOString(),
         });
+        if (socket.role === 'GM') tellGmWhoJoined(io, socket, data.campaignId);
 
         if (rejoined) {
           socket.emit('presence.state', { campaignId: data.campaignId, onlineUserIds: await getOnlineUserIds(data.campaignId) });

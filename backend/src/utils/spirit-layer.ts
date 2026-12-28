@@ -431,6 +431,25 @@ function wallsFingerprint(stored: unknown, walls: WallSegment[]): string {
   return fingerprint;
 }
 
+/** All that what is in line of sight of a point is worked out from (reaches). */
+const reachKey = (from: { x: number; y: number }, radiusPx: number, testsAtMost: number, wallsKey: string, { width, height, gridSize }: MapSize): string =>
+  JSON.stringify([wallsKey, width, height, gridSize, from.x, from.y, radiusPx, testsAtMost]);
+
+/** The casts given up on for what they cost, by their keys (reachKey), those met last at the end: what the GM is told of (cutShortOn). */
+const cutShort = new Set<string>();
+const CUT_SHORT_KEPT = 2_000;
+
+function noteCutShort(key: string): void {
+  cutShort.delete(key);
+  cutShort.add(key);
+  if (cutShort.size <= CUT_SHORT_KEPT) return;
+  const [oldest] = cutShort;
+  cutShort.delete(oldest);
+}
+
+/** Whether a cast was given up on (SightCast): one that came to its end has a corner at least. */
+const isCutShort = (outline: Outline): boolean => cornersOf(outline) === 0;
+
 /**
  * What is in line of sight of a point, as far as `radiusPx`, or without end
  * for 0: kept (reaches), or cast a few rays at a time, and nothing where that
@@ -442,11 +461,13 @@ function* reachFrom(
   testsAtMost: number,
   wallsKey: string,
   wallSegs: WallSegment[],
-  { width, height, gridSize }: MapSize
+  map: MapSize
 ): InSteps<Reach> {
-  const key = JSON.stringify([wallsKey, width, height, gridSize, from.x, from.y, radiusPx, testsAtMost]);
+  const key = reachKey(from, radiusPx, testsAtMost, wallsKey, map);
+  const { width, height, gridSize } = map;
   const kept = reaches.get(key);
   if (kept) {
+    if (isCutShort(kept.outline)) noteCutShort(key);
     // Most recently used goes last, so the first is the one to let go.
     reaches.delete(key);
     reaches.set(key, kept);
@@ -457,6 +478,7 @@ function* reachFrom(
   const meanwhile = reaches.get(key);
   if (meanwhile) return meanwhile;
   const reach = { outline: outlineOf(polygon), tests };
+  if (isCutShort(reach.outline)) noteCutShort(key);
   fileSides(reach.outline);
   const corners = cornersOf(reach.outline);
   if (corners > REACH_CORNERS_KEPT) return reach;
@@ -533,6 +555,8 @@ export interface PlayerSight {
   /** What they look out from, and what each of the map's lights that shine reaches, in the lights' order: none of either where they have no token to look through. */
   viewers: readonly Viewer[];
   lits: readonly Lit[];
+  /** Whether one of those was given up on for what it cost, and so sees or lights nothing (SIGHT_LIMITS). */
+  isCutShort: boolean;
 }
 
 /**
@@ -638,7 +662,7 @@ export function* playerSightInSteps(
   // Lights deliberately do not help here — a light is not a viewer, and a
   // token-less player receiving every visible token was a position leak.
   if (tokensLookedThrough(tokens, playerUserId).length === 0) {
-    return { seesToken: () => false, seesPoint: () => false, viewers: [], lits: [] };
+    return { seesToken: () => false, seesPoint: () => false, viewers: [], lits: [], isCutShort: false };
   }
 
   const map: MapSize = { width: mapWidth, height: mapHeight, gridSize };
@@ -660,6 +684,7 @@ export function* playerSightInSteps(
   return {
     viewers,
     lits,
+    isCutShort: viewers.some(({ sight }) => isCutShort(sight)) || lits.some(({ reach }) => isCutShort(reach)),
     seesToken: (t) => {
       const centre = tokenCentre(t, gridSize, mapHeight);
       return centre !== null
@@ -984,7 +1009,7 @@ function mapFieldsAsStored(stored: MapRow, userRole: string): SentAsStored {
 /** What a map's tokens, lighting and fog are: all that decides which of its tokens and lights a member is sent. Its lights as they are stored, or as they were. */
 export type MapTokenSight = Pick<
   MapRow,
-  'tokens' | 'lightingEnabled' | 'wallSegments' | 'width' | 'height' | 'gridSize' | 'globalIllumination'
+  'id' | 'tokens' | 'lightingEnabled' | 'wallSegments' | 'width' | 'height' | 'gridSize' | 'globalIllumination'
   | 'fogEnabled' | 'fogData'
 > & { lights: unknown };
 
@@ -1103,6 +1128,34 @@ export function inSight(
   };
 }
 
+/** Told of each time a player's sight of a lit map was worked out, by the map's id, and whether part of it was given up on (PlayerSight). */
+let sightWorkedOut: (mapId: string, isCutShort: boolean) => void = () => { /* Nobody has asked. */ };
+
+/** Have `listener` told of each. One at a time: a second takes the place of the first. */
+export function onSightWorkedOut(listener: typeof sightWorkedOut): void {
+  sightWorkedOut = listener;
+}
+
+/**
+ * The players' tokens of a map that see nothing, and the lights that light
+ * nothing, as it stands, because casting their rays was given up on
+ * (SIGHT_LIMITS). Nothing is cast for it: it is what players' sight of the map
+ * came to when it was last worked out, and says nothing of a token or a light
+ * nobody's sight was asked of.
+ */
+export function cutShortOn(map: Omit<MapTokenSight, 'tokens'> & { tokens: unknown }): { tokens: Token[]; lights: LightSource[] } {
+  if (!map.lightingEnabled || cutShort.size === 0) return { tokens: [], lights: [] };
+  const wallsKey = wallsFingerprint(map.wallSegments, readWalls(map.wallSegments));
+  const isGivenUpOn = (from: { x: number; y: number }, radiusPx: number, testsAtMost: number) => cutShort.has(reachKey(from, radiusPx, testsAtMost, wallsKey, map));
+  return {
+    tokens: readTokens(map.tokens).filter((token) => {
+      const centre = tokenCentre(token, map.gridSize, map.height);
+      return !!token.controlledBy && token.visible && centre !== null && isGivenUpOn(centre, 0, LOOKED_AT_MOST.testsOfToken);
+    }),
+    lights: lightsThatShine(readLights(map.lights)).filter((light) => isGivenUpOn(light, light.dimRadius * map.gridSize, LOOKED_AT_MOST.testsOfLight)),
+  };
+}
+
 /** What anyone but the GM sees of a lit map: worked out once, all that is left of it when it is asked for, or in steps ahead of that. */
 interface SightOfMap extends Pick<TokenSight, 'ahead' | 'corners'> {
   (): PlayerSight;
@@ -1118,8 +1171,12 @@ function sightOn(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: s
     // One that fails is begun again by whoever asks next, who is then told of it.
     work = undefined;
     const { done, value } = doing.next();
-    if (done) sight = value;
-    else work = doing;
+    if (!done) {
+      work = doing;
+      return undefined;
+    }
+    sight = value;
+    sightWorkedOut(map.id, sight.isCutShort);
     return sight;
   };
   const made = () => {
