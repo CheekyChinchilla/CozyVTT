@@ -148,6 +148,8 @@ describe("the Profile page's two-factor section", () => {
     await act(async () => { await auth!.disableMFA('Another1!Password', '123456'); });
     expect(auth!.user?.mfaBackupCodesRemaining).toBeNull();
 
+    // The account is read again after the set-up, with the count the server now has.
+    getCurrentUser.mockResolvedValue({ ...sam, mfaBackupCodesRemaining: 10 });
     await act(async () => { await auth!.completeMFASetup('654321'); });
     expect(await screen.findByText('10 of 10 backup codes left')).toBeInTheDocument();
   });
