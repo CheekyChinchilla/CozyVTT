@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { agedOutMessage, notSignedInMessage, sessionHasAgedOut, sessionIsSignedIn, storedSession } from '../services/signedIn';
-import { createTurnQueue, TurnNotInTime, TURN_KEPT, WAITING_AT_MOST } from '../utils/turnQueue';
+import { createTurnQueue, TurnNotInTime, TURN_KEPT, WAITED_AT_MOST_MS, WAITING_AT_MOST } from '../utils/turnQueue';
 import { keyMayStillUseRoute, keyRefusalNow, type KeyRefusal } from './apiKeys';
 import { SIGN_IN_EXPIRED, withinSignInLimitOr401 } from './auth';
 import type { AuthenticatedRequest } from './rbac';
@@ -20,6 +20,24 @@ export const NO_TURN = {
   error: 'Service Unavailable',
   message: 'The server is busy with other requests, so nothing was done. Try again in a moment.',
 } as const;
+
+/**
+ * How long a request waits before its work is begun, in milliseconds, all its
+ * waits together: for its sender's requests before it, for a place to read a
+ * map in and for the map's turn. Each of those has the same limit alone, and
+ * three in a row would outlast whoever waits for the answer.
+ */
+export const REQUEST_WAITS = { inAllMs: WAITED_AT_MOST_MS };
+
+/** When each request that may wait was asked, by `performance.now()`. */
+const askedAt = new WeakMap<Request, number>();
+
+/** How much longer a request can wait, in milliseconds, from when this was first asked of it. */
+export function waitLeft(req: Request): number {
+  const since = askedAt.get(req) ?? performance.now();
+  askedAt.set(req, since);
+  return Math.max(0, REQUEST_WAITS.inAllMs - (performance.now() - since));
+}
 
 /**
  * Whether whoever sent a request that has waited may still send one, asked of
@@ -125,7 +143,7 @@ export function oneAfterAnother(handler: Handler): (req: AuthenticatedRequest, r
     );
     let release: () => void;
     try {
-      release = await requests.turnFor(line);
+      release = await requests.turnFor(line, waitLeft(req));
     } catch (error) {
       if (!(error instanceof TurnNotInTime)) throw error;
       const { status, ...answer } = NO_TURN;

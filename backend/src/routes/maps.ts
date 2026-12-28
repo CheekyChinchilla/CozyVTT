@@ -8,7 +8,7 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { NO_TURN, noteSignedIn, oneAfterAnother, signInRefusal, type SignInRefusal } from '../middleware/oneAfterAnother';
+import { NO_TURN, noteSignedIn, oneAfterAnother, signInRefusal, waitLeft, type SignInRefusal } from '../middleware/oneAfterAnother';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
@@ -956,7 +956,7 @@ router.get('/:id', campaignMember, oneAfterAnother(async (req, res, mayStill) =>
     const userId = req.session.userId!;
     let readAt = 0;
     let lights: readonly LightSource[] | null = null;
-    const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed, mayStill }, async () => {
+    const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed, mayStill, waitLeft: () => waitLeft(req) }, async () => {
       // Before the read: what a drag took from their page may be in the answer.
       noteTokensGiven(userId);
       readAt = sightChangesOf(id);
@@ -1893,7 +1893,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
       // is answered as an id that names none.
       const existingToken = await tokenNamed(map, membership.role, userId, tokenId, workOut);
       return existingToken ? { campaign: map.campaign, membership, existingToken } : NO_SUCH_TOKEN;
-    });
+    }, waitLeft(req));
     if (!(await mayStill())) return;
     if ('status' in found) return sendRefusal(res, found);
     const { campaign, membership, existingToken } = found;
@@ -2061,7 +2061,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
       const known = await inRoom(campaignId, async (workOut) => {
         const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true } });
         return map ? tokenNamed(map, written.role, userId, tokenId, workOut) : undefined;
-      });
+      }, waitLeft(req));
       if (await mayStill()) sendRefusal(res, known ? written.notTheirs : NO_SUCH_TOKEN);
       return;
     }
@@ -2100,7 +2100,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
       const { campaign: table, ...stored } = row;
       const sent = await workOut(unlessGone(filterMapData(stored, now, planesOn(stored.tokens, table)(userId), userId), () => res.destroyed));
       return sent !== LEFT_OFF && (await mayStill.unanswered()) ? { sent, role: now } : null;
-    }).catch((err: unknown) => {
+    }, waitLeft(req)).catch((err: unknown) => {
       logger.warn('A token was changed, and the map it is on could not be answered with it', { err, mapId });
       return null;
     });
@@ -2355,7 +2355,7 @@ async function withMapsLockedForRequest<T>(
   req: AuthenticatedRequest,
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  change: Omit<MapChange<T>, 'saved' | 'atTurn'> = {},
+  change: Omit<MapChange<T>, 'saved' | 'atTurn' | 'waitMs'> = {},
 ): Promise<T | Refusal> {
   noteSignedIn(req);
   const atTurn = async () => {
@@ -2363,7 +2363,7 @@ async function withMapsLockedForRequest<T>(
     if (refusal) throw new SentByNobodyNow(refusal);
   };
   try {
-    return await withMapsLocked<T>(mapIds, fn, { ...change, atTurn });
+    return await withMapsLocked<T>(mapIds, fn, { ...change, atTurn, waitMs: waitLeft(req) });
   } catch (error) {
     if (error instanceof SentByNobodyNow) return error.refusal;
     if (error instanceof TurnNotInTime) return NO_TURN;
@@ -2381,7 +2381,7 @@ async function withMapsLockedForGm<T>(
   req: AuthenticatedRequest,
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  { telling, ...change }: Omit<MapChange<T>, 'saved' | 'atTurn'> = {},
+  { telling, ...change }: Omit<MapChange<T>, 'saved' | 'atTurn' | 'waitMs'> = {},
 ): Promise<T | Refusal> {
   const outcome = await withMapsLockedForRequest<{ made: T } | { refusal: Refusal }>(req, mapIds, async (tx) => {
     const role = await roleNow(tx, senderOf(req));
@@ -2717,7 +2717,7 @@ router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res, maySt
     const userId = req.session.userId!;
     let readAt = 0;
     let answered: readonly LightSource[] | null = null;
-    const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed, mayStill }, async () => {
+    const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed, mayStill, waitLeft: () => waitLeft(req) }, async () => {
       readAt = sightChangesOf(id);
       const role = await roleNow(prisma, senderOf(req));
       if (role === undefined) {

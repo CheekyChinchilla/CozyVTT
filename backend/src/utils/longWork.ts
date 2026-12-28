@@ -13,7 +13,7 @@
 import { ownerOf } from './campaignOwner';
 import { givingWay, type InSteps } from './inSteps';
 import { NoPlaceInTime, placesFor, type HowMany, type Places } from './places';
-import { TURN_KEPT } from './turnQueue';
+import { TURN_KEPT, WAITED_AT_MOST_MS } from './turnQueue';
 import { NotInTime, within } from './within';
 
 /** How many long pieces wait, or are under way, at once with a map in hand: of the campaigns one person owns, and in all. */
@@ -33,7 +33,7 @@ export const piecesWaiting = (): number => rooms.waiting() + reading.waiting();
  * working it out, with the wait for its turn among other tables' work, before
  * what is not done yet of it is not done at all.
  */
-export const LONG_WORK_LIMITS = { waitMs: 30_000, workMs: 5 * 60_000 };
+export const LONG_WORK_LIMITS = { waitMs: WAITED_AT_MOST_MS, workMs: 5 * 60_000 };
 
 /**
  * How long a piece keeps its room, in milliseconds, where somebody waits who
@@ -92,9 +92,11 @@ export interface LongWorkAsked {
   beforeLong?: () => Promise<void>;
   /** Whether whoever asked for it has given up on it: it is left off at its next step then. */
   isOver?: () => boolean;
+  /** How long it waits for places, where whoever asked can wait for less than LONG_WORK_LIMITS leaves it. */
+  waitMs?: number;
 }
 
-export function longWork({ beforeLong, isOver: isGivenUp = () => false }: LongWorkAsked = {}): LongWork {
+export function longWork({ beforeLong, isOver: isGivenUp = () => false, waitMs = Infinity }: LongWorkAsked = {}): LongWork {
   let spent = 0;
   let since: number | null = null;
   let waited = 0;
@@ -114,7 +116,7 @@ export function longWork({ beforeLong, isOver: isGivenUp = () => false }: LongWo
   const placeIn = (places: Places, owner: string) => counted(async () => {
     const asked = performance.now();
     try {
-      return await places.wait(owner, LONG_WORK_LIMITS.waitMs - waited);
+      return await places.wait(owner, Math.min(waitMs, LONG_WORK_LIMITS.waitMs) - waited);
     } finally {
       waited += performance.now() - asked;
     }
@@ -197,7 +199,7 @@ export function longWork({ beforeLong, isOver: isGivenUp = () => false }: LongWo
 }
 
 /** Work of one purpose alone (LongWork's `inRoom`). */
-export const inRoom = <T>(campaignId: string, attempt: (workOut: WorkOut) => Promise<T>): Promise<T> => longWork().inRoom(campaignId, attempt);
+export const inRoom = <T>(campaignId: string, attempt: (workOut: WorkOut) => Promise<T>, waitMs?: number): Promise<T> => longWork({ waitMs }).inRoom(campaignId, attempt);
 
 /** Whether work failed for want of a place, with nothing done: whoever asked is to ask again. */
 export const isForWantOfPlace = (error: unknown): boolean => error instanceof NoPlaceInTime;

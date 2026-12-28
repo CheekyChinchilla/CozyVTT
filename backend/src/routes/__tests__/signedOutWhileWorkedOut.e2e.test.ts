@@ -12,8 +12,9 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser, prisma, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { prisma as appPrisma } from '../../config/database';
-import { SIGN_IN_ASKED } from '../../middleware/oneAfterAnother';
+import { REQUEST_WAITS, SIGN_IN_ASKED } from '../../middleware/oneAfterAnother';
 import { backgroundWork } from '../../utils/backgroundWork';
+import { READING } from '../../utils/longWork';
 import { MAP_TURN_LIMITS, withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
@@ -189,4 +190,35 @@ it.each(WAITING)('a change is not made whose turn did not come in time, and its 
     await letGo();
   }
   expect(await asStored()).toEqual(before);
+});
+
+/** What `asked` was answered, and after how long. */
+async function timed(asked: PromiseLike<{ status: number }>): Promise<{ status: number; ms: number }> {
+  const since = performance.now();
+  const { status } = await asked;
+  return { status, ms: performance.now() - since };
+}
+
+it('one who sends a change behind another of theirs is told of both in the time one waits', async () => {
+  const { player: agent } = await signedIn();
+  const letGo = await turnHeld();
+  jest.replaceProperty(MAP_TURN_LIMITS, 'waitMs', 800);
+  jest.replaceProperty(REQUEST_WAITS, 'inAllMs', 800);
+  const change = () => timed(agent.put(path(`/tokens/${SCOUT.id}`)).send({ position: { x: 7, y: 7 } }));
+  try {
+    const both = await Promise.all([change(), change()]);
+    expect(both.map(({ status }) => status)).toEqual([503, 503]);
+    expect(Math.max(...both.map(({ ms }) => ms))).toBeLessThan(1_400);
+  } finally {
+    await letGo();
+  }
+});
+
+it.each([['a map', ''], ['the lights of one', '/lights']])('%s that there is no place to read is answered as not read in the time a request waits', async (_what, of) => {
+  const { player: agent } = await signedIn();
+  jest.replaceProperty(READING, 'inAll', 0);
+  jest.replaceProperty(REQUEST_WAITS, 'inAllMs', 300);
+  const { status, ms } = await timed(agent.get(path(of)));
+  expect(status).toBe(503);
+  expect(ms).toBeLessThan(2_000);
 });

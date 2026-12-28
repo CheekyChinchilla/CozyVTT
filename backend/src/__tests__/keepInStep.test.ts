@@ -298,6 +298,9 @@ import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
 import { GUARDED_TRANSACTION_MS, PACKAGE_ROW_WAIT_MS } from '../services/statBlockInCampaign';
+import { REQUEST_WAITS } from '../middleware/oneAfterAnother';
+import { LONG_WORK_LIMITS } from '../utils/longWork';
+import { MAP_TURN_LIMITS } from '../utils/mapTokens';
 
 const root = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -1994,6 +1997,24 @@ describe('a save over a document or a drawn picture that the disk stops', () => 
     // The write, then what was written beside the file removed, then the upload.
     const slowest = FILE_SAVE_LIMITS.writeMs + 2 * FILE_SAVE_LIMITS.tidyMs;
     expect(slowest + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
+  });
+});
+
+describe('what waits for a map', () => {
+  /** What a change takes at most once its turn has come: its sender asked for again, its transaction and that undone. */
+  const MADE_MS = GUARDED_TRANSACTION_MS + 2 * MAP_TURN_LIMITS.saveMs;
+  const page = Number(/\btimeout: (\d+),\n\s*\/\/ What a page shows/.exec(read('frontend/src/services/api.ts'))?.[1]);
+
+  it.each([
+    ['a change, for its turn', MAP_TURN_LIMITS.waitMs],
+    ['a read, for its place', LONG_WORK_LIMITS.waitMs],
+    ['a request, for everything together', REQUEST_WAITS.inAllMs],
+  ])('is told that nothing was done while it is still waited for: %s', (_what, waitMs) => {
+    expect(page).toBe(30_000);
+    expect(waitMs + 5_000).toBeLessThanOrEqual(page);
+    for (const route of ['/api/campaigns/c1/maps/m1', '/api/campaigns/c1/maps/m1/tokens/t1']) {
+      expect(waitMs + MADE_MS + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
+    }
   });
 });
 

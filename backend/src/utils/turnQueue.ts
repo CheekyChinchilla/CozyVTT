@@ -9,8 +9,8 @@ import { NotInTime } from './within';
  * other process using the same database.
  */
 export interface TurnQueue {
-  /** Wait for this key's turn; the returned function hands it to the next caller. Fails with TurnNotInTime once it has waited for as long as the queue has anybody wait, and those behind it go on without it. */
-  turnFor(key: string): Promise<() => void>;
+  /** Wait for this key's turn; the returned function hands it to the next caller. Fails with TurnNotInTime once it has waited for as long as the queue has anybody wait, or for `atMostMs` where that is less, and those behind it go on without it. */
+  turnFor(key: string, atMostMs?: number): Promise<() => void>;
   /** Whether somebody has a key's turn, so that whoever asks for it waits. */
   isTaken(key: string): boolean;
   /** How many callers are waiting their turn for a key, not counting the one whose turn it is. */
@@ -35,6 +35,15 @@ export const WAITING_AT_MOST = 20;
  */
 export const TURN_WAITED = { atMostMs: 5 * 60_000 };
 
+/**
+ * How long whoever asks for something of a map waits before anything is done of
+ * it, in milliseconds. Shorter than they wait for the answer, which is 30
+ * seconds for the app's page and a minute for the bundled proxy, so that they
+ * hear that nothing was done, and what they have given up on is not done after
+ * all (keepInStep.test.ts).
+ */
+export const WAITED_AT_MOST_MS = 20_000;
+
 /** What a wait for a turn fails with once it has taken too long: nothing was done. */
 export class TurnNotInTime extends NotInTime {
   constructor(ms: number) { super(`Waiting for its turn took longer than ${ms / 1000} seconds`); }
@@ -57,7 +66,7 @@ export function createTurnQueue(waited: { readonly atMostMs: number } = TURN_WAI
   return {
     isTaken: (key) => lastInLine.has(key),
     waitingFor: (key) => waiting.get(key) ?? 0,
-    async turnFor(key) {
+    async turnFor(key, atMostMs = Infinity) {
       const before = lastInLine.get(key);
       let end!: () => void;
       const mine = new Promise<void>((resolve) => { end = resolve; });
@@ -69,7 +78,7 @@ export function createTurnQueue(waited: { readonly atMostMs: number } = TURN_WAI
       lastInLine.set(key, tail);
       waiting.set(key, (waiting.get(key) ?? 0) + 1);
       try {
-        await (before && waitedFor(before, waited.atMostMs));
+        await (before && waitedFor(before, Math.min(atMostMs, waited.atMostMs)));
       } catch (error) {
         end();
         // Those behind it still wait for the ones ahead of it.

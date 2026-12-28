@@ -315,11 +315,11 @@ info:
 
     ## Changes of a map
     A change of a map, its tokens, walls, lights and fog waits for the changes
-    of that map ahead of it, for a minute at most. Past that it answers 503
-    (`The server is busy with other requests, so nothing was done. Try again
-    in a moment.`), with no `Retry-After` and nothing changed. After a wait of
-    more than a second its sender's sign-in, or what their key may do, is
-    asked again, and their role each time: one who is signed out, has left or
+    of that map ahead of it, for 20 seconds at most, its sender's own requests
+    before it included. Past that it answers 503 (`The server is busy with
+    other requests, so nothing was done. Try again in a moment.`), with no
+    `Retry-After` and nothing changed. After a wait of more than a second its
+    sender's sign-in, or what their key may do, is asked again, and their role each time: one who is signed out, has left or
     is not the GM any more is answered 401 or 403 as at any other time, and
     nothing is changed.
 
@@ -19696,10 +19696,10 @@ components:
 
     MapTurnNotInTime:
       description: >-
-        Service Unavailable - The change waited too long, a minute behind
-        others of the map or half as long for the server to work out what its
-        sender may see, and was given up. Nothing was changed. There is no
-        `Retry-After`.
+        Service Unavailable - The change waited too long, 20 seconds behind
+        its sender's own, behind others of the map and for the server to work
+        out what its sender may see, and was given up. Nothing was changed.
+        There is no `Retry-After`.
       content:
         application/json:
           schema:

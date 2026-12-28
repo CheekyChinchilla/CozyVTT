@@ -21,7 +21,7 @@ import { clampTokenPosition, placeOf, type StoredPosition, type StoredSize } fro
 import { inBackground } from './backgroundWork';
 import logger from './logger';
 import { isForWantOfPlace, longWork, type WorkOut } from './longWork';
-import { createTurnQueue } from './turnQueue';
+import { createTurnQueue, WAITED_AT_MOST_MS } from './turnQueue';
 import { within } from './within';
 import { toldApart, turnOf, type ToldTo } from '../websocket/readAgain';
 
@@ -42,11 +42,12 @@ export function writersWaitingFor(mapId: string): number {
 }
 
 /** Wait for the turn of each of the given maps, taken in one order whoever asks; the returned function gives them all back. Fails with TurnNotInTime, holding none. */
-async function turnsFor(ids: readonly string[]): Promise<() => void> {
+async function turnsFor(ids: readonly string[], waitMs = Infinity): Promise<() => void> {
+  const until = performance.now() + Math.min(waitMs, MAP_TURN_LIMITS.waitMs);
   const releases: Array<() => void> = [];
   const releaseAll = () => { for (const release of releases.reverse()) release(); };
   try {
-    for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
+    for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId, Math.max(0, until - performance.now())));
   } catch (error) {
     releaseAll();
     throw error;
@@ -74,7 +75,7 @@ const TELL_AGAIN_MS = 250;
  * after, so what is saved is not given up on. `waitMs`: for the turn. A change
  * that waited so long is not made, and news that did is told later.
  */
-export const MAP_TURN_LIMITS = { tellMs: 12_000, saveMs: 5_000, waitMs: 60_000 };
+export const MAP_TURN_LIMITS = { tellMs: 12_000, saveMs: 5_000, waitMs: WAITED_AT_MOST_MS };
 
 /** The time Prisma gives a transaction that asks for none. */
 const TRANSACTION_MS = 5000;
@@ -216,10 +217,11 @@ export async function tellInMapTurn(mapId: string, telling: MapTelling): Promise
  * telling the pages has (MAP_TURN_LIMITS), and the turn is given back then: it
  * asks whether that is `over` before it answers. It is begun again where what it
  * read has no room to wait (LongWork's `inRoom`), and holds nothing of the map
- * until it is, as a telling holds nothing.
+ * until it is, as a telling holds nothing. It waits for the turn for `waitMs`
+ * at most, where that is less than anyone does.
  */
-export async function inMapTurn<T>(campaignId: string, mapId: string, work: (turn: Pick<MapTurn, 'workOut' | 'over'>) => Promise<T>): Promise<T> {
-  const release = await turnsFor([mapId]);
+export async function inMapTurn<T>(campaignId: string, mapId: string, work: (turn: Pick<MapTurn, 'workOut' | 'over'>) => Promise<T>, waitMs?: number): Promise<T> {
+  const release = await turnsFor([mapId], waitMs);
   let over = false;
   const { inRoom, spentMs, leaveOff } = longWork();
   try {
@@ -252,6 +254,8 @@ export interface MapChange<T> {
   first?: (tx: Prisma.TransactionClient) => Promise<void>;
   /** How many milliseconds the transaction is given. */
   timeout?: number;
+  /** How many it waits for the maps' turn, where whoever asked can wait for less than MAP_TURN_LIMITS leaves it. */
+  waitMs?: number;
   /**
    * Called once the change is saved, before the pages are told: answers its
    * sender. Not called of a save that failed or was given up on, whose sender
@@ -291,10 +295,10 @@ export interface MapChange<T> {
 export async function withMapsLocked<T>(
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  { atTurn, first, timeout = TRANSACTION_MS, saved, telling }: MapChange<T> = {},
+  { atTurn, first, timeout = TRANSACTION_MS, waitMs, saved, telling }: MapChange<T> = {},
 ): Promise<T> {
   const ids = [...new Set(mapIds)].sort();
-  const release = await turnsFor(ids);
+  const release = await turnsFor(ids, waitMs);
   try {
     if (atTurn) await within(MAP_TURN_LIMITS.saveMs, 'Asking whether a change of a map may still be made', atTurn());
   } catch (error) {
