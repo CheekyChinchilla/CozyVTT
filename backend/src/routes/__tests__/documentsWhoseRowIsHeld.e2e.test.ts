@@ -453,9 +453,17 @@ describe.each<[how: string, send: (words: string) => Promise<request.Response>]>
     await hold.taken();
     try {
       const before = await prisma.asset.count({ where: { campaignId, type: 'DOCUMENT' } });
-      expect(await answeredInTime(send(showing(free, taken)))).toMatchObject(GAVE_UP);
+      let answer: Awaited<ReturnType<typeof answeredInTime<request.Response>>>;
+      let asked = 0;
+      // A save whose document another process reads meanwhile is judged again, and answers 409 where its time runs out just then.
+      // Another test file may be that process: the delete of any file reads the newest unread documents, whoever's they are.
+      do {
+        answer = await answeredInTime(send(showing(free, taken)));
+        asked += 1;
+      } while (how === 'saved' && asked < 3 && answer !== STILL_WAITING && answer.status === 409);
+      expect(answer).toMatchObject(GAVE_UP);
       expect(await prisma.documentPicture.count({ where: { pictureId: { in: [free, taken] } } })).toBe(0);
-      expect(await prisma.asset.count({ where: { campaignId, type: 'DOCUMENT' } })).toBe(how === 'saved' ? before + 1 : before);
+      expect(await prisma.asset.count({ where: { campaignId, type: 'DOCUMENT' } })).toBe(how === 'saved' ? before + asked : before);
     } finally {
       await hold.letGo();
     }
