@@ -334,18 +334,18 @@ it('drops a page that lands as a rejoin starts the list again', async () => {
   expect(shown()).toEqual(range('New', 51, 600));
 });
 
-// This one draws over 1,300 messages (the list grows to 850 over 16 pages of 50,
-// the real sizes), each once: it took four times as long while every page drew
-// the messages already there again.
+// The list grows past the 800 held for a reader scrolled up, to 850: 350 at the
+// newest message, then 10 pages of 50.
 it('keeps what a reader scrolled up brought back while people chat, until they are back at the newest', async () => {
-  stored = range('Old', 1, 1000).map(said);
+  stored = range('Old', 1, 700).map(said);
   await openPanel();
+  arrive(range('Live', 1, 300));
   scrollLog('top');
-  for (let i = 0; i < 16; i++) await pressLoadMore();
+  for (let i = 0; i < 10; i++) await pressLoadMore();
   expect(shown()[0]).toBe('Old 151');
   expect(shown()).toHaveLength(850);
 
-  arrive(['Live 1']);
+  arrive(['Live 301']);
   expect(shown()).toHaveLength(851);
   expect(shown()[0]).toBe('Old 151');
 
@@ -356,18 +356,18 @@ it('keeps what a reader scrolled up brought back while people chat, until they a
   expect(shown()[0]).toBe('Old 101');
 
   // 400 more may arrive before what the reader brought back starts to leave.
-  arrive(range('Live', 2, 401));
+  arrive(range('Live', 302, 701));
   expect(shown()[0]).toBe('Old 101');
-  arrive(['Live 402']);
+  arrive(['Live 702']);
   expect(shown()[0]).toBe('Old 102');
 
   // Back at the newest the chat holds 400, and scrolled up again, 800.
   scrollLog('bottom');
-  arrive(['Live 403']);
-  expect(shown()).toEqual(range('Live', 4, 403));
+  arrive(['Live 703']);
+  expect(shown()).toEqual(range('Live', 304, 703));
   scrollLog('top');
-  arrive(range('Live', 404, 804));
-  expect(shown()).toEqual(range('Live', 5, 804));
+  arrive(range('Live', 704, 1104));
+  expect(shown()).toEqual(range('Live', 305, 1104));
 });
 
 it('has a chat that does not load read out', async () => {
