@@ -1,6 +1,6 @@
 /**
- * Unsaved changes on screen, and whether the server has signed this browser
- * out while they were there.
+ * Unsaved changes on screen, or a secret shown once (useShownOnce), and
+ * whether the server has signed this browser out while they were there.
  *
  * A request refused for want of a session sends the page to sign-in, which
  * throws away whatever an editor holds. While any editor holds unsaved
@@ -32,6 +32,16 @@ export function holdUnsavedWork(): () => void {
     // Nothing left to protect, so a later refusal goes to sign-in as usual.
     if (holders === 0) setSignedOut(false);
   };
+}
+
+/**
+ * Holds the page until `reading` has ended. For the account read again as the
+ * server hands over a secret: its refusal may come before the secret is on
+ * the page to hold it there.
+ */
+export function holdWhile(reading: Promise<unknown>): void {
+  const release = holdUnsavedWork();
+  void reading.finally(release);
 }
 
 export function hasUnsavedWork(): boolean {

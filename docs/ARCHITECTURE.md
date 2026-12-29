@@ -391,7 +391,7 @@ src/
 │   ├── api.ts         Axios-based REST API client (singleton)
 │   ├── socket.ts      Socket.io client wrapper (singleton)
 │   ├── liveConnectionCheck.ts  The Admin Panel status card's check of live connections: a connection of its own, made as socket.ts makes one, that joins no campaign, reports WebSocket, polling only or down, and closes
-│   ├── unsavedWork.ts What a lost session does while an editor has unsaved changes
+│   ├── unsavedWork.ts What a lost session does while an editor has unsaved changes or a secret is shown once
 │   ├── pageLoad.ts    The full page loads the API client sends a page on with (sign in, required pages)
 │   ├── openidErrors.ts  The sentence the sign-in and Profile pages show for each `openid_error` code
 │   ├── identityConfirmed.ts  Tells the tab that asked when another tab has signed in again at the provider

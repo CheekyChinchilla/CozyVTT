@@ -9,6 +9,7 @@ import { authService } from '@/services/auth.service';
 import { queryClient } from '@/lib/queryClient';
 import { apiErrorCode, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { forgetSignedOut, rememberSignedOut } from '@/services/signedOut';
+import { hasUnsavedWork, holdWhile, reportSignedOut } from '@/services/unsavedWork';
 import { forgetLeaveGuards, mayLeavePage } from '@/services/pageLeave';
 import type {
   User,
@@ -367,6 +368,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       // there is no server session left to end. Any other failure leaves the
       // user as they were: the change that came before this read was saved.
       if (apiErrorStatus(error) === 401) {
+        // Signed out here, the page would go to sign in and take what it
+        // holds with it: codes shown once, for one.
+        if (hasUnsavedWork()) {
+          reportSignedOut();
+          return;
+        }
         queryClient.clear();
         cachedFor.current = null;
         setUser(null);
@@ -405,7 +412,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
     setBackupCodesLeft(null);
     // The codes are shown once, so they do not wait for the account to be read.
-    void refreshUser();
+    holdWhile(refreshUser());
 
     return response;
   }, [authenticated, user, refreshUser]);

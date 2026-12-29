@@ -13,6 +13,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import App from '@/App';
 import AppRouter from '@/AppRouter';
 import { queryClient } from '@/lib/queryClient';
+import { api } from '@/services/api';
 import { registerLeaveGuard } from '@/services/pageLeave';
 import { historySettles } from '@/test/leavingAPage';
 
@@ -21,7 +22,8 @@ const server = vi.hoisted(() => {
     id: 'me', email: 'root@example.test', displayName: 'Root', platformRole: 'ADMIN', mfaEnabled: false, isApproved: true, avatarUrl: null,
     apiKeysAllowed: false, createdAt: '2026-01-01T00:00:00.000Z', lastLoginAt: null, adminMfaDeadline: '2027-01-01T00:00:00.000Z' as string | null,
   };
-  const state = { user: root, signedIn: true };
+  // `endsAfter` is the request the sign-in ends with, once it is answered.
+  const state = { user: root, signedIn: true, endsAfter: '' };
   const kim = { ...root, id: 'u-2', email: 'kim@example.test', displayName: 'Kim', platformRole: 'USER', adminMfaDeadline: null };
   const campaign = {
     id: 'c-1', name: 'The Long Road', description: null, status: 'ACTIVE', ownerId: 'me', gmId: 'me', gameSystem: null, currentSession: null,
@@ -29,6 +31,24 @@ const server = vi.hoisted(() => {
   };
   const character = { id: 'ch-1', name: 'Maren', userId: 'me', campaignId: null, gameSystem: null, imageUrl: null, updatedAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' };
   const none = { page: 1, limit: 50, total: 0, totalPages: 1 };
+  const when = '2026-01-01T00:00:00.000Z';
+  const settings = {
+    id: 's-1', instanceName: 'The Table', allowRegistration: false, requireAdminApproval: false, apiKeysEnabled: true, themeId: 'cozy', customThemeColors: null,
+    fontId: 'default', customLogoUrl: null, customFaviconUrl: null, customMascotUrl: null,
+  };
+  const provider = {
+    passwordSignIn: true, openidEnabled: false, issuerUrl: '', tokenIssuer: '', authorizationEndpoint: '', tokenEndpoint: '', userinfoEndpoint: '', jwksUri: '',
+    clientId: '', groupsClaim: '', adminGroup: '', userGroup: '', permissionsClaim: '', matchBy: 'none', autoRegister: false, autoLaunch: false,
+  };
+  const activity = {
+    recentUsers: [kim], onlineUsers: [{ ...kim, sessionExpiry: null }],
+    recentSessions: [{ id: 'gs-1', sessionNumber: 3, startedAt: when, endedAt: null, campaign: { id: 'c-1', name: campaign.name } }],
+    recentLogs: [{ id: 'l-1', level: 'INFO', message: 'A user was approved', userId: 'me', actor: root, context: { target: 'u-2' }, createdAt: when }],
+  };
+  const system = {
+    id: 'harbour-d6', builtIn: false, enabled: true, name: 'Harbour Dice', version: '1.0.0', authors: ['Sam'], licenceName: 'CC0', description: 'Six-sided dice.',
+    checksum: 'c0', importedBy: null, importedAt: when, updatedAt: when, counts: { campaigns: 0, characters: 0, characterTemplates: 0, creatures: 0 }, previousVersion: null,
+  };
   const answers = (): Record<string, unknown> => ({
     'get /api/auth/me': { user: state.user },
     'post /api/auth/logout': { message: 'ok' },
@@ -44,10 +64,18 @@ const server = vi.hoisted(() => {
     'get /api/assets': { assets: [], pagination: none },
     'get /api/character-templates': { templates: [], pagination: none },
     'get /api/users': { users: [state.user, kim] },
-    'get /api/admin/stats': { assetBreakdown: [], totalStorageBytes: 0 },
-    'get /api/admin/config': { smtp: { configured: false }, uploadLimits: { map: 1024 }, sessionTimeoutMs: 1000, rememberMeTimeoutMs: 1000 },
+    'get /api/admin/stats': { assetBreakdown: [{ type: 'MAP', count: 1, sizeBytes: 1024 }], totalStorageBytes: 0 },
+    'get /api/admin/health': { status: 'healthy', services: { api: 'ok', database: 'ok', websocket: 'ok' }, connections: 1 },
+    'get /api/admin/config': { smtp: { configured: true, host: 'mail.example.test', port: 587, user: null, secure: false }, uploadLimits: { map: 1024 }, sessionTimeoutMs: 1000, rememberMeTimeoutMs: 1000 },
+    'get /api/admin/settings': { settings },
+    'get /api/admin/sign-in': { settings: provider, clientSecretSet: false, openidReady: false, passwordSignIn: true, canTurnOffPasswordSignIn: false, redirectUri: 'https://table.example.test/callback', pinned: [] },
+    'get /api/admin/backups': { backups: [{ filename: 'backup-1.zip', sizeBytes: 1024, createdAt: when }] },
+    'get /api/admin/activity': activity,
+    'get /api/admin/game-systems': { systems: [system] },
     'post /api/users/u-2/reset-password': { temporaryPassword: 'SHOWN-ONCE' },
     'post /api/auth/mfa/backup-codes': { message: 'ok', backupCodes: ['SHOWN-ONCE'] },
+    'post /api/auth/mfa/setup': { qrCodeUrl: 'data:image/png;base64,AA', secret: 'TYPEDKEY' },
+    'post /api/auth/mfa/verify': { message: 'ok', backupCodes: ['SHOWN-ONCE'] },
   });
   return { root, state, answers, asked: [] as string[] };
 });
@@ -59,7 +87,8 @@ vi.mock('axios', async (importOriginal) => {
     server.asked.push(request);
     if (request === 'post /api/auth/logout') server.state.signedIn = false;
     const data = server.answers()[request];
-    const status = !server.state.signedIn && request === 'get /api/auth/me' ? 401 : data === undefined ? 404 : 200;
+    const status = !server.state.signedIn && request !== 'post /api/auth/logout' && !request.startsWith('get /api/auth/openid') ? 401 : data === undefined ? 404 : 200;
+    if (request === server.state.endsAfter) server.state.signedIn = false;
     const response = { data: data ?? { error: 'Not Found', message: 'Not here' }, status, statusText: '', headers: {}, config };
     if (status !== 200) throw new original.AxiosError('refused', 'ERR', config, undefined, response);
     return response;
@@ -68,6 +97,9 @@ vi.mock('axios', async (importOriginal) => {
 });
 // Both would open a real socket.
 vi.mock('@/services/liveConnectionCheck', () => ({ checkLiveConnection: () => () => undefined }));
+/** Where the page was sent with a full load, as a refused request sends it. */
+const loaded = vi.hoisted(() => [] as string[]);
+vi.mock('@/services/pageLoad', () => ({ loadPage: (url: string) => { loaded.push(url); } }));
 
 /** Draw the app at `path`, one Back away from another page, once its page is up. */
 async function open(path: string, landmark: string) {
@@ -91,7 +123,9 @@ beforeAll(async () => {
 beforeEach(() => {
   server.state.user = server.root;
   server.state.signedIn = true;
+  server.state.endsAfter = '';
   server.asked.length = 0;
+  loaded.length = 0;
 });
 afterEach(async () => {
   cleanup();
@@ -120,10 +154,25 @@ const PROFILE: Record<ProfilePart, string[]> = {
   'the fonts': [],
 };
 
+/**
+ * The Admin Panel's tabs, each with something it shows only once the server
+ * has answered: a walk that did not wait for it pressed the tabs and nothing
+ * in them. The first is walked with what is round the tabs.
+ */
+const ADMIN_TABS: Record<string, string> = {
+  Dashboard: 'Asset Breakdown',
+  Users: 'kim@example.test',
+  Assets: 'No assets found.',
+  Settings: 'Upload Size Limits',
+  Appearance: 'Font Family',
+  Backups: 'backup-1.zip',
+  Activity: 'A user was approved',
+  'Game Systems': 'Harbour Dice',
+};
+
 const everything = 'everything';
 const PAGES = [
   { path: '/dashboard', landmark: 'Your Campaigns', out: ['Log out of CozyVTT', 'Set it up now', 'Maren'] },
-  { path: '/admin', landmark: 'Admin Panel', out: ['Set it up now', 'Back to Dashboard'] },
   { path: '/characters', landmark: 'My Characters', out: ['Set it up now', 'Log out of CozyVTT'] },
   { path: '/documents', landmark: 'Documents', out: ['Set it up now'] },
   { path: '/assets', landmark: 'Asset Library', out: ['Set it up now'] },
@@ -131,6 +180,7 @@ const PAGES = [
 ].map((page) => ({ ...page, part: everything }));
 const WALKS = [
   ...PAGES,
+  ...Object.keys(ADMIN_TABS).map((part) => ({ path: '/admin', landmark: 'Admin Panel', part, out: part === 'Dashboard' ? ['Set it up now', 'Back to Dashboard'] : [] })),
   ...Object.entries(PROFILE).map(([part, out]) => ({ path: '/profile', landmark: 'Profile & Settings', part, out })),
 ];
 
@@ -138,13 +188,24 @@ describe.each(WALKS)('with work held on $path, pressing $part', ({ path, landmar
   it('leaves by no link, button or menu row without asking', async () => {
     await open(path, landmark);
     if (path === '/profile') await screen.findByRole('heading', { name: 'Font Family' });
+    if (path === '/admin') {
+      fireEvent.click(screen.getByRole('tab', { name: part }));
+      await screen.findAllByText(ADMIN_TABS[part]);
+    }
+    /** Whether a control is one this walk presses. The theme and font pickers are the profile's, walked there. */
+    const inPart = (element: Element): boolean => {
+      if (path === '/profile') return profilePart(element) === part;
+      if (path !== '/admin') return true;
+      if (element.closest('[role="tablist"]') || (part === 'Appearance' && profilePart(element) !== 'everything else')) return false;
+      return part === 'Dashboard' || element.closest('[role="tabpanel"], [role="dialog"]') !== null;
+    };
     let questions = 0;
     const release = registerLeaveGuard(async () => { questions += 1; return false; });
     const pressed = new Set<string>();
     const asked: string[] = [];
     /** What a person can press now and has not pressed: what one press opens is pressed too. The tick on a chosen theme is no part of its name. */
     const next = () => [...document.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), [role="menuitem"], [role="tab"]')]
-      .filter((element) => part === everything || profilePart(element) === part)
+      .filter(inPart)
       .map((element) => ({ element, name: `${element.tagName} ${element.getAttribute('aria-label') ?? element.textContent}`.replace(/✓$/, '') }))
       .find(({ element, name }) => !pressed.has(name) && element.getAttribute('target') !== '_blank' && !element.getAttribute('href')?.startsWith('#'));
     for (let way = next(); way; way = next()) {
@@ -159,7 +220,7 @@ describe.each(WALKS)('with work held on $path, pressing $part', ({ path, landmar
     release();
     // The page is still there, so the walk did not end early, and it had something to press.
     expect(screen.getByRole('heading', { name: landmark, hidden: true })).toBeInTheDocument();
-    expect(pressed.size).toBeGreaterThan(5);
+    expect(pressed.size, [...pressed].join(', ')).toBeGreaterThan(path === '/admin' ? 0 : 5);
     for (const name of out) expect(asked.some((way) => way.includes(name)), `${name} in ${asked.join(', ')}`).toBe(true);
   });
 });
@@ -223,5 +284,66 @@ describe('a secret shown once, and the ways out that used to lose it', () => {
     press('Log out of CozyVTT');
     await waitFor(() => expect(window.location.pathname).toBe('/auth/login'));
     expect(signedOut()).toBe(true);
+  });
+});
+
+describe('a secret shown once, with the sign-in over', () => {
+  /** What the page does with any request once the sign-in is over: it goes to sign in. */
+  const refusedRequest = () => act(async () => { await api.listCampaigns().catch(() => undefined); });
+
+  // The account is read again as the codes come, and that was refused.
+  it('keeps the codes of a new set-up until they are put away', async () => {
+    server.state.endsAfter = 'post /api/auth/mfa/verify';
+    await open('/auth/mfa-setup', 'Set Up Two-Factor Authentication');
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'MyPassword123!' } });
+    press('Continue');
+    fireEvent.change(await screen.findByLabelText('Verification Code'), { target: { value: '123456' } });
+    press(/Verify/);
+    await screen.findByText('SHOWN-ONCE');
+
+    await refusedRequest();
+    expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
+    // Once as the app opened, and once as the codes came.
+    expect(server.asked.filter((request) => request === 'get /api/auth/me')).toHaveLength(2);
+    expect(window.location.pathname).toBe('/auth/mfa-setup');
+    expect(loaded).toEqual([]);
+
+    fireEvent.click(screen.getByRole('checkbox'));
+    await act(historySettles);
+    press(/^Done/);
+    await waitFor(() => expect(window.location.pathname).toBe('/profile'));
+    await refusedRequest();
+    expect(loaded).toContain('/auth/login?next=%2Fprofile');
+  });
+
+  it('keeps new backup codes until Done', async () => {
+    server.state.user = { ...server.root, mfaEnabled: true, adminMfaDeadline: null };
+    server.state.endsAfter = 'post /api/auth/mfa/backup-codes';
+    await open('/profile', 'Profile & Settings');
+    press('Backup Codes');
+    fireEvent.change(screen.getByPlaceholderText('Enter your password'), { target: { value: 'MyPassword123!' } });
+    press('Regenerate');
+    await screen.findByText('SHOWN-ONCE');
+
+    await refusedRequest();
+    expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
+    expect(loaded).toEqual([]);
+
+    press('Done');
+    await refusedRequest();
+    expect(loaded).toEqual(['/auth/login?next=%2Fprofile']);
+  });
+
+  it('keeps a temporary password', async () => {
+    server.state.endsAfter = 'post /api/users/u-2/reset-password';
+    await open('/admin', 'Admin Panel');
+    fireEvent.click(screen.getByRole('tab', { name: 'Users' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pwd, reset password: Kim' }));
+    press('Generate Temporary Password');
+    await screen.findByText('SHOWN-ONCE');
+
+    await refusedRequest();
+    expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
+    expect(loaded).toEqual([]);
   });
 });

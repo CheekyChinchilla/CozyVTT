@@ -6,11 +6,16 @@
  * leaving while the server still makes it, which it does whether or not the
  * page is there for the answer. It is told only whether the secret is being
  * made or showing, never the secret.
+ *
+ * While one shows, a request refused because the sign-in is over leaves the
+ * page where it is, as it does over an editor's unsaved changes. The next
+ * one refused after the secret is put away goes to sign in.
  */
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
+import { holdUnsavedWork } from '@/services/unsavedWork';
 
 interface ShownOnceGuardProps {
   /** Whether the secret is on the page and not yet said to be saved. */
@@ -30,6 +35,7 @@ interface ShownOnce {
 
 export function useShownOnce({ showing, making = false, what }: ShownOnceGuardProps): ShownOnce {
   const leaving = useLeaveQuestion(showing || making);
+  useEffect(() => (showing ? holdUnsavedWork() : undefined), [showing]);
   // The button's work, while the question it raised is up.
   const [pressed, setPressed] = useState<(() => void) | null>(null);
 

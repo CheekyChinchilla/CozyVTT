@@ -26,6 +26,7 @@ import Button from '@/components/ui/Button';
 import { useFocusNext, useFocusOnReturn } from '@/hooks/useFocusNext';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import { apiErrorMessage } from '@/utils/errors';
+import { holdWhile } from '@/services/unsavedWork';
 import { copyText } from '@/utils/clipboard';
 import { BACKUP_CODE_COUNT } from '@/constants/accountLimits';
 
@@ -277,7 +278,7 @@ export default function MFASection() {
       // The notice after a sign-in with a backup code counts the old ones.
       dismissBackupCodesLeft();
       // The count of codes left, shown beside Enabled, starts again.
-      void refreshUser();
+      holdWhile(refreshUser());
     } catch (err) {
       setRegenerateError(apiErrorMessage(err) || NO_REASON);
     } finally {

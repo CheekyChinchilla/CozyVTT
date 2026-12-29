@@ -14,7 +14,7 @@ import MFASetupPage from '../MFASetupPage';
 const auth = vi.hoisted(() => ({ mfaEnabled: false }));
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
-    user: { id: 'me', displayName: 'Root', platformRole: 'ADMIN', mfaEnabled: auth.mfaEnabled }, authenticated: true, loading: false, refreshUser: vi.fn(), dismissBackupCodesLeft: vi.fn(),
+    user: { id: 'me', displayName: 'Root', platformRole: 'ADMIN', mfaEnabled: auth.mfaEnabled }, authenticated: true, loading: false, refreshUser: vi.fn(async () => undefined), dismissBackupCodesLeft: vi.fn(),
     setupMFA: async () => ({ qrCodeUrl: 'data:image/png;base64,AA', secret: 'SECRETKEY' }),
     completeMFASetup: async () => { auth.mfaEnabled = true; return { backupCodes: ['ABCD-EFGH'] }; },
   }),
