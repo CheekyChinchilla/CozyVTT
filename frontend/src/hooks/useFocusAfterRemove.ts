@@ -6,7 +6,12 @@ import { isFocusOnNothing, isShown } from '@/utils/focusLost';
 const REMOVE = /^(remove|delete|revoke)\b/i;
 const ADD = /^\+?\s*(add|new|create|upload)\b/i;
 /** Load more, which goes with the last of what it loads. */
-const MORE = /^load\b/i;
+const MORE = /^load more\b/i;
+/** What a list that comes in parts is made of: rows with something to press, and the chat's messages. */
+const MESSAGE = '[data-message-id]';
+const PART = `${MESSAGE}, button`;
+/** What says how the loading went is no part of the list. */
+const NOTICE = '[role="alert"], [role="status"], [aria-modal="true"]';
 const DIALOG = '[aria-modal="true"]';
 /** What the control says it does: the first word of its name. */
 const verbOf = (control: Element) => nameOf(control).split(/\s/, 1)[0].toLowerCase();
@@ -24,7 +29,7 @@ interface Place {
   before: ReadonlySet<Element>;
   /** The Add in a table's header adds columns. */
   inHead: boolean;
-  /** For a Load more, every button there was: any other is of what it loaded. */
+  /** For a Load more, every button and message there was: any other is of what it loaded. */
   known: ReadonlySet<Element> | null;
 }
 
@@ -35,8 +40,31 @@ function placeOf(control: HTMLElement): Place {
     within,
     before: new Set([...document.querySelectorAll(`${control.tagName}, button, ${HEADING}`)].filter((other) => follows(control, other))),
     inHead: control.closest('thead') !== null,
-    known: MORE.test(nameOf(control)) ? new Set(document.querySelectorAll('button')) : null,
+    known: MORE.test(nameOf(control)) ? new Set(document.querySelectorAll(PART)) : null,
   };
+}
+
+/**
+ * The first of what a Load more brought, looked for from the button out to the
+ * panel its list is in. The chat's comes above what was there, and a message
+ * under that was sent meanwhile.
+ */
+function firstLoaded({ within, known }: Place): HTMLElement | null {
+  if (known === null) return null;
+  const from = within.findIndex((around) => around.isConnected);
+  const panel = within[from]?.closest(PANEL);
+  const lastKnown = [...known].filter((one) => one.isConnected && one.matches(MESSAGE)).pop();
+  const isNew = (part: HTMLElement) => {
+    if (known.has(part) || part.closest(NOTICE) !== null) return false;
+    if (part.matches(MESSAGE)) return lastKnown !== undefined && follows(lastKnown, part) && isShown(part);
+    return part.closest(MESSAGE) === null && canTake(part);
+  };
+  for (const around of from < 0 ? [] : within.slice(from)) {
+    const first = [...around.querySelectorAll<HTMLElement>(PART)].find(isNew);
+    if (first) return first.matches('button') ? first : focusable(first);
+    if (around === panel) break;
+  }
+  return null;
 }
 
 /**
@@ -51,10 +79,12 @@ function placeOf(control: HTMLElement): Place {
  * Past the last of these it is the tab that shows the panel. Anything else is
  * a different action, which the next Enter would do unasked.
  *
- * From a Load more it is the first button of what came, or else that heading
- * or tab.
+ * From a Load more it is the first of what came (`firstLoaded`), or else that
+ * heading or tab.
  */
 function nextStop(control: HTMLElement, { within, before, inHead, known }: Place): HTMLElement | null {
+  const loaded = firstLoaded({ within, before, inHead, known });
+  if (loaded) return loaded;
   const from = within.findIndex((around) => around.isConnected);
   if (from < 0) return null;
   const panel = within[from].closest(PANEL);
@@ -69,10 +99,6 @@ function nextStop(control: HTMLElement, { within, before, inHead, known }: Place
 
   for (let at = from; at < within.length; at += 1) {
     const around = within[at];
-    if (known !== null) {
-      const first = [...around.querySelectorAll('button')].find((button) => !known.has(button) && canTake(button));
-      if (first) return first;
-    }
     const isAdd = (button: HTMLButtonElement) =>
       ADD.test(nameOf(button)) && !(button.type === 'submit' && button.form !== null)
       && (inHead || button.closest('thead') === null) && !inARow(button, around);
@@ -112,8 +138,8 @@ interface Going {
  * until the server has answered: whatever the dialog gives the focus back to
  * is what is watched then. The first key or press after the question ends it.
  *
- * Load more under a list is followed in the same way, as it goes once all of
- * the list is there.
+ * Load more is followed in the same way, to the first of what it brought. It
+ * stays while there is more, and the keyboard would be past all that came.
  *
  * For the app as a whole, once, as useFocusKeptOverWork is, so a new list has
  * it with nothing added. A list that places the focus itself keeps its say:
@@ -122,6 +148,8 @@ interface Going {
 export function useFocusAfterRemove(): void {
   useEffect(() => {
     let going: Going | null = null;
+    /** A key down, which a held Enter would press again on whatever has the focus next. */
+    let keyIsDown = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const isQuestion = (dialog: Element | null) => dialog !== null && going !== null && !going.behind.includes(dialog);
@@ -132,10 +160,15 @@ export function useFocusAfterRemove(): void {
       observer.disconnect();
     };
     const check = () => {
-      if (going === null || going.control.isConnected || !isFocusOnNothing() || asking()) return;
+      if (going === null || keyIsDown || asking()) return;
       const { control, place, byPointer } = going;
+      const isMore = place.known !== null;
+      const isFree = isFocusOnNothing() || (isMore && document.activeElement === control);
+      if (!isFree || (isMore && control.isConnected && control.matches(':disabled'))) return;
+      const next = control.isConnected ? firstLoaded(place) : nextStop(control, place);
+      if (control.isConnected && next === null) return;
       stop();
-      nextStop(control, place)?.focus({ preventScroll: byPointer });
+      next?.focus({ preventScroll: byPointer });
     };
     // Once what a press or an answer does is drawn, and a list has placed the focus itself.
     const checkSoon = () => {
@@ -152,26 +185,40 @@ export function useFocusAfterRemove(): void {
       // A menu closes as its item is pressed, and the button that opened it stays with the row.
       const control = openerOfMenu(button) ?? button;
       going = { control, place: placeOf(control), behind: [...document.querySelectorAll(DIALOG)], byPointer: event.detail > 0 };
-      observer.observe(document.body, { childList: true, subtree: true });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
       checkSoon();
     };
     const onFocus = (event: FocusEvent) => {
       const control = event.target;
-      if (going === null || !(control instanceof HTMLElement) || control === going.control || isQuestion(control.closest(DIALOG))) return;
+      if (going === null || going.place.known !== null || !(control instanceof HTMLElement) || control === going.control || isQuestion(control.closest(DIALOG))) return;
       going = { ...going, control, place: placeOf(control) };
     };
     const onInput = () => { if (going !== null && !asking()) stop(); };
+    const onKeyDown = () => {
+      keyIsDown = true;
+      onInput();
+    };
+    const onPointerDown = () => {
+      keyIsDown = false;
+      onInput();
+    };
+    const onKeyUp = () => {
+      keyIsDown = false;
+      if (going !== null) checkSoon();
+    };
 
     document.addEventListener('click', onClick, true);
     document.addEventListener('focusin', onFocus);
-    document.addEventListener('keydown', onInput, true);
-    document.addEventListener('pointerdown', onInput, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keyup', onKeyUp, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
     return () => {
       stop();
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('focusin', onFocus);
-      document.removeEventListener('keydown', onInput, true);
-      document.removeEventListener('pointerdown', onInput, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('keyup', onKeyUp, true);
+      document.removeEventListener('pointerdown', onPointerDown, true);
     };
   }, []);
 }

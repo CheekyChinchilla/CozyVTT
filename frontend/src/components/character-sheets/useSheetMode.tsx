@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import DiscardSheetChanges from '@/components/character/DiscardSheetChanges';
+import { isFocusOnNothing } from '@/utils/focusLost';
 import type { CharacterSheetProps, SheetSave } from './types';
 
 export interface SheetMode {
@@ -46,7 +47,7 @@ export function useSheetMode({ mode, onSave, onDirtyChange, onEditStart, onEditE
     // Nowhere, or in a question that is fading out; anywhere else, the user put it there.
     const [active, button] = [document.activeElement, editRef.current];
     const dialog = active?.closest('[role="dialog"]');
-    if (active === null || active === document.body || (dialog && !dialog.contains(button))) button?.focus();
+    if (isFocusOnNothing() || (dialog && !dialog.contains(button))) button?.focus();
   }, [editing]);
 
   const tellHost = useRef(onDirtyChange);

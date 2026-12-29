@@ -253,7 +253,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader says which row or card a button or a box is for.** Buttons such as **Set Active**, **Edit** and **Read**, and boxes such as **Equip**, **Expertise** and **Attack Bonus** on a sheet, had the same name on every one, or none. This covers the **Map Library**, the **Token Manager**, the Creature Library, Token Templates, the Campaign Roster, the dashboard's cards, documents, templates, the lists in the Admin Panel and a sheet's lists and tables.
 
-- **A button that works for a moment keeps the keyboard.** **Duplicate** in the **Token Roster**, **Roll** in the **Dice** panel and others turn off while they work, and the keyboard was then on nothing. It is back on the button once it can be pressed again.
+- **A button that works for a moment keeps the keyboard.** **Duplicate** in the **Token Roster**, **Roll** in the **Dice** panel and others turn off while they work, and the keyboard was then on nothing. It is back on the button once it can be pressed again. While the server takes long, as **Create User** may with email set up, it waits on the heading above.
 
 - **The keyboard stays near a row or a panel that goes away.** After you removed a section, a row or an entry of a sheet, deleted a map, a document or another thing in a list, or closed a panel under a user in the Admin Panel or in two-factor authentication on your profile, **Tab** started again from the top of the page. It goes on from the next row or the one before, the button that adds one, the list's heading or the button that opened the panel.
 
@@ -267,7 +267,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A page that could not load something says so in plain words.** The Admin Panel, the chat, a character's page, **Create Character**, **Import Character** and the connection to a campaign could show a technical line with a status code instead. They show what the server answered, or what failed.
 
-- **Load more keeps the keyboard in its list.** As the last of a list came the button went, and **Tab** started from the top of the page. It goes on from the first of what came.
+- **Load more keeps the keyboard in its list.** It stayed on the button, below everything that had come, and with the last of the list the button went and **Tab** started from the top of the page. It now goes to the first of what came each time, in the chat to the oldest message that came.
 
 - **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so holding **Enter** on **Create key** or **Regenerate**, or pressing it twice, closed the window before anyone had read it. It now starts on **Copy**. The button that puts away a key, a temporary password or backup codes does nothing in the first moment.
 

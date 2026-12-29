@@ -7,9 +7,12 @@
 
 import { useState } from 'react';
 import { describe, it, expect } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import appSource from '@/App?raw';
 import { requestAnswered, requestOpened } from '@/services/requestsOpen';
+import { SOURCES } from '@/test/caughtErrors';
+import { isFocusOnNothing } from '@/utils/focusLost';
+import { useFocusTrap } from '../useFocusTrap';
 import { useFocusKeptOverWork } from '../useFocusKeptOverWork';
 
 let finish = () => {};
@@ -154,5 +157,66 @@ describe('a button that stays off once it is pressed', () => {
     fireEvent.keyDown(heading(), { key: 'ArrowDown' });
     await done();
     expect(heading()).toHaveFocus();
+  });
+});
+
+describe('a button that waits long for the server', () => {
+  const asked = async () => {
+    requestOpened();
+    await pressAndDrop('Save');
+    expect(document.body).toHaveFocus();
+    await waitFor(() => expect(heading()).toHaveFocus(), { timeout: 2000 });
+  };
+
+  it('leaves the keyboard on the heading over it, and has it back, whatever key was pressed there', async () => {
+    render(<Panel names={['Undo', 'Redo', 'Save']} />);
+    await asked();
+    // Whatever places the focus once the work is done may still do so.
+    expect(isFocusOnNothing()).toBe(true);
+    fireEvent.keyDown(heading(), { key: 'Enter' });
+    fireEvent.keyUp(heading(), { key: 'Enter' });
+    requestAnswered();
+    await done();
+    expect(button('Save')).toHaveFocus();
+    expect(isFocusOnNothing()).toBe(false);
+  });
+
+  it('leaves it on the heading where the button stays off', async () => {
+    render(<Panel names={['Save']} />);
+    await asked();
+    requestAnswered();
+    await settled();
+    expect(heading()).toHaveFocus();
+    expect(isFocusOnNothing()).toBe(false);
+  });
+
+  it('leaves it where the user has gone on', async () => {
+    render(<Panel names={['Save']} />);
+    await asked();
+    button('Delete everything').focus();
+    requestAnswered();
+    await done();
+    expect(button('Delete everything')).toHaveFocus();
+  });
+
+  it('keeps Tab in a dialog from its heading, both ways', () => {
+    function Dialog() {
+      const ref = useFocusTrap(true);
+      return <div role="dialog" ref={ref}><h2 tabIndex={-1}>Drawing</h2><button type="button">Close</button><button type="button">Save</button><h3 tabIndex={-1}>End</h3></div>;
+    }
+    render(<Dialog />);
+    heading().focus();
+    fireEvent.keyDown(heading(), { key: 'Tab', shiftKey: true });
+    expect(button('Save')).toHaveFocus();
+    const end = screen.getByRole('heading', { name: 'End' });
+    end.focus();
+    fireEvent.keyDown(end, { key: 'Tab' });
+    expect(button('Close')).toHaveFocus();
+  });
+
+  /** Any other way of asking would take the heading for the user's own choice, and leave the focus there. */
+  it('is asked about in one place by everything that places a lost focus', () => {
+    const own = Object.entries(SOURCES).filter(([, source]) => /document\.(body|activeElement) === document\.(activeElement|body)|(focused|active|activeElement) === document\.body/.test(source));
+    expect(own.map(([path]) => path)).toEqual(['/src/utils/focusLost.ts']);
   });
 });

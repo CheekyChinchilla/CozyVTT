@@ -4,6 +4,7 @@
  */
 
 import { useRef, useState } from 'react';
+import ts from 'typescript';
 import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import appSource from '@/App?raw';
@@ -14,7 +15,9 @@ import packageSheet from '@/components/character-sheets/__tests__/storedSheets/b
 import type { Character } from '@/types';
 import { clearInstalledSystems, holdDefinition, holdListedSystems, installedEntry } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
+import { SOURCES } from '@/test/caughtErrors';
 import { useFocusAfterRemove } from '../useFocusAfterRemove';
+import { useFocusKeptOverWork } from '../useFocusKeptOverWork';
 import { useSmallMenu } from '../useSmallMenu';
 
 vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }) }));
@@ -288,33 +291,111 @@ describe('removing a part of a sheet', () => {
 });
 
 describe('Load more', () => {
-  /** A list that comes in parts, `Load more` under it until all is there. */
-  function Parts({ quiet = false }: { quiet?: boolean }) {
-    const [shown, setShown] = useState(['rope']);
+  /** With what gives a button that was off while it worked the focus back, as in the app. */
+  function App({ children }: { children: React.ReactNode }) {
+    useFocusKeptOverWork();
+    return <AppShell>{children}</AppShell>;
+  }
+  /** What it loads is drawn as the press is over, and the focus goes there once it is. */
+  const pressMore = async () => {
+    await press(button('Load more'));
+    await settled();
+  };
+  const PARTS = [['rope'], ['lamp', 'cord'], ['tent']];
+  /** A list that comes in parts, a moment after they are asked for, with `Load more` until all is there. The chat's come above. */
+  function Parts({ row = (name) => <button key={name} type="button">{name}</button>, above = false, fails = false, note }: {
+    row?: (name: string) => React.ReactNode; above?: boolean; fails?: boolean; note?: React.ReactNode;
+  }) {
+    const [shown, setShown] = useState(1);
+    const [loading, setLoading] = useState(false);
+    const [asked, setAsked] = useState(false);
+    const more = () => {
+      setLoading(true);
+      setAsked(true);
+      setTimeout(() => { setLoading(false); if (!fails) setShown((n) => n + 1); }, 2);
+    };
+    const parts = PARTS.slice(0, shown);
+    const load = shown < PARTS.length && <button type="button" disabled={loading} onClick={more}>{loading ? 'Loading' : 'Load more'}</button>;
     return (
-      <AppShell>
+      <App>
         <main>
           <h2>Things</h2>
-          {shown.map((name) => (quiet ? <p key={name}>{name}</p> : <button key={name} type="button">{name}</button>))}
-          {shown.length < 3 && <button type="button" onClick={() => setShown(shown.length < 2 ? ['rope', 'lamp'] : ['rope', 'lamp', 'tent'])}>Load more</button>}
+          {above && load}
+          <div>{(above ? [...parts].reverse() : parts).flat().map(row)}</div>
+          {asked && note}
+          {!above && load}
           <button type="button">Place all</button>
         </main>
-      </AppShell>
+      </App>
     );
   }
+  const message = (name: string) => <div key={name} data-message-id={name}>{name}<button type="button">{`Whisper back to ${name}`}</button></div>;
 
-  it('leaves the keyboard on it while there is more, and on the first of what came when it goes', async () => {
+  it('goes to the first of what came, each time and once it has gone', async () => {
     render(<Parts />);
-    await press(button('Load more'));
-    expect(button('Load more')).toHaveFocus();
-    await press(button('Load more'));
+    await pressMore();
+    expect(button('lamp')).toHaveFocus();
+    await pressMore();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     expect(button('tent')).toHaveFocus();
   });
 
-  it('leaves it on the heading where what came has nothing to press', async () => {
-    render(<Parts quiet />);
-    await press(button('Load more'));
-    await press(button('Load more'));
+  it('goes to the oldest message that came, past one sent meanwhile', async () => {
+    render(<Parts above row={message} note={message('sent meanwhile')} />);
+    await pressMore();
+    expect(screen.getByText('lamp')).toHaveFocus();
+    await pressMore();
+    expect(screen.getByText('tent')).toHaveFocus();
+  });
+
+  it('stays where nothing came, whatever is said of it', async () => {
+    render(<Parts fails note={<p role="alert">Not loaded. <button type="button">Dismiss</button></p>} />);
+    await pressMore();
+    expect(button('Dismiss')).toBeInTheDocument();
+    expect(button('Load more')).toHaveFocus();
+  });
+
+  it('waits for a key held down, and leaves the focus where a key put it meanwhile', async () => {
+    render(<Parts />);
+    button('Load more').focus();
+    fireEvent.keyDown(button('Load more'), { key: 'Enter' });
+    await pressMore();
+    expect(button('lamp')).not.toHaveFocus();
+    fireEvent.keyUp(document.body, { key: 'Enter' });
+    await settled();
+    expect(button('lamp')).toHaveFocus();
+
+    button('Load more').focus();
+    fireEvent.click(button('Load more'));
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    fireEvent.keyUp(document.body, { key: 'Tab' });
+    button('Place all').focus();
+    await settled();
+    await settled();
+    expect(button('Place all')).toHaveFocus();
+  });
+
+  it('goes to the heading where it has gone and what came has nothing to press', async () => {
+    render(<Parts row={(name) => <p key={name}>{name}</p>} />);
+    await pressMore();
+    await pressMore();
     expect(screen.getByRole('heading', { name: 'Things' })).toHaveFocus();
+  });
+
+  /** Every list of the app that comes in parts, by the button that asks for the next. */
+  it('is what each such button of the app is called, over rows it can find', () => {
+    const words = (path: string, source: string) => {
+      const found: string[] = [];
+      const look = (node: ts.Node) => {
+        if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isJsxText(node)) found.push(node.text.trim());
+        ts.forEachChild(node, look);
+      };
+      look(ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
+      return found.filter((text) => /^(load|show|see|fetch|view|get) (more|older|earlier|the next)\b/i.test(text));
+    };
+    const asks = Object.entries(SOURCES).filter(([path, source]) => path.endsWith('.tsx') && /\b(more|older|earlier|the next)\b/i.test(source))
+      .map(([path, source]) => [path, words(path, source)] as const).filter(([, found]) => found.length > 0);
+    expect(asks.map(([path]) => path.replace(/^.*\//, '')).sort()).toEqual(['AssetGrid.tsx', 'ChatPanel.tsx', 'CreatureLibrary.tsx']);
+    for (const [path, found] of asks) expect(found.every((text) => /^load more\b/i.test(text)), path).toBe(true);
   });
 });

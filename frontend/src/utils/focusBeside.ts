@@ -42,8 +42,11 @@ function counterpart(control: HTMLElement): HTMLElement | null {
  * next Enter would do unasked. Null where neither is there.
  */
 export function besideOff(control: HTMLElement): HTMLElement | null {
-  const other = counterpart(control);
-  if (other) return other;
+  return counterpart(control) ?? headingOver(control);
+}
+
+/** The heading over a control, ready to take the focus, or null where it has none. */
+export function headingOver(control: HTMLElement): HTMLElement | null {
   const panel = control.closest(PANEL) ?? document.body;
   const heading = [...panel.querySelectorAll<HTMLElement>(HEADING)].filter((one) => follows(control, one) && isShown(one)).pop();
   return heading ? focusable(heading) : null;

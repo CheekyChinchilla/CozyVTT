@@ -14,6 +14,7 @@ import GameSystemBadge from '@/components/common/GameSystemBadge';
 import type { SystemId } from '@/types';
 import { Button, Modal } from '@/components/ui';
 import { messageFor } from '@/utils/errors';
+import { isFocusOnNothing } from '@/utils/focusLost';
 import type { CharacterData } from '@/types';
 import { canNamePackage } from '@/constants/game-systems';
 import { packageRetiredEntries, packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
@@ -88,8 +89,7 @@ export default function ImportCharacterModal({
   const closeRef = useRef<HTMLButtonElement>(null);
   const told = keptOff !== null;
   useEffect(() => {
-    const focused = document.activeElement;
-    if (told && (focused === null || focused === document.body)) closeRef.current?.focus();
+    if (told && isFocusOnNothing()) closeRef.current?.focus();
   }, [told]);
 
   // Handle file selection

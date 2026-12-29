@@ -31,6 +31,8 @@
 import { useEffect, useRef } from 'react';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { dialogOpened, nextOpening } from '@/components/campaign/compact/sheetHistory';
+import { follows } from '@/utils/focusBeside';
+import { isFocusOnNothing, isWaitingAt } from '@/utils/focusLost';
 
 const FOCUSABLE_SELECTORS = [
   'a[href]',
@@ -88,7 +90,7 @@ function sameStop(active: Element | null, stop: HTMLElement): boolean {
 let lastFocused: HTMLElement | null = null;
 if (typeof document !== 'undefined') {
   document.addEventListener('focusin', (event) => {
-    if (event.target instanceof HTMLElement) lastFocused = event.target;
+    if (event.target instanceof HTMLElement && !isWaitingAt(event.target)) lastFocused = event.target;
   });
 }
 
@@ -106,7 +108,8 @@ function returnFocus(target: HTMLElement | null): void {
     target.focus();
     return;
   }
-  const stop = () => {
+  const stop = (event?: Event) => {
+    if (event && isWaitingAt(event.target)) return;
     observer.disconnect();
     document.removeEventListener('focusin', stop);
     window.clearTimeout(timer);
@@ -118,8 +121,7 @@ function returnFocus(target: HTMLElement | null): void {
     }
     if (target.matches(':disabled')) return;
     stop();
-    const active = document.activeElement;
-    if (active === null || active === document.body) target.focus();
+    if (isFocusOnNothing()) target.focus();
   });
   observer.observe(target, { attributes: true, attributeFilter: ['disabled'] });
   document.addEventListener('focusin', stop);
@@ -191,7 +193,7 @@ export function useFocusTrap(isOpen: boolean, onClose?: () => void, options: Foc
     // nothing has, the last one that did, if it is still on the page and is
     // not in the dialog.
     const active = document.activeElement as HTMLElement | null;
-    const nothingFocused = active === null || active === document.body;
+    const nothingFocused = isFocusOnNothing();
     const last = lastFocused;
     previousFocusRef.current = nothingFocused && last !== null && last.isConnected && !containerRef.current?.contains(last) ? last : active;
 
@@ -245,15 +247,16 @@ export function useFocusTrap(isOpen: boolean, onClose?: () => void, options: Foc
         return;
       }
 
+      // A heading that has the focus may be before the first of them, or past the last.
       if (e.shiftKey) {
         // Shift+Tab: wrap from first → last
-        if (sameStop(active, first) || active === container || !container.contains(active)) {
+        if (active === null || sameStop(active, first) || follows(first, active) || !container.contains(active)) {
           e.preventDefault();
           last.focus();
         }
       } else {
         // Tab: wrap from last → first
-        if (sameStop(active, last) || !container.contains(active)) {
+        if (active === null || sameStop(active, last) || !container.contains(active) || (follows(active, last) && !last.contains(active))) {
           e.preventDefault();
           first.focus();
         }

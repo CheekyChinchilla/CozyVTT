@@ -34,6 +34,7 @@ import Modal from '@/components/ui/Modal';
 import { dialogOpened, nextOpening } from '@/components/campaign/compact/sheetHistory';
 import { apiErrorMessage } from '@/utils/errors';
 import TokenTransferConfirmation from './TokenTransferConfirmation';
+import { isFocusOnNothing } from '@/utils/focusLost';
 
 /** Why preparing ended, as the GM is told. */
 export function preparingEndedMessage(ended: PreparingEnded): string {
@@ -110,8 +111,7 @@ export default function PreparingBanner() {
     } else if (wasPreparing.current) {
       setAnnouncement(tableName ? `Back on the table's map, ${tableName}.` : "Back on the table's map.");
       // The banner held the keyboard, and has gone: it goes to the map.
-      const focused = document.activeElement;
-      if (!focused || focused === document.body || !focused.isConnected) focusTheMap();
+      if (isFocusOnNothing()) focusTheMap();
     }
     wasPreparing.current = isPreparing;
   }, [isPreparing, viewedName, tableName, tableWords]);

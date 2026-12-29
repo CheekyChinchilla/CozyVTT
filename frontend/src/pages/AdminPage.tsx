@@ -7,7 +7,7 @@
 // Tabs: Dashboard | Users | Settings | Activity
 // ============================================
 
-import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useAssetDelete } from '@/hooks/useAssetDelete';
 import { useLiveConnectionCheck } from '@/hooks/useLiveConnectionCheck';
@@ -1090,7 +1090,8 @@ export default function AdminPage() {
     : resetMfaConfirmId ? `mfa:${resetMfaConfirmId}`
     : deletingUser ? `delete:${deletingUser.id}` : '';
   const panelInList = activeTab === 'users' && filteredUsers.some(u => panel.endsWith(`:${u.id}`));
-  useEffect(() => {
+  // As it is drawn: an answer may come before an ordinary effect has run.
+  useLayoutEffect(() => {
     openPanel.current = panelInList ? panel : '';
   }, [panel, panelInList]);
 
