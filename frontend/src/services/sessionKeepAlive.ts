@@ -2,8 +2,8 @@
  * Keeping a session from running out while it is in use.
  *
  * A session ends after an hour with no requests. Some activity makes none:
- * play over the live connection, and typing into a character sheet. Those
- * places ping the session instead, which starts its hour again.
+ * play over the live connection, typing into a character sheet, and a file on
+ * its way. Those places ping the session instead, which starts its hour again.
  */
 
 import api from '@/services/api';
