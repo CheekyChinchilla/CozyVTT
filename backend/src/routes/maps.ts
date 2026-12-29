@@ -56,7 +56,7 @@ import { uploadLimiter } from './assets';
 import { NotAPictureError } from '../utils/sharpInput';
 import { measureNewPicture, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
-import { errorMessage } from '../utils/errors';
+import { uploadFailure } from '../middleware/upload';
 import { roleNow } from '../websocket/mapAccess';
 import { changeThatWaits, DatabaseReplaced } from '../services/changeThatWaits';
 import { writeSystemLog } from '../services/systemLog';
@@ -185,7 +185,7 @@ function receiveUvtt(req: AuthenticatedRequest, res: Response, next: NextFunctio
     }
     res.status(400).json({
       error: 'Upload Error',
-      message: errorMessage(err) || 'The upload could not be read.',
+      message: err instanceof multer.MulterError ? err.message : uploadFailure(err),
     });
   });
 }

@@ -121,6 +121,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **What the server says about something that failed tells you what to do next.** It said only what had failed. It now says to try again, or to look first where the thing may have been made all the same, so that you do not end up with two campaigns or two maps.
 
+- **A test email that fails says to check your SMTP settings.** **Settings** in the Admin Panel showed the mail server's own reason and nothing else.
+
 - **A page says plainly when the server did not answer in time.** A slow save showed a technical message with a count of milliseconds. It now tells you to check your connection and try again, and what you typed stays in the form.
 
 - **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
@@ -380,6 +382,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **Importing a campaign with very large maps takes about half the memory.** What was read of a map is let go of before the map is written, and long lists of drawings, creatures and token templates are written a few at a time.
 
 - **A small damaged or hand-made campaign archive can no longer stop the server.** A few kilobytes could unpack to more than the server has memory for. Such a file is now left out or refused with the reason, and archives are read one after another, whoever sends them.
+
+- **An upload the server has no room for no longer shows where the server keeps its files.** The message was the disk's own error, with the folder in it. It now says to try again, and the server log has the reason.
 
 - **One uploaded picture can no longer stop the server.** A small file can hold an enormous picture, and unpacking one to make its preview could take more memory than the server has. Previews are now made one at a time, and a very large picture of a kind that can only be unpacked whole is shown itself where its preview would be.
 

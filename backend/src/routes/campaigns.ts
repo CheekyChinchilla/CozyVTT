@@ -62,6 +62,7 @@ import { holdToSignIn, mayStillOf, NotTheirsNow, oneAfterAnother, sendRefusal } 
 import { withSheetInHand } from '../middleware/withSheetInHand';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
+import { uploadFailure } from '../middleware/upload';
 import { bodyKeptUntilAChange } from '../utils/keptMeanwhile';
 import {
   campaignPreviewLimiter,
@@ -2350,7 +2351,7 @@ function takeImportUpload(req: Request, res: Response, next: NextFunction): void
       return;
     }
     if (err) {
-      res.status(400).json({ error: 'Upload Error', message: err.message });
+      res.status(400).json({ error: 'Upload Error', message: uploadFailure(err) });
       return;
     }
     next();

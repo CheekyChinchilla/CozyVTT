@@ -7808,7 +7808,11 @@ paths:
             with a number above 1000 between the brackets, answer with
             `Upload Error` or `Validation Error`. A refused file is deleted,
             and so is the part of one the client stopped sending. The same
-            field limits apply to every route that accepts an upload.
+            field limits apply to every route that accepts an upload. A file
+            the server could not store answers `Upload Error` `Failed to save
+            the uploaded file. Try again in a moment.`, with the reason in the
+            server's log, here and wherever a campaign archive or a Universal
+            VTT file is uploaded.
           content:
             application/json:
               schema:
@@ -14360,8 +14364,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           description: >-
-            `SMTP Error`, with the mail server's reason, or that it did not
-            take the email within 10 seconds.
+            `SMTP Error` `The test email could not be sent: <reason>. Check
+            your SMTP settings, then try again.`, with the mail server's
+            reason, or that it did not take the email within 10 seconds. Or
+            `Internal Server Error`, where the database failed.
 
   /api/admin/backups:
     post:

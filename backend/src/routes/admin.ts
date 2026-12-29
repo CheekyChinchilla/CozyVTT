@@ -905,13 +905,20 @@ router.post('/smtp/test', async (req, res) => {
       return res.status(404).json({ error: 'Not Found', message: 'Admin user not found' });
     }
 
-    await sendTestEmail(admin.email, admin.displayName);
+    try {
+      await sendTestEmail(admin.email, admin.displayName);
+    } catch (error) {
+      logger.error('SMTP test error', { err: error });
+      // The mail server's own reason: an administrator asked for it.
+      const reason = (errorMessage(error) ?? '').replace(/[\s.]+$/, '');
+      return res.status(500).json({ error: 'SMTP Error', message: `The test email could not be sent${reason && `: ${reason}`}. Check your SMTP settings, then try again.` });
+    }
     await writeAdminLog(req.session.userId!, `Sent SMTP test email to ${admin.email}`, 'INFO');
 
     return res.json({ message: `Test email sent to ${admin.email}` });
   } catch (error: unknown) {
-    logger.error('SMTP test error', { err: error });
-    return res.status(500).json({ error: 'SMTP Error', message: errorMessage(error) || failedTo('send test email') });
+    logger.error('Error sending a test email', { err: error });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('send test email') });
   }
 });
 

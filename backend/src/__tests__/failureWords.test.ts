@@ -23,8 +23,6 @@ const VALUE = '…';
 const LET_BE: Record<string, string[]> = {
   // In development alone, for whoever is writing the server.
   'middleware/errorHandler.ts': ['fields.message', 'String(err)'],
-  // What the mail server answered: an administrator asked to be told.
-  'routes/admin.ts': ['errorMessage(error)'],
   // Its message is given by whoever asks who holds the most on a game system.
   'routes/adminGameSystems.ts': ['answer.message'],
   // Written where the import stopped, for the person who sent the archive.

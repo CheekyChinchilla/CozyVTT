@@ -1,5 +1,6 @@
 import multer from 'multer';
-import { errorMessage } from '../utils/errors';
+import { errorCode, errorMessage } from '../utils/errors';
+import logger from '../utils/logger';
 import { Request, Response, NextFunction } from 'express';
 import {
   AssetType,
@@ -95,6 +96,18 @@ export const uploadGeneric = multer({
 });
 
 /**
+ * What a sender is told of an upload that was not taken: what the parser says
+ * is wrong with it. An error with a system's code (`ENOSPC`, `EACCES`) is the
+ * server's own, of a disk that would not take the file, and names a folder of
+ * the server. It goes to the log.
+ */
+export function uploadFailure(err: unknown): string {
+  if (errorCode(err) === undefined) return errorMessage(err) || failedTo('read the upload');
+  logger.error('Uploaded file could not be saved', { err });
+  return failedTo('save the uploaded file');
+}
+
+/**
  * Error handler middleware for multer errors
  */
 export function handleUploadError(err: unknown, req: Request, res: Response, next: NextFunction): Response | void {
@@ -133,7 +146,7 @@ export function handleUploadError(err: unknown, req: Request, res: Response, nex
   if (err) {
     return res.status(400).json({
       error: 'Upload Error',
-      message: errorMessage(err) || failedTo('upload the file'),
+      message: uploadFailure(err),
     });
   }
 
