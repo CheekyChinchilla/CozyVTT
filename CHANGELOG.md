@@ -291,9 +291,9 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered. The notice that the changes are still open goes with the page. The first character typed counts at once: a removal in the moment after it closed the editor.
 
-- **The browser's Back no longer returns to a campaign you are not in any more.** After you left, were removed or the campaign was deleted, Back opened it again, was refused and sent you to the dashboard a second time, or on a phone put away a sheet first. One press now goes to the page before it, also when you opened the campaign by its address.
+- **The browser's Back no longer returns to a campaign you are not in any more.** After you left, were removed or the campaign was deleted, Back opened it again, was refused and sent you to the dashboard a second time, or on a phone put away a sheet first. Back and Forward now pass over it wherever it is in the tab's history, also when you were on another page as it happened.
 
-- **The browser's Back works at once after CozyVTT sends you to another page.** After a sign-in, a sign-out, the first set-up or an address that leads to the dashboard, the first press could show the same page again, or a page that only sent you on. It now goes to the page you were on before.
+- **The browser's Back works at once after CozyVTT sends you to another page.** After a sign-in, a sign-out, the first set-up or an address that leads to the dashboard, the first press could show the same page again, or a page that only sent you on. Back and Forward now always go to a different page, and say so when the tab has no other.
 
 - **Esc puts away the ruler and the two fog box tools.** The list of shortcuts said it lets go of the tool you have up, and it did for every other one. A start you clicked for the ruler, or a box you are dragging, is dropped first. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
 

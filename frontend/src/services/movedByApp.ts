@@ -51,3 +51,16 @@ export function takeUpMove(): Notice[] {
     return [];
   }
 }
+
+/** The page is on its way to a full load that was asked about, so the browser's own question need not follow. */
+let loadingAway = false;
+/** Longer than the browser takes to ask, which it does before the load begins. */
+const LOAD_BEGINS_MS = 1000;
+
+/** The page is on its way to a full load. */
+export function beginLoadingAway(): void {
+  loadingAway = true;
+  setTimeout(() => { loadingAway = false; }, LOAD_BEGINS_MS);
+}
+
+export const isLoadingAway = (): boolean => loadingAway;

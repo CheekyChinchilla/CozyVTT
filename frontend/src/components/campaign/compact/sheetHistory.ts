@@ -51,6 +51,8 @@
 //   phone, has closed.
 // ============================================
 
+import { notePage } from '@/services/tabHistory';
+
 const MARK = 'cozyvttSheet';
 
 interface OpenSheet {
@@ -104,6 +106,7 @@ function pushMarkedEntry(): void {
   const state: unknown = window.history.state;
   const page = typeof state === 'object' && state !== null ? state : {};
   window.history.pushState({ ...page, [MARK]: true }, '');
+  notePage(true);
 }
 
 function onPopState(): void {
@@ -153,6 +156,9 @@ function onPopState(): void {
 export function onSheetEntry(): boolean {
   return onMarkedEntry();
 }
+
+/** Whether the move the browser has just made is one of the sheets' own, or a Back that an open one takes. */
+export const isSheetsMove = (): boolean => ownBack || openSheets.length > 0;
 
 function listen(): void {
   if (listening) return;

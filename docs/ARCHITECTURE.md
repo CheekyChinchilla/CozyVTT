@@ -394,8 +394,9 @@ src/
 │   ├── liveConnectionCheck.ts  The Admin Panel status card's check of live connections: a connection of its own, made as socket.ts makes one, that joins no campaign, reports WebSocket, polling only or down, and closes
 │   ├── unsavedWork.ts What a lost session does while an editor has unsaved changes or a secret is shown once
 │   ├── signInEnded.ts Whether the server has said nobody is signed in, for a page that stays where it is (`common/SignInAgain.tsx`)
-│   ├── gonePage.ts    The tab's list of campaign pages that will not open again, so the move off one leaves no history entry of it and Back passes over any other
-│   ├── tabHistory.ts  The pages of this tab's history as the browser lists them (its Navigation API), those before a full page load too
+│   ├── gonePage.ts    The tab's list of campaign pages that will not open again, which Back and Forward pass over
+│   ├── tabHistory.ts  The pages of this tab's history as the browser lists them (its Navigation API), those before a full page load too; in a browser without the list, those the app has made since the load
+│   ├── passOver.ts    The one rule of Back and Forward: a page that is gone, or the page just left, is passed over in the same direction
 │   ├── movedByApp.ts  Carries the messages on screen, and that the app moved the person, across a full page load
 │   ├── pageLoad.ts    The full page loads the API client sends a page on with (sign in, required pages), each in place of the page it leaves
 │   ├── openidErrors.ts  The sentence the sign-in and Profile pages show for each `openid_error` code
@@ -1048,20 +1049,38 @@ notice, or to the sign-in page, unless an editor holds unsaved changes. After a
 removal, a leave or a deletion it goes once they are saved or discarded
 (`onUnsavedWorkReleased` in `services/unsavedWork.ts`). It marks the page as
 gone (`services/gonePage.ts`), as `CampaignContext` does for a campaign the
-server refuses, and `AppRouter` then takes the page out of the history as it
-leaves, whatever sheet is open over it, so one Back never returns there. The
-same goes for every redirect of the app's own: it takes the page's place, or
-goes back to the page before where that is the one it is to, so no page is in
-the history twice. `services/tabHistory.ts` asks the browser for the tab's
-pages, which knows those before a typed address or a reload; in a browser
-without that list the page each move records in its history entry
-(`cameFrom`) is used, which knows only the app's own moves. Going back to a
-page of an earlier load loads it, so what is on the screen to be said, and
-that the keyboard belongs on the page's title, go with the tab
-(`services/movedByApp.ts`). Back or Forward to a page that is gone goes on past
-it. `__tests__/campaignGone.test.tsx` and `__tests__/appRedirects.test.tsx` try
-each way off a page from each way of coming to it, and fail for a new redirect
-that is not listed. A changed role and an archived campaign keep the page.
+server refuses, and the dashboard takes its place. A changed role and an
+archived campaign keep the page.
+
+### Back and Forward
+
+`services/passOver.ts` holds one rule, which `AppRouter` applies wherever Back
+or Forward lands: an entry whose page is gone, or that shows the page just
+left, is passed over, on in the same direction. A redirect of the app's own
+takes the page's place in the history and tidies nothing behind it; one on a
+page that Back or Forward has just come to, and that leads to the page just
+left or to one that is gone, makes the press go on in its place
+(`landByRedirect`). Where none of the app's pages is left that way, the press
+goes on to what the tab holds beyond them, another site's page as a rule, and
+where there is nothing the page stays and says so (`HistoryEndNotice` in
+`App.tsx`). A page that is gone gives way at the end too: Forward returns to
+the page it left, and Back puts the dashboard in its place.
+
+A press may cross full page loads, so it is kept with the tab until it comes to
+rest, as are the messages on the screen and that the keyboard belongs on the
+page's title (`services/movedByApp.ts`). `services/tabHistory.ts` asks the
+browser for the tab's pages, those before a typed address or a reload among
+them. A browser without that list (the Navigation API) knows only the pages
+made since the last load, and not which page a loaded one was come to from, so
+there a Back that loads the page just left shows it again. A campaign the tab
+has not been told is gone is opened, refused and then passed over.
+
+`__tests__/backAndForward.test.tsx` makes up thousands of walks from fixed
+seeds (`test/histories.tsx`, over the tab of `test/browserTab.ts`) and works out
+what each press must show from the history before it, so a fault prints the
+steps that lead to it. `__tests__/campaignGone.test.tsx` and
+`__tests__/appRedirects.test.tsx` try each way off a page with the app's own
+windows and pages, and the second fails for a new redirect that is not listed.
 
 ### MFA (TOTP)
 

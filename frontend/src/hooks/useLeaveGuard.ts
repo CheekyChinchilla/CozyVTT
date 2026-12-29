@@ -18,7 +18,8 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
-import { isLoadingAway, registerLeaveGuard, leavePageWith } from '@/services/pageLeave';
+import { isLoadingAway } from '@/services/movedByApp';
+import { registerLeaveGuard, leavePageWith } from '@/services/pageLeave';
 import { BENEATH_EVERY_SHEET, dialogOpened, onSheetEntry, type SheetEntry } from '@/components/campaign/compact/sheetHistory';
 
 export function useLeaveGuard(active: boolean, ask: () => Promise<boolean>, { holdBack }: { holdBack: boolean }): void {

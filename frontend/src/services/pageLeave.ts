@@ -11,16 +11,13 @@
 // ============================================
 
 import { offTheSheetEntry } from '@/components/campaign/compact/sheetHistory';
+import { beginLoadingAway } from '@/services/movedByApp';
 import { loadPage } from '@/services/pageLoad';
 
 /** Asked before the page is left: true to let it go, false to stay. */
 export type LeaveGuard = () => Promise<boolean>;
 
 const guards = new Set<LeaveGuard>();
-/** The page is on its way to a full load that was asked about, so the browser's own question need not follow. */
-let loadingAway = false;
-/** Longer than the browser takes to ask, which it does before the load begins. */
-const LOAD_BEGINS_MS = 1000;
 /** A move already asked about is under way, so the router lets it through. */
 let going = false;
 
@@ -70,12 +67,6 @@ export function leavePageWith(go: () => void): void {
   });
 }
 
-/** The page is on its way to a full load. */
-export function beginLoadingAway(): void {
-  loadingAway = true;
-  setTimeout(() => { loadingAway = false; }, LOAD_BEGINS_MS);
-}
-
 /** Leave with a full page load of `url`, asked about as any other move is, and once. An open dialog's history entry comes off first. */
 export function leavePageToLoad(url: string): void {
   leavePageWith(() => {
@@ -85,5 +76,3 @@ export function leavePageToLoad(url: string): void {
     });
   });
 }
-
-export const isLoadingAway = (): boolean => loadingAway;

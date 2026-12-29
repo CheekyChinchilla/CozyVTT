@@ -293,7 +293,7 @@ afterEach(async () => {
 describe.each([['a desktop', false], ['a phone', true]] as const)('on %s', (_layout, isCompact) => describe.each(Object.keys(WAYS))('%s', (how) => {
   beforeEach(() => { compact = isCompact; });
   // The code page is only ever on the way to another, so it is never the one before.
-  it.each(CASES.filter(([, { to }]) => how !== 'typed over the page it leads to' || to !== '/auth/mfa-verify'))('%s: the page is in the history once, and the keyboard is on it', async (_name, { state, address, does, to, title }) => {
+  it.each(CASES.filter(([, { to }]) => how !== 'typed over the page it leads to' || to !== '/auth/mfa-verify'))('%s: one Back is the page before, and the keyboard is on it', async (_name, { state, address, does, to, title }) => {
     // A page anyone can open, so that nothing but what is tried sends them on.
     window.history.pushState({}, '', '/reset-password');
     tab = openTab({ draw: () => render(<AppRouter><App /><Go /></AppRouter>) });
@@ -310,9 +310,9 @@ describe.each([['a desktop', false], ['a phone', true]] as const)('on %s', (_lay
     await waitFor(() => expect(document.activeElement === heading() || document.activeElement?.matches('main input, main button')).toBe(true));
     await settle();
 
-    const pages = tab.history();
-    const here = pages.findIndex((page) => page.startsWith('> '));
-    expect(pages.slice(0, here + 1)).toEqual(['/reset-password', `> ${to}`]);
+    // The page may be there twice, and the one Back passes over the other.
+    await tab.back();
+    expect(window.location.pathname, tab.history().join(' ')).toBe('/reset-password');
   });
 }));
 
@@ -325,4 +325,17 @@ it('knows of every place in the code that sends a person on', () => {
   expect(found).toEqual(Object.fromEntries(Object.entries(REDIRECTS).map(([file, { times }]) => [file, times])));
   // None that leaves the page it sends away from beneath.
   expect(Object.entries(sources).filter(([, source]) => /<Navigate\s(?![^>]*\breplace\b)/.test(source)).map(([path]) => path)).toEqual([]);
+});
+
+it('says once that the tab has no other page, where Back and Forward find only the same one', async () => {
+  window.history.pushState({}, '', '/dashboard');
+  tab = openTab({ draw: () => render(<AppRouter><App /><Go /></AppRouter>) });
+  await tab.type('/dashboard');
+  await screen.findByRole('heading', { level: 1, name: 'CozyVTT' });
+  await tab.back();
+  expect(await screen.findByText('There is no earlier page in this tab.')).toBeInTheDocument();
+  await tab.forward();
+  expect(await screen.findByText('There is no later page in this tab.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText('There is no earlier page in this tab.')).toBeNull());
+  expect(window.location.pathname).toBe('/dashboard');
 });

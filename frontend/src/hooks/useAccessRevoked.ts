@@ -7,6 +7,7 @@ import { handleUnauthorized, hasUnsavedWork, onUnsavedWorkReleased } from '@/ser
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { loadPage } from '@/services/pageLoad';
 import { markPageGone } from '@/services/gonePage';
+import { endPress } from '@/services/passOver';
 import { signInPath } from '@/utils/returnTo';
 import { refreshAfterLeavingCampaign } from '@/hooks/queries';
 import { onceOffTheEntry } from '@/components/campaign/compact/sheetHistory';
@@ -84,6 +85,9 @@ export function useAccessRevoked(): (revoked: AccessRevoked) => void {
     if (actedOn.current === notice) return;
     actedOn.current = notice;
     markPageGone();
+    // Taken off a page in use, the person goes to the dashboard. One that Back has
+    // just come to, and is refused, is passed over (services/passOver).
+    if (revoked.reason !== 'not-member') endPress();
     // The dashboard's lists are kept for 30 seconds: without this one fetched
     // just before would still show the campaign's card.
     refreshAfterLeavingCampaign(queryClient);

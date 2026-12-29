@@ -4,13 +4,14 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
+import { onHistoryEnd } from '@/services/passOver';
 import { hasSignedOut } from '@/services/signedOut';
 import { queryClient } from '@/lib/queryClient';
 import { useFocusAfterRemove } from '@/hooks/useFocusAfterRemove';
 import { useFocusKeptOverWork } from '@/hooks/useFocusKeptOverWork';
 import { useFocusOnArrival } from '@/hooks/useFocusOnArrival';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
-import { ToastProvider } from '@/contexts/ToastContext';
+import { ToastProvider, useToast } from '@/contexts/ToastContext';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import ThemeSyncBridge from '@/contexts/ThemeSyncBridge';
 import { InstalledSystemsBridge } from '@/contexts/InstalledSystemsBridge';
@@ -68,6 +69,19 @@ function FocusOnArrival() {
   return null;
 }
 
+/** Says that Back or Forward found no other page (services/passOver.ts), once however often it is pressed. */
+function HistoryEndNotice() {
+  const { showToast, dismissToast } = useToast();
+  useEffect(() => {
+    let said: string | undefined;
+    return onHistoryEnd((step) => {
+      if (said) dismissToast(said);
+      said = showToast(step === 1 ? 'There is no later page in this tab.' : 'There is no earlier page in this tab.', 'info');
+    });
+  }, [showToast, dismissToast]);
+  return null;
+}
+
 function App() {
   useFocusKeptOverWork();
   useFocusAfterRemove();
@@ -84,6 +98,7 @@ function App() {
           {/* Sync per-user theme prefs with auth state */}
           <ThemeSyncBridge />
           <FocusOnArrival />
+          <HistoryEndNotice />
           {/* The game systems an administrator installed, while signed in */}
           <InstalledSystemsBridge />
           <SkipToContent />

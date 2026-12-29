@@ -1,14 +1,18 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BrowserRouter, UNSAFE_NavigationContext as NavigationContext, createPath, parsePath, useLocation, type Navigator, type To } from 'react-router';
-import { offTheSheetEntry, onSheetEntry } from '@/components/campaign/compact/sheetHistory';
-import { forgetGonePage, isPageGone } from '@/services/gonePage';
-import { isMovePending, rememberMove } from '@/services/movedByApp';
-import { beginLoadingAway, leavePageWith } from '@/services/pageLeave';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { BrowserRouter, UNSAFE_NavigationContext as NavigationContext, parsePath, useLocation, type Navigator, type To } from 'react-router';
+import { isSheetsMove, offTheSheetEntry, onSheetEntry } from '@/components/campaign/compact/sheetHistory';
+import { forgetGonePage, isPageGone, pageOf } from '@/services/gonePage';
+import { isMovePending } from '@/services/movedByApp';
+import { leavePageWith } from '@/services/pageLeave';
 import { reloadPage } from '@/services/pageLoad';
-import { cameByBackOrForward, cameByForward, pageAt, placeInTab } from '@/services/tabHistory';
+import { endPress, forgetKeptPress, isPassedOver, land, landByMove, isLeft, landByRedirect, pressThatLoaded, startPage, touchPage, type Landing, type Press } from '@/services/passOver';
+import { notePage, placeInTab } from '@/services/tabHistory';
 
 /** Where a person goes from a page that is gone with nothing of the app's before it. */
 const HOME = '/dashboard';
+
+/** Longer than a page passed over takes to give way to the next. */
+const STOPPED_MS = 5000;
 
 const pathOf = (to: To): string | undefined => (typeof to === 'string' ? parsePath(to) : to).pathname;
 
@@ -18,142 +22,117 @@ function isThisPage(to: To): boolean {
   return !pathname || pathname === window.location.pathname;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+type Move = Parameters<Navigator['push']>;
 
-/** The page one Back away from this one, where a move in the app came from it. The router keeps a move's state under `usr`. */
-function pageBeneath(): string | undefined {
-  const entry: unknown = window.history.state;
-  const state = isObject(entry) ? entry.usr : undefined;
-  return isObject(state) && typeof state.cameFrom === 'string' ? state.cameFrom : undefined;
-}
-
-const cameFrom = (state: unknown, page: string | undefined): unknown =>
-  page === undefined || (state != null && !isObject(state)) ? state : { ...state, cameFrom: page };
-
-/** How far along the history, by `step` at a time, the nearest page is that is not gone. */
-function nearest(step: 1 | -1): { delta: number; address: string; sameDocument: boolean } | undefined {
-  let delta: number = step;
-  let page = pageAt(delta);
-  while (page && isPageGone(page.path)) {
-    delta += step;
-    page = pageAt(delta);
+/** A redirect of the app's own takes the page's place, unless the Back or Forward that led to the page goes on instead. */
+function redirect(navigator: Navigator, ...[to, state, options]: Move): void {
+  const pathname = pathOf(to) ?? window.location.pathname;
+  const landing = landByRedirect(pathname);
+  if (landing === 'passed') return;
+  if (landing === 'replaced') {
+    redirect(navigator, HOME);
+    return;
   }
-  return page && { delta, address: page.address, sameDocument: page.sameDocument };
-}
-
-/** Goes `delta` entries along, with what the person was told where that loads a page. */
-function travel(navigator: Navigator, delta: number, sameDocument: boolean): void {
-  if (!sameDocument) {
-    rememberMove();
-    beginLoadingAway();
-  }
-  navigator.go(delta);
+  forgetGonePage(pathname);
+  navigator.replace(to, state, options);
+  notePage();
 }
 
 /**
  * The router's own way of moving, asking whatever holds work on the page
  * first (services/pageLeave.ts). A move from a sheet's or a dialog's history
- * entry takes its place, so Back from the next page comes straight back.
- *
- * A move that is to leave nothing of the page behind, as every redirect of
- * the app's own is and any move from a page that is gone
- * (services/gonePage.ts), takes that page's place. Where the page beneath is
- * the one it is to, it goes back to it instead, so that the page is not there
- * twice and one Back from it is the page before both.
+ * entry takes its place, so Back from the next page comes straight back, and
+ * so does one from a page that is gone (services/gonePage.ts).
  */
 function askingFirst(navigator: Navigator): Navigator {
-  /** Where a redirect is going back to, until it is there: drawn again meanwhile, it would go back once more. */
-  let goingBackTo: string | undefined;
-  const inPlace = (to: To, state: unknown, options: Parameters<Navigator['push']>[2]) => {
-    const address = createPath(typeof to === 'string' ? parsePath(to) : to);
-    if (goingBackTo === address) return;
-    // The browser's list knows the pages before a full load too (services/tabHistory.ts).
-    const beneath = pageAt(-1) ? nearest(-1) : { delta: -1, address: pageBeneath(), sameDocument: true };
-    if (beneath?.address !== address) {
-      navigator.replace(to, cameFrom(state, pageBeneath()), options);
-      return;
-    }
-    goingBackTo = address;
-    const arrived = () => { goingBackTo = undefined; };
-    window.addEventListener('popstate', arrived, { once: true, capture: true });
-    window.addEventListener('pageshow', arrived, { once: true });
-    travel(navigator, beneath.delta, beneath.sameDocument);
+  const put = (...[to, state, options]: Move) => {
+    navigator.replace(to, state, options);
+    notePage();
   };
-  const leave = (to: To, state: unknown, options: Parameters<Navigator['push']>[2], how: 'push' | 'replace') => leavePageWith(() => {
+  const leave = (...[to, state, options]: Move) => {
     const pathname = pathOf(to);
     if (pathname) forgetGonePage(pathname);
-    if (isPageGone()) offTheSheetEntry(() => inPlace(to, state, options));
-    // Beneath a sheet's entry is the page's own.
-    else if (onSheetEntry()) navigator.replace(to, cameFrom(state, window.location.pathname), options);
-    else if (how === 'push') navigator.push(to, cameFrom(state, window.location.pathname), options);
-    else inPlace(to, state, options);
-  });
+    endPress();
+    if (isPageGone()) offTheSheetEntry(() => put(to, state, options));
+    else if (onSheetEntry()) put(to, state, options);
+    else {
+      navigator.push(to, state, options);
+      notePage(true);
+    }
+  };
+  const sendOn = (...[to, state, options]: Move) => {
+    if (isPageGone()) offTheSheetEntry(() => redirect(navigator, to, state, options));
+    else redirect(navigator, to, state, options);
+  };
   return {
     createHref: navigator.createHref,
     createURL: navigator.createURL,
     encodeLocation: navigator.encodeLocation,
-    push: (to, state, options) => {
-      if (isThisPage(to)) navigator.push(to, cameFrom(state, window.location.pathname), options);
-      else leave(to, state, options, 'push');
+    push: (...move) => {
+      if (!isThisPage(move[0])) leavePageWith(() => leave(...move));
+      else {
+        navigator.push(...move);
+        notePage(true);
+      }
     },
-    replace: (to, state, options) => {
-      if (isThisPage(to)) navigator.replace(to, cameFrom(state, pageBeneath()), options);
-      else leave(to, state, options, 'replace');
+    replace: (...move) => {
+      if (isThisPage(move[0])) put(...move);
+      else leavePageWith(() => sendOn(...move));
     },
     go: (delta) => leavePageWith(() => navigator.go(delta)),
   };
 }
 
-/**
- * On past a page that is gone, which Back or Forward has come to: the same
- * way, or back again where Forward has nothing after it. With nothing of the
- * app's before it, the dashboard takes its place.
- */
-function passOver(navigator: Navigator, forward: boolean): void {
-  const next = (forward ? nearest(1) : undefined) ?? nearest(-1);
-  if (next) travel(navigator, next.delta, next.sameDocument);
-  else navigator.replace(HOME);
+/** Does what services/passOver.ts makes of the entry Back or Forward has come to, and says whether the page there is shown. */
+function settle(navigator: Navigator, landing: Landing): boolean {
+  if (landing === 'replaced') redirect(navigator, HOME);
+  return landing === 'shown';
 }
 
-/**
- * Keeps Back and Forward from opening a page that is gone, which may be
- * further back in the history as well: it was drawn, refused, and left again
- * for the dashboard. Only where the browser lists the tab's pages, since a
- * step past one that is not the app's would leave the app.
- */
-function PassOverGonePages({ navigator }: { navigator: Navigator }) {
+/** Keeps Back and Forward from showing the same page again, or one that is gone (services/passOver.ts). */
+function PassOver({ navigator, onTravelled }: { navigator: Navigator; onTravelled: () => void }) {
   const { pathname, key } = useLocation();
   const at = useRef({ pathname, place: placeInTab() });
   useLayoutEffect(() => { at.current = { pathname, place: placeInTab() }; }, [pathname, key]);
   useLayoutEffect(() => {
     const onTravel = (event: PopStateEvent) => {
-      const place = placeInTab();
-      if (place === undefined || window.location.pathname === at.current.pathname || !isPageGone()) return;
-      // Neither the router nor an open sheet hears of it.
-      event.stopImmediatePropagation();
-      passOver(navigator, at.current.place !== undefined && place > at.current.place);
+      const { pathname: left, place } = at.current;
+      at.current.place = placeInTab();
+      // Off a sheet's own entry, which only closes the sheet.
+      if (isSheetsMove() && pageOf(window.location.pathname) === pageOf(left)) return;
+      // Where the page is not shown, neither the router nor an open sheet hears of it.
+      if (settle(navigator, landByMove(left, place))) onTravelled();
+      else event.stopImmediatePropagation();
     };
     const onShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
-      if (isPageGone() && placeInTab() !== undefined) passOver(navigator, cameByForward());
+      const press = pressThatLoaded(true);
+      forgetKeptPress();
+      startPage(press);
       // Kept by the browser as it was, before what the person is to be told.
-      else if (isMovePending()) reloadPage();
+      if ((!press || settle(navigator, land(press))) && isMovePending()) reloadPage();
     };
     window.addEventListener('popstate', onTravel, true);
     window.addEventListener('pageshow', onShow);
+    window.addEventListener('pagehide', isLeft);
+    const PRESSES = ['pointerdown', 'keydown', 'click'] as const;
+    for (const press of PRESSES) window.addEventListener(press, touchPage, true);
     return () => {
       window.removeEventListener('popstate', onTravel, true);
       window.removeEventListener('pageshow', onShow);
+      window.removeEventListener('pagehide', isLeft);
+      for (const press of PRESSES) window.removeEventListener(press, touchPage, true);
     };
-  }, [navigator]);
+  }, [navigator, onTravelled]);
   return null;
 }
 
-/** The page the browser loaded by Back or Forward, where it is gone. One opened by its address is asked for afresh. */
-function loadedGonePage(): string | null {
-  if (cameByBackOrForward() && placeInTab() !== undefined) return isPageGone() ? window.location.pathname : null;
-  forgetGonePage();
-  return null;
+/** The press of Back or Forward that loaded the page. One opened by its address is asked for afresh. */
+function pageLoads(): Press | null {
+  const press = pressThatLoaded();
+  if (press === null) forgetGonePage();
+  startPage(press);
+  return press;
 }
 
 /**
@@ -163,17 +142,39 @@ function loadedGonePage(): string | null {
  */
 function AskBeforeLeaving({ children }: { children: ReactNode }) {
   const router = useContext(NavigationContext);
-  const asking = useMemo(() => ({ ...router, navigator: askingFirst(router.navigator) }), [router]);
-  const [loadedGone] = useState(loadedGonePage);
+  const [press] = useState(pageLoads);
+  const { key } = useLocation();
+  const [loadedAt] = useState(key);
+  // A page to be passed over is not drawn, and draws once the press has come to rest on it after all.
+  const [rests, setRests] = useState(() => press === null || !isPassedOver(press));
+  // A redirect that gave way to the press has the same place to send the person
+  // on to from the next entry, such as the page again with a sheet's entry on
+  // it: it is drawn already, and only a navigator it has not used makes it act.
+  const [travels, setTravels] = useState(0);
+  const onTravelled = useCallback(() => {
+    setTravels((times) => times + 1);
+    setRests(true);
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a new one for each travel
+  const asking = useMemo(() => ({ ...router, navigator: askingFirst(router.navigator) }), [router, travels]);
+  // Before a redirect of the page's own, which may have the press kept again.
+  useLayoutEffect(forgetKeptPress, []);
   // Once the router itself listens, which it does after its children.
   useEffect(() => {
-    if (loadedGone !== null) passOver(router.navigator, cameByForward());
-  }, [loadedGone, router]);
-  const { pathname } = useLocation();
+    if (press === null || rests) return undefined;
+    if (settle(router.navigator, land(press))) {
+      setRests(true);
+      return undefined;
+    }
+    // Stopped by the person on its way on, it would stay empty.
+    const timer = setTimeout(setRests, STOPPED_MS, true);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the page is loaded
+  }, []);
   return (
     <NavigationContext value={asking}>
-      <PassOverGonePages navigator={router.navigator} />
-      {!(pathname === loadedGone && isPageGone(pathname)) && children}
+      <PassOver navigator={router.navigator} onTravelled={onTravelled} />
+      {(rests || key !== loadedAt) && children}
     </NavigationContext>
   );
 }
