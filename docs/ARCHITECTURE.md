@@ -93,7 +93,8 @@ src/
 ├── app.ts             createApp: every middleware, gate, router and error handler, in
 │                      order; the integration tests build their app with it too
 ├── config/            Configuration loading (env vars, validation); prismaClient.ts makes every
-│                      Prisma client (see Database Schema), database.ts holds the app's shared one
+│                      Prisma client (see Database Schema), database.ts holds the app's shared one,
+│                      sharedPool.ts shares the database connections out between people
 ├── middleware/
 │   ├── auth.ts        Session-cookie authentication: requireAuth, requireAdmin, requireRole
 │   ├── rbac.ts        Campaign roles: loadCampaignMembership, requireGM, requireGMOrPlayer
@@ -113,6 +114,7 @@ src/
 │   ├── originCheck.ts     Refuses a change a browser sent from another site (HTTP and the socket handshake)
 │   ├── restoreGate.ts     Refuses API requests while a backup restore replaces the database
 │   ├── bodyParsers.ts     JSON body parsing and its 1 MB limit (a form-encoded body is not read), shared with the test app
+│   ├── itsSenders.ts      Counts what a request has the server do as its sender's work (utils/whoseWork.ts)
 │   ├── oneAfterAnother.ts Runs a member's requests worked out from a whole map one after another
 │   ├── withSheetInHand.ts Runs what has a whole character sheet in hand in one of a few places for that
 │   ├── bodiesArriving.ts  Counts the JSON bodies still arriving, and gives up the longest of them where there is no room
@@ -230,6 +232,7 @@ src/
 │   │                     rest begun again once there is room (over places.ts: people by turns)
 │   ├── underWay.ts       How much the server has been sent and is not done with, by person and in all
 │   │                     (over bytesHeld.ts: what a message takes in memory)
+│   ├── whoseWork.ts      Whose request or event the running code is for, which goes with it through what it awaits
 │   ├── keptInBytes.ts    What is kept to be used again, up to so many bytes, the oldest let go first
 │   ├── tokenCentre.ts    The point a token sees from and is seen at, and where it fits on a map (shared)
 │   ├── storedGeometry.ts Where a stored wall or light is, and how far a light or darkvision reaches (shared)
