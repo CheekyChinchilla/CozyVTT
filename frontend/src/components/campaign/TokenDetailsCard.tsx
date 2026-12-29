@@ -40,8 +40,8 @@ interface TokenDetailsCardProps {
   hpLabel?: string;
   /** The token's picture, when it has one this viewer is sent. */
   imageSrc?: string;
-  /** Whether this viewer may move the token; if not, the card says so. */
-  mayMove: boolean;
+  /** Why this viewer cannot move the token now, which the card says; null where they can (utils/whyNot.ts). */
+  cannotMove: string | null;
   /**
    * Given, the card has a close button that calls it, and lets every other
    * press through to the map under it: the selection's card stays over the
@@ -96,7 +96,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default function TokenDetailsCard({ token, square, standing, hp, hpLabel = HIT_POINT_WORDS.short, imageSrc, mayMove, onClose, docked = false, above, low = false, carried }: TokenDetailsCardProps) {
+export default function TokenDetailsCard({ token, square, standing, hp, hpLabel = HIT_POINT_WORDS.short, imageSrc, cannotMove, onClose, docked = false, above, low = false, carried }: TokenDetailsCardProps) {
   // `undefined` means "not in the turn order": the row is left out rather
   // than shown blank. `null` means it is, but nothing has rolled.
   const initiative = useTokenInitiative(token.id);
@@ -179,9 +179,9 @@ export default function TokenDetailsCard({ token, square, standing, hp, hpLabel 
               )}
             </div>
 
-            {!mayMove && (
+            {cannotMove !== null && (
               <div className="mt-1.5 text-[11px] text-warm-gray italic">
-                Not yours to move
+                {cannotMove}
               </div>
             )}
           </div>

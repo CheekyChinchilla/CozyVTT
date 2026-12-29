@@ -17,6 +17,7 @@ import { fromToken, secretRoll } from '@/utils/secretRolls';
 import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, useCharacterHp, useSelectedTokenId } from '@/stores/gameStore';
 import { useMapControls } from '@/hooks/useMapControls';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { useSignedOut } from '@/hooks/useSignedOut';
 import { useCoarsePointer, useMediaQuery } from '@/hooks/useMediaQuery';
 import { SHORT_SCREEN_QUERY } from '@/constants/layout';
 import type {
@@ -168,6 +169,7 @@ import { extractAssetId } from '@/utils/assetUrl';
 import { preparingHoldsBack } from '@/components/campaign/PreparingBanner';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { canDraw, canEraseDrawing, drawingSentTo } from '@/utils/drawingRules';
+import { whyNotDraw, whyNotMeasure, whyNotMove, whyOffTable, type AtTable } from '@/utils/whyNot';
 import HeldTokenBar from '@/components/campaign/HeldTokenBar';
 import DockParts, { type DockPart } from '@/components/campaign/DockParts';
 import TokenDetailsCard from '@/components/campaign/TokenDetailsCard';
@@ -207,9 +209,6 @@ function getSpiritAccentColor(style: string | null | undefined): string {
  * side, or clear of a phone's notch on a side where it has one.
  */
 const COMPACT_BAND = 'absolute top-2 left-[max(0.5rem,env(safe-area-inset-left))] right-[max(0.5rem,env(safe-area-inset-right))] flex flex-wrap items-start gap-2 pointer-events-none';
-
-/** What the ruler says to a player with no token of theirs on the map. */
-const RULER_NEEDS_TOKEN = 'Place your character token on the map to use the ruler';
 
 /**
  * What a lit map says to a player who controls no token on the plane they
@@ -295,7 +294,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // and a new number after each rejoin. Anything that asks the server for map
   // state watches it, because a request sent before the campaign is joined is
   // dropped unanswered.
-  const { socket, joinedEpoch } = useWebSocket();
+  const { socket, joinedEpoch, status: connection } = useWebSocket();
   const tableRoll = useTableRoll(socket);
   const { user } = useAuth();
   const isGM = userRole === 'GM';
@@ -781,6 +780,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const hasOwnToErase = mapDrawings.drawings.some((d) => d.layer === 'MARKUP' && !d.id.startsWith('pending:')
     && d.authorId === user?.id && canEraseDrawing(userRole ?? undefined, user?.id, d));
   const eraseOnly = !mayDraw && hasOwnToErase;
+  // What the reasons shown for an action that is off are found from (utils/whyNot.ts).
+  const signedOut = useSignedOut();
+  const atTable: AtTable = { role: userRole, session: campaign?.status, offTable: whyOffTable(connection, signedOut) };
+  const notDrawing = whyNotDraw(atTable, { playersMayDraw: campaign?.playersMayDraw ?? false });
   const drawOffered = (mayDraw || eraseOnly) && !!currentMap?.imageUrl && imageState !== 'error';
   useEffect(() => {
     if (!drawOffered) setDrawKind(null);
@@ -2591,19 +2594,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const canMoveToken = useCallback(
     (token: Token): boolean => {
       if (!campaign) return false;
-
-      // GM can move any token (even when paused/inactive)
-      if (userRole === 'GM') return true;
-
-      // Players cannot move tokens when session is paused or inactive
-      if (campaign.status === 'PAUSED' || campaign.status === 'INACTIVE') {
-        return false;
-      }
-
-      // A player moves the tokens they control, the same rule the server
-      // applies to the move; a character binding alone is not control, and a
-      // spectator controls nothing.
-      return controlsToken(token, user?.id, userRole);
+      // The GM any, at any time; a player those they control, the same rule
+      // the server applies to the move, while the session lets players act; a
+      // character binding alone is not control, and a spectator controls
+      // nothing. The details card gives the reason by the same function.
+      return whyNotMove({ role: userRole, session: campaign.status, offTable: null }, controlsToken(token, user?.id, userRole)) === null;
     },
     [campaign, userRole, user?.id]
   );
@@ -4358,7 +4353,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       variant="secondary" iconOnly className={drawKind ? 'bg-moss-green/20' : undefined}
       aria-label="Draw"
       aria-pressed={drawKind !== null}
-      title={eraseOnly ? 'Draw: drawing is off for now; erase your own drawings' : 'Draw: a pen, shapes, labels and the laser pointer'}
+      title={eraseOnly ? `Draw: erase your own drawings. ${notDrawing}.` : 'Draw: a pen, shapes, labels and the laser pointer'}
     >
       <Pencil className="w-4 h-4" />
     </Button>
@@ -4442,7 +4437,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     onSettingsChange: (patch) => setDrawSettings((prev) => ({ ...prev, ...patch })),
     canSnap: hasGrid,
     isGM,
-    onlyErase: eraseOnly,
+    onlyErase: eraseOnly ? notDrawing : null,
     polygonCorners: drawTool.polygonCorners,
     onPolygonDone: drawTool.finishPolygon,
     onPolygonCancel: drawTool.cancelPolygon,
@@ -4456,8 +4451,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (compact) drawButtonRef.current?.focus({ preventScroll: true });
     },
   };
-  // A player with no token of theirs on the map measures from nothing.
-  const rulerNeedsToken = showRuler && !isGM && !effectiveRulerOrigin;
+  // Anyone but the GM with no token of theirs on the map measures from nothing.
+  const notMeasuring = showRuler ? whyNotMeasure(userRole, effectiveRulerOrigin !== null) : null;
   // Whether the viewer looks at the spirit realm: a player, or the player
   // the GM previews.
   const viewerInSpiritRealm = previewing
@@ -4530,7 +4525,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           hp={visibleTokenHp(hoverToken, characterHpCache, isGM && !previewing)}
           hpLabel={tokenHitPointWords(hoverToken, campaign?.gameSystem).short}
           imageSrc={cachedTokenImage(hoverToken, tokenImages)?.src}
-          mayMove={canMoveToken(hoverToken)}
+          cannotMove={whyNotMove(atTable, controlsToken(hoverToken, user?.id, userRole))}
           docked={docked}
           {...heldDistancePlace}
         />
@@ -4547,7 +4542,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           hp={visibleTokenHp(selectionDetails, characterHpCache, isGM && !previewing)}
           hpLabel={tokenHitPointWords(selectionDetails, campaign?.gameSystem).short}
           imageSrc={cachedTokenImage(selectionDetails, tokenImages)?.src}
-          mayMove={canMoveToken(selectionDetails)}
+          cannotMove={whyNotMove(atTable, controlsToken(selectionDetails, user?.id, userRole))}
           onClose={() => setSelectionDetailsClosedFor(selectionDetails.id)}
           docked={docked}
           {...heldDistancePlace}
@@ -4568,7 +4563,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const mapNote = lowDock ? MAP_NOTE_LOW : MAP_NOTE;
   const dockParts: (DockPart | null)[] = compact ? [
     noTokenNote ? { name: 'no-token', rank: 1, content: <div className={`self-center ${mapNote}`}>{noTokenNote}</div> } : null,
-    rulerNeedsToken ? { name: 'ruler', rank: 2, content: <div className={`self-center ${mapNote}`}>{RULER_NEEDS_TOKEN}</div> } : null,
+    notMeasuring ? { name: 'ruler', rank: 2, content: <div className={`self-center ${mapNote}`}>{notMeasuring}</div> } : null,
     lowDock && detailsCardShown && heldDistanceCard
       ? { name: 'carried', rank: 4, insteadOf: 'details', content: <div className="self-start">{heldDistanceCard}</div> }
       : null,
@@ -5150,10 +5145,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       {/* Why a lit map is dark for a player with no token on it, and the
           ruler's hint for one with no token, stacked up from the foot. In
           Player Preview they sit above Preview's controls (bottom-20). */}
-      {(noTokenNote || rulerNeedsToken) && !compact && (
+      {(noTokenNote || notMeasuring) && !compact && (
         <div className={`absolute ${previewing ? 'bottom-32' : 'bottom-16'} left-1/2 -translate-x-1/2 w-max max-w-[calc(100%-2rem)] flex flex-col items-center gap-2 pointer-events-none`}>
           {noTokenNote && <div className={MAP_NOTE}>{noTokenNote}</div>}
-          {rulerNeedsToken && <div className={MAP_NOTE}>{RULER_NEEDS_TOKEN}</div>}
+          {notMeasuring && <div className={MAP_NOTE}>{notMeasuring}</div>}
         </div>
       )}
 

@@ -387,7 +387,7 @@ On a Fantasy d20 sheet the menu reads **Normal**, **Fortune** and **Misfortune**
 
 ## Moving Your Token
 
-When the GM has placed your character's token on the map, you can move it: click the token to pick it up, move the pointer to where you want it, and click that square to put it down. Letting go of the mouse button does not put it down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. You can't move it while the session is paused or has ended.
+When the GM has placed your character's token on the map, you can move it: click the token to pick it up, move the pointer to where you want it, and click that square to put it down. Letting go of the mouse button does not put it down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. You can't move it while the session is paused or has ended; its details then say so.
 
 **How far it has come.** While you hold your token, the bottom left of the map shows how far it is from the square you picked it up from to the square it would land on, such as "Carried 15 ft (3 sq)". It is measured as the **Ruler** measures (see [Measuring and Spell Areas](#measuring-and-spell-areas)), by the map's grid scale and its rule for diagonals, and the squares count a diagonal as one. It is in the unit your GM chose for the map, so it may read "Carried 4.5 m (3 sq)". On a map with no grid it is the straight line from where your token stood, with no squares: "Carried 17 ft". It sits beside the square under your pointer, or just above the token card when one shows there; on a phone it is at the foot of the map, inside the token card when the phone is on its side. It goes when you put the token down or back.
 
@@ -533,7 +533,7 @@ Distances are in the unit your GM chose for the map: feet, metres, miles or kilo
 | 30 ft | 6 | 9 m |
 | 60 ft | 12 | 18 m |
 
-**Ruler** (the ruler icon): measures from **your own token**, so there's nothing to click: turn it on and move the cursor, and the distance follows, using the map's scale and its diagonal rule, such as "15 ft (3 sq)" or "4.5 m (3 sq)". On a map with no grid it is the straight line from the middle of your token to the cursor, with no squares: "17 ft". On a hex map it counts hexes from the one your token is on: "15 ft (3 hexes)". A token two hexes wide is counted from the hex its card names, the lowest of the three it covers and, where two are as low, the one on the right, so the ruler can read one hex more or less than the distance shown while you carry it. If your GM hasn't placed your token on the map yet, the ruler has nothing to measure from and won't draw.
+**Ruler** (the ruler icon): measures from **your own token**, so there's nothing to click: turn it on and move the cursor, and the distance follows, using the map's scale and its diagonal rule, such as "15 ft (3 sq)" or "4.5 m (3 sq)". On a map with no grid it is the straight line from the middle of your token to the cursor, with no squares: "17 ft". On a hex map it counts hexes from the one your token is on: "15 ft (3 hexes)". A token two hexes wide is counted from the hex its card names, the lowest of the three it covers and, where two are as low, the one on the right, so the ruler can read one hex more or less than the distance shown while you carry it. If your GM hasn't placed your token on the map yet, the ruler has nothing to measure from and won't draw. A spectator has no token, so it measures nothing for them.
 
 On a touch screen, which has no cursor, tap the square you want to measure to, or slide one finger to it: the line stays when you lift, and the next tap moves its end. While the ruler is up, one finger measures and two fingers move and zoom the map. A tap on your own token still picks it up and puts the ruler away, and while you hold it a tap puts it down, as it would with the ruler away. A stylus taps the same way.
 
@@ -587,7 +587,7 @@ Pick a colour, a width, and for shapes **Fill shapes** and **Snap to grid**. **S
 
 While the tools are up, a click draws, so it does not pick up your token. Put them away to move it. With a mouse the right button moves the map; on a touch screen, two fingers do.
 
-You can draw while your GM lets players draw (**Players may draw**, on unless they turn it off), except while the session is paused or has ended. Then, while the map holds drawings of yours, **Draw** offers only the eraser and **Clear mine**, so you can still tidy up; with none, it is gone from the toolbar. A spectator has no **Draw**. A ping is different: anyone can ping, a spectator too, at any time.
+You can draw while your GM lets players draw (**Players may draw**, on unless they turn it off), except while the session is paused or has ended. Then, while the map holds drawings of yours, **Draw** offers only the eraser and **Clear mine**, so you can still tidy up, and says why; with none, it is gone from the toolbar. A spectator has no **Draw**. A ping is different: anyone can ping, a spectator too, at any time.
 
 Drawings are the topmost layer of the map: they show over the tokens, the fog and the dark, so you can plan over ground you have not seen yet ("we'll head this way"). The laser pointer shows over everything too, as a ping does.
 

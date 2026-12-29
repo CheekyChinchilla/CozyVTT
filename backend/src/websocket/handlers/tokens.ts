@@ -20,7 +20,7 @@ import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { MAP_TURN_LIMITS, mapChangesWaiting, tellInMapTurn, withMapsLocked, positionOnMap, type MapTelling, type MapTurn } from '../../utils/mapTokens';
 import { placeOf } from '../../utils/tokenCentre';
 import { turnThatIsWaitedFor } from '../../services/changeThatWaits';
-import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
+import { canControlToken, canMoveTokensNow, canReadMap, MOVE_SPECTATOR_REFUSAL, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { asPage, bestEffort, campaignSockets, oncePerMemberInSteps, stillInCampaign, workOutAhead } from '../utils';
 import { isRefused, mayActOnMap, NOT_IN_CAMPAIGN, oneForMember, roleIn, roleNow, roleSince, sentOn, type MapMember } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
@@ -139,7 +139,7 @@ interface DragDecision {
 const OTHER_PLANE_REFUSAL = 'You cannot interact with spirit layer tokens';
 
 const moveRefusal = (role: string | undefined): string =>
-  role === 'SPECTATOR' ? 'Spectators cannot move tokens' : 'You do not have permission to move this token';
+  role === 'SPECTATOR' ? MOVE_SPECTATOR_REFUSAL : 'You do not have permission to move this token';
 
 /**
  * How long a drag's decision of who may see the token is reused, at most,

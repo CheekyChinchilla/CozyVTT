@@ -1144,6 +1144,11 @@ refused stroke, erase or clear and shows the reason, and the wall, light, fog an
 and the campaign page shows each one as a message (`TableRefusals.tsx`), once
 the page has joined the campaign. No panel listens to `error` for itself.
 
+Why something at the table cannot be done now is
+worded and ordered in one place, `utils/whyNot.ts`, for every control that
+shares its act with another: they only watch, the session is paused or has
+ended, nothing reaches the table, it is not theirs, the GM has not allowed it.
+
 ### Room Structure
 
 Sockets join two rooms, keyed by raw id (no prefix):

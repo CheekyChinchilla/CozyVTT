@@ -25,6 +25,8 @@ const h = vi.hoisted(() => {
     userRole: 'GM' as string,
     currentMap: null as unknown,
     joinedEpoch: 1,
+    session: 'ACTIVE' as string,
+    connection: 'connected' as string,
   };
   const sent: Array<[string, unknown]> = [];
   const raw = {
@@ -54,10 +56,11 @@ vi.mock('@/contexts/CampaignContext', async () => {
   const { useSyncExternalStore } = await import('react');
   const mapActions = (await import('@/test/viewedMapContext')).mapActionsFor(() => h.state.currentMap, () => undefined);
   const noop = () => undefined;
-  const campaign = { id: 'campaign-1', name: 'Test', spiritLayerEnabled: false, memberships: [], characters: [] };
+  const campaigns = new Map(['ACTIVE', 'PAUSED', 'INACTIVE'].map((status) => [status, { id: 'campaign-1', name: 'Test', status, spiritLayerEnabled: false, memberships: [], characters: [] }]));
   return {
     useCampaign: () => {
       useSyncExternalStore(h.subscribe, h.snapshot);
+      const campaign = campaigns.get(h.state.session);
       return {
         currentMap: h.state.currentMap,
         viewedMap: h.state.currentMap,
@@ -95,7 +98,7 @@ vi.mock('@/contexts/WebSocketContext', async () => {
   return {
     useWebSocket: () => {
       useSyncExternalStore(h.subscribe, h.snapshot);
-      return { socket: client, joinedEpoch: h.state.joinedEpoch, status: 'connected', reconnectCount: 0 };
+      return { socket: client, joinedEpoch: h.state.joinedEpoch, status: h.state.connection, reconnectCount: 0 };
     },
   };
 });
@@ -181,7 +184,7 @@ beforeAll(() => {
 beforeEach(() => {
   h.sent.length = 0;
   useGameStore.getState().setTokens([]);
-  h.set({ userRole: 'GM', currentMap: MAP, joinedEpoch: 1 });
+  h.set({ userRole: 'GM', currentMap: MAP, joinedEpoch: 1, session: 'ACTIVE', connection: 'connected' });
 });
 
 describe('the square under the pointer', () => {
@@ -527,6 +530,23 @@ describe('the card a hovered token shows', () => {
 
     hover(at(2, 19));
     expect(within(card('Aldra')).queryByText('Not yours to move')).toBeNull();
+  });
+
+  it('gives the reason that holds, the session before whose the token is', () => {
+    h.set({ userRole: 'PLAYER', session: 'INACTIVE' });
+    render(<MapCanvas />);
+    show(goblin(), token('tok-mine', 'Aldra', 2, 19, { type: TokenType.PLAYER, controlledBy: 'me' }));
+
+    for (const [x, name] of [[2, 'Aldra'], [0, 'Goblin']] as const) {
+      hover(at(x, 19));
+      expect(within(card(name)).getByText('Players cannot move tokens while the session is paused or ended')).toBeInTheDocument();
+      expect(within(card(name)).queryByText('Not yours to move')).toBeNull();
+    }
+
+    h.set({ session: 'ACTIVE', connection: 'disconnected' });
+    act(() => undefined);
+    hover(at(2, 19));
+    expect(within(card('Aldra')).getByText('The connection to the table is down')).toBeInTheDocument();
   });
 
   it('is gone once the pointer leaves the token', () => {

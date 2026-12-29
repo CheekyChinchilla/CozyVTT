@@ -29,6 +29,15 @@ export function sessionLetsPlayersAct(status: string): boolean {
   return status !== 'PAUSED' && status !== 'INACTIVE';
 }
 
+export const MOVE_SPECTATOR_REFUSAL = 'Spectators cannot move tokens';
+export const MOVE_PAUSED_REFUSAL = 'Players cannot move tokens while the session is paused or ended';
+
+/** Why a member of this role may move no token at all in a session in this state, or null where they may move their own. */
+export function moveRefusal(role: string | undefined, status: string): string | null {
+  if (role === 'SPECTATOR') return MOVE_SPECTATOR_REFUSAL;
+  return role === 'GM' || sessionLetsPlayersAct(status) ? null : MOVE_PAUSED_REFUSAL;
+}
+
 export const DRAW_SPECTATOR_REFUSAL = 'Spectators cannot draw on the map';
 export const DRAW_SETTING_REFUSAL = 'The GM has turned off drawing for players';
 export const DRAW_PAUSED_REFUSAL = 'Players cannot draw while the session is paused or ended';
@@ -47,11 +56,11 @@ export function canDraw(role: string | undefined, campaign: DrawingCampaign): bo
   return role === 'PLAYER' && campaign.playersMayDraw && sessionLetsPlayersAct(campaign.status);
 }
 
-/** Why canDraw says no, in the words the member is shown. */
+/** Why canDraw says no, in the words the member is shown: the session before the GM's setting, as it holds everything back. */
 export function drawRefusal(role: string | undefined, campaign: DrawingCampaign): string {
   if (role !== 'GM' && role !== 'PLAYER') return DRAW_SPECTATOR_REFUSAL;
-  if (role === 'PLAYER' && !campaign.playersMayDraw) return DRAW_SETTING_REFUSAL;
   if (role === 'PLAYER' && !sessionLetsPlayersAct(campaign.status)) return DRAW_PAUSED_REFUSAL;
+  if (role === 'PLAYER' && !campaign.playersMayDraw) return DRAW_SETTING_REFUSAL;
   return DRAW_REFUSAL;
 }
 

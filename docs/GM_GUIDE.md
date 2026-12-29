@@ -1301,7 +1301,7 @@ Need a break? Click **Pause Session**. This:
 
 - Changes the campaign status to **Paused**
 - Stops players moving and turning their tokens and drawing on the map; they can still erase their own drawings
-- Shows players a banner above the map: *Session is paused. Token movement is disabled, and rolls from the Dice tab stay on your own screen.*
+- Shows players a banner above the map: *Session is paused. Token movement is disabled, and rolls from the Dice tab stay on your own screen.* A spectator's leaves out the rolls, as they have none
 
 *Screenshot pending — Paused session indicator from player view.*
 

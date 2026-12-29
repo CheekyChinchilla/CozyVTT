@@ -21,6 +21,8 @@ import Modal from '@/components/ui/Modal';
 import DiceMacroManager from './DiceMacroManager';
 import JumpToNewest from './JumpToNewest';
 import { errorSummary } from '@/utils/errors';
+import { offTableReason } from '@/utils/offTable';
+import { whyNotRoll } from '@/utils/whyNot';
 import { rollLabels, savedRollDetail } from '@/utils/savedRolls';
 import { MAX_ROLL_CHARACTER_NAME_LENGTH, MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { cn } from '@/utils/cn';
@@ -100,9 +102,9 @@ export default function DiceRoller() {
   useOnRejoin(joinedEpoch, () => setRejoins((n) => n + 1));
   const { user } = useAuth();
   const { userRole, campaign } = useCampaign();
-  const isPaused = campaign?.status === CampaignStatus.PAUSED && userRole !== 'GM';
   // A spectator watches the dice; the server refuses their rolls, and so does this.
   const isSpectator = userRole === 'SPECTATOR';
+  const isPaused = campaign?.status === CampaignStatus.PAUSED && userRole !== 'GM' && !isSpectator;
 
   /**
    * Which campaign members are GMs, so a roll made on someone else's behalf can
@@ -400,8 +402,9 @@ export default function DiceRoller() {
   /** `saved` is the saved roll whose button was pressed; see rollLabels for what it changes. */
   const rollDice = (expr: string, saved?: DiceMacro) => {
     const { characterName: rollCharacter, purpose: rollPurpose } = rollLabels({ characterName, purpose }, saved);
-    if (isSpectator) {
-      setError('Spectators watch the dice; they cannot roll.');
+    const watching = whyNotRoll({ role: userRole, offTable: null });
+    if (watching) {
+      setError(watching);
       return;
     }
     // When session is paused, roll entirely client-side — no server, no DB, no GM visibility
@@ -424,7 +427,7 @@ export default function DiceRoller() {
     }
 
     if (!socket?.isConnected()) {
-      setError('Not connected to server');
+      setError(offTableReason());
       return;
     }
 

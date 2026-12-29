@@ -124,7 +124,7 @@ describe("the tools' row", () => {
     expect(readScrollCue(row()).marks).toEqual(['right']);
 
     Object.defineProperty(row(), 'scrollWidth', { get: () => 44, configurable: true });
-    rerender(<DrawStrip {...props} onlyErase kind="eraser" />);
+    rerender(<DrawStrip {...props} onlyErase="The GM has turned off drawing for players" kind="eraser" />);
     await waitFor(() => expect(readScrollCue(row())).toEqual({ fade: [], marks: [] }));
   });
 });
@@ -261,9 +261,9 @@ describe('a polygon', () => {
 
 describe('who may draw what', () => {
   it('offers only the eraser to a player who may not draw now, and says why', () => {
-    strip({ kind: 'eraser', onlyErase: true });
+    strip({ kind: 'eraser', onlyErase: 'The GM has turned off drawing for players' });
     expect(within(screen.getByRole('group', { name: 'Tools' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Eraser']);
-    expect(region()).toHaveTextContent('Drawing is off for now. Tap or click a drawing to erase it. You can erase only your own.');
+    expect(region()).toHaveTextContent('The GM has turned off drawing for players. Tap or click a drawing to erase it. You can erase only your own.');
   });
 });
 

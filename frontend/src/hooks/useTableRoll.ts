@@ -5,6 +5,7 @@
 import { useCallback } from 'react';
 import { useToast } from '@/contexts/ToastContext';
 import { diceExpressionProblem } from '@/utils/diceExpression';
+import { offTableReason } from '@/utils/offTable';
 import type { DiceRollEvent } from '@/types';
 import type socketClient from '@/services/socket';
 
@@ -29,7 +30,7 @@ export function useTableRoll(
     const problem = diceExpressionProblem(roll.expression);
     const answer = problem !== null
       ? { ok: false as const, error: problem }
-      : socket ? await socket.rollDice(roll) : { ok: false as const, error: 'Not connected to server' };
+      : socket ? await socket.rollDice(roll) : { ok: false as const, error: offTableReason() };
     if (!answer.ok) showToast(`Roll not made: ${answer.error}`, 'error');
     else onMade?.(answer.id);
     return answer.ok;

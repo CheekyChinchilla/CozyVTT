@@ -109,6 +109,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token goes back where it was when its move could not be saved.** While the server was too busy, or after many quick moves, your screen could keep it where you dropped it until you reloaded the page. It now returns to its place on every screen, and a message says so.
 
+- **A token's details say why you cannot move it.** While the session was paused or had ended, your own token's details said that it was not yours. They now give the true reason, and the **Ruler** no longer asks a spectator to place a token.
+
 - **Adding a token again adds it once.** When the server did not answer in time, the token could come onto the map all the same, and trying again put a second one beside it. You now get the one there is.
 
 - **Being signed out no longer loses what you are writing.** A chat message, a note, a document, a roll, a label for the map, your profile, a setting or a form half filled in went with the page when it turned to the sign-in page. It now stays, and one notice there says how to sign in again in another tab and send or save it. See [I was signed out while I was writing](docs/USER_GUIDE.md#i-was-signed-out-while-i-was-writing).

@@ -69,7 +69,7 @@ export interface DrawControlsProps {
    * A player who may not draw now (a pause, or Players may draw off) is
    * offered only the eraser and Clear mine, for their own drawings.
    */
-  onlyErase?: boolean;
+  onlyErase?: string | null;
   /** The corners of the polygon being drawn, for Done and Cancel. */
   polygonCorners: number;
   onPolygonDone: () => void;
@@ -141,7 +141,7 @@ const toolButton = (on: boolean) =>
   }`;
 
 export default function DrawControls({
-  kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = false, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
+  kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = null, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
 }: DrawControlsProps) {
   const [asking, setAsking] = useState<ClearAsking>(null);
   const custom = !isNamedColour(settings.color);
@@ -183,7 +183,7 @@ export default function DrawControls({
         })}
       </div>
       <p className="text-[11px] leading-snug text-stone-300">
-        {onlyErase && 'Drawing is off for now. '}
+        {onlyErase !== null && `${onlyErase}. `}
         {HINTS[kind]}
         {kind === 'eraser' && !isGM && ' You can erase only your own.'}
       </p>

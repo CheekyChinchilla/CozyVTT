@@ -234,7 +234,7 @@ export default function DesktopTable({
       </header>
 
       {/* Session Paused Banner — visible to players when session is paused */}
-      {campaign.status === CampaignStatus.PAUSED && userRole !== 'GM' && <SessionPausedBanner />}
+      {campaign.status === CampaignStatus.PAUSED && userRole !== 'GM' && <SessionPausedBanner role={userRole} />}
 
       {/* Main Content - Three Resizable Panels. Relative, so it clips what is
           absolutely placed inside it too, such as the hidden names of the
