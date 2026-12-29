@@ -67,7 +67,7 @@ import {
   withHorrorD100Edu,
   withHorrorD100Skills,
 } from './sheetForm';
-import { parsePossessions, formatPossessions } from './possessions';
+import { formatPossessions, namedPossessions, parsePossessions } from './possessions';
 import { HORROR_D100_VALUE_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
@@ -76,7 +76,8 @@ import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { COLOR_PRESETS } from './colorPresets';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
-import { stillAsked, type Refusals } from '../refusals';
+import SheetRefusals from '../SheetRefusals';
+import { askedAsItOpens, askedBox, stillAsked, type Refusals } from '../refusals';
 import { useSheetChanges } from '../useSheetChanges';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
 
@@ -108,6 +109,12 @@ const LIST_NAME_ERROR = /^(weapons|armor)\.(\d+)\.name$/;
 
 /** Whether a message is about something Save asks for. */
 const isAsked = (key: string): boolean => key in REQUIRED_NAMES_CHECKED || LIST_NAME_ERROR.test(key);
+
+/** The tab a box Save asks about is on; the header's are on none. */
+function tabOfError(key: string): TabId | null {
+  if (key === 'characteristics') return 'overview';
+  return LIST_NAME_ERROR.test(key) ? 'combat' : null;
+}
 
 /** What the server requires and the sheet lacks, by the box it is typed in, with what to say of it. */
 function unfilled(sheet: HorrorD100FormData): Refusals {
@@ -182,7 +189,6 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const colorPickerRef = useRef<HTMLDivElement>(null);
   const colorButtonRef = useRef<HTMLButtonElement>(null);
   useSmallMenu({ open: showColorPicker, menuRef: colorPickerRef, openerRef: colorButtonRef, onClose: () => setShowColorPicker(false) });
-  const [said, setErrors] = useState<Refusals>({});
   const { data: serverConfig } = useServerConfigQuery();
 
   const data = character.data as HorrorD100Sheet;
@@ -203,6 +209,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   // the characteristics for the screen and for Save, so it follows them
   // until the player types in it.
   const [formData, setFormData] = useState<HorrorD100FormData>(() => horrorD100FormSheet(data));
+  const [said, setErrors] = useState<Refusals>(() => askedAsItOpens(unfilled(formData)));
   const errors = stillAsked(said, unfilled(formData), isAsked);
 
   // Age is asked in the header. A sheet can also store one under Appearance,
@@ -264,8 +271,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
       return { ...kept, ...missing };
     });
     if (Object.keys(missing).length > 0) {
-      if (missing.characteristics) setActiveTab('overview');
-      else if (Object.keys(missing).some((key) => LIST_NAME_ERROR.test(key))) setActiveTab('combat');
+      const onTab = Object.keys(missing).map(tabOfError).find((tab): tab is TabId => tab !== null);
+      if (onTab) setActiveTab(onTab);
       return;
     }
     const sheetToSave = horrorD100SheetToSave(formData);
@@ -276,6 +283,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
       // a characteristic are held within what a sheet stores here, once.
       const updatedData = {
         ...sheetToSave,
+        ...(sheetToSave.possessions ? { possessions: namedPossessions(sheetToSave.possessions) } : {}),
         themeColor: isCustomColor ? (toStoredHexColor(customColorHex) ?? '') : (unlistedColor ?? themeColor.name),
       };
 
@@ -482,7 +490,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             maxLength={SHEET_NAME_MAX}
             placeholder="Character Name"
             aria-label="Character name"
-            aria-invalid={!!errors.characterName}
+            {...askedBox(errors, 'characterName')}
             className={`text-3xl font-bold ${errors.characterName ? ink.boxRefused : `${ink.box} border-2 ${ink.boxEdge} ${ink.text}`} rounded-sm px-3 py-1 w-full`}
           />
 
@@ -499,7 +507,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Profession"
               aria-label="Profession"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              aria-invalid={!!errors.profession}
+              {...askedBox(errors, 'profession')}
               className={`text-sm ${errors.profession ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${ink.text}`} rounded-sm px-2 py-1`}
             />
             <input
@@ -509,7 +517,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Era (e.g., 1920s)"
               aria-label="Era"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              aria-invalid={!!errors.era}
+              {...askedBox(errors, 'era')}
               className={`text-sm ${errors.era ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${ink.text}`} rounded-sm px-2 py-1`}
             />
           </div>
@@ -1041,28 +1049,13 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   );
 
   // Main render
-  const refusals = [
-    ...new Set(
-      Object.entries(errors)
-        .filter(([key, message]) => message && isAsked(key))
-        .map(([, message]) => message)
-    ),
-  ];
+  const refusals = Object.fromEntries(Object.entries(errors).filter(([key]) => isAsked(key)));
 
   return (
     <div className="bg-paper border-2 border-ink/10 rounded-lg overflow-hidden shadow-lg">
       {renderHeader()}
       <SheetTabs id={sheetTabsId} tabs={TABS} active={activeTab} onSelect={setActiveTab} underline={isCustomColor ? customColorHex : themeColor.hex} />
-      {refusals.length > 0 && (
-        <div role="alert" className="mx-3 sm:mx-6 mt-4 px-3 py-2 text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg">
-          <p className="font-semibold">This sheet can&apos;t be saved yet:</p>
-          <ul className="list-disc pl-5">
-            {refusals.map((message) => (
-              <li key={message}>{message}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <SheetRefusals refusals={refusals} tabs={TABS} tabOf={tabOfError} onOpenTab={setActiveTab} />
       {/* From sm up a tab scrolls in a box of its own, under the header and
           the tabs. On a phone the sheet scrolls as one, in the shell's own
           scroller, with no second scroller inside it sized from a 100vh that

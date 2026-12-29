@@ -85,7 +85,8 @@ import {
 } from '@/constants/sheetLimits';
 import { COLOR_PRESETS } from './colorPresets';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
-import { isNamelessText, stillAsked, type Refusals } from '../refusals';
+import SheetRefusals from '../SheetRefusals';
+import { askedAsItOpens, askedBox, isNamelessText, stillAsked, type Refusals } from '../refusals';
 import { useSheetChanges } from '../useSheetChanges';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
 
@@ -443,7 +444,6 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
   const colorPickerRef = useRef<HTMLDivElement>(null);
   const colorButtonRef = useRef<HTMLButtonElement>(null);
   useSmallMenu({ open: showColorPicker, menuRef: colorPickerRef, openerRef: colorButtonRef, onClose: () => setShowColorPicker(false) });
-  const [said, setErrors] = useState<Refusals>({});
   const { data: serverConfig } = useServerConfigQuery();
 
   const data = character.data as FantasyD20FormData;
@@ -547,6 +547,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
     notes: data.notes || '',
     treasure: data.treasure || '',
   }));
+  const [said, setErrors] = useState<Refusals>(() => askedAsItOpens(refusedIn(formData)));
   const errors = stillAsked(said, refusedIn(formData), (key) => !NOT_IN_SUMMARY.has(key));
 
   /**
@@ -1007,7 +1008,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
             )}
 
             <div className="space-y-2 min-w-0">
-              <input type="text" value={formData.characterName || ''} onChange={(e) => updateField('characterName', e.target.value)} maxLength={SHEET_NAME_MAX} aria-label="Character name" placeholder="Character Name" aria-invalid={!!errors.characterName} className={`w-full text-3xl font-bold ${errors.characterName ? ink.boxRefused : `${ink.box} border-2 ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-3 py-1`} />
+              <input type="text" value={formData.characterName || ''} onChange={(e) => updateField('characterName', e.target.value)} maxLength={SHEET_NAME_MAX} aria-label="Character name" placeholder="Character Name" {...askedBox(errors, 'characterName')} className={`w-full text-3xl font-bold ${errors.characterName ? ink.boxRefused : `${ink.box} border-2 ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-3 py-1`} />
               <div className="flex items-center flex-wrap gap-2">
                 {/* Read-only: the player name is whoever owns the character,
                     filled from their display name at creation. */}
@@ -1017,11 +1018,11 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
                 <div className="flex items-center space-x-2">
                   <label htmlFor="fantasy-d20-level" className="text-xs">Level</label>
                   <NumberField
-id="fantasy-d20-level" min={1} max={20} value={formData.level} onChange={(v: number) => updateField('level', v)} aria-invalid={!!errors.level} className={`w-16 ${errors.level ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} fallback={1} />
+id="fantasy-d20-level" min={1} max={20} value={formData.level} onChange={(v: number) => updateField('level', v)} {...askedBox(errors, 'level')} className={`w-16 ${errors.level ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} fallback={1} />
                 </div>
-                <input type="text" value={formData.class || ''} onChange={(e) => updateField('class', e.target.value)} aria-label="Class" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Class" aria-invalid={!!errors.class} className={`${errors.class ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
-                <input type="text" value={formData.ancestry || ''} onChange={(e) => updateField('ancestry', e.target.value)} aria-label="Ancestry" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Ancestry" aria-invalid={!!errors.ancestry} className={`${errors.ancestry ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
-                <input type="text" value={formData.heritage || ''} onChange={(e) => updateField('heritage', e.target.value)} aria-label="Heritage" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Heritage" aria-invalid={!!errors.heritage} className={`${errors.heritage ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
+                <input type="text" value={formData.class || ''} onChange={(e) => updateField('class', e.target.value)} aria-label="Class" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Class" {...askedBox(errors, 'class')} className={`${errors.class ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
+                <input type="text" value={formData.ancestry || ''} onChange={(e) => updateField('ancestry', e.target.value)} aria-label="Ancestry" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Ancestry" {...askedBox(errors, 'ancestry')} className={`${errors.ancestry ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
+                <input type="text" value={formData.heritage || ''} onChange={(e) => updateField('heritage', e.target.value)} aria-label="Heritage" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Heritage" {...askedBox(errors, 'heritage')} className={`${errors.heritage ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
                 <input type="text" value={formData.background || ''} onChange={(e) => updateField('background', e.target.value)} aria-label="Background" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Background" className={`${ink.box} border ${ink.boxEdge} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
                 {/* Deity and alignment are part of the sheet the schema
                     describes, and matter for a cleric, champion or oracle, but
@@ -1165,7 +1166,7 @@ aria-label={`Item bonus to ${displayName}`} min={FANTASY_D20_ITEM_BONUS_MIN} max
           {(formData.loreSkills || []).map((lore, index) => (
             <div key={index} className="bg-paper border border-ink/10 rounded-lg p-2">
               <div className="flex items-center justify-between mb-2">
-                <input type="text" aria-label={`Name of lore skill ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={lore.name} onChange={(e) => updateField(`loreSkills.${index}.name`, e.target.value)} placeholder="Lore Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
+                <input type="text" aria-label={`Name of lore skill ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={lore.name} onChange={(e) => updateField(`loreSkills.${index}.name`, e.target.value)} {...askedBox(errors, `loreSkills.${index}.name`)} placeholder="Lore Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
                 <button onClick={() => { const newLoreSkills = formData.loreSkills!.filter((_, i) => i !== index); updateField('loreSkills', newLoreSkills); }} aria-label={`Remove ${lore.name || 'lore skill'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10 font-bold">
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -1379,7 +1380,7 @@ min={0} aria-label="Doomed" value={formData.deathAndDying?.doomed} onChange={(v:
           {(formData.strikes || []).map((strike, index) => (
             <div key={index} className="bg-paper border border-ink/10 rounded-lg p-3">
               <div className="flex items-center justify-between mb-2">
-                <input type="text" aria-label={`Name of strike ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={strike.name} onChange={(e) => updateField(`strikes.${index}.name`, e.target.value)} placeholder="Attack Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
+                <input type="text" aria-label={`Name of strike ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={strike.name} onChange={(e) => updateField(`strikes.${index}.name`, e.target.value)} {...askedBox(errors, `strikes.${index}.name`)} placeholder="Attack Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
                 <button onClick={() => { const newStrikes = formData.strikes!.filter((_, i) => i !== index); updateField('strikes', newStrikes); }} aria-label={`Remove ${strike.name || 'strike'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -1525,7 +1526,7 @@ aria-label="Spell DC item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D
           <div className="space-y-2">
             {(formData.spellcasting!.cantrips || []).map((cantrip, index) => (
               <div key={index} className="flex items-center justify-between bg-paper border border-ink/10 rounded-lg p-2">
-                <input type="text" aria-label={`Name of cantrip ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={cantrip.name} onChange={(e) => updateField(`spellcasting.cantrips.${index}.name`, e.target.value)} placeholder="Cantrip Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm" />
+                <input type="text" aria-label={`Name of cantrip ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={cantrip.name} onChange={(e) => updateField(`spellcasting.cantrips.${index}.name`, e.target.value)} {...askedBox(errors, `spellcasting.cantrips.${index}.name`)} placeholder="Cantrip Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm" />
                 <button onClick={() => { const newCantrips = formData.spellcasting!.cantrips!.filter((_, i) => i !== index); updateField('spellcasting.cantrips', newCantrips); }} aria-label={`Remove ${cantrip.name || 'cantrip'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -1572,7 +1573,7 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
             {(formData.spellcasting!.spells || []).map((spell, index) => (
               <div key={index} className="bg-paper border border-ink/10 rounded-lg p-2">
                 <div className="flex items-center justify-between mb-2">
-                  <input type="text" aria-label={`Name of spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.spells.${index}.name`, e.target.value)} placeholder="Spell Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
+                  <input type="text" aria-label={`Name of spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.spells.${index}.name`, e.target.value)} {...askedBox(errors, `spellcasting.spells.${index}.name`)} placeholder="Spell Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
                   <button onClick={() => { const newSpells = (formData.spellcasting?.spells ?? []).filter((_, i) => i !== index); updateField('spellcasting.spells', newSpells); }} aria-label={`Remove ${spell.name || 'spell'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1645,7 +1646,7 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
           <div className="space-y-2">
             {(formData.spellcasting!.focusSpells?.spells || []).map((spell, index) => (
               <div key={index} className="flex items-center justify-between bg-paper border border-ink/10 rounded-lg p-2">
-                <input type="text" aria-label={`Name of focus spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.focusSpells.spells.${index}.name`, e.target.value)} placeholder="Focus Spell Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm" />
+                <input type="text" aria-label={`Name of focus spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.focusSpells.spells.${index}.name`, e.target.value)} {...askedBox(errors, `spellcasting.focusSpells.spells.${index}.name`)} placeholder="Focus Spell Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm" />
                 <button onClick={() => { const newFocusSpells = (formData.spellcasting?.focusSpells?.spells ?? []).filter((_, i) => i !== index); updateField('spellcasting.focusSpells.spells', newFocusSpells); }} aria-label={`Remove ${spell.name || 'focus spell'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -1671,7 +1672,7 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
             {(formData.spellcasting!.innateSpells || []).map((spell, index) => (
               <div key={index} className="bg-paper border border-ink/10 rounded-lg p-2">
                 <div className="flex items-center justify-between mb-2">
-                  <input type="text" aria-label={`Name of innate spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.innateSpells.${index}.name`, e.target.value)} placeholder="Innate Spell Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
+                  <input type="text" aria-label={`Name of innate spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.innateSpells.${index}.name`, e.target.value)} {...askedBox(errors, `spellcasting.innateSpells.${index}.name`)} placeholder="Innate Spell Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
                   <button onClick={() => { const newInnateSpells = (formData.spellcasting?.innateSpells ?? []).filter((_, i) => i !== index); updateField('spellcasting.innateSpells', newInnateSpells); }} aria-label={`Remove ${spell.name || 'innate spell'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1699,7 +1700,7 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
           <div className="space-y-2">
             {(formData.spellcasting!.rituals || []).map((ritual, index) => (
               <div key={index} className="flex items-center justify-between bg-paper border border-ink/10 rounded-lg p-2">
-                <input type="text" aria-label={`Name of ritual ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={ritual.name} onChange={(e) => updateField(`spellcasting.rituals.${index}.name`, e.target.value)} placeholder="Ritual Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm" />
+                <input type="text" aria-label={`Name of ritual ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={ritual.name} onChange={(e) => updateField(`spellcasting.rituals.${index}.name`, e.target.value)} {...askedBox(errors, `spellcasting.rituals.${index}.name`)} placeholder="Ritual Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm" />
                 <select aria-label={`Rank of ritual ${index + 1}`} value={ritual.rank} onChange={(e) => updateField(`spellcasting.rituals.${index}.rank`, parseInt(e.target.value))} className="ml-2 px-2 py-1 field-edge rounded-sm text-sm">
                   {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((r) => (
                     <option key={r} value={r}>Rank {r}</option>
@@ -1759,7 +1760,7 @@ min={0} aria-label={currency.label} value={formData.currency?.[currency.key]} on
           {(formData.inventory || []).map((item, index) => (
             <div key={index} className="bg-paper border border-ink/10 rounded-lg p-3">
               <div className="flex items-center justify-between mb-2">
-                <input type="text" aria-label={`Name of item ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={item.name} onChange={(e) => updateField(`inventory.${index}.name`, e.target.value)} placeholder="Item Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
+                <input type="text" aria-label={`Name of item ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={item.name} onChange={(e) => updateField(`inventory.${index}.name`, e.target.value)} {...askedBox(errors, `inventory.${index}.name`)} placeholder="Item Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
                 <button onClick={() => { const newInventory = formData.inventory!.filter((_, i) => i !== index); updateField('inventory', newInventory); }} aria-label={`Remove ${item.name || 'item'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -1828,7 +1829,7 @@ min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} va
                     maxLength={SHEET_SHORT_TEXT_MAX}
                      placeholder="Class Feature Name"
                     aria-label={`Class feature ${index + 1} name`}
-                    aria-invalid={!!errors[`classFeatures.${index}.name`]}
+                    {...askedBox(errors, `classFeatures.${index}.name`)}
                     className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm"
                   />
                   <button onClick={() => updateField('classFeatures', classFeatureRows.filter((_, i) => i !== index))} aria-label={`Remove ${feature.name || 'class feature'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
@@ -1867,7 +1868,7 @@ min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} va
               {(formData.feats?.[key] || []).map((feat, index) => (
                 <div key={index} className="bg-paper border border-ink/10 rounded-lg p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2 sm:flex-nowrap sm:gap-0">
-                    <input type="text" aria-label={`Name of ${word} feat ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={feat.name} onChange={(e) => updateField(`feats.${key}.${index}.name`, e.target.value)} placeholder="Feat Name" className="min-w-0 flex-1 basis-full sm:basis-0 px-2 py-1 field-edge rounded-sm font-semibold" />
+                    <input type="text" aria-label={`Name of ${word} feat ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={feat.name} onChange={(e) => updateField(`feats.${key}.${index}.name`, e.target.value)} {...askedBox(errors, `feats.${key}.${index}.name`)} placeholder="Feat Name" className="min-w-0 flex-1 basis-full sm:basis-0 px-2 py-1 field-edge rounded-sm font-semibold" />
                     <div className="flex items-center space-x-2 sm:ml-2">
                       <label className="text-xs text-ink-secondary">Level:</label>
                       <NumberField
@@ -1957,22 +1958,13 @@ aria-label={`Level of ${word} feat ${index + 1}`} min={1} max={20} value={feat.l
     </div>
   );
 
-  const refusals = [...new Set(Object.entries(errors).filter(([key, message]) => message && !NOT_IN_SUMMARY.has(key)).map(([, message]) => message))];
+  const refusals = Object.fromEntries(Object.entries(errors).filter(([key]) => !NOT_IN_SUMMARY.has(key)));
 
   return (
     <div className="bg-paper border-2 border-ink/10 rounded-lg overflow-hidden shadow-lg">
       {renderHeader()}
       <SheetTabs id={sheetTabsId} tabs={TABS} active={activeTab} onSelect={setActiveTab} underline={isCustomColor ? customColorHex : selectedColor.hex} />
-      {refusals.length > 0 && (
-        <div role="alert" className="mx-3 sm:mx-6 mt-4 px-3 py-2 text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg">
-          <p className="font-semibold">This sheet can&apos;t be saved yet:</p>
-          <ul className="list-disc pl-5">
-            {refusals.map((message) => (
-              <li key={message}>{message}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <SheetRefusals refusals={refusals} tabs={TABS} tabOf={tabOfError} onOpenTab={setActiveTab} />
       {openingChanges.length > 0 && (
         <p role="status" className="mx-3 sm:mx-6 mt-4 px-3 py-2 text-sm text-warning-ink bg-warning/10 border border-warning/30 rounded-lg">
           Some numbers on this sheet changed to follow the rules as it opened: {openingChanges.join(', ')}. Saving

@@ -31,7 +31,9 @@ import FeatsList from './components/FeatsList';
 import StrikesList from './components/StrikesList';
 import BulkTracker from './components/BulkTracker';
 import { fantasyD20LoreName } from '../../../utils/characterRolls';
-import { readFeatureEntries } from '../../../utils/featureEntries';
+import { readFeatureEntriesForEditing } from '../../../utils/featureEntries';
+import { isNamelessText } from '../refusals';
+import { nameOr } from '../unnamed';
 import { fantasyD20InitiativeBonus } from '../../../utils/rules/initiative';
 import {
   fantasyD20ArmorClass,
@@ -695,7 +697,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
   const renderClassFeatures = () => {
     // Read through the shared reader so a sheet holding plain names displays
     // the same as one whose features carry their rules text.
-    const features = readFeatureEntries(data.classFeatures);
+    const features = readFeatureEntriesForEditing(data.classFeatures).filter((feature) => feature.name.trim() || isNamelessText(feature));
     if (features.length === 0) return null;
 
     return (
@@ -707,7 +709,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
               key={index}
               className="bg-info/10 border border-info/30 rounded-lg p-2 text-sm text-info-ink"
             >
-              <span className="font-medium">{feature.name}</span>
+              <span className="font-medium">{nameOr(feature.name, 'feature')}</span>
               {feature.description && (
                 <p className="mt-1 text-xs text-ink-secondary whitespace-pre-wrap">
                   {feature.description}
@@ -1009,10 +1011,10 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
       )}
 
       {/* Allies & Organizations */}
-      {data.alliesAndOrganizations && data.alliesAndOrganizations.name && (
+      {(data.alliesAndOrganizations?.name || data.alliesAndOrganizations?.description) && (
         <div className="bg-paper border border-ink/10 rounded-lg p-3 mb-4">
           <h4 className="text-sm font-semibold text-ink-secondary mb-1">
-            {data.alliesAndOrganizations.name}
+            {data.alliesAndOrganizations.name || 'Allies & Organizations'}
           </h4>
           <p className="text-sm text-ink-secondary whitespace-pre-wrap">{data.alliesAndOrganizations.description}</p>
         </div>

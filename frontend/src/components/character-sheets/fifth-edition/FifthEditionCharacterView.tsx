@@ -36,13 +36,13 @@ import {
   hasSpellcasting,
   exhaustionLevel,
   exhaustionEffects,
-  readCustomSkills,
   fifthEditionCustomSkillBonus,
   fifthEditionSkillBonus,
   fifthEditionSaveBonus,
 } from '../../../utils/rules/fifthEdition';
 import { fifthEditionInitiativeAdvantage, fifthEditionInitiativeModifier } from '../../../utils/rules/initiative';
 import { collectSheetFeatures } from '../../../utils/featureEntries';
+import { nameOr, namelessFeatures, ownSkillsShown } from '../unnamed';
 import { readProficiencyGroups } from '../../../utils/proficiencies';
 import { isHexColor } from '@/utils/styleAllowlists';
 import { COLOR_PRESETS } from './colorPresets';
@@ -288,7 +288,7 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
               // Derived here for the same reason: the bonus follows the
               // character's ability scores and level rather than being stored
               // and going stale.
-              customSkills={readCustomSkills(data).map((custom) => ({
+              customSkills={ownSkillsShown(data).map((custom) => ({
                 name: custom.name,
                 proficient: custom.proficient === true,
                 expertise: custom.expertise === true,
@@ -546,7 +546,8 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
     // Druidic, anything homebrew — was shown under Weapons.
     const proficiencies = readProficiencyGroups(data);
     const hasProficiencies = Object.values(proficiencies).some((group) => group.trim().length > 0);
-    const features = collectSheetFeatures(data);
+    // One with text and no name comes after the rest, as in the editor.
+    const features = [...collectSheetFeatures(data), ...namelessFeatures(data.featuresAndTraits, (data as { features?: unknown }).features)];
 
     return (
       <div className="space-y-6">
@@ -624,7 +625,7 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
                 <span className="text-accent-ink mt-1">•</span>
                 <div className="text-ink-secondary">
                   <span className={feature.description ? 'font-semibold' : undefined}>
-                    {feature.name}
+                    {nameOr(feature.name, 'feature')}
                   </span>
                   {feature.description && (
                     <p className="text-sm text-ink-secondary whitespace-pre-wrap mt-0.5">

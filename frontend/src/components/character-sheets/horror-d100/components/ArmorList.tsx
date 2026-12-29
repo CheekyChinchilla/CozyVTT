@@ -75,6 +75,7 @@ export const ArmorList: React.FC<ArmorListProps> = ({ armor, editable = false, o
                     onChange={(e) => set(index, 'name', e.target.value)}
                     aria-label={`Name of armor ${index + 1}`}
                     aria-invalid={nameErrors[index] ? true : undefined}
+                    data-asked={`armor.${index}.name`}
                     placeholder="Name"
                     maxLength={SHEET_SHORT_TEXT_MAX}
                     className="min-w-0 flex-1 px-2 py-1 rounded-sm text-sm font-semibold field-edge"

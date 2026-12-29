@@ -184,6 +184,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         value={weapon.name}
                         aria-label={`Name of weapon ${index + 1}`}
                         aria-invalid={nameErrors[index] ? true : undefined}
+                        data-asked={`weapons.${index}.name`}
                         maxLength={SHEET_SHORT_TEXT_MAX}
                         onChange={(e) => handleWeaponChange(index, 'name', e.target.value)}
                         className="w-full bg-paper rounded-sm px-2 py-1 text-sm field-edge"

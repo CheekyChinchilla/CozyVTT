@@ -24,6 +24,7 @@ import { horrorD100Character } from '../horror-d100/__tests__/sheetFixture';
 import fifthEditionEditorSource from '../fifth-edition/FifthEditionCharacterEditor.tsx?raw';
 import fantasyD20EditorSource from '../fantasy-d20/FantasyD20CharacterEditor.tsx?raw';
 import horrorD100EditorSource from '../horror-d100/HorrorD100CharacterEditor.tsx?raw';
+import refusalsSource from '../SheetRefusals.tsx?raw';
 
 vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }) }));
 
@@ -79,7 +80,9 @@ describe.each([
 ])('the %s editor', (_name, source) => {
   it('lines its notes and save error up with the body', () => {
     expect(source.match(/className="(?:mx|px)-6 [^"]*"/g) ?? []).toEqual([]);
-    expect(source.match(/className="mx-3 sm:mx-6 /g)?.length ?? 0).toBeGreaterThan(0);
+    // What Save asked for is one list that the three editors share.
+    expect(source).toContain('<SheetRefusals');
+    expect(refusalsSource).toContain('className="mx-3 sm:mx-6 ');
     expect(source.match(/className="px-3 sm:px-6 /g)).toHaveLength(1);
   });
 });

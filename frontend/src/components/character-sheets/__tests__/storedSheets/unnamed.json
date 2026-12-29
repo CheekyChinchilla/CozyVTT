@@ -1,0 +1,10 @@
+{
+  "5e": ["customSkills", "alliesAndOrganizations", "spellcasting"],
+  "fantasy-d20": ["alliesAndOrganizations"],
+  "horror-d100": [
+    "skills.art", "skills.artillery", "skills.craft", "skills.drive", "skills.energyWeapon", "skills.etiquette", "skills.firearm",
+    "skills.heavyMachine", "skills.heavyWeapon", "skills.knowledge", "skills.languageOther", "skills.meleeWeapon", "skills.missileWeapon",
+    "skills.parry", "skills.pilot", "skills.repair", "skills.ride", "skills.science", "skills.shield", "skills.technicalSkill", "skills.own",
+    "story", "contacts"
+  ]
+}

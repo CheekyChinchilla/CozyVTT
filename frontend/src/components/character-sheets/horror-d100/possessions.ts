@@ -24,6 +24,13 @@ export function parsePossessions(text: string): HorrorD100SheetPossession[] {
     });
 }
 
+/**
+ * The possessions as the server takes them: one stored with no name, from an
+ * older sheet, becomes what its line in the box says.
+ */
+export const namedPossessions = (items: readonly HorrorD100SheetPossession[]): HorrorD100SheetPossession[] =>
+  items.flatMap((item) => (item.name.trim() ? [item] : parsePossessions(formatPossessions([item]))));
+
 /** The box's text for a list of possessions; an item with no notes has no " - ". */
 export function formatPossessions(items: readonly HorrorD100SheetPossession[]): string {
   return items.map((item) => `${item.name}${item.notes ? ` - ${item.notes}` : ''}`).join('\n');

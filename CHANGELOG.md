@@ -179,6 +179,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A sheet no longer drops the description of a feature that has no name.** In the 5E and Fantasy d20 editors, saving with a feature's name empty removed the whole feature and said nothing. **Save** now asks you to name it or remove it. A row left wholly blank is still left out.
 
+- **A sheet shows an entry that has no name, and its editor says at once which one needs one.** A feature, a 5E skill of your own and the allies of a Fantasy d20 character were left out of the sheet without a name, text and all. The editor asked for a name only once you pressed **Save**. Its red box now shows as it opens, and each line in it goes to the box to fill in. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
 - **A box Save asked you to fill in is no longer marked once you have.** In the Fantasy d20 editor it stayed red, and in the list above the sheet, until you pressed **Save** again.
 
 - **The Asset Library's search box shows all of its hint.** The words were cut off, and now read "Name or tag". On a window 1024 to 1240 pixels wide the box had shrunk to its magnifying glass; the lists beside it now go on a second row there.

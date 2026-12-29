@@ -50,6 +50,8 @@ interface NumberFieldProps {
   'aria-invalid'?: boolean;
   /** The id of the message that says why. */
   'aria-describedby'?: string;
+  /** The key of what a form may ask of the box, for its list of refusals to find it by. */
+  'data-asked'?: string;
   title?: string;
 }
 
@@ -68,6 +70,7 @@ export default function NumberField({
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
   'aria-describedby': ariaDescribedBy,
+  'data-asked': dataAsked,
   title,
 }: NumberFieldProps) {
   // What the box shows. Tracks `value` except while the user is mid-edit, which
@@ -139,6 +142,7 @@ export default function NumberField({
       aria-label={ariaLabel}
       aria-invalid={ariaInvalid || undefined}
       aria-describedby={ariaDescribedBy}
+      data-asked={dataAsked}
       title={title}
       value={text}
       min={min}

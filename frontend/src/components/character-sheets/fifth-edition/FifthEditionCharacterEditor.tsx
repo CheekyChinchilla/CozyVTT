@@ -32,7 +32,8 @@ import type {
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { FIFTH_EDITION_CONDITIONS } from '@/utils/conditions';
 import { collectSheetFeatures, readFeatureEntriesForEditing } from '@/utils/featureEntries';
-import { isNamelessText } from '../refusals';
+import SheetRefusals from '../SheetRefusals';
+import { askedAsItOpens, askedBox, isEntryName, isNamelessText, stillAsked, type Refusals } from '../refusals';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import NumberField from '../../ui/NumberField';
@@ -133,6 +134,29 @@ function tabOfError(key: string): TabId | null {
   if (key.startsWith('inventory.')) return 'inventory';
   if (key.startsWith('featuresAndTraits.')) return 'features';
   return null;
+}
+
+/** The entries of a sheet's lists that Save asks a name for, of the rows that `counts`. */
+function unnamedIn(form: FifthEditionFormData, counts: (row: object) => boolean = () => true): Refusals {
+  const unnamed: Refusals = {};
+  const blank = (value: string | undefined) => (value ?? '').trim() === '';
+  (form.attacks ?? []).forEach((row, i) => {
+    if (counts(row) && blank(row.name)) unnamed[`attacks.${i}.name`] = 'Name this attack, or remove it';
+  });
+  (form.hitDice ?? []).forEach((row, i) => {
+    if (counts(row) && blank(row.class)) unnamed[`hitDice.${i}.class`] = 'Give this hit die a class, or remove it';
+  });
+  (form.inventory ?? []).forEach((row, i) => {
+    if (counts(row) && blank(row.name)) unnamed[`inventory.${i}.name`] = 'Name this item, or remove it';
+  });
+  (form.spellcasting?.spells ?? []).forEach((row, i) => {
+    if (counts(row) && blank(row.name)) unnamed[`spellcasting.spells.${i}.name`] = 'Name this spell, or remove it';
+  });
+  // A feature row left wholly blank is left out of the save too.
+  readFeatureEntriesForEditing(form.featuresAndTraits).forEach((row, i) => {
+    if (isNamelessText(row)) unnamed[`featuresAndTraits.${i}.name`] = 'Name this feature, or remove it';
+  });
+  return unnamed;
 }
 
 /**
@@ -499,7 +523,6 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   const errorIdBase = useId();
   // Set when the last change to the cantrips box was turned away for adding one entry too many.
   const [cantripsTurnedAway, setCantripsTurnedAway] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
   // Rows made by an add button and not edited since. Any edit replaces a row
   // with a copy, so a row still here has not been typed in, and one with no
   // name is left out of the save: the server refuses an attack, item or spell
@@ -608,6 +631,9 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
       alliesAndOrganizations: own.alliesAndOrganizations || { name: '', description: '' },
     });
   });
+
+  const [said, setErrors] = useState<Refusals>(() => askedAsItOpens(unnamedIn(formData)));
+  const errors = stillAsked(said, unnamedIn(formData), isEntryName);
 
   // The old Exhausted condition as the sheet held it when it opened, in its
   // letters and its place, or null. Its box is offered only then, and stays
@@ -855,23 +881,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
 
     // A row added and never typed in is left out of the save; one that was
     // typed in and has no name is the player's to finish or remove.
-    const kept = (row: object) => !untouchedRows.current.has(row);
-    (formData.attacks ?? []).forEach((row, i) => {
-      if (kept(row) && blank(row.name)) newErrors[`attacks.${i}.name`] = 'Name this attack, or remove it';
-    });
-    (formData.hitDice ?? []).forEach((row, i) => {
-      if (kept(row) && blank(row.class)) newErrors[`hitDice.${i}.class`] = 'Give this hit die a class, or remove it';
-    });
-    (formData.inventory ?? []).forEach((row, i) => {
-      if (kept(row) && blank(row.name)) newErrors[`inventory.${i}.name`] = 'Name this item, or remove it';
-    });
-    (formData.spellcasting?.spells ?? []).forEach((row, i) => {
-      if (kept(row) && blank(row.name)) newErrors[`spellcasting.spells.${i}.name`] = 'Name this spell, or remove it';
-    });
-    // A feature row left wholly blank is left out of the save too.
-    readFeatureEntriesForEditing(formData.featuresAndTraits).forEach((row, i) => {
-      if (isNamelessText(row)) newErrors[`featuresAndTraits.${i}.name`] = 'Name this feature, or remove it';
-    });
+    Object.assign(newErrors, unnamedIn(formData, (row) => !untouchedRows.current.has(row)));
     if (passivePerception < 1) {
       newErrors.passivePerceptionBonus = 'Passive Perception must be at least 1. Raise its Other bonus.';
     }
@@ -1066,7 +1076,8 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   /** Drop what Save said about a box, and any box inside it, once it changes. */
   const clearErrorsAt = (path: string) => {
     setErrors((prev) => {
-      const stale = Object.keys(prev).filter((key) => prev[key] && (path === key || path.startsWith(`${key}.`) || key.startsWith(`${path}.`)));
+      // An entry's name is asked for until it has one (stillAsked).
+      const stale = Object.keys(prev).filter((key) => prev[key] && !isEntryName(key) && (path === key || path.startsWith(`${key}.`) || key.startsWith(`${path}.`)));
       if (stale.length === 0) return prev;
       const next = { ...prev };
       for (const key of stale) delete next[key];
@@ -1080,7 +1091,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
 
   /** Ties a box to what Save said about it. */
   const errorProps = (key: string) => ({
-    'aria-invalid': !!errors[key],
+    ...askedBox(errors, key),
     'aria-describedby': errors[key] ? `${errorIdBase}-${key}` : undefined,
   });
 
@@ -1288,7 +1299,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               maxLength={SHEET_NAME_MAX}
               placeholder="Character Name"
               aria-label="Character name"
-              aria-invalid={!!errors.characterName}
+              {...askedBox(errors, 'characterName')}
               className={`w-full text-3xl font-bold ${errors.characterName ? ink.boxRefused : `${ink.box} border-2 ${ink.boxEdge} ${headerTextColor}`} rounded px-3 py-1`}
             />
             {/* Player name is who owns this character, not free text — it is
@@ -1317,7 +1328,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   max={20}
                   value={formData.level}
                   onChange={changeLevel}
-                  aria-invalid={!!errors.level}
+                  {...askedBox(errors, 'level')}
                   className={`w-16 ${errors.level ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded px-2 py-0.5 text-sm`}
                 fallback={1}
                 />
@@ -1330,7 +1341,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 placeholder="Race"
                 aria-label="Race"
                 maxLength={SHEET_SHORT_TEXT_MAX}
-                aria-invalid={!!errors.race}
+                {...askedBox(errors, 'race')}
                 className={`${errors.race ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`}
               />
               <input
@@ -1340,7 +1351,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 placeholder="Class"
                 aria-label="Class"
                 maxLength={SHEET_SHORT_TEXT_MAX}
-                aria-invalid={!!errors.class}
+                {...askedBox(errors, 'class')}
                 className={`${errors.class ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`}
               />
             </div>
@@ -3309,23 +3320,13 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
     </div>
   );
 
-  // Each message once: six ability scores out of range say the same thing.
-  const refusals = [...new Set(Object.entries(errors).filter(([key, message]) => message && !NOT_IN_SUMMARY.has(key)).map(([, message]) => message))];
+  const refusals = Object.fromEntries(Object.entries(errors).filter(([key]) => !NOT_IN_SUMMARY.has(key)));
 
   return (
     <div className="bg-paper border-2 border-ink/10 rounded-lg overflow-hidden shadow-lg">
       {renderHeader()}
       <SheetTabs id={sheetTabsId} tabs={TABS} active={activeTab} onSelect={setActiveTab} underline={isCustomColor ? customColorHex : selectedColor.hex} />
-      {refusals.length > 0 && (
-        <div role="alert" className="mx-3 sm:mx-6 mt-4 px-3 py-2 text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg">
-          <p className="font-semibold">This sheet can&apos;t be saved yet:</p>
-          <ul className="list-disc pl-5">
-            {refusals.map((message) => (
-              <li key={message}>{message}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <SheetRefusals refusals={refusals} tabs={TABS} tabOf={tabOfError} onOpenTab={setActiveTab} />
       {broughtWithinRange.length > 0 && (
         <p role="status" className="mx-3 sm:mx-6 mt-4 px-3 py-2 text-sm text-warning-ink bg-warning/10 border border-warning/30 rounded-lg">
           Some numbers were outside what a sheet can store and now show within it:{' '}
