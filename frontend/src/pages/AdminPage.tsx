@@ -97,8 +97,10 @@ import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/Scrol
 import { cn } from '@/utils/cn';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import PanelUnderRow from '@/components/admin/PanelUnderRow';
+import ConfirmByEmail from '@/components/admin/ConfirmByEmail';
 import DeletionBlockers from '@/components/admin/DeletionBlockers';
 import TemporaryPassword from '@/components/admin/TemporaryPassword';
+import UserSearchBox from '@/components/admin/UserSearchBox';
 import OrphanedFilesPanel from '@/components/admin/OrphanedFilesPanel';
 import ApiKeysPanel from '@/components/admin/ApiKeysPanel';
 import SignInPanel from '@/components/admin/SignInPanel';
@@ -241,12 +243,11 @@ export default function AdminPage() {
   const [users, setUsers] = useState<AdminListedUser[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState('');
+  // What the search box holds once typing pauses (UserSearchBox).
   const [userSearch, setUserSearch] = useState('');
-  const debouncedUserSearch = useDebounce(userSearch, 250);
 
   // Delete flow
   const [deletingUser, setDeletingUser] = useState<User | null>(null);
-  const [deleteEmail, setDeleteEmail] = useState('');
   // Why a user was not deleted, and the campaigns they run, which the server
   // says must be handed over or deleted first.
   const [deleteRefusal, setDeleteRefusal] = useState<(UserAnswer & { blockers: DeletionBlocker[] }) | null>(null);
@@ -782,7 +783,6 @@ export default function AdminPage() {
 
   const closeDeleteModal = () => {
     setDeletingUser(null);
-    setDeleteEmail('');
     setDeleteRefusal(null);
     setDeletingUserAssetCount(0);
   };
@@ -1067,13 +1067,13 @@ export default function AdminPage() {
   // ============================================
 
   const filteredUsers = useMemo(() => {
-    const q = debouncedUserSearch.toLowerCase();
+    const q = userSearch.toLowerCase();
     if (!q) return users;
     return users.filter(u =>
       u.email.toLowerCase().includes(q) ||
       u.displayName.toLowerCase().includes(q)
     );
-  }, [users, debouncedUserSearch]);
+  }, [users, userSearch]);
 
   // The panel on screen under a user's row, as `kind:userId`, for a request
   // that is answered after another was opened.
@@ -1411,17 +1411,7 @@ export default function AdminPage() {
             )}
 
             {/* Search */}
-            <div className="relative mb-4">
-              <input
-                id={USER_SEARCH_ID}
-                type="text"
-                placeholder="Search by name or email..."
-                value={userSearch}
-                onChange={e => setUserSearch(e.target.value)}
-                className="input-cozy pl-9 w-full max-w-sm"
-              />
-              <SearchIcon className="left-3" />
-            </div>
+            <UserSearchBox id={USER_SEARCH_ID} initial={userSearch} onSearch={setUserSearch} />
 
             {passwordsNotInList.map(ready => (
               <div key={ready.userId} className="glass-panel p-4 mb-4">{passwordPanel(ready)}</div>
@@ -1834,29 +1824,12 @@ export default function AdminPage() {
                                       onError={message => refuseDeleteBlocker(u, message)}
                                     />
                                   )}
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <input
-                                      type="email"
-                                      placeholder={u.email}
-                                      value={deleteEmail}
-                                      onChange={e => setDeleteEmail(e.target.value)}
-                                      className="input-cozy text-sm min-w-0 flex-1 max-sm:basis-full"
-                                    />
-                                    <button
-                                      onClick={() => handleDeleteUser(u)}
-                                      disabled={deleteEmail !== u.email || isDeleting}
-                                      className="flex items-center gap-1 px-4 py-2 rounded-lg text-sm font-medium bg-danger-fill text-white hover:bg-danger-fill disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                                    >
-                                      {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                      Delete
-                                    </button>
-                                    <Button
-                                      onClick={() => { closeDeleteModal(); focusNext(userControl(u.id, 'delete')); }}
-                                      variant="secondary" className="text-sm py-2 px-4"
-                                    >
-                                      Cancel
-                                    </Button>
-                                  </div>
+                                  <ConfirmByEmail
+                                    email={u.email}
+                                    deleting={isDeleting}
+                                    onConfirm={() => handleDeleteUser(u)}
+                                    onCancel={() => { closeDeleteModal(); focusNext(userControl(u.id, 'delete')); }}
+                                  />
                                 </PanelUnderRow>
                               )}
                             </React.Fragment>

@@ -9,11 +9,12 @@
  * Every button in a row is big enough for a finger on a touch screen.
  */
 import { it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { AdminListedUser } from '@/types';
 import { PlatformRole } from '@/types';
+import { watchRowDraws } from '@/test/rowDraws';
 import AdminPage from '../AdminPage';
 
 vi.mock('@/contexts/AuthContext', () => ({
@@ -32,7 +33,7 @@ const adminService = vi.hoisted(() => ({ getStats: vi.fn(), getUsers: vi.fn(), g
 vi.mock('@/services/admin.service', () => ({ adminService }));
 vi.mock('@/services/liveConnectionCheck', () => ({ checkLiveConnection: () => () => undefined }));
 vi.mock('@/services/api', () => {
-  const api = { listAssets: vi.fn() };
+  const api = { listAssets: vi.fn().mockResolvedValue({ assets: [], pagination: { total: 0 } }) };
   return { api, default: api };
 });
 
@@ -104,4 +105,30 @@ it('shows your own role as plainly as anyone else\'s, and does not offer to chan
   expect(own).toBeDisabled();
   expect(look(own)).toEqual(look(others));
   expect(own.className).not.toMatch(/\bopacity-/);
+});
+
+// The list is every account on the instance, and all of them were drawn again at each letter.
+it('draws no account again for a letter in the search box or in the email that confirms a delete', async () => {
+  const many = Array.from({ length: 30 }, (_, i) => never(`u-${i}`, `Sam ${i}`, true));
+  const drawn = watchRowDraws(many, 'createdAt');
+  adminService.getUsers.mockResolvedValue(many);
+  render(
+    <MemoryRouter>
+      <AdminPage />
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByRole('tab', { name: 'Users' }));
+  await screen.findByText('Sam 29');
+  fireEvent.click(screen.getByRole('button', { name: /^Delete.*Sam 7$/ }));
+  const confirm = await screen.findByPlaceholderText('u-7@example.test');
+  drawn();
+
+  fireEvent.change(confirm, { target: { value: 'u-7@example' } });
+  expect(drawn()).toBe(0);
+
+  const search = screen.getByPlaceholderText('Search by name or email...');
+  fireEvent.change(search, { target: { value: 'Sam 1' } });
+  expect(drawn()).toBe(0);
+  await waitFor(() => expect(screen.queryByText('Sam 2')).toBeNull());
+  expect(screen.getByText('Sam 12')).toBeInTheDocument();
 });

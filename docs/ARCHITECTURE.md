@@ -382,7 +382,8 @@ src/
 │   ├── common/        Reusable primitives (ToastContainer, ConfirmDialog, EmptyState, etc.)
 │   ├── profile/       The Profile page's sections: API keys, the sign-in provider, and the current
 │   │                  password field, which offers the provider to an account with no password
-│   └── admin/         Parts of the Admin Panel (activity details, deletion blockers, the
+│   └── admin/         Parts of the Admin Panel (activity details, deletion blockers, the Users
+│                      search and the email that confirms a delete, each holding what is typed, the
 │                      leftover files panel); the tabs themselves are in pages/AdminPage.tsx,
 │                      except GameSystemsTab.tsx, loaded when opened, and its parts in
 │                      game-systems/ (a package file's preview draws its blank sheet with
