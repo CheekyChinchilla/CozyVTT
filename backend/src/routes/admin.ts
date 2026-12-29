@@ -39,7 +39,8 @@ import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets'
 import * as loadedGameSystems from '../services/loadedGameSystems';
 import { resetAdminMfaPolicyCache, restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import { DatabaseReplaced, LIVE_CHANGE, changeThatWaits, notMadeAnswer } from '../services/changeThatWaits';
-import { NotAnAdminNow, beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
+import { NotAnAdminNow, askAdminAgain, beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
+import { isAdminNow } from '../services/permissions';
 import { SignInEnded, SignInUnread, askForSignIn, keepSignInFromRunningOut } from '../services/signInOfRequest';
 import { buildDumpArgs, buildRestoreArgs, loadCertainlyFailed, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
@@ -1162,8 +1163,11 @@ router.post('/backups', async (req, res) => {
       ...(warning ? { warning } : {}),
     });
 
+    // Copying a large instance takes many minutes, and nobody else is told of a backup.
+    await askAdminAgain(whoSent(req));
     return res.status(201).json({ filename, sizeBytes, createdAt: new Date().toISOString(), ...(warning ? { warning } : {}) });
   } catch (error) {
+    if (answeredBusy(res, error)) return;
     if (error instanceof ToolMissing) {
       return res.status(500).json(TOOL_MISSING_REPLY);
     }
@@ -1348,24 +1352,32 @@ const oneRestoreAtATime: RequestHandler = (req, res, next) => {
  */
 const SAFETY_COPY_KEPT = 'The backup of the current database that was made first is kept in the backup list.';
 /** Why, for each way it can be: every one says that nothing was restored. */
-export const NOT_RESTORED = {
-  role: `You are no longer an administrator, so nothing was restored. ${SAFETY_COPY_KEPT}`,
-  roleUnread: `The server could not check that you are still an administrator, so nothing was restored. Try again in a moment. ${SAFETY_COPY_KEPT}`,
-  tooManyWaiting: `You have too many changes waiting already, so nothing was restored. Try again in a moment. ${SAFETY_COPY_KEPT}`,
-  signIn: `Your sign-in ended before the database was replaced, so nothing was restored. Sign in again, then restore the backup. ${SAFETY_COPY_KEPT}`,
-  signInUnread: `The server could not check that you are still signed in, so nothing was restored. Try again in a moment. ${SAFETY_COPY_KEPT}`,
+export const NOTHING_RESTORED = {
+  role: 'You are no longer an administrator, so nothing was restored.',
+  roleUnread: 'The server could not check that you are still an administrator, so nothing was restored. Try again in a moment.',
+  tooManyWaiting: 'You have too many changes waiting already, so nothing was restored. Try again in a moment.',
+  signIn: 'Your sign-in ended before the database was replaced, so nothing was restored. Sign in again, then restore the backup.',
+  signInUnread: 'The server could not check that you are still signed in, so nothing was restored. Try again in a moment.',
 } as const;
+/** The same once the safety copy is made. */
+export const NOT_RESTORED: Readonly<Record<keyof typeof NOTHING_RESTORED, string>> = {
+  role: `${NOTHING_RESTORED.role} ${SAFETY_COPY_KEPT}`,
+  roleUnread: `${NOTHING_RESTORED.roleUnread} ${SAFETY_COPY_KEPT}`,
+  tooManyWaiting: `${NOTHING_RESTORED.tooManyWaiting} ${SAFETY_COPY_KEPT}`,
+  signIn: `${NOTHING_RESTORED.signIn} ${SAFETY_COPY_KEPT}`,
+  signInUnread: `${NOTHING_RESTORED.signInUnread} ${SAFETY_COPY_KEPT}`,
+};
 /** The Retry-After of those that say to try again, in seconds. */
 const RESTORE_AGAIN_SECONDS = 5;
 
-/** Answer a restore that was stopped as it was to replace the database, and say whether `error` is what stops one. */
-function answeredNotRestored(res: Response, error: unknown): boolean {
+/** Answer a restore that was stopped because of who asked for it, with why among `why`, and say whether `error` is what stops one. */
+function answeredNotRestored(res: Response, error: unknown, why: typeof NOT_RESTORED): boolean {
   if (error instanceof NotAnAdminNow) {
-    res.status(403).json({ error: 'Forbidden', message: NOT_RESTORED.role });
+    res.status(403).json({ error: 'Forbidden', message: why.role });
     return true;
   }
   if (error instanceof SignInEnded) {
-    res.status(401).json({ error: 'Unauthorized', code: NOT_SIGNED_IN, message: NOT_RESTORED.signIn });
+    res.status(401).json({ error: 'Unauthorized', code: NOT_SIGNED_IN, message: why.signIn });
     return true;
   }
   const unread = error instanceof SignInUnread;
@@ -1374,7 +1386,7 @@ function answeredNotRestored(res: Response, error: unknown): boolean {
   const yours = late?.status === 429;
   res.status(yours ? 429 : 503).set('Retry-After', String(RESTORE_AGAIN_SECONDS)).json({
     error: yours ? 'Too Many Requests' : 'Service Unavailable',
-    message: unread ? NOT_RESTORED.signInUnread : yours ? NOT_RESTORED.tooManyWaiting : NOT_RESTORED.roleUnread,
+    message: unread ? why.signInUnread : yours ? why.tooManyWaiting : why.roleUnread,
   });
   return true;
 }
@@ -1480,6 +1492,17 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
       logger.info('Restore: skipped statements this server would reject', skipped);
     }
 
+    // The upload and the unpacking may have taken many minutes, and a copy of
+    // the whole database is written only for one who may restore one still.
+    // Asked again before the database is replaced (step 5).
+    try {
+      if (!(await isAdminNow(prisma, req.session.userId!, true))) throw new NotAnAdminNow();
+      await askForSignIn(req);
+    } catch (error) {
+      if (answeredNotRestored(res, error, NOTHING_RESTORED)) return;
+      throw error;
+    }
+
     // 4. Keep the database as it is now, so the restore can be undone. A
     // backup that loads cleanly can still be the wrong one, or an empty one.
     let safetyBackup: string;
@@ -1522,9 +1545,8 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // (services/restoreState.ts). Each socket is told with campaign.access.revoked;
     // best-effort, since a socket layer that is not up has none to end.
     //
-    // The upload, the unpacking and the safety copy may have taken many
-    // minutes, so whoever asked is asked for their role and their sign-in once
-    // more: the database is replaced only for one who still is an
+    // The safety copy may have taken many minutes, so whoever asked is asked
+    // for their role and their sign-in once more: the database is replaced only for one who still is an
     // administrator, and whose sign-in nothing has ended meanwhile, such as a
     // new password. (No API key reaches this route.)
     try {
@@ -1533,7 +1555,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
         startReplacingDatabase();
       });
     } catch (error) {
-      if (answeredNotRestored(res, error)) return;
+      if (answeredNotRestored(res, error, NOT_RESTORED)) return;
       throw error;
     }
     await endEveryLiveSocket('The instance is being restored from a backup. Sign in again once it has finished.');

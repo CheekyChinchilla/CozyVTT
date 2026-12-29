@@ -2103,6 +2103,8 @@ Create a new backup: a ZIP holding a `pg_dump` of the database and every uploade
 When `DATABASE_URL` names a schema (`?schema=<name>`), the dump holds that schema alone.
 Refused with `409` while a restore takes its upload or writes its safety backup, and with
 `503` while the restore replaces the database. Backups are never deleted automatically.
+Making one can take minutes, so your sign-in and role are asked again before the answer: `401` or
+`403` for one who has lost either, and the backup stays in the list.
 
 ---
 
@@ -2117,13 +2119,13 @@ Delete a backup file.
 Restore the instance from a backup archive. **Destructive: it replaces the whole database**
 (only the schema `DATABASE_URL` names, when it names one) and copies the archive's uploaded files over the existing ones. A backup of the database as
 it was is written to the backup list first, and the response names it as `safetyBackup`.
-Whoever asked is asked for their role and their sign-in again after that: one who is no
+Whoever asked is asked for their role and their sign-in again before that, and once more after it: one who is no
 administrator any more gets `403`, one whose sign-in has ended, by signing out, a new password or its
 30-day limit for example, gets `401` with `code: "NOT_SIGNED_IN"`, and nothing is replaced. Where that
 cannot be asked, because something else has had their account for 18 seconds, too many changes wait
 already or the server cannot read the sign-in, the answer is `503`, or `429` when the changes waiting
 are their own, each with `Retry-After: 5`, and nothing is replaced either. Every one of these messages
-says that nothing was restored and that the safety backup is kept. The sign-in does not run out while
+says that nothing was restored and, once the safety backup is made, that it is kept. The sign-in does not run out while
 its restore is under way.
 
 One restore runs at a time: a second sent while the first takes its upload or writes that

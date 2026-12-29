@@ -52,15 +52,16 @@ export async function holdToAdmin(tx: Prisma.TransactionClient, admin: Asker, as
   await admin.stillSentBy(tx, asked);
 }
 
-/**
- * Read what an administrator asked for and can take many seconds to find, such
- * as what is on a game system, and ask that `admin` still is one and signed in
- * before it is sent. Throws as holdToAdmin does otherwise.
- */
-export async function readAsAdmin<T>(admin: Asker, read: () => Promise<T>): Promise<T> {
-  const found = await read();
+/** Ask, once what `admin` asked for as an administrator has taken a while, that they still are one and signed in, before they are answered or the rest begins. Throws as holdToAdmin does otherwise. */
+export async function askAdminAgain(admin: Asker): Promise<void> {
   if (!(await isAdminNow(prisma, admin.id, true))) throw new NotAnAdminNow();
   await admin.stillSentBy(prisma);
+}
+
+/** Read what an administrator asked for and can take many seconds to find, such as what is on a game system, and ask them again before it is sent (askAdminAgain). */
+export async function readAsAdmin<T>(admin: Asker, read: () => Promise<T>): Promise<T> {
+  const found = await read();
+  await askAdminAgain(admin);
   return found;
 }
 

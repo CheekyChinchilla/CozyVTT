@@ -54,7 +54,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createApp } from '../../app';
 import { sessionConfig, sessionPool } from '../../config/session';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { signedIn } from '../../__tests__/helpers/signedIn';
+import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
 import { createWsTestServer, waitForEvent } from '../../__tests__/helpers/websocket-test-server';
 import * as archive from '../../utils/archive';
 import { databaseBeingReplaced, removeLeftoverRestoreUploads, restoreRunning } from '../../services/restoreState';
@@ -71,7 +71,7 @@ import * as adminMfaPolicy from '../../services/adminMfaPolicy';
 import * as chat from '../../websocket/handlers/chat';
 import * as exploration from '../../websocket/handlers/exploration';
 import * as combatState from '../../websocket/initiativeState';
-import { API_KEYS_AFTER_RESTORE, LEFT_OUT_OF_BACKUP, NAME_LEFT_OUT_OF_BACKUP, NOT_RESTORED } from '../admin';
+import { API_KEYS_AFTER_RESTORE, LEFT_OUT_OF_BACKUP, NAME_LEFT_OUT_OF_BACKUP, NOT_RESTORED, NOTHING_RESTORED } from '../admin';
 import { getFilePath } from '../../utils/fileUtils';
 import { installPackage, storePackageRow, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { systemEntry, systemIsHeld } from '../../game-systems/registry';
@@ -82,6 +82,8 @@ import { destroyUserLoginSessions } from '../../services/sessionStore';
 import * as signInOfRequest from '../../services/signInOfRequest';
 import { rememberMeMaxAge } from '../../config/sessionDurations';
 import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { takeRows, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 
 /**
@@ -350,9 +352,9 @@ describe('POST /api/admin/backups/restore', () => {
   // Reading a large backup and copying the database first take minutes, and
   // the administrator may sign out meanwhile.
   it.each([
-    ['its backup was read', 'mkdtemp'],
-    ['the database was copied', 'pg_dump'],
-  ])('loads nothing for an administrator who signed out while %s', async (_when, during) => {
+    ['its backup was read, and copies nothing', 'mkdtemp', NOTHING_RESTORED.signIn, []],
+    ['the database was copied', 'pg_dump', NOT_RESTORED.signIn, ['pg_dump']],
+  ])('loads nothing for an administrator who signed out while %s', async (_when, during, message, ran) => {
     const { email } = await prisma.user.findUniqueOrThrow({ where: { id: adminId } });
     const { agent, signOut } = await signedIn(app, email);
     const calls = stubTools();
@@ -366,14 +368,36 @@ describe('POST /api/admin/backups/restore', () => {
       if (during === 'pg_dump') { await held.reached; await signOut(); }
       held.release();
       const { status, body } = await answer;
-      expect({ status, body: body as unknown }).toEqual({ status: 401, body: { error: 'Unauthorized', code: 'NOT_SIGNED_IN', message: NOT_RESTORED.signIn } });
-      expect(calls.map(({ cmd }) => cmd)).toEqual(['pg_dump']);
+      expect({ status, body: body as unknown }).toEqual({ status: 401, body: { error: 'Unauthorized', code: 'NOT_SIGNED_IN', message } });
+      expect(calls.map(({ cmd }) => cmd)).toEqual(ran);
     } finally {
       held.release();
       making.mockRestore();
     }
     // Nothing is left under way: another restore begins.
     expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(200);
+  });
+
+  it('copies nothing for one who is no administrator once its backup was read', async () => {
+    const { id, email } = await createTestUser({ role: 'ADMIN' });
+    const { agent } = await signedIn(app, email);
+    const calls = stubTools();
+    const before = await fs.readdir(BACKUP_DIR);
+    const make = fs.mkdtemp;
+    const making = jest.spyOn(fs, 'mkdtemp').mockImplementationOnce((async (prefix: string) => {
+      await prisma.user.update({ where: { id }, data: { platformRole: PlatformRole.USER } });
+      return make(prefix);
+    }) as never);
+    try {
+      const { status, body } = await restore(agent, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }));
+      expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: NOTHING_RESTORED.role } });
+      expect(calls).toEqual([]);
+      expect(await fs.readdir(BACKUP_DIR)).toEqual(before);
+      expect(restoreRunning()).toBe(false);
+    } finally {
+      making.mockRestore();
+      await cleanupUsers([id]);
+    }
   });
 
   it('keeps the database password off the command line of every tool it runs', async () => {
@@ -1550,6 +1574,32 @@ describe('POST /api/admin/backups', () => {
 
   afterEach(() => {
     clock.mockRestore();
+  });
+
+  it.each([
+    ['is no administrator any more', { status: 403, body: { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } }, ({ id }: { id: string }) => prisma.user.update({ where: { id }, data: { platformRole: PlatformRole.USER } })],
+    ['has signed out', NOT_SIGNED_IN, ({ signOut }: { signOut: () => Promise<void> }) => signOut()],
+  ])('names no backup to one who %s once it is made', async (_what, answer, meanwhile) => {
+    // An account made in the past would have had to set up two-factor sign-in by now.
+    clock.mockRestore();
+    const again = jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    const { id, email } = await createTestUser({ role: 'ADMIN' });
+    const asker = await signedIn(app, email);
+    stubTools();
+    const dump = holdTool('pg_dump');
+    const before = await fs.readdir(BACKUP_DIR).catch((): string[] => []);
+    try {
+      const making = asker.agent.post('/api/admin/backups').then((res) => res);
+      await dump.reached;
+      await meanwhile({ id, signOut: asker.signOut }).finally(dump.release);
+      const { status, body } = await making;
+      expect({ status, body: body as unknown }).toEqual(answer);
+      expect((await fs.readdir(BACKUP_DIR)).filter((name) => !before.includes(name))).toEqual([expect.stringMatching(/^backup-.*\.zip$/)]);
+    } finally {
+      dump.release();
+      again.restore();
+      await cleanupUsers([id]);
+    }
   });
 
   // A backup's file used to exist under its name from the moment the name was

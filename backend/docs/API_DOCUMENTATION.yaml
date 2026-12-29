@@ -14365,7 +14365,9 @@ paths:
         takes its upload or writes its safety backup, and with 503, as every
         /api route is, while the restore replaces the database.
         Backups are never deleted automatically: each stays until it is deleted
-        with the delete route.
+        with the delete route. Its sender's sign-in and role are asked again
+        once the backup is made: 401 or 403 for one who has lost either, and
+        the backup stays in the list.
       security:
         - cookieAuth: []
       responses:
@@ -17157,7 +17159,8 @@ paths:
             sign-in the request was made with had ended by the time the database
             was to be replaced, by signing out, a new password, an
             administrator or its 30-day limit. The message of the second says
-            that nothing was restored and that the safety backup is kept.
+            that nothing was restored and, where the safety backup was made by
+            then, that it is kept.
           content:
             application/json:
               schema:
@@ -17171,7 +17174,7 @@ paths:
             Not an administrator, as on every admin route (see Forbidden); or
             an administrator no longer by the time the database was to be
             replaced. The message of the second says that nothing was restored
-            and that the safety backup is kept.
+            and, where the safety backup was made by then, that it is kept.
           content:
             application/json:
               schema:
