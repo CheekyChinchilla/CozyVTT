@@ -304,8 +304,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
       await onSave(updatedData, true, newTokenImageUrl);
       saved();
     } catch (error) {
+      // The window or page around the sheet has said why.
       console.error('Failed to save character:', errorSummary(error));
-      setErrors((prev) => ({ ...prev, submit: 'Failed to save character. Please try again.' }));
     } finally {
       setIsSaving(false);
     }
@@ -1067,9 +1067,6 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
         {activeTab === 'possessions' && renderPossessionsTab()}
         {activeTab === 'story' && renderStoryTab()}
       </div>
-      {errors.submit && (
-        <div className="px-3 sm:px-6 py-3 text-sm text-danger-ink bg-paper">{errors.submit}</div>
-      )}
     </div>
   );
 };

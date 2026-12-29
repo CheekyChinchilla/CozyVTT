@@ -26,7 +26,7 @@ import { discardKeepsForm, packageStaleSaveKeys } from '../character-sheets/pack
 import { isBuiltInOrNoSystem } from '@/constants/game-systems';
 import { systemEntry } from '@/game-systems/registry';
 import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
-import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
+import { sheetNotSaved } from '@/utils/sheetSaveRefusal';
 import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
 import { isSignedOutSave, SIGNED_OUT_NOT_SAVED } from '@/utils/signedOut';
@@ -161,14 +161,7 @@ export default function CharacterSheetEditorModal({
       // Say which boxes the server refused, so the player knows what to fix.
       const validationErrors = apiValidationIssues(error);
       if (validationErrors) console.error('Validation errors:', validationErrors);
-      showToast(
-        refusedSaveMessage(
-          validationErrors ?? [],
-          apiErrorMessage(error),
-          'Failed to save character. Please try again.'
-        ),
-        'error'
-      );
+      showToast(sheetNotSaved(error, 'The character could not be saved. Please try again.'), 'error');
       // Thrown on so the sheet knows nothing was saved: it keeps its unsaved
       // changes, and leaving still asks before discarding them.
       throw error;

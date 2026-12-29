@@ -164,7 +164,7 @@ function unnamedIn(form: FifthEditionFormData, counts: (row: object) => boolean 
  * picture are not about a box, and the colour's is shown in the colour picker,
  * which Save opens.
  */
-const NOT_IN_SUMMARY = new Set(['submit', 'tokenImage', 'themeColor']);
+const NOT_IN_SUMMARY = new Set(['tokenImage', 'themeColor']);
 
 /**
  * The columns of the hit dice rows and the labels over them, written once so
@@ -992,8 +992,8 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
       await onSave(updatedData, true, newTokenImageUrl);
       saved();
     } catch (error) {
+      // The window or page around the sheet has said why.
       console.error('Error saving character:', errorSummary(error));
-      setErrors((prev) => ({ ...prev, submit: 'Failed to save character. Please try again.' }));
     } finally {
       setIsSaving(false);
     }
@@ -3341,9 +3341,6 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
         {activeTab === 'features' && renderFeaturesTab()}
         {activeTab === 'bio' && renderBiographyTab()}
       </div>
-      {errors.submit && (
-        <div className="px-3 sm:px-6 pb-4 text-sm text-danger-ink">{errors.submit}</div>
-      )}
     </div>
   );
 };

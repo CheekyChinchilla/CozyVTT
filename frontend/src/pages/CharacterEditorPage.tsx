@@ -27,7 +27,7 @@ import type { Character, Campaign } from '@/types';
 import { isSupportedOrNoSystem } from '@/constants/game-systems';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
-import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
+import { sheetNotSaved } from '@/utils/sheetSaveRefusal';
 import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from '@/components/character/StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
@@ -245,14 +245,7 @@ export default function CharacterEditorPage() {
         // the unsaved edits away.
         const validationErrors = apiValidationIssues(err);
         if (validationErrors) console.error('Validation errors:', validationErrors);
-        showToast(
-          refusedSaveMessage(
-            validationErrors ?? [],
-            apiErrorMessage(err),
-            'Failed to save character'
-          ),
-          'error'
-        );
+        showToast(sheetNotSaved(err, 'The character could not be saved. Please try again.'), 'error');
         throw err;
       } finally {
         setSaving(false);

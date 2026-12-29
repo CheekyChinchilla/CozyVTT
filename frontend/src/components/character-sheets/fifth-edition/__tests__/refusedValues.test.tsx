@@ -250,12 +250,15 @@ describe('what Save named', () => {
 
   it('does not come back when the save then fails', async () => {
     const onSave = open({ race: '' });
-    onSave.mockRejectedValueOnce(new Error('offline'));
+    const answered = Promise.reject(new Error('offline'));
+    onSave.mockReturnValueOnce(answered);
     pressSave();
     fireEvent.change(screen.getByLabelText('Race'), { target: { value: 'Dwarf' } });
     pressSave();
 
-    await waitFor(() => expect(screen.getByText('Failed to save character. Please try again.')).toBeInTheDocument());
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    await expect(answered).rejects.toThrow('offline');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

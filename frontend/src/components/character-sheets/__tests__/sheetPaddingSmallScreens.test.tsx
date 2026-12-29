@@ -71,18 +71,17 @@ describe('the flexible sheets', () => {
   });
 });
 
-// The notes and the save error show only after a refused save or numbers
-// brought into range, so their classes are read from the source.
+// The notes show only after a refused save or numbers brought into range, so
+// their classes are read from the source.
 describe.each([
   ['5E', fifthEditionEditorSource],
   ['Fantasy d20', fantasyD20EditorSource],
   ['Horror d100', horrorD100EditorSource],
 ])('the %s editor', (_name, source) => {
-  it('lines its notes and save error up with the body', () => {
+  it('lines its notes up with the body', () => {
     expect(source.match(/className="(?:mx|px)-6 [^"]*"/g) ?? []).toEqual([]);
     // What Save asked for is one list that the three editors share.
     expect(source).toContain('<SheetRefusals');
     expect(refusalsSource).toContain('className="mx-3 sm:mx-6 ');
-    expect(source.match(/className="px-3 sm:px-6 /g)).toHaveLength(1);
   });
 });

@@ -12,8 +12,8 @@ import { useRef, useState } from 'react';
 import { FileText } from 'lucide-react';
 import api from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
-import { apiErrorMessage, apiValidationIssues } from '@/utils/errors';
-import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
+import { apiErrorMessage } from '@/utils/errors';
+import { sheetNotSaved } from '@/utils/sheetSaveRefusal';
 import type { Character, CharacterData, CharacterTemplate } from '@/types';
 import { TEMPLATE_PICTURE_NOT_USED } from '@/utils/templatePicture';
 import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
@@ -199,10 +199,7 @@ export default function CharacterTemplateEditorModal({
       if (isOutdatedSave(err)) throw err;
       // Name each box the server refused, as the character editors do, so
       // whoever is over a limit knows what to shorten.
-      showToast(
-        refusedSaveMessage(apiValidationIssues(err) ?? [], apiErrorMessage(err), 'Failed to save the sheet'),
-        'error'
-      );
+      showToast(sheetNotSaved(err, 'The sheet could not be saved. Please try again.'), 'error');
       throw err;
     }
     setTemplate(saved);

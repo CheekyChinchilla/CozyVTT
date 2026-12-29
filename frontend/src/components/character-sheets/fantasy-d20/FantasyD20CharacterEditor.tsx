@@ -149,7 +149,7 @@ function tabOfError(key: string): TabId | null {
  * picture are not about a box, and the colour's is shown in the colour picker,
  * which Save opens.
  */
-const NOT_IN_SUMMARY = new Set(['submit', 'tokenImage', 'themeColor']);
+const NOT_IN_SUMMARY = new Set(['tokenImage', 'themeColor']);
 
 /** What Save refuses in the sheet as it stands, by the box it is about, with what to say of it. */
 function refusedIn(form: FantasyD20FormData): Refusals {
@@ -876,8 +876,8 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
       await onSave(updatedData, true, newTokenImageUrl);
       saved();
     } catch (error) {
+      // The window or page around the sheet has said why.
       console.error('Error saving character:', errorSummary(error));
-      setErrors({ ...errors, submit: 'Failed to save character. Please try again.' });
     } finally {
       setIsSaving(false);
     }
@@ -1979,9 +1979,6 @@ aria-label={`Level of ${word} feat ${index + 1}`} min={1} max={20} value={feat.l
         {activeTab === 'feats' && renderFeatsTab()}
         {activeTab === 'bio' && renderBioTab()}
       </div>
-      {errors.submit && (
-        <div className="px-3 sm:px-6 pb-4 text-sm text-danger-ink">{errors.submit}</div>
-      )}
     </div>
   );
 };
