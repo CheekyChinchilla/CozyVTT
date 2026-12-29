@@ -253,11 +253,14 @@ router.post('/:id/decline', authenticated, async (req: AuthenticatedRequest, res
       return res.status(400).json({ message: 'Invitation already processed' });
     }
 
-    // Update invitation status
-    await writeAsSender(req, (tx) => tx.campaignInvitation.update({
-      where: { id: invitationId },
+    // Only while it still stands: it may have been accepted, or withdrawn, while this waited.
+    const { count } = await writeAsSender(req, (tx) => tx.campaignInvitation.updateMany({
+      where: { id: invitationId, status: 'PENDING' },
       data: { status: 'DECLINED' },
     }));
+    if (count === 0) {
+      return res.status(400).json({ message: 'Invitation already processed' });
+    }
 
     return res.json({ message: 'Invitation declined' });
   } catch (error) {

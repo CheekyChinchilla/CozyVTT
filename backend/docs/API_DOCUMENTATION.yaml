@@ -4876,7 +4876,9 @@ paths:
                 properties:
                   message: { type: string, example: Invitation declined }
         '400':
-          description: Invitation already processed.
+          description: >-
+            Invitation already processed. One accepted, or withdrawn by the GM,
+            while this request waited is answered so too, and stays as it is.
           content:
             application/json:
               schema:
