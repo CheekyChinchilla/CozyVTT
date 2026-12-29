@@ -2,7 +2,7 @@
  * Flexible Character Sheet Edit
  */
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Save, X, Plus, User, Upload } from 'lucide-react';
 import { Reorder } from 'framer-motion';
 import type { Character } from '../../../types';
@@ -84,7 +84,8 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
   const dirtyRef = useRef(false);
   const onDirtyChangeRef = useRef(onDirtyChange);
   onDirtyChangeRef.current = onDirtyChange;
-  useEffect(() => {
+  // As the change is drawn, as in useSheetChanges.
+  useLayoutEffect(() => {
     const dirty = tokenImageFile !== null || JSON.stringify(sections) !== cleanSections;
     if (dirty !== dirtyRef.current) {
       dirtyRef.current = dirty;

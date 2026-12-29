@@ -11,7 +11,7 @@
  * form, and are changes too.
  */
 
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
 export interface HeldSheet {
   form: object;
@@ -35,6 +35,9 @@ const written = ({ form, colour, picture }: HeldSheet): string =>
  * unsaved changes. Call the function answered as a save starts, and the one
  * that gives once it has gone through: a sheet not changed meanwhile is done
  * (`onDone`), and one changed while the save was in flight stays unsaved.
+ *
+ * Told as the change is drawn. From an ordinary effect the host heard in a
+ * later task, and a sheet closed from outside in between lost its first change.
  */
 export function useSheetChanges({ form, colour, picture, setPicture, onDirtyChange, onDone }: SheetChanges): () => () => void {
   const now = written({ form, colour, picture });
@@ -45,7 +48,7 @@ export function useSheetChanges({ form, colour, picture, setPicture, onDirtyChan
   latest.current = now;
   const dirty = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const changed = now !== clean.current;
     if (changed === dirty.current) return;
     dirty.current = changed;

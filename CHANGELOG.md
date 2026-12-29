@@ -287,7 +287,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Back from your profile no longer returns to a two-factor set-up that is over.** One press goes to the page you were on before, after **Done** and after **Cancel**.
 
-- **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered. The notice that the changes are still open goes with the page.
+- **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered. The notice that the changes are still open goes with the page. The first character typed counts at once: a removal in the moment after it closed the editor.
 
 - **The browser's Back no longer returns to a campaign you are not in any more.** After you left, were removed or the campaign was deleted, Back opened it again, was refused and sent you to the dashboard a second time, or on a phone put away a sheet first. One press now goes to the page before it, also when you opened the campaign by its address.
 

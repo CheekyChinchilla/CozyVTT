@@ -11,7 +11,7 @@
  * asking.
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
@@ -85,7 +85,8 @@ export function useReportUnsaved(fields: readonly unknown[], changedElsewhere: b
   const now = JSON.stringify(fields);
   const [opened] = useState(now);
   const unsaved = changedElsewhere || now !== opened;
-  useEffect(() => {
+  // As the change is drawn: the panel then holds the page in the same task.
+  useLayoutEffect(() => {
     onUnsavedChange(unsaved);
     return () => onUnsavedChange(false);
   }, [unsaved, onUnsavedChange]);

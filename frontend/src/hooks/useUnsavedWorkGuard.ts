@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { holdUnsavedWork, isSignedOut, subscribeSignedOut } from '@/services/unsavedWork';
 import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
 
@@ -13,7 +13,8 @@ export function useUnsavedWorkGuard(hasUnsavedChanges: boolean): boolean {
 
   useEffect(() => subscribeSignedOut(setSignedOut), []);
 
-  useEffect(() => {
+  // As the first change is drawn, before anything can close the editor.
+  useLayoutEffect(() => {
     if (!hasUnsavedChanges) return undefined;
     const release = holdUnsavedWork();
     // At once as well: the sheet may have sat open for most of the hour.
