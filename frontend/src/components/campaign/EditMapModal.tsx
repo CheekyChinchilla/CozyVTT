@@ -16,6 +16,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button, Modal } from '@/components/ui';
 import { extractAssetId } from '@/utils/assetUrl';
 import type { GridDetectionResult } from '@/utils/detectMapGrid';
+import { apiErrorMessage } from '@/utils/errors';
 import { isDrawnPicture, usePictureIsDrawn } from './map/paint/mapPicture';
 import { movedASquare, movedByGridType, placementFields, placementOf } from './map/picturePlacement';
 import MapPreviewPanel from './MapPreviewPanel';
@@ -313,7 +314,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
       onClose();
     } catch (err: unknown) {
       setError(
-        (err as { response?: { data?: { message?: string } } }).response?.data?.message ||
+        apiErrorMessage(err) ||
           'Failed to update map. Please try again.'
       );
     } finally {

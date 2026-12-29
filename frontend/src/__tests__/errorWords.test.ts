@@ -121,6 +121,11 @@ describe("an error's own message", () => {
 });
 
 describe('the words of a failure', () => {
+  it('are read off the answer in one place, which knows a size refused by the proxy in front of the server', () => {
+    const byHand = Object.entries(SOURCES).filter(([path, src]) => path !== READERS && /\.response\?\.data\??\.message/.test(unlogged(src))).map(([path]) => path);
+    expect(byHand).toEqual([]);
+  });
+
   it('say what to do about it as well as what failed', () => {
     const found = Object.entries(SOURCES).flatMap(([path, src]) => terse(src).map((words) => ({ file: path.slice('/src/'.length), words })));
     expect(found.filter(({ file, words }) => !(TERSE_LET_BE[file] ?? []).includes(words))).toEqual([]);

@@ -13,6 +13,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import SignInAgain from '@/components/common/SignInAgain';
 import Button from '@/components/ui/Button';
 import { PASSWORD_REQUIREMENTS } from '@/utils/validation';
+import { apiErrorMessage } from '@/utils/errors';
 
 export default function ChangePasswordPage() {
   const navigate = useNavigate();
@@ -63,7 +64,7 @@ export default function ChangePasswordPage() {
       await changePassword(currentPassword, password);
       navigate('/dashboard', { replace: true });
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
+      const msg = apiErrorMessage(err);
       setError(msg || 'Failed to change password. Please try again.');
     } finally {
       setLoading(false);

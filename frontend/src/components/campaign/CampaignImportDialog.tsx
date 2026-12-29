@@ -21,7 +21,7 @@ import type { CampaignImportPreview, CampaignImportResult, CampaignImportSkipped
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import Modal from '@/components/ui/Modal';
-import { apiErrorMessage, apiErrorStatus, errorMessage as thrownMessage } from '@/utils/errors';
+import { apiErrorMessage, isTooLargeForProxy, errorMessage as thrownMessage } from '@/utils/errors';
 import { readArchiveManifest, readArchivePackageVersion } from '@/utils/archiveManifest';
 import { formatFileSize } from '@/utils/format';
 
@@ -65,10 +65,8 @@ async function systemRefusal(file: Blob, gameSystem: string): Promise<string | n
 
 /** What to tell the user about a refused preview or import. */
 function refusalMessage(err: unknown, fallback: string): string {
-  const message = apiErrorMessage(err);
-  if (message) return message;
-  if (apiErrorStatus(err) === 413) return TOO_LARGE_FOR_SERVER;
-  return thrownMessage(err) || fallback;
+  if (isTooLargeForProxy(err)) return TOO_LARGE_FOR_SERVER;
+  return apiErrorMessage(err) || thrownMessage(err) || fallback;
 }
 
 export default function CampaignImportDialog({

@@ -111,7 +111,7 @@ const FIXED: Record<string, unknown> = {
   'get /api/admin/config': { smtp: { configured: true, host: 'mail.example.test', port: 587, user: null, secure: false }, uploadLimits: { map: 1024 }, sessionTimeoutMs: 1000, rememberMeTimeoutMs: 1000 },
   'get /api/admin/settings': { settings },
   'get /api/admin/sign-in': signIn,
-  'get /api/admin/orphaned-files': { files: ['maps/a.png', 'maps/b.png'].map((path) => ({ path, sizeBytes: 1024, modifiedAt: WHEN })), total: 2, totalBytes: 2048, recent: 0, minimumAgeMinutes: 60 },
+  'get /api/admin/orphaned-files': { files: ['maps/a.png', 'maps/b.png'].map((path) => ({ path, size: 1024, modifiedAt: WHEN })), total: 2, totalBytes: 2048, recent: 0, minimumAgeMinutes: 60 },
 };
 
 type Held = ReturnType<typeof held>;
@@ -142,6 +142,8 @@ export const server = {
   favorites: new Set<string>(),
   /** Whether a request is refused, by its method and address. */
   fails: (() => false) as (request: string) => boolean,
+  /** Whether a refusal comes from the network, with no answer and no words of the server's. */
+  isCut: false,
   asked: [] as string[],
   /** What each request that was answered, and each word on the live connection, held. */
   sent: [] as string[],
@@ -153,6 +155,7 @@ export const server = {
     this.restart();
     this.fails = () => false;
     this.part = 2;
+    this.isCut = false;
   },
   /** Holds again what it held first, and refuses what it did. */
   restart(): void {
@@ -210,7 +213,7 @@ function answerTo(request: string, method: string, url: string, params: Record<s
   }
   if (list && method === 'post') {
     const id = `new-${all[list[1]].length}`;
-    const made: Row = { ...(all[list[1]][0] ?? {}), ...sent, id, ...(list[1] === 'backups' ? { filename: `${id}.zip` } : {}), ...(list[1] === 'sessions' ? { sessionNumber: all.sessions.length + 1 } : {}) };
+    const made: Row = { ...(all[list[1]][0] ?? {}), ...sent, id, ...(list[1] === 'backups' ? { filename: `${id}.zip`, sizeBytes: 1024, createdAt: WHEN } : {}), ...(list[1] === 'sessions' ? { sessionNumber: all.sessions.length + 1 } : {}) };
     all[list[1]].push(made);
     return { ...made, [list[2].replace(/s$/, '')]: made };
   }
@@ -261,6 +264,7 @@ export const answer = (AxiosError: typeof import('axios').AxiosError): AxiosAdap
   server.asked.push(request);
   const body: unknown = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
   const refused = Date.now() > server.mendedUntil && server.fails(request);
+  if (refused && server.isCut) throw new AxiosError('Network Error', 'ERR_NETWORK', config);
   const data = refused ? undefined : answerTo(request, method, url, isRecord(config.params) ? config.params : {}, isRecord(body) && !(body instanceof FormData) ? body : {});
   const status = refused ? 500 : data === undefined ? 404 : 200;
   // Copied, as what comes over a network is.

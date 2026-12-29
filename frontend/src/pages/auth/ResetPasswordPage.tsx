@@ -14,6 +14,7 @@ import { KeyRound, ArrowLeft, CheckCircle, AlertCircle } from 'lucide-react';
 import authService from '@/services/auth.service';
 import Button from '@/components/ui/Button';
 import { PASSWORD_REQUIREMENTS } from '@/utils/validation';
+import { apiErrorMessage } from '@/utils/errors';
 
 interface ResetPasswordPageProps {
   /** Render invitation copy instead of password-reset copy (route: /accept-invite) */
@@ -71,7 +72,7 @@ export default function ResetPasswordPage({ invite = false }: ResetPasswordPageP
       await authService.resetPassword(token, password);
       setSuccess(true);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
+      const msg = apiErrorMessage(err);
       setError(
         msg ||
           (invite

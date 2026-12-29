@@ -46,9 +46,23 @@ function errorResponse(err: unknown): { status?: unknown; data?: ApiErrorBody } 
   return response as { status?: unknown; data?: ApiErrorBody };
 }
 
-/** `err.response.data.message` when it is a string. */
+/**
+ * Whether the web proxy in front of CozyVTT refused what was sent for its
+ * size: it answers with a page of its own, before the server has seen
+ * anything. CozyVTT's own refusal has a message with the limit in it.
+ */
+export function isTooLargeForProxy(err: unknown): boolean {
+  const response = errorResponse(err);
+  return response?.status === 413 && typeof response.data?.message !== 'string';
+}
+
+/** Said of what a proxy refused for its size: the same again is refused again. */
+const TOO_LARGE_FOR_PROXY = 'That is larger than this server takes. Send something smaller, or ask its administrator to raise the limit.';
+
+/** `err.response.data.message` when it is a string, or ours where a proxy refused the size and sent none. */
 export function apiErrorMessage(err: unknown): string | undefined {
   const message = errorResponse(err)?.data?.message;
+  if (isTooLargeForProxy(err)) return TOO_LARGE_FOR_PROXY;
   return typeof message === 'string' ? message : undefined;
 }
 

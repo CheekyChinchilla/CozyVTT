@@ -237,7 +237,7 @@ export default function CreateMapModal({
       onClose();
     } catch (err: unknown) {
       setError(
-        (err as { response?: { data?: { message?: string } } }).response?.data?.message ||
+        apiErrorMessage(err) ||
           'Failed to create map. Please try again.'
       );
     } finally {

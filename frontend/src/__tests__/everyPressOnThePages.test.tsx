@@ -42,5 +42,5 @@ describe.each(['never', 'at first', 'in windows', 'as it is changed'] as const)(
 });
 
 it('has pressed what a list, a window and a refusal each have', () => {
-  for (const name of [/Try again/i, /Delete Backup/, /Discard/, /Decline/, /Edit name|Edit/, /Dismiss notification/]) expect(pressedSoFar).toContainEqual(expect.stringMatching(name));
+  for (const name of [/Try again/i, /Delete Backup/, /Discard/, /Decline/, /Edit name|Edit/, /Dismiss notification/, /button Read/, /^Assign to Campaign: |^Reassign Character: /]) expect(pressedSoFar).toContainEqual(expect.stringMatching(name));
 });

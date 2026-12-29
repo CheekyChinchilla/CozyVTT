@@ -80,7 +80,7 @@ describe.each(Object.entries(IN_PARTS))('Load more in %s', (where, way) => {
 });
 
 it('has pressed what a list, a window and a refusal each have, and every Load more there is', () => {
-  for (const name of [/Try again/, /Save notes for session/, /Override Strength/, /^Map Library: /, /^Delete .*: button Delete/]) expect(pressedSoFar).toContainEqual(expect.stringMatching(name));
+  for (const name of [/Try again/, /Save notes for session/, /Override Strength/, /^Map Library: /, /^Delete .*: button Delete/, /^Invite Player: /, /^Token Manager: button Edit /]) expect(pressedSoFar).toContainEqual(expect.stringMatching(name));
   const inParts = pressedSoFar.filter((name) => MORE.test(name)).map((name) => /^(.*): button/.exec(name)?.[1] ?? 'the page')
     // Its window has the token's name, which the walk types over.
     .map((window) => (/^(?:Goblin|Lantern)$/.test(window) ? 'the token editor' : window));

@@ -10,13 +10,16 @@ import { isShown } from '@/utils/focusLost';
 
 /** A page, in how many tests its controls are pressed, so that each is short, and which of them are cut in more parts for the size of the window they open. */
 export type Page = readonly [path: string, tests: number, parts?: Readonly<Record<number, number>>];
-/** When the server refuses: never, each list until its Try again is pressed, each list in the windows opened from a page that was read, or all that is not reading. */
+/** When the server refuses: never, each list until its Try again is pressed, each list in the windows opened from a page that was read, or all that is not reading. The last two as a network that is cut refuses. */
 export type Refused = 'never' | 'at first' | 'in windows' | 'as it is changed';
 
 /** What says that a list is empty. */
 const EMPTY = /\b(?:No [a-z ]+(?:yet|found|match|right now)|Nothing [a-z ]*yet|no [a-z ]+ yet)\b.*/;
 /** Said of what the page has already, or of the live connection, whether or not a list could be read. */
 const KNOWN = /^(?:No bio yet|No sections yet|No combatants yet|no permissions the key|No characters are in this campaign yet)/i;
+
+/** What a library, the browser or a missing value says. */
+const RAW = /Network Error|status code \d|\bERR_|\bundefined\b|\[object |\bNaN\b/;
 
 /** What each element that is on the screen says itself. */
 function linesIn(root: ParentNode): string[] {
@@ -43,11 +46,14 @@ export async function wrongAfterEveryPress(path: string, share: Share, refused: 
   const refuse = () => { server.fails = (request) => request.startsWith('get') && !NEEDED.test(request); };
   if (refused === 'at first') refuse();
   if (refused === 'as it is changed') server.fails = (request) => !request.startsWith('get') && !NEEDED.test(request);
+  server.isCut = refused === 'in windows' || refused === 'as it is changed';
   await openApp(path);
   if (refused === 'in windows') refuse();
   const wrong = new Set<string>();
   const look = () => {
     emptyUnread(refused).forEach((line) => wrong.add(line));
+    linesIn(document).filter((line) => RAW.test(line)).forEach((line) => wrong.add(`Not words for a person: ${line.slice(0, 200)}`));
+    if (topWindow() === null && document.querySelector('main') !== null && ![...document.querySelectorAll('h1')].some((title) => isShown(title))) wrong.add('A page with no title');
     sharedNames(topWindow() ?? document).forEach((name) => wrong.add(`Two controls of one name: ${name}`));
   };
   look();

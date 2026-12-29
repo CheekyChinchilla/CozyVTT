@@ -274,6 +274,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A message that something failed is brought into view.** In a list you had scrolled, such as the Map Library after a map could not be deleted, it came up at the top, out of sight on a phone, and the button seemed to do nothing. The list or page now scrolls to it, unless you have gone on typing or scrolling.
 
+- **Something too large for your server says so.** When the web proxy in front of CozyVTT refused a picture or another file for its size, the message said only that it had failed. It now says that it is larger than the server takes, and that the server's administrator can raise the limit.
+
 - **Load more keeps the keyboard in its list.** It stayed on the button, below everything that had come, and with the last of the list the button went and **Tab** started from the top of the page. It now goes to the first of what came each time, also with **Enter** held down, and in the chat to the oldest message that came.
 
 - **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so holding **Enter** on **Create key** or **Regenerate**, or pressing it twice, closed the window before anyone had read it. It now starts on **Copy**. The button that puts away a key, a temporary password or backup codes does nothing in the first moment.

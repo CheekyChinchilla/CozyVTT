@@ -147,7 +147,7 @@ export default function CharacterTemplateEditorModal({
       if (!sheetDirty) onClose();
     } catch (err) {
       setError(
-        (err as { response?: { data?: { message?: string } } }).response?.data?.message ??
+        apiErrorMessage(err) ??
           'Failed to update the template. Try again.'
       );
     } finally {
