@@ -105,15 +105,47 @@ class MissingDatabaseUrl extends PrismaPg {
   }
 }
 
-/** The driver, on a pool that shares its connections out between people (config/sharedPool.ts). */
+type Driver = Awaited<ReturnType<PrismaPg['connect']>>;
+type Statements = Pick<Driver, 'queryRaw' | 'executeRaw'>;
+type Statement = Parameters<Statements['queryRaw']>[0];
+
+/**
+ * `asked` with a copy of each statement in its place, emptied once it is made.
+ *
+ * The driver keeps the last hundred it was given, for a report of what came
+ * before a failure, with all their values: of a hundred saves of a long sheet,
+ * or of a map's tokens, that was every one of them, for as long as nothing
+ * else was asked.
+ */
+function lettingGo<Asked extends Statements>(asked: Asked): Asked {
+  const [queryRaw, executeRaw] = [asked.queryRaw.bind(asked), asked.executeRaw.bind(asked)];
+  const emptied = async <Answer>(statement: Statement, ask: (statement: Statement) => Promise<Answer>): Promise<Answer> => {
+    const kept = { ...statement };
+    try {
+      return await ask(kept);
+    } finally {
+      Object.assign(kept, { sql: '', args: [], argTypes: [] });
+    }
+  };
+  return Object.assign(asked, {
+    queryRaw: (statement: Statement) => emptied(statement, queryRaw),
+    executeRaw: (statement: Statement) => emptied(statement, executeRaw),
+  });
+}
+
+/** The driver, on a pool that shares its connections out between people (config/sharedPool.ts), with nothing kept of what it was asked. */
 class SharingConnections extends PrismaPg {
   constructor(private readonly pool: PoolConfig, private readonly settings: ConstructorParameters<typeof PrismaPg>[1]) {
     super(pool, settings);
   }
 
   /** A client that is used again after it has disconnected connects again, on a pool of its own each time. */
-  override connect(): ReturnType<PrismaPg['connect']> {
-    return new PrismaPg(new SharedPool(this.pool, CONNECT_TIMEOUT_MS), { ...this.settings, disposeExternalPool: true }).connect();
+  override async connect(): Promise<Driver> {
+    const driver = lettingGo(await new PrismaPg(new SharedPool(this.pool, CONNECT_TIMEOUT_MS), { ...this.settings, disposeExternalPool: true }).connect());
+    const startTransaction = driver.startTransaction.bind(driver);
+    return Object.assign(driver, {
+      startTransaction: async (...asked: Parameters<Driver['startTransaction']>) => lettingGo(await startTransaction(...asked)),
+    });
   }
 }
 
