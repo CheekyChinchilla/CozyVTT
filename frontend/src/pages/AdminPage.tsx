@@ -1902,6 +1902,7 @@ export default function AdminPage() {
                 {adminAssetsSearch && (
                   <button
                     onClick={() => setAdminAssetsSearch('')}
+                    aria-label="Clear search"
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-warm-gray hover:text-stone-gray"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -1914,6 +1915,7 @@ export default function AdminPage() {
                 value={adminAssetsScope}
                 onChange={e => setAdminAssetsScope(e.target.value)}
                 className="input-cozy text-sm"
+                aria-label="Scope"
               >
                 <option value="">All Scopes</option>
                 <option value="GLOBAL">Global</option>
@@ -2165,6 +2167,7 @@ export default function AdminPage() {
                       <button
                         onClick={() => setAdminAssetsPage(p => Math.max(1, p - 1))}
                         disabled={adminAssetsPage <= 1 || adminAssetsLoading}
+                        aria-label="Previous page"
                         className="p-1 rounded-sm hover:bg-moss-green/10 disabled:opacity-40"
                       >
                         <ChevronLeft className="w-4 h-4" />
@@ -2173,6 +2176,7 @@ export default function AdminPage() {
                       <button
                         onClick={() => setAdminAssetsPage(p => Math.min(adminAssetsTotalPages, p + 1))}
                         disabled={adminAssetsPage >= adminAssetsTotalPages || adminAssetsLoading}
+                        aria-label="Next page"
                         className="p-1 rounded-sm hover:bg-moss-green/10 disabled:opacity-40"
                       >
                         <ChevronRight className="w-4 h-4" />

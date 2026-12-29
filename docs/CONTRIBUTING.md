@@ -131,6 +131,8 @@ app, and a box that only a click presses.
 A button, box, tick or list in a list's row or on a card says which one it is for in its `aria-label`, which
 starts with or holds the words on it or its label: `Set Active: Cave`, `Remove Goblin from map`,
 `Quantity: Rope`. `src/__tests__/rowNames.test.ts` finds one whose name is the same on every row.
+Every other control has a name too, in each state it is drawn in: words, a label, an `aria-label` or a
+`title`. `src/__tests__/controlNames.test.ts` finds one with none, such as an icon alone.
 
 A small menu or box that opens over the page beside its button takes its keys from `useSmallMenu`
 (`src/hooks/useSmallMenu.ts`): the arrow keys go through it, Escape and a choice put the focus back on
