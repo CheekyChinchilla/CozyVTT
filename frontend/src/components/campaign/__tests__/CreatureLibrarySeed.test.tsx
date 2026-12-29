@@ -149,3 +149,20 @@ describe('the Creature Library as a dialog', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
+
+// Neither failure was said: the favourites, or the offer to import, were
+// missing from the library.
+describe('what stands around the list, when it cannot be loaded', () => {
+  it.each([
+    ['listCreatureFavorites', 'Your favorites could not be loaded.'],
+    ['getSeedStatus', 'Whether the SRD creatures are imported could not be read.'],
+  ] as const)('says so of %s, and takes it back once asked again', async (method, words) => {
+    api.getSeedStatus.mockResolvedValue({ srdCount: 0, customCount: 0, seedInProgress: false, canSeed: true });
+    api[method].mockRejectedValueOnce(new Error('no answer'));
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(await screen.findByRole('button', { name: 'Import 5E SRD Creatures' })).toBeInTheDocument();
+  });
+});

@@ -8,6 +8,7 @@
  */
 
 import { memo, useState } from 'react';
+import GameSystemsNotLoaded from '@/components/common/GameSystemsNotLoaded';
 import { useNavigate } from 'react-router';
 import { Home, Plus, Loader2, Pencil, Trash2, Copy, Upload, User as UserIcon } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -296,6 +297,7 @@ export default function CharacterTemplatesPage() {
               Only mine
             </label>
           </div>
+          <GameSystemsNotLoaded className="mt-3" />
         </div>
 
         {templatesQuery.isPending ? (

@@ -3,13 +3,14 @@
 //
 // Embedded in ProfilePage > Security. Connects an account that has a password
 // to its owner's account at the OpenID Connect provider, so either signs them
-// in. Shows nothing without a provider.
+// in. Shows nothing without a provider, and says so where it cannot be told.
 // ============================================
 
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router';
 import { CheckCircle } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import LoadFailed from '@/components/common/LoadFailed';
 import SignInAgain from '@/components/common/SignInAgain';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
@@ -17,21 +18,32 @@ import Button from '@/components/ui/Button';
 import { api } from '@/services/api';
 import { openidErrorFrom } from '@/services/openidErrors';
 import { loadPage } from '@/services/pageLoad';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
 
 export default function ProviderSection() {
   const { user } = useAuth();
   const { search } = useLocation();
   const [offered, setOffered] = useState(false);
+  const [notRead, setNotRead] = useState(false);
   const [password, setPassword] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState(() => openidErrorFrom(search));
   const passwordId = useId();
 
-  useEffect(() => {
-    api.getSignInOptions().then((options) => setOffered(options.openid !== null)).catch(() => undefined);
+  const loadOptions = useCallback(async () => {
+    try {
+      setOffered((await api.getSignInOptions()).openid !== null);
+      setNotRead(false);
+    } catch (err) {
+      console.error('Failed to read how this server signs people in:', errorSummary(err));
+      setNotRead(true);
+    }
   }, []);
+  useEffect(() => {
+    void loadOptions();
+  }, [loadOptions]);
 
+  if (notRead) return <LoadFailed onRetry={loadOptions}>Whether this server has a sign-in provider could not be read.</LoadFailed>;
   if (!offered) return null;
 
   const connect = async (e: FormEvent) => {

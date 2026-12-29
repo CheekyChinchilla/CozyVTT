@@ -4,6 +4,7 @@
  */
 
 import { useState, FormEvent, useEffect, useRef } from 'react';
+import GameSystemsNotLoaded from '@/components/common/GameSystemsNotLoaded';
 import { Loader2, User, Sparkles } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/ui';
@@ -16,6 +17,7 @@ import api from '@/services/api';
 import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
+import LoadFailed from '@/components/common/LoadFailed';
 
 /** Set when the character was made and publishing it as a template was not. */
 export interface TemplatePublishFailure {
@@ -58,6 +60,7 @@ export default function NewCharacterModal({
   const [availableCampaigns, setAvailableCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingCampaigns, setLoadingCampaigns] = useState(false);
+  const [campaignsFailed, setCampaignsFailed] = useState(false);
   const [error, setError] = useState('');
 
   // Fetch user's campaigns when modal opens
@@ -88,8 +91,10 @@ export default function NewCharacterModal({
     try {
       const response = await api.listCampaigns();
       setAvailableCampaigns(response.campaigns);
+      setCampaignsFailed(false);
     } catch (err) {
       console.error('Failed to fetch campaigns:', errorSummary(err));
+      setCampaignsFailed(true);
     } finally {
       setLoadingCampaigns(false);
     }
@@ -315,6 +320,11 @@ export default function NewCharacterModal({
                     <p className="mt-1 text-xs text-ink-muted">
                       Assign to a campaign now, or leave unassigned for later
                     </p>
+                    {campaignsFailed && (
+                      <LoadFailed onRetry={fetchUserCampaigns} className="mt-2">
+                        Your campaigns could not be loaded, so none is offered here.
+                      </LoadFailed>
+                    )}
                   </div>
                 )}
 
@@ -358,6 +368,7 @@ export default function NewCharacterModal({
                       ? 'Game system is inherited from the selected campaign'
                       : 'Select a game system to use pre-built templates'}
                   </p>
+                  <GameSystemsNotLoaded className="mt-2" />
                 </div>
 
                 {/* It stays in the page, so that a screen reader reads what comes into it. */}

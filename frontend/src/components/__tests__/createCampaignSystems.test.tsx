@@ -5,7 +5,7 @@
  * characters still open) is never offered for a new campaign.
  */
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { BUILT_IN_ROWS, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
@@ -19,6 +19,7 @@ vi.mock('@/services/api', () => {
 });
 
 import CreateCampaignModal from '../CreateCampaignModal';
+import { queryKeys } from '@/hooks/queries';
 
 const DISABLED_ID = 'tide-and-tallow';
 
@@ -80,4 +81,17 @@ it('shows the server\'s refusal as sent when the package was disabled meanwhile,
   expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['gameSystemDefinition'] });
   await waitFor(() => expect(screen.getByLabelText(/Game System/)).toHaveValue(''));
   expect(screen.getByRole('alert')).toHaveTextContent('CozyVTT does not support that game system.');
+});
+
+// Only the systems CozyVTT ships were listed, and nothing said others were missing.
+it('says so when the list of installed systems cannot be loaded, and lists them once asked again', async () => {
+  clearInstalledSystems();
+  open();
+  listGameSystems.mockRejectedValueOnce(new Error('no answer'));
+  await act(() => client.fetchQuery({ queryKey: queryKeys.gameSystems, queryFn: () => listGameSystems() }).catch(() => undefined));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Game systems added to this server could not be loaded');
+  listGameSystems.mockResolvedValue([...BUILT_IN_ROWS, exampleRow()]);
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('option', { name: 'Brine & Bellows' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

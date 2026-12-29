@@ -11,7 +11,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 
 const patchAssetScope = vi.hoisted(() => vi.fn());
 const me = vi.hoisted(() => ({ user: { id: 'u1', platformRole: 'USER', globalAssetManager: false } }));
-const myCampaigns = vi.hoisted(() => ({ list: [] as Array<{ id: string; name: string; userRole: string }> }));
+const myCampaigns = vi.hoisted(() => ({ refused: false, list: [] as Array<{ id: string; name: string; userRole: string }> }));
 import AssetDetailPanel from '../AssetDetailPanel';
 import type { Asset } from '@/types';
 import { AssetType, AssetScope } from '@/types';
@@ -23,10 +23,11 @@ vi.mock('../../../contexts/AuthContext', () => ({
 beforeEach(() => {
   me.user = { id: 'u1', platformRole: 'USER', globalAssetManager: false };
   myCampaigns.list = [];
+  myCampaigns.refused = false;
 });
 
 vi.mock('../../../services/campaign.service', () => ({
-  default: { getCampaigns: () => Promise.resolve(myCampaigns.list) },
+  default: { getCampaigns: () => myCampaigns.refused ? Promise.reject(new Error('no answer')) : Promise.resolve(myCampaigns.list) },
 }));
 
 vi.mock('../../../services/api', () => ({
@@ -220,5 +221,20 @@ describe('a move that goes through', () => {
 
     const note = await screen.findByText('Asset moved successfully.');
     expect(regions.some((region) => region.contains(note))).toBe(true);
+  });
+});
+
+describe('when the campaigns cannot be loaded', () => {
+  const mine = { ...asset, type: AssetType.TOKEN, canChange: true };
+
+  it('says why none is offered to move the file to, and offers them once asked again', async () => {
+    myCampaigns.refused = true;
+    myCampaigns.list = [{ id: 'c1', name: 'Lantern Road', userRole: 'GM' }];
+    render(<AssetDetailPanel asset={mine} onClose={vi.fn()} onDelete={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your campaigns could not be loaded');
+    myCampaigns.refused = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Campaign' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

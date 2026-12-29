@@ -8,6 +8,7 @@
  */
 
 import { useState } from 'react';
+import GameSystemsNotLoaded from '@/components/common/GameSystemsNotLoaded';
 import { FileText } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
@@ -195,6 +196,7 @@ export default function NewCharacterTemplateModal({
             </Select>
           )}
         </Field>
+        {!systemLocked && <GameSystemsNotLoaded />}
       </div>
     </Modal>
   );

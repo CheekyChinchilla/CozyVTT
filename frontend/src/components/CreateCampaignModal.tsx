@@ -4,6 +4,7 @@
 // ============================================
 
 import { useState, useCallback, FormEvent } from 'react';
+import GameSystemsNotLoaded from '@/components/common/GameSystemsNotLoaded';
 import { Plus } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import campaignService from '@/services/campaign.service';
@@ -143,6 +144,7 @@ export default function CreateCampaignModal({
             </Select>
           )}
         </Field>
+        <GameSystemsNotLoaded />
 
         {chosen.kind === 'package' && (
           <div className="rounded-lg p-3 border border-ink/10 space-y-2">

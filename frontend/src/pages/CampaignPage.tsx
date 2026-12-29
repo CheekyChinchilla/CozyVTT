@@ -29,6 +29,7 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 // Campaign components
 import CampaignInfo from '@/components/campaign/CampaignInfo';
 import PreparingBanner from '@/components/campaign/PreparingBanner';
+import LoadFailed from '@/components/common/LoadFailed';
 import CampaignRoster from '@/components/campaign/CampaignRoster';
 // Lazy-loaded — MapCanvas is by far the largest component in the app; splitting
 // it into its own chunk keeps the CampaignPage shell fast to load and paints
@@ -64,7 +65,7 @@ import { useAccessRevoked } from '@/hooks/useAccessRevoked';
 
 function CampaignPageContent() {
   const navigate = useNavigate();
-  const { campaign, viewedMap, loading, error, userRole, updateCampaignStatus, setActiveSession, refreshCurrentMap, catchUpAfterReconnect } = useCampaign();
+  const { campaign, viewedMap, loading, error, userRole, updateCampaignStatus, setActiveSession, refreshCurrentMap, catchUpAfterReconnect, tokensNotRead } = useCampaign();
   const { user } = useAuth();
 
   /**
@@ -259,6 +260,11 @@ function CampaignPageContent() {
       // The banner over a map the GM is preparing, then the map below it.
       <div className="flex h-full w-full flex-col">
         <PreparingBanner />
+        {tokensNotRead && viewedMap && (
+          <LoadFailed onRetry={refreshCurrentMap} className="px-3 py-1.5 border-b border-danger/30 bg-danger/10">
+            The tokens of this map could not be loaded.
+          </LoadFailed>
+        )}
         <div className="min-h-0 flex-1">
           <Suspense
             fallback={

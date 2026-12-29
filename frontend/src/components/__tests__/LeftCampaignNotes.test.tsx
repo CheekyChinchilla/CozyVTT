@@ -256,3 +256,14 @@ describe('the downloaded file', () => {
     expect(file).toContain('- Sneak attack: `3d6`\n- Goblin: `1d20+4`, as Hobgoblin, for Longsword attack\n');
   });
 });
+
+// Nothing was shown, as for someone who has left no campaign.
+it('says so when the campaigns left cannot be loaded, and asks again', async () => {
+  api.listLeftCampaigns.mockRejectedValueOnce(new Error('no answer'));
+  renderIt();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your notes from campaigns you have left could not be loaded.');
+  api.listLeftCampaigns.mockResolvedValue({ campaigns: [summary] });
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Curse of the Left')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});

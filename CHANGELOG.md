@@ -295,6 +295,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Esc puts away the ruler and the two fog box tools.** The list of shortcuts said it lets go of the tool you have up, and it did for every other one. A start you clicked for the ruler, or a box you are dragging, is dropped first. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
 
+- **A page or window says when something it needs could not be loaded.** When your campaigns could not be loaded, **Upload** in **Documents** left **Campaign** out of the choices and said nothing. The same went for the tokens of the map, saved rolls, favorite creatures, the campaigns to move a file to and others. Each now has a line saying so, with **Try again**.
+
 - **Skip to main content works on every page.** The link that comes first with **Tab** led nowhere at the table, in **Documents** and on a character's page, and after it the browser's Back had to be pressed once more on any page. At the table that one more press reopened a campaign you had been removed from.
 
 - **A message no longer covers the buttons at the top of a character sheet.** The messages that come up over the page lay on **Save** and **Cancel** on a phone, and on the right-hand roll buttons on a computer. Over a sheet they now stand at the foot of the screen.

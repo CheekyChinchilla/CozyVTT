@@ -10,6 +10,7 @@
  */
 
 import { useState, useEffect } from 'react';
+import LoadFailed from '@/components/common/LoadFailed';
 import { Mail, Loader2, User as UserIcon } from 'lucide-react';
 import { api } from '@/services/api';
 import { useServerConfigQuery } from '@/hooks/queries';
@@ -60,7 +61,7 @@ export default function InvitePlayerModal({
   const [sendEmail, setSendEmail] = useState(false);
 
   const { showToast } = useToast();
-  const { data: serverConfig } = useServerConfigQuery();
+  const { data: serverConfig, isError: configFailed, refetch: readConfig } = useServerConfigQuery();
   const emailAvailable = serverConfig?.smtp?.configured ?? false;
 
   const term = search.trim();
@@ -267,10 +268,15 @@ export default function InvitePlayerModal({
             <p className="text-xs text-warm-gray mt-0.5">
               {emailAvailable
                 ? "They'll see the invitation on their dashboard either way."
-                : 'Email is not set up on this server, so only the dashboard invitation will appear.'}
+                : configFailed
+                  ? 'Only the dashboard invitation will appear.'
+                  : 'Email is not set up on this server, so only the dashboard invitation will appear.'}
             </p>
           </div>
         </label>
+        {configFailed && (
+          <LoadFailed onRetry={readConfig} className="mt-2">Whether this server sends email could not be read.</LoadFailed>
+        )}
       </div>
     </Modal>
   );

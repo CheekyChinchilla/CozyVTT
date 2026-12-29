@@ -62,6 +62,7 @@ import { SRD_CREATURES_SYSTEM, systemEntry } from '@/game-systems/registry';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import LoadFailed from '@/components/common/LoadFailed';
 import NoticeText from '@/components/common/NoticeText';
 import { SRD_ATTRIBUTION, SRD_MODIFIED } from '@/constants/gameContentNotices';
 import AssetPicker from '@/components/assets/AssetPicker';
@@ -270,23 +271,33 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     }
   }, [campaign, campaignSystem, searchQuery, sourceFilter, crFilter, offersCr, matchGameSystem, offset]);
 
+  // What stands around the list: whether the SRD creatures are imported, and
+  // the favourites.
+  const [extrasFailed, setExtrasFailed] = useState<string | null>(null);
+  const loadExtras = async () => {
+    if (!campaign) return;
+    setIsLoadingFavorites(true);
+    const [seeds, favorites] = await Promise.allSettled([api.getSeedStatus(campaign.id), api.listCreatureFavorites(campaign.id)]);
+    setIsLoadingFavorites(false);
+    if (seeds.status === 'fulfilled') {
+      setSrdCount(seeds.value.srdCount);
+      setCanSeed(seeds.value.canSeed === true);
+    }
+    if (favorites.status === 'fulfilled') {
+      setFavoriteIds(new Set(favorites.value.favoriteIds));
+      setFavoriteCreatures(readListed(favorites.value.creatures));
+    }
+    setExtrasFailed(favorites.status === 'rejected'
+      ? 'Your favorites could not be loaded.'
+      : seeds.status === 'rejected' ? 'Whether the SRD creatures are imported could not be read.' : null);
+  };
+
   // Fetch on open and when filters change
   useEffect(() => {
     if (!isOpen || !campaign) return;
     searchedFor.current = searchQuery;
     fetchCreatures(true);
-    // Also check seed status and load favorites
-    api.getSeedStatus(campaign.id)
-      .then((s) => { setSrdCount(s.srdCount); setCanSeed(s.canSeed === true); })
-      .catch(() => {}); // non-critical
-    setIsLoadingFavorites(true);
-    api.listCreatureFavorites(campaign.id)
-      .then((res) => {
-        setFavoriteIds(new Set(res.favoriteIds));
-        setFavoriteCreatures(readListed(res.creatures));
-      })
-      .catch(() => {})
-      .finally(() => setIsLoadingFavorites(false));
+    void loadExtras();
     // matchGameSystem belongs here with the other filters: without it, toggling
     // between this campaign's system and all systems changed the dropdown but
     // never refetched the list. campaignSystem too: a package campaign's
@@ -677,6 +688,11 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
       <div ref={listRef} style={listStyle} className="focus-inside flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
       {/* ── Favorites Section ── */}
+      {extrasFailed && (
+        <LoadFailed onRetry={loadExtras} className="px-4 py-2 border-b border-moss-green/20">
+          {extrasFailed}
+        </LoadFailed>
+      )}
       {favoriteCreatures.length > 0 && (
         <div className="border-b border-moss-green/20">
           <button

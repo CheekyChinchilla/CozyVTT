@@ -37,9 +37,9 @@ import TokenTransferConfirmation from './TokenTransferConfirmation';
 
 /** Why preparing ended, as the GM is told. */
 export function preparingEndedMessage(ended: PreparingEnded): string {
-  return ended.reason === 'deleted'
-    ? `${ended.mapName} was deleted, so you are back on the table's map.`
-    : "You are no longer the GM, so you are back on the table's map.";
+  if (ended.reason === 'deleted') return `${ended.mapName} was deleted, so you are back on the table's map.`;
+  if (ended.reason === 'not-read') return `${ended.mapName} could not be loaded, so you are back on the table's map.`;
+  return "You are no longer the GM, so you are back on the table's map.";
 }
 
 /**

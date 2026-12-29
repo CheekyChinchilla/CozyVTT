@@ -85,7 +85,7 @@ it('offers Load more for pictures past the first lot', async () => {
 it('says when the pictures could not be loaded', async () => {
   api.listAssets.mockRejectedValue(new Error('network'));
   render(<TokenManager isOpen onClose={() => {}} />);
-  expect(await screen.findByText('Failed to load token assets')).toBeInTheDocument();
+  expect(await screen.findByText('The pictures could not be loaded.')).toBeInTheDocument();
 });
 
 // A map can hold a thousand tokens and the grid hundreds of pictures, and all of both were drawn again at each letter.

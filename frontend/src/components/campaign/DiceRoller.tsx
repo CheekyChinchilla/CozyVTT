@@ -15,6 +15,7 @@ import { CampaignStatus } from '@/types';
 import DiceResult from './DiceResult';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import ErrorBoundary from '@/components/common/ErrorBoundary';
+import LoadFailed from '@/components/common/LoadFailed';
 import Modal from '@/components/ui/Modal';
 import DiceMacroManager from './DiceMacroManager';
 import JumpToNewest from './JumpToNewest';
@@ -256,24 +257,29 @@ export default function DiceRoller() {
     return () => { cancelled = true; };
   }, [campaign?.id, userRole, rejoins, user?.id]);
 
-  // Saved rolls for this campaign. Failure is quiet on purpose: macros are a
-  // convenience on top of a dice panel that works without them, and an error
-  // banner over the roll history would be louder than the problem.
+  // Saved rolls for this campaign. The panel works without them, so a failure
+  // takes the place of their buttons only.
+  const [macrosFailed, setMacrosFailed] = useState(false);
+  const [macroTries, setMacroTries] = useState(0);
   useEffect(() => {
     if (!campaign?.id) return;
     let cancelled = false;
     api
       .listDiceMacros(campaign.id)
       .then(({ macros: fetched }) => {
-        if (!cancelled) setMacros(fetched);
+        if (cancelled) return;
+        setMacros(fetched);
+        setMacrosFailed(false);
       })
-      .catch(() => {
-        /* leave the row empty; the manager reports the error when opened */
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        console.error('Failed to load the saved rolls:', errorSummary(err));
+        setMacrosFailed(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [campaign?.id]);
+  }, [campaign?.id, macroTries]);
 
   // The role at the moment a roll arrives, which a GM handover can change
   // while the listener below stays bound.
@@ -633,6 +639,12 @@ export default function DiceRoller() {
     </button>
   ));
 
+  const savedRollsFailed = macrosFailed && (
+    <LoadFailed onRetry={() => setMacroTries((n) => n + 1)} className="basis-full text-xs">
+      Your saved rolls could not be loaded.
+    </LoadFailed>
+  );
+
   const savedButton = (
     <button
       onClick={() => setIsMacroManagerOpen(true)}
@@ -988,6 +1000,7 @@ export default function DiceRoller() {
               {specialRollButtons}
               {savedRollButtons}
               {savedButton}
+              {savedRollsFailed}
               {moreOptionsButton}
               <span className="ml-auto">{secretRoll}</span>
             </div>
@@ -1006,6 +1019,7 @@ export default function DiceRoller() {
                 {specialRollButtons}
                 {savedRollButtons}
                 {savedButton}
+                {savedRollsFailed}
               </div>
             )}
             <Fragment key="character-and-purpose">{characterAndPurpose}</Fragment>

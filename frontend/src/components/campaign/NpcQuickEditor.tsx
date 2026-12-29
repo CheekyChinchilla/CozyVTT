@@ -470,10 +470,6 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setShowImagePicker(true);
   }, []);
 
-  const handlePictureLoadError = useCallback((err: unknown) => {
-    showToast(apiErrorMessage(err) || 'Could not load your token pictures', 'error');
-  }, [showToast]);
-
   const handleSelectImage = useCallback(async (assetId: string) => {
     await saveUpdate({ imageUrl: assetId });
     setShowImagePicker(false);
@@ -802,7 +798,6 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               type={AssetType.TOKEN}
               search={pictureSearch}
               prepend={uploadedPictures}
-              onLoadError={handlePictureLoadError}
               // imageUrl may hold a bare id or a full /api/assets path.
               selectedId={extractAssetId(current.imageUrl)}
               onSelect={(asset) => (asset ? handleSelectImage(asset.id) : handleClearImage())}

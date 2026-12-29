@@ -91,7 +91,8 @@ import { useOnceSeen } from '@/hooks/useOnceSeen';
 import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
-import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers } from '@/utils/errors';
+import LoadFailed from '@/components/common/LoadFailed';
+import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers, errorSummary } from '@/utils/errors';
 import Modal from '@/components/ui/Modal';
 import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/ScrollCue';
 import { cn } from '@/utils/cn';
@@ -348,6 +349,7 @@ export default function AdminPage() {
   // ---- Server Config (read-only) ----
   const [serverConfig, setServerConfig] = useState<AdminServerConfig | null>(null);
   const [configLoading, setConfigLoading] = useState(false);
+  const [configFailed, setConfigFailed] = useState(false);
   const [smtpTesting, setSmtpTesting] = useState(false);
   const [smtpTestResult, setSmtpTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -386,6 +388,7 @@ export default function AdminPage() {
   const [adminAssetsSearch, setAdminAssetsSearch] = useState('');
   const debouncedAdminAssetsSearch = useDebounce(adminAssetsSearch, 300);
   const [adminCampaigns, setAdminCampaigns] = useState<Campaign[]>([]);
+  const [adminCampaignsFailed, setAdminCampaignsFailed] = useState(false);
   // Which asset list request is the newest: an older answer is ignored.
   const adminAssetsRequestRef = useRef(0);
   // Per-row scope change: if set, this asset's row shows the campaign picker
@@ -401,7 +404,8 @@ export default function AdminPage() {
   const [togglingApiKeys, setTogglingApiKeys] = useState<string | null>(null);
 
   // ---- Delete user — asset warning ----
-  const [deletingUserAssetCount, setDeletingUserAssetCount] = useState<number>(0);
+  /** The personal files of the account asked to be deleted; null where they could not be counted. */
+  const [deletingUserAssetCount, setDeletingUserAssetCount] = useState<number | null>(0);
   const [loadingDeleteWarning, setLoadingDeleteWarning] = useState<string | null>(null);
 
   // ============================================
@@ -461,8 +465,10 @@ export default function AdminPage() {
     setConfigLoading(true);
     try {
       setServerConfig(await adminService.getConfig());
-    } catch {
-      // non-fatal — config panel just won't show
+      setConfigFailed(false);
+    } catch (err) {
+      console.error("Failed to load the server's configuration:", errorSummary(err));
+      setConfigFailed(true);
     } finally {
       setConfigLoading(false);
     }
@@ -527,8 +533,10 @@ export default function AdminPage() {
     try {
       const { campaigns } = await api.adminListAllCampaigns();
       setAdminCampaigns(campaigns);
-    } catch {
-      // non-fatal
+      setAdminCampaignsFailed(false);
+    } catch (err) {
+      console.error('Failed to load the campaigns to move an asset to:', errorSummary(err));
+      setAdminCampaignsFailed(true);
     }
   }, []);
 
@@ -793,7 +801,7 @@ export default function AdminPage() {
     closeDeleteModal();
     setLoadingDeleteWarning(u.id);
     const press = rowPresses.current;
-    let assetCount = 0;
+    let assetCount: number | null = null;
     try {
       // A list with no type leaves documents out, so they are counted apart.
       const [files, documents] = await Promise.all([
@@ -801,8 +809,9 @@ export default function AdminPage() {
         api.listAssets({ uploadedBy: u.id, scope: 'USER', type: 'DOCUMENT', limit: 1 }),
       ]);
       assetCount = files.pagination.total + documents.pagination.total;
-    } catch {
-      // non-fatal — just proceed without warning
+    } catch (err) {
+      // The deletion can still be asked for: the panel says they were not counted.
+      console.error("Failed to count a user's files:", errorSummary(err));
     } finally {
       setLoadingDeleteWarning(prev => (prev === u.id ? null : prev));
     }
@@ -1403,6 +1412,11 @@ export default function AdminPage() {
                 </Button>
               </div>
             </div>
+            {configFailed && (
+              <LoadFailed onRetry={loadServerConfig} className="mb-4">
+                Whether this server sends email could not be read, so Invite User is not offered.
+              </LoadFailed>
+            )}
 
             {usersError && (
               <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
@@ -1804,11 +1818,14 @@ export default function AdminPage() {
                                   <p className="text-xs text-warm-gray mb-3">
                                     This action is permanent. Type their email address to confirm.
                                   </p>
-                                  {deletingUserAssetCount > 0 && (
+                                  {deletingUserAssetCount !== 0 && (
                                     <div className="flex items-start gap-2 mb-3 p-2.5 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">
                                       <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-warning-ink" />
                                       <span>
-                                        This user has <strong>{deletingUserAssetCount}</strong> personal file{deletingUserAssetCount !== 1 ? 's' : ''}. Their avatar, and any of them nothing uses and no campaign shares, are deleted with the account.
+                                        {deletingUserAssetCount === null
+                                          ? <>This user&apos;s personal files could not be counted. </>
+                                          : <>This user has <strong>{deletingUserAssetCount}</strong> personal file{deletingUserAssetCount !== 1 ? 's' : ''}. </>}
+                                        Their avatar, and any of them nothing uses and no campaign shares, are deleted with the account.
                                         The rest stay, owned by no one, and a file a campaign uses can then be seen by admins alone.
                                         To keep one usable, move it to Global or into the campaign from the <button onClick={() => { closeDeleteModal(); setActiveTab('assets'); }} className="underline hover:no-underline">Assets tab</button> first.
                                       </span>
@@ -2085,6 +2102,9 @@ export default function AdminPage() {
                                 <div className="flex flex-wrap items-center gap-3">
                                   <Users className="w-4 h-4 text-accent-ink shrink-0" />
                                   <p className="text-xs text-stone-gray font-medium whitespace-nowrap">Move to campaign:</p>
+                                  {adminCampaignsFailed && (
+                                    <LoadFailed onRetry={loadAdminCampaigns} className="text-xs">The campaigns could not be loaded.</LoadFailed>
+                                  )}
                                   <select
                                     value={assetScopePicker?.campaignId ?? ''}
                                     aria-label={`Move ${asset.name} to campaign`}

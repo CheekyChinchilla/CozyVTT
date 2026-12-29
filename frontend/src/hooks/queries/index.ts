@@ -94,6 +94,12 @@ export function useGameSystemsQuery() {
   return query;
 }
 
+/** Whether the list useGameSystemsQuery keeps has never come and its last fetch failed, and how to ask again. */
+export function useListedSystemsFailure(): { failed: boolean; retry: () => Promise<unknown> } {
+  const { isError, data, refetch } = useQuery({ queryKey: queryKeys.gameSystems, queryFn: fetchListedSystems, enabled: false });
+  return { failed: isError && data === undefined, retry: refetch };
+}
+
 /** The list of systems, fetched and held in the registry's store. */
 async function fetchListedSystems() {
   const systems = await api.listGameSystems();

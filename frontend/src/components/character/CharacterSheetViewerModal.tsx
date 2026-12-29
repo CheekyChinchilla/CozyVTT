@@ -207,6 +207,7 @@ export default function CharacterSheetViewerModal({
       onCharacterChanged?.(updatedCharacter);
     } catch (error) {
       console.error('Error refreshing character after save:', errorSummary(error));
+      showToast('Your changes are saved, but the sheet shown could not be read again. Close it and open it to see them.', 'error');
     }
   };
 

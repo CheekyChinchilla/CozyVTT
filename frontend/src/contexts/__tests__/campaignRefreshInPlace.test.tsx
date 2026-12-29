@@ -204,3 +204,15 @@ it('puts a hit point change in the store without re-rendering what reads the cam
   expect(useGameStore.getState().characterHp['char-1']).toEqual({ current: 4, max: 10, temp: 0 });
   expect(renders).toBe(before);
 });
+
+// The map was drawn with no tokens on it and nothing said why.
+it("tells that the map's tokens could not be read as the page opened, until they are", async () => {
+  getCampaign.mockResolvedValue(campaign('c1', 'Lantern Road', { maps: [{ id: 'm1', name: 'Cellar' }] }));
+  getMap.mockRejectedValueOnce(new Error('no answer'));
+  renderAt('/campaigns/c1');
+  await waitFor(() => expect(latest?.tokensNotRead).toBe(true));
+  expect(latest?.viewedMap?.name).toBe('Cellar');
+  getMap.mockResolvedValue({ map: { id: 'm1', name: 'Cellar', tokens: [] } });
+  await act(async () => { await latest?.refreshCurrentMap(); });
+  expect(latest?.tokensNotRead).toBe(false);
+});

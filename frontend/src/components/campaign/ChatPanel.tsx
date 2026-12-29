@@ -186,6 +186,7 @@ export default function ChatPanel() {
       }
     } catch (err) {
       console.error('[ChatPanel] Failed to clear join/leave messages:', errorSummary(err));
+      setError(apiErrorMessage(err) || 'The join and leave messages could not be cleared. Try again.');
     } finally {
       setClearingJoins(false);
     }

@@ -20,6 +20,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import characterService from '@/services/character.service';
 import { storeCharacterInList } from '@/hooks/queries';
+import LoadFailed from '@/components/common/LoadFailed';
 import campaignService from '@/services/campaign.service';
 import { CharacterSheetRouter } from '@/components/character-sheets/CharacterSheetRouter';
 import type { Character, Campaign } from '@/types';
@@ -44,6 +45,7 @@ export default function CharacterEditorPage() {
   // State
   const [character, setCharacter] = useState<Character | null>(null);
   const [campaign, setCampaign] = useState<Campaign | null>(null);
+  const [campaignFailed, setCampaignFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -71,6 +73,17 @@ export default function CharacterEditorPage() {
   // Fetch Character & Check Permissions
   // ============================================
 
+  // The sheet can be edited without it; the page says what is left out.
+  const loadCampaign = useCallback(async (campaignId: string) => {
+    try {
+      setCampaign(await campaignService.getCampaign(campaignId));
+      setCampaignFailed(false);
+    } catch (err) {
+      console.warn('Failed to fetch campaign:', errorSummary(err));
+      setCampaignFailed(true);
+    }
+  }, []);
+
   useEffect(() => {
     if (!id || !user) return;
 
@@ -92,17 +105,7 @@ export default function CharacterEditorPage() {
         }
 
         // Fetch campaign if character is assigned
-        if (fetchedCharacter.campaignId) {
-          try {
-            const fetchedCampaign = await campaignService.getCampaign(
-              fetchedCharacter.campaignId
-            );
-            setCampaign(fetchedCampaign);
-          } catch (err) {
-            console.warn('Failed to fetch campaign:', errorSummary(err));
-            // Not critical - continue without campaign data
-          }
-        }
+        if (fetchedCharacter.campaignId) await loadCampaign(fetchedCharacter.campaignId);
       } catch (err: unknown) {
         console.error('Failed to fetch character:', errorSummary(err));
         setError(apiErrorMessage(err) || 'Failed to load character');
@@ -126,14 +129,15 @@ export default function CharacterEditorPage() {
     // In a campaign, the rule is the campaign's: its GM may edit (the person
     // running the game now, not whoever created it), and an owner who is a
     // spectator there may not, as the server refuses the save. Should the
-    // campaign not load, ownership alone decides and the server has the last
-    // word.
+    // campaign not load, the owner may go on and the server has the last word;
+    // of anyone else it cannot be told, and the page says why it did not load.
     try {
       const camp = await campaignService.getCampaign(char.campaignId);
       return canEditCharacterIn(user, char, camp);
     } catch (err) {
       console.error('Failed to check campaign permission:', errorSummary(err));
-      return char.userId === user.id;
+      if (char.userId !== user.id) throw err;
+      return true;
     }
   };
 
@@ -390,6 +394,11 @@ export default function CharacterEditorPage() {
                 <p className="text-sm text-stone-gray">
                   Campaign: {campaign.name}
                 </p>
+              )}
+              {campaignFailed && character.campaignId && (
+                <LoadFailed onRetry={() => loadCampaign(character.campaignId ?? '')}>
+                  This character&apos;s campaign could not be loaded, so parts of the sheet for the GM alone are left out.
+                </LoadFailed>
               )}
             </div>
           </div>

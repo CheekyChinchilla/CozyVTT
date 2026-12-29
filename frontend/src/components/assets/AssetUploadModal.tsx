@@ -8,12 +8,13 @@ import campaignService from '../../services/campaign.service';
 import { Button, Modal } from '@/components/ui';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
 import { ASSET_LIMITS, DRAWN_MAP_TAG, DRAWN_MAP_TAG_REFUSAL } from '@/constants/assetLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { UPLOAD_EXTENSIONS } from '@/constants/uploadTypes';
 import { CHOICE, CHOICE_ON } from '@/components/common/choice';
+import LoadFailed from '@/components/common/LoadFailed';
 
 /** A file name's extension, lower case and with its dot, or '' for none. */
 function extensionOf(fileName: string): string {
@@ -102,18 +103,26 @@ export default function AssetUploadModal({
     }
   }, [assetType]);
 
+  const [campaignsFailed, setCampaignsFailed] = useState(false);
+
   // Fetch all campaigns the user belongs to (used for scope availability + dropdown)
-  useEffect(() => {
-    if (isOpen && !defaultCampaignId && !campaignOption) {
-      campaignService.getCampaigns().then((data) => {
-        setAllCampaigns(data);
-        // Auto-select first campaign if only one and scope is CAMPAIGN
-        if (data.length === 1) {
-          setSelectedCampaignId(data[0].id);
-        }
-      });
+  const loadCampaigns = useCallback(async () => {
+    try {
+      const data = await campaignService.getCampaigns();
+      setAllCampaigns(data);
+      setCampaignsFailed(false);
+      // Auto-select first campaign if only one and scope is CAMPAIGN
+      if (data.length === 1) {
+        setSelectedCampaignId(data[0].id);
+      }
+    } catch (err) {
+      console.error('Failed to load the campaigns to upload to:', errorSummary(err));
+      setCampaignsFailed(true);
     }
-  }, [isOpen, defaultCampaignId, campaignOption]);
+  }, []);
+  useEffect(() => {
+    if (isOpen && !defaultCampaignId && !campaignOption) void loadCampaigns();
+  }, [isOpen, defaultCampaignId, campaignOption, loadCampaigns]);
 
   // Campaigns shown in dropdown: those the server lets this user put this
   // kind of asset into (the GM's for anything, a player's for token art).
@@ -479,6 +488,11 @@ export default function AssetUploadModal({
                 <p className="mt-2 text-xs text-stone-gray">
                   {scopeDescriptions[assetScope]}
                 </p>
+                {campaignsFailed && (
+                  <LoadFailed onRetry={loadCampaigns} className="mt-2">
+                    Your campaigns could not be loaded, so none is offered to upload to.
+                  </LoadFailed>
+                )}
               </div>
             )}
 

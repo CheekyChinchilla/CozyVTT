@@ -21,6 +21,8 @@ import { Button } from '@/components/ui';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useStableHandler } from '@/hooks/useStableHandler';
 import { PICTURE_CHOSEN } from '@/components/common/choice';
+import LoadFailed from '@/components/common/LoadFailed';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
 
 /** Serving sub-route for each asset type — see GET /api/assets/{dir}/:id. */
 export interface AssetGridProps {
@@ -64,8 +66,6 @@ export interface AssetGridProps {
   gapClass?: string;
   /** Suppress the empty state when a leadingItem still makes the grid useful. */
   hideEmptyMessage?: boolean;
-  /** Told when the grid's own fetch fails, so the parent can say so. */
-  onLoadError?: (error: unknown) => void;
 }
 
 const COLUMN_CLASS: Record<number, string> = {
@@ -144,7 +144,6 @@ export default function AssetGrid({
   onAssetsLoaded,
   limit = 50,
   prepend,
-  onLoadError,
   leadingItem,
   gapClass = 'gap-2',
   hideEmptyMessage = false,
@@ -155,6 +154,10 @@ export default function AssetGrid({
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
+  // The page that could not be loaded, with the server's reason where it gave one.
+  const [notLoaded, setNotLoaded] = useState<{ page: 'first' | 'more'; reason: string } | null>(null);
+  // Counted, to ask for the first again.
+  const [tries, setTries] = useState(0);
   // Which fetch is the latest, so an answer to an older search is dropped.
   const latest = useRef(0);
   // Thumbnails that failed to load, shown as their names instead.
@@ -165,7 +168,6 @@ export default function AssetGrid({
 
   // Callers pass inline closures; read at the answer, they never refetch.
   const assetsLoaded = useEffectEvent((assets: Asset[]) => onAssetsLoaded?.(assets));
-  const loadFailed = useEffectEvent((error: unknown) => onLoadError?.(error));
 
   useEffect(() => {
     if (controlled) return;
@@ -176,20 +178,21 @@ export default function AssetGrid({
       .then((res) => {
         if (fetchId !== latest.current) return;
         setFetched(res.assets);
+        setNotLoaded(null);
         setPage(1);
         setTotalPages(res.pagination?.totalPages ?? 1);
         assetsLoaded(res.assets);
       })
       .catch((error: unknown) => {
-        // Not fatal: the empty state covers it and the upload path still
-        // works. The parent says why, where it wants to.
-        if (fetchId === latest.current) loadFailed(error);
+        if (fetchId !== latest.current) return;
+        console.error('Failed to load the pictures:', errorSummary(error));
+        setNotLoaded({ page: 'first', reason: apiErrorMessage(error) ?? '' });
       })
       .finally(() => {
         if (fetchId === latest.current) setLoading(false);
       });
     return () => { latest.current += 1; };
-  }, [type, limit, controlled, serverSearch]);
+  }, [type, limit, controlled, serverSearch, tries]);
 
   // Offered only once the first page of the current search is in (see the
   // button below), and dropped if a new search starts meanwhile, so a page is
@@ -205,11 +208,13 @@ export default function AssetGrid({
       const all = [...fetched, ...res.assets.filter((a) => !known.has(a.id))];
       setFetched(all);
       setPage(next);
+      setNotLoaded(null);
       setTotalPages(res.pagination?.totalPages ?? next);
       onAssetsLoaded?.(all);
     } catch (error: unknown) {
       // What is shown stays, and Load more can be pressed again.
-      onLoadError?.(error);
+      console.error('Failed to load more pictures:', errorSummary(error));
+      if (fetchId === latest.current) setNotLoaded({ page: 'more', reason: apiErrorMessage(error) ?? '' });
     } finally {
       setLoadingMore(false);
     }
@@ -236,13 +241,18 @@ export default function AssetGrid({
     );
   }
 
-  const emptyNote = filtered.length === 0 && !hideEmptyMessage && (
+  const failedNote = notLoaded?.page === 'first' && (
+    <LoadFailed onRetry={() => setTries((n) => n + 1)} className="py-2">
+      {`The pictures could not be loaded. ${notLoaded.reason}`.trim()}
+    </LoadFailed>
+  );
+  const emptyNote = filtered.length === 0 && (failedNote || !hideEmptyMessage) && (failedNote || (
     <p className="text-center text-sm text-stone-gray py-4">
       {searching
         ? 'No results for your search.'
         : emptyMessage ?? 'No assets found. Upload one to get started.'}
     </p>
-  );
+  ));
   if (emptyNote && !leadingItem) return emptyNote;
 
   const dir = assetDirectory(type);
@@ -267,7 +277,10 @@ export default function AssetGrid({
           />
         ))}
       </div>
-      {emptyNote}
+      {emptyNote || failedNote}
+      {notLoaded?.page === 'more' && (
+        <p role="alert" className="pt-2 text-center text-sm text-danger-ink">{`More pictures could not be loaded. ${notLoaded.reason || 'Press Load more to try again.'}`}</p>
+      )}
       {!controlled && !loading && page < totalPages && (
         <div className="flex justify-center pt-2">
           <Button type="button" variant="secondary" size="sm" onClick={loadMore} disabled={loadingMore}>

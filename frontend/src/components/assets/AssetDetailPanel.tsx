@@ -1,6 +1,7 @@
-import { useState, useEffect, useId } from 'react';
+import { useCallback, useState, useEffect, useId } from 'react';
 import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import LoadFailed from '@/components/common/LoadFailed';
 import {
   Download,
   Trash2,
@@ -24,7 +25,7 @@ import { api } from '../../services/api';
 import campaignService from '../../services/campaign.service';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { formatFileSize } from '@/utils/format';
 import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
@@ -66,9 +67,19 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
     setCurrentAsset(asset);
   }, [asset]);
 
-  useEffect(() => {
-    campaignService.getCampaigns().then(setUserCampaigns).catch(() => {});
+  const [campaignsFailed, setCampaignsFailed] = useState(false);
+  const loadCampaigns = useCallback(async () => {
+    try {
+      setUserCampaigns(await campaignService.getCampaigns());
+      setCampaignsFailed(false);
+    } catch (err) {
+      console.error('Failed to load the campaigns to move to:', errorSummary(err));
+      setCampaignsFailed(true);
+    }
   }, []);
+  useEffect(() => {
+    void loadCampaigns();
+  }, [loadCampaigns]);
 
   // Reset move state whenever the panel opens on a new asset
   useEffect(() => {
@@ -388,6 +399,12 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                 )}
               </div>
             </div>
+          )}
+
+          {canMove && campaignsFailed && currentAsset.scope !== AssetScope.CAMPAIGN && (
+            <LoadFailed onRetry={loadCampaigns}>
+              Your campaigns could not be loaded, so none is offered to move this file to.
+            </LoadFailed>
           )}
 
           {/* It stays in the page, so that a screen reader reads what comes into

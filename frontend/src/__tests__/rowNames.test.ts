@@ -12,12 +12,13 @@ const found = sameNameOnEachRow(sources);
 
 /** Controls drawn in a row whose name may be the same, by file, with how many and why. */
 const ONE_AT_A_TIME: Record<string, { count: number; why: string }> = {
-  'pages/AdminPage.tsx': { count: 10, why: 'the panel opened under one user or asset, which closes any other and names it' },
+  'pages/AdminPage.tsx': { count: 8, why: 'the panel opened under one user or asset, which closes any other and names it' },
   'admin/ConfirmByEmail.tsx': { count: 2, why: 'the panel opened under one user, which names them' },
   'campaign/TokenTransferConfirmation.tsx': { count: 4, why: 'the question under one map, which names it' },
   'admin/game-systems/BackupNotice.tsx': { count: 1, why: 'the same thing from every row: the Backups tab' },
   'package/PackageSheetView.tsx': { count: 1, why: 'a preview of a sheet, which has no Edit' },
   'package/RetiredValues.tsx': { count: 1, why: 'a preview of a sheet, which keeps no such values' },
+  'common/LoadFailed.tsx': { count: 1, why: 'read with the line it stands in, under one row at a time' },
   'common/ToastContainer.tsx': { count: 1, why: 'read with its message, which its name would say twice' },
   'documents/NewDocumentDialog.tsx': { count: 1, why: 'two formats, each with its own word' },
 };

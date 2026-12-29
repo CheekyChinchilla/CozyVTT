@@ -24,6 +24,7 @@ import { leftCampaignFilename, leftCampaignMarkdown } from '@/utils/leftCampaign
 import { savedRollDetail } from '@/utils/savedRolls';
 import type { LeftCampaignDetail, LeftCampaignSummary, PersonalNoteSummary } from '@/types';
 import { CHOICE, CHOICE_ON } from '@/components/common/choice';
+import LoadFailed from '@/components/common/LoadFailed';
 import { counted as count } from '@/utils/format';
 import '@/styles/note-markdown.css';
 
@@ -204,10 +205,14 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
 }
 
 export default function LeftCampaignNotes() {
-  const { data: campaigns = [] } = useLeftCampaignsQuery();
+  const { data: campaigns = [], isError, refetch } = useLeftCampaignsQuery();
   const [opened, setOpened] = useState<LeftCampaignSummary | null>(null);
 
-  if (campaigns.length === 0) return null;
+  if (campaigns.length === 0) {
+    return isError ? (
+      <LoadFailed onRetry={refetch}>Your notes from campaigns you have left could not be loaded.</LoadFailed>
+    ) : null;
+  }
 
   return (
     <section className="glass-panel p-6" aria-labelledby="left-campaign-notes-heading">

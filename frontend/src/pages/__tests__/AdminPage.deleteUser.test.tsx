@@ -72,3 +72,26 @@ describe('deleting a user from the Admin Panel', () => {
     expect(warning).toHaveTextContent('Their avatar, and any of them nothing uses and no campaign shares, are deleted with the account.');
   });
 });
+
+describe('what the Users tab could not read', () => {
+  const openUsers = async () => {
+    render(<MemoryRouter><AdminPage /></MemoryRouter>);
+    await userEvent.click(screen.getByRole('tab', { name: 'Users' }));
+    return (await screen.findByText('Sam Player')).closest('tr')!;
+  };
+
+  // The panel opened as for an account with no files.
+  it('says the files could not be counted before the account is deleted', async () => {
+    api.listAssets.mockRejectedValue(new Error('no answer'));
+    await userEvent.click(within(await openUsers()).getByTitle('Delete user'));
+    expect(await screen.findByText(/personal files could not be counted/)).toHaveTextContent('are deleted with the account');
+  });
+
+  it('says why Invite User is missing, and offers it once asked again', async () => {
+    adminService.getConfig.mockRejectedValueOnce(new Error('no answer')).mockResolvedValue({ smtp: { configured: true } });
+    await openUsers();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invite User is not offered');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Invite User' })).toBeInTheDocument();
+  });
+});

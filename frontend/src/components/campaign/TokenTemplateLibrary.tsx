@@ -22,7 +22,7 @@ import {
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
@@ -40,6 +40,7 @@ import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import LoadFailed from '@/components/common/LoadFailed';
 import { refetchGameSystems, useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { assetNameFrom } from '@/utils/assetName';
@@ -95,6 +96,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   // What the last copy did, named for the campaign it went to.
   const [notice, setNotice] = useState<string | null>(null);
   const [gmCampaigns, setGmCampaigns] = useState<Campaign[]>([]);
+  const [campaignsFailed, setCampaignsFailed] = useState(false);
   // On a narrow or a low screen the form is a step of its own, in place of the list.
   const {
     asStep: formAsStep,
@@ -165,16 +167,19 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   }, [searchQuery]);
 
   // Fetch campaigns user is GM of (for copy-to feature)
+  const loadCampaigns = useCallback(async () => {
+    try {
+      const { campaigns } = await api.listCampaigns();
+      setGmCampaigns(campaigns.filter((c) => c.userRole === CampaignRole.GM && c.id !== campaign?.id));
+      setCampaignsFailed(false);
+    } catch (err) {
+      console.error('Failed to load the campaigns to copy to:', errorSummary(err));
+      setCampaignsFailed(true);
+    }
+  }, [campaign?.id]);
   useEffect(() => {
-    if (!isOpen) return;
-    api.listCampaigns().then(({ campaigns }) => {
-      setGmCampaigns(
-        campaigns.filter(
-          (c) => c.userRole === CampaignRole.GM && c.id !== campaign?.id
-        )
-      );
-    }).catch(() => {});
-  }, [isOpen, campaign?.id]);
+    if (isOpen) void loadCampaigns();
+  }, [isOpen, loadCampaigns]);
 
   // ── Place template on map ──
   const handlePlace = useCallback(async (template: TokenTemplate) => {
@@ -386,6 +391,8 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
                 isPlacing={placingId === template.id}
                 showCopyMenu={copyMenuId === template.id}
                 gmCampaigns={gmCampaigns}
+                campaignsFailed={campaignsFailed}
+                onLoadCampaigns={loadCampaigns}
                 onToggle={toggleRow}
                 onPlace={placeRow}
                 onEdit={editRow}
@@ -451,6 +458,9 @@ interface TemplateRowProps {
   /** A copy of this template is on its way. */
   isCopying: boolean;
   gmCampaigns: Campaign[];
+  /** The campaigns to copy to could not be loaded. */
+  campaignsFailed: boolean;
+  onLoadCampaigns: () => Promise<void>;
   onToggle: (template: TokenTemplate) => void;
   onPlace: (template: TokenTemplate) => void;
   /** Called with the Edit button, which takes focus back when the form closes. */
@@ -468,6 +478,8 @@ const TemplateRow = memo(function TemplateRow({
   showCopyMenu,
   isCopying,
   gmCampaigns,
+  campaignsFailed,
+  onLoadCampaigns,
   onToggle,
   onPlace,
   onEdit,
@@ -582,7 +594,11 @@ const TemplateRow = memo(function TemplateRow({
               )}
               {showCopyMenu && gmCampaigns.length === 0 && (
                 <div ref={copyMenuRef} id={copyMenuId} className="absolute left-0 top-full mt-1 z-20 bg-paper-white border border-moss-green/20 rounded-cozy shadow-lg p-3 min-w-[180px]">
-                  <p className="text-[10px] text-stone-gray">No other campaigns where you are GM.</p>
+                  {campaignsFailed ? (
+                    <LoadFailed onRetry={onLoadCampaigns} className="text-xs">Your campaigns could not be loaded.</LoadFailed>
+                  ) : (
+                    <p className="text-[10px] text-stone-gray">No other campaigns where you are GM.</p>
+                  )}
                 </div>
               )}
             </div>

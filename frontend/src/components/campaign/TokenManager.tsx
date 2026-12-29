@@ -718,7 +718,6 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
               type={AssetType.TOKEN}
               search={pictureSearch}
               prepend={uploadedPictures}
-              onLoadError={() => setError('Failed to load token assets')}
               emptyMessage="No token pictures yet. Upload one above, or add some in the Asset Library."
               selectedId={selectedAsset?.id ?? null}
               onSelect={(asset) => (asset ? handleSelectAsset(asset) : setSelectedAsset(null))}
