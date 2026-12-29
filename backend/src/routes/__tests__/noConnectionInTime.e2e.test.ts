@@ -6,7 +6,8 @@
  * Each request here is sent again and again, each time with one connection more
  * to be had before there are none, until it goes through. So it fails at every
  * place that it can, and each time what is in the database is compared: an
- * answer that says nothing was done is one after which nothing is changed.
+ * answer that says nothing was done is one after which nothing is changed, and
+ * no change that was made is answered as one that failed.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -23,6 +24,7 @@ import { prisma as appPrisma } from '../../config/database';
 import { SharedPool } from '../../config/sharedPool';
 import { NO_TURN } from '../../middleware/oneAfterAnother';
 import { changeThatWaits, NOT_MADE, notMade, notMadeAnswer, RowHeld } from '../../services/changeThatWaits';
+import * as email from '../../services/email';
 import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
 import { asWorkOf, connectionsAsked } from '../../utils/whoseWork';
 
@@ -33,6 +35,9 @@ type Agent = ReturnType<typeof request.agent>;
 let gm: { id: string; email: string };
 let [campaignId, characterId, mapId] = ['', '', ''];
 let agent: Agent;
+/** Others whose things are changed here, and the address of those invited. */
+const others: string[] = [];
+const INVITED_AT = `@invited-${randomUUID().slice(0, 8)}.test`;
 
 /** How many connections a request may still have, how many it asked for in all, and what one it may not have fails with: nothing, while `held`, where the client gives up first. */
 const connections = { left: Infinity, asked: 0, held: false };
@@ -64,7 +69,10 @@ afterAll(async () => {
   jest.restoreAllMocks();
   await prisma.character.deleteMany({ where: { userId: gm.id } });
   await cleanupCampaigns((await prisma.campaign.findMany({ where: { ownerId: gm.id }, select: { id: true } })).map(({ id }) => id));
-  await cleanupUsers([gm.id]);
+  await prisma.asset.deleteMany({ where: { uploadedById: { in: others } } });
+  await prisma.characterTemplate.deleteMany({ where: { createdById: gm.id } });
+  const invited = await prisma.user.findMany({ where: { email: { endsWith: INVITED_AT } }, select: { id: true } });
+  await cleanupUsers([gm.id, ...others, ...invited.map(({ id }) => id)]);
   await prisma.$disconnect();
 });
 
@@ -76,6 +84,11 @@ const stored = async (): Promise<unknown> => JSON.stringify(await Promise.all([
   prisma.personalNote.findMany({ where: { userId: gm.id }, orderBy: { id: 'asc' } }),
   prisma.diceMacro.findMany({ where: { userId: gm.id }, orderBy: { id: 'asc' } }),
   prisma.apiKey.findMany({ where: { userId: gm.id }, orderBy: { id: 'asc' } }),
+  prisma.characterTemplate.findMany({ where: { createdById: gm.id }, orderBy: { id: 'asc' } }),
+  prisma.session.findMany({ where: { campaignId }, orderBy: { id: 'asc' } }),
+  prisma.asset.findMany({ where: { uploadedById: { in: others } }, orderBy: { id: 'asc' } }),
+  prisma.user.findMany({ where: { email: { endsWith: INVITED_AT } }, orderBy: { id: 'asc' } }),
+  prisma.passwordResetToken.findMany({ where: { user: { email: { endsWith: INVITED_AT } } }, orderBy: { id: 'asc' } }),
 ]), (_key, value: unknown) => (typeof value === 'bigint' ? String(value) : value));
 
 /** Send the request with none to be had, then with one, and so on until it goes through: what became of each that did not. */
@@ -157,8 +170,52 @@ it.each<[string, () => request.Test]>([
   ['the preferences', () => agent.put(`/api/users/${gm.id}/preferences`).send({ fontId: 'default' })],
 ])('answers a change of %s with 503 where nothing of it was made, and never where something was', async (_what, send) => {
   const became = await becameOf(send);
-  expect(became[0]).toBe('busy');
-  expect(became).not.toContain('failed with nothing done');
+  expect(new Set(became)).toEqual(new Set(['busy']));
+});
+
+describe('a change that is made', () => {
+  const token = { id: randomUUID(), name: 'Rook', position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: null };
+  let [otherMapId, sessionId, templateId, playerId] = ['', '', '', ''];
+  let player: { id: string; email: string };
+  let theirs: Agent;
+
+  const fileOf = async (uploadedById: string): Promise<string> => (await prisma.asset.create({
+    data: { type: 'TOKEN', scope: 'USER', uploadedById, name: 'Rook', filename: 'rook.png', originalName: 'rook.png', mimeType: 'image/png', fileSize: 1, filePath: `uploads/tokens/${randomUUID()}.png`, tags: [] },
+  })).id;
+
+  beforeAll(async () => {
+    player = await createTestUser({ displayName: 'Next' });
+    playerId = player.id;
+    others.push(playerId);
+    await prisma.campaignMembership.create({ data: { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] } });
+    await prisma.map.update({ where: { id: mapId }, data: { tokens: [token], fogEnabled: true } });
+    otherMapId = (await prisma.map.create({ data: { campaignId, name: 'Yard', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: [], annotations: [] } })).id;
+    sessionId = (await prisma.session.create({ data: { campaignId, sessionNumber: 1 } })).id;
+    templateId = (await prisma.characterTemplate.create({ data: { name: 'Guard', gameSystem: 'FIFTH_EDITION', data: { name: 'Guard' }, createdById: gm.id } })).id;
+    ({ agent: theirs } = await signedIn(app, player.email));
+    jest.spyOn(email, 'isSmtpConfigured').mockReturnValue(true);
+    jest.spyOn(email, 'sendInvitationEmail').mockResolvedValue(undefined);
+  });
+
+  it.each<[string, () => Promise<() => request.Test>]>([
+    ['of a map', async () => () => agent.put(`/api/campaigns/${campaignId}/maps/${mapId}`).send({ name: 'Long Hall' })],
+    ['of a map\'s fog', async () => () => agent.post(`/api/campaigns/${campaignId}/maps/${mapId}/fog/operation`).send({ op: 'reveal_all' })],
+    ['of where a token is', async () => () => agent.post(`/api/campaigns/${campaignId}/maps/${mapId}/tokens/move`).send({ tokenIds: [token.id], targetMapId: otherMapId })],
+    ['of a session\'s notes', async () => () => agent.put(`/api/campaigns/${campaignId}/sessions/${sessionId}/notes`).send({ notes: 'They waited.' })],
+    ['of a template', async () => () => agent.put(`/api/character-templates/${templateId}`).send({ name: 'Night guard' })],
+    ['of where another\'s file is', async () => { const id = await fileOf(playerId); return () => agent.patch(`/api/assets/${id}/scope`).send({ scope: 'GLOBAL' }); }],
+    ['of where a file of one\'s own is', async () => { const id = await fileOf(playerId); return () => theirs.patch(`/api/assets/${id}/scope`).send({ scope: 'CAMPAIGN', campaignId }); }],
+    ['of who is invited', async () => () => agent.post('/api/admin/users/invite').send({ email: `one${INVITED_AT}`, displayName: 'One' })],
+    ['of an invitation, sent again', async () => {
+      const { id } = await prisma.user.findUniqueOrThrow({ where: { email: `one${INVITED_AT}` }, select: { id: true } });
+      return () => agent.post(`/api/admin/users/${id}/resend-invite`);
+    }],
+    // Last, as nothing else here is theirs to do afterwards.
+    ['of who the GM is', async () => () => agent.put(`/api/campaigns/${campaignId}/gm`).send({ userId: playerId })],
+  ])('%s is never answered as one that failed', async (_what, prepared) => {
+    const became = await becameOf(await prepared());
+    expect(new Set(became)).toEqual(new Set(['busy']));
+  });
 });
 
 it('answers a preview that could not begin with 503, and not as one that took too long', async () => {

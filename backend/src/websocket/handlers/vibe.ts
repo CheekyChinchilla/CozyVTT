@@ -126,7 +126,7 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
         return;
       }
       logger.error('vibe.update failed', { err: error });
-      socket.emit('error', { message: 'Failed to update vibe' });
+      socket.emit('error', { message: changed ? 'The vibe changed, but its audio track may not have. Choose the vibe again to set it.' : 'Failed to update vibe' });
     }
   });
 }

@@ -20,6 +20,7 @@ import { render, screen, fireEvent, act, createEvent, within } from '@testing-li
 import type { CampaignMap, Token } from '@/types';
 import { mouse } from '@/test/pointer';
 import { CHARACTER_TOKEN_DRAG } from '@/utils/characterTokenDrag';
+import { SavedAndNotSent } from '@/utils/errors';
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -366,6 +367,23 @@ describe('on a map being prepared', () => {
     expect(h.updateMapRequest).toHaveBeenCalledWith('campaign-1', 'map-prepared', { globalIllumination: false });
     expect(h.state.tableMap).toBe(TABLE);
     expect(h.setCurrentMap).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['fog', 'Fog of War', 'Fog of war on this map', 'fogEnabled', { saved: true, refused: false }],
+    ['Global Illumination', /^Lights/, 'Global Illumination', 'globalIllumination', { saved: false, refused: true }],
+  ] as const)('puts the box for %s back where the change was refused, and not where it was saved', async (_what, panel, box, field, { saved, refused }) => {
+    h.set({ viewedMap: mapOf('map-prepared', { fogEnabled: false, globalIllumination: true }) });
+    render(<MapCanvas />);
+    fireEvent.click(screen.getByText(panel));
+
+    h.updateMapRequest.mockRejectedValueOnce(new Error('refused'));
+    await act(async () => { fireEvent.click(screen.getByLabelText(box)); });
+    expect((h.state.viewedMap as CampaignMap)[field]).toBe(refused);
+
+    h.updateMapRequest.mockRejectedValueOnce(new SavedAndNotSent('The change was saved. Reload the page to see it.'));
+    await act(async () => { fireEvent.click(screen.getByLabelText(box)); });
+    expect((h.state.viewedMap as CampaignMap)[field]).toBe(saved);
   });
 
   it("does not apply a move on the table's map to a token of the same id", () => {

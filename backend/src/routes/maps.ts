@@ -244,6 +244,17 @@ function withReadLists(map: MapRow): Omit<MapRow, 'tokens' | 'wallSegments' | 'l
 }
 
 /**
+ * What a change of a map that is made is answered with, or null where that
+ * cannot be read: the change stands, and is answered as one that does.
+ */
+function readForAnswer<T>(mapId: string, read: () => Promise<T | null>): Promise<T | null> {
+  return read().catch((err: unknown) => {
+    logger.warn('A map was changed, and could not be read for the answer', { err, mapId });
+    return null;
+  });
+}
+
+/**
  * Where the file of a map's stored picture is, or null where its address
  * names no asset, or one the caller may not read. The address is read the
  * way the reference check reads it: a map from before addresses were checked
@@ -1508,7 +1519,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     if ('status' in edit) return sendRefusal(res, edit);
     if ('refused' in edit) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
     if (edit.edited.changesOrder) resendInitiativeOf(campaignId, id);
-    const updatedMap = await prisma.map.findUnique({ where: asItsGmNow(req, id) });
+    const updatedMap = await readForAnswer(id, () => prisma.map.findUnique({ where: asItsGmNow(req, id) }));
     return res.status(200).json({ map: updatedMap && withReadLists(updatedMap) });
   } catch (error) {
     const refused = refusalOf(error);
@@ -2389,7 +2400,8 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       logger.warn('Table not told of a token move', { err: error });
     }
 
-    return res.status(200).json({ message: `${wanted.size} token(s) moved`, moved: await tokensOf(asItsGmNow(req, targetMapId), new Set(idThere.values())) });
+    const moved = await readForAnswer(targetMapId, () => tokensOf(asItsGmNow(req, targetMapId), new Set(idThere.values())));
+    return res.status(200).json({ message: `${wanted.size} token(s) moved`, moved: moved ?? [] });
   } catch (error) {
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
@@ -3132,7 +3144,7 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
     if (!('done' in outcome)) return sendRefusal(res, outcome);
     if (orderCrosses(campaignId, outcome.done)) resendInitiativeSoon(campaignId);
 
-    const map = await prisma.map.findUnique({ where: asItsGmNow(req, id), select: { ...GEOMETRY, fogData: true } });
+    const map = await readForAnswer(id, () => prisma.map.findUnique({ where: asItsGmNow(req, id), select: { ...GEOMETRY, fogData: true } }));
     return res.status(200).json({ fogState: map && loadFogState(map, map.fogData) });
   } catch (error) {
     const refused = refusalOf(error);

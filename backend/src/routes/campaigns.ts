@@ -1325,23 +1325,23 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
         where: { userId_campaignId: { userId: incomingId, campaignId } },
         data: { role: 'GM' },
       });
+      // Read with the change, so that a hand-over that is made is answered as one.
+      const memberships = await tx.campaignMembership.findMany({
+        where: { campaignId },
+        orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
+        include: {
+          user: { select: MEMBER_USER_SELECT },
+        },
+      });
       // The updates wait for whoever holds a membership.
       await holdToSignIn(req, tx);
-      return { ok: true, steppedDown: sitting.map((m) => m.userId) } as const;
+      return { ok: true, steppedDown: sitting.map((m) => m.userId), memberships } as const;
     }, { serializable: true });
     if (!transfer.ok) {
       return res.status(transfer.refused.status).json({ error: transfer.refused.error, message: transfer.refused.message });
     }
-    const steppedDown = transfer.steppedDown;
+    const { steppedDown, memberships } = transfer;
     const outgoing = steppedDown.length > 0 ? { userId: steppedDown[0] } : null;
-
-    const memberships = await prisma.campaignMembership.findMany({
-      where: { campaignId },
-      orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
-      include: {
-        user: { select: MEMBER_USER_SELECT },
-      },
-    });
 
     // Bring any live connections into line before telling anyone the seat has
     // moved. Sockets cache the role from when they authenticated, so until this
@@ -1973,19 +1973,15 @@ router.put('/:campaignId/sessions/:sessionId/notes', campaignGM, async (req: Aut
     // would leave a window between the check and the write. A session belonging
     // to someone else's campaign matches nothing and answers 404 — a 403 would
     // confirm the id exists. A pause or an end of the session under way holds it.
-    const updated = await writeAsGm(senderOf(req), (tx) => tx.session.updateMany({
+    const [session] = await writeAsGm(senderOf(req), (tx) => tx.session.updateManyAndReturn({
       where: { id: sessionId, campaignId },
       data: { notes: trimmed.length > 0 ? trimmed : null },
+      select: { id: true, sessionNumber: true, startedAt: true, endedAt: true, notes: true },
     }));
 
-    if (updated.count === 0) {
+    if (!session) {
       return res.status(404).json({ error: 'Not Found', message: 'Session not found' });
     }
-
-    const session = await prisma.session.findUnique({
-      where: { id: sessionId },
-      select: { id: true, sessionNumber: true, startedAt: true, endedAt: true, notes: true },
-    });
 
     return res.status(200).json({ session });
   } catch (error) {

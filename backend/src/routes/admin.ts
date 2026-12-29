@@ -485,6 +485,12 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
     const unusablePassword = crypto.randomBytes(32).toString('hex');
     const passwordHash = await hashPassword(unusablePassword);
 
+    // Whose name the email gives: read before the change, which the email then follows whatever becomes of the database.
+    const inviter = await prisma.user.findUnique({
+      where: { id: req.session.userId! },
+      select: { displayName: true },
+    });
+
     // Its email may follow, and then taking the account back, and the page
     // waits as long for the three as for one: this has as long as the last.
     let user, token;
@@ -509,11 +515,6 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
       if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);
       throw error;
     }
-
-    const inviter = await prisma.user.findUnique({
-      where: { id: req.session.userId! },
-      select: { displayName: true },
-    });
 
     try {
       await sendInvitationEmail(
@@ -600,16 +601,16 @@ router.post('/users/:id/resend-invite', async (req, res) => {
       });
     }
 
+    const inviter = await prisma.user.findUnique({
+      where: { id: req.session.userId! },
+      select: { displayName: true },
+    });
+
     // Invalidate outstanding links so only the newest one works
     const token = await changeAsAdmin(whoSent(req), async (tx) => {
       await voidOutstandingResetLinks(id, tx);
       return issueResetToken(id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000, tx);
     }, beforeAnEmail());
-
-    const inviter = await prisma.user.findUnique({
-      where: { id: req.session.userId! },
-      select: { displayName: true },
-    });
 
     try {
       await sendInvitationEmail(

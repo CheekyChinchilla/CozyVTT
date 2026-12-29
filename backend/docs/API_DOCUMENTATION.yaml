@@ -8167,14 +8167,14 @@ paths:
                     allOf:
                       - $ref: '#/components/schemas/Asset'
                       - type: object
-                        required: [canChange]
                         properties:
                           canChange:
                             type: boolean
                             description: >-
                               Whether the caller may still delete or move the
                               asset where it now is, as the list says of each
-                              asset.
+                              asset. Left out where that could not be read
+                              just then: the asset is moved all the same.
         '400':
           description: >-
             "scope must be GLOBAL, USER, or CAMPAIGN", "campaignId must be a
@@ -9681,7 +9681,7 @@ paths:
                       - $ref: '#/components/schemas/Map'
                     type: object
                     nullable: true
-                    description: The map as it is as this is answered, with later changes in it. Null where it has been deleted meanwhile, or the caller is not its GM any more.
+                    description: The map as it is as this is answered, with later changes in it. Null where it has been deleted meanwhile, the caller is not its GM any more, or it could not be read just then. The change is made all the same.
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -10362,7 +10362,7 @@ paths:
                     type: string
                   moved:
                     type: array
-                    description: The tokens as they stand on the target map as this is answered, without any deleted or moved on meanwhile. Empty where the caller is not the GM any more.
+                    description: The tokens as they stand on the target map as this is answered, without any deleted or moved on meanwhile. Empty where the caller is not the GM any more, or they could not be read just then. They are moved all the same.
                     items:
                       $ref: '#/components/schemas/Token'
         '400':
@@ -11245,7 +11245,7 @@ paths:
                       - $ref: '#/components/schemas/FogState'
                     type: object
                     nullable: true
-                    description: The fog as it is as this is answered, with later changes in it. Null where the map has been deleted meanwhile, or the caller is not its GM any more.
+                    description: The fog as it is as this is answered, with later changes in it. Null where the map has been deleted meanwhile, the caller is not its GM any more, or it could not be read just then. The change is made all the same.
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':

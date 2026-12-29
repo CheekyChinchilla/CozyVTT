@@ -571,13 +571,14 @@ router.put('/:id', authenticated, withSheetInHand('signedIn', async (req, res) =
       return true;
     };
     const written = await writeAsSender(req, async (tx) => {
-      if (!(await write(tx))) return false;
+      if (!(await write(tx))) return null;
       if (isPackageSheet) await holdToLoadedPackage(tx, entry);
+      const saved = await tx.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, include });
       await holdToEditor(tx, req, createdById);
-      return true;
+      return saved;
     });
     if (!written) return res.status(409).json(TEMPLATE_CHANGED);
-    return res.json(servedTemplate(await prisma.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, include })));
+    return res.json(servedTemplate(written));
   } catch (error) {
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     if (error instanceof NotItsEditorNow) return res.status(403).json(MAY_NOT_EDIT);

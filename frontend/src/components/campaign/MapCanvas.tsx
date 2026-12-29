@@ -141,7 +141,7 @@ import { doorMenuItems } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
 import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
-import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { apiErrorMessage, errorSummary, SavedAndNotSent } from '@/utils/errors';
 import { useRenderLoop, type MapLayer } from './map/useRenderLoop';
 import { applyViewport, clearLayer, drawSaved, effectiveDpr, resetLayer, sizeBackingStore } from './map/layerCanvas';
 import api from '@/services/api';
@@ -4986,7 +4986,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               } catch (err) {
                 // Say why: a map stored larger than the size limits is
                 // refused fog, and the box would otherwise just untick.
-                updateMap(mapId, (latest) => ({ ...latest, fogEnabled: before }));
+                if (!(err instanceof SavedAndNotSent)) updateMap(mapId, (latest) => ({ ...latest, fogEnabled: before }));
                 showToast(apiErrorMessage(err) || 'Could not change fog of war for this map', 'error');
               }
             }}
@@ -5042,7 +5042,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               try {
                 await mapService.updateMap(campaign.id, mapId, { globalIllumination: on });
               } catch (err) {
-                updateMap(mapId, (latest) => ({ ...latest, globalIllumination: before }));
+                if (!(err instanceof SavedAndNotSent)) updateMap(mapId, (latest) => ({ ...latest, globalIllumination: before }));
                 showToast(apiErrorMessage(err) || 'Could not change Global Illumination', 'error');
               }
             }}

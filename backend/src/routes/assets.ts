@@ -1854,6 +1854,12 @@ router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res, until
       }
     }
 
+    // Only an admin can move another user's personal file: anyone else is
+    // refused above by mayChangeAsset. Whose it was, for the log.
+    const takenFrom = asset.scope === 'USER' && scope !== 'USER' && asset.uploadedById && asset.uploadedById !== userId
+      ? { id: asset.uploadedById, email: (await prisma.user.findUnique({ where: { id: asset.uploadedById }, select: { email: true } }))?.email }
+      : null;
+
     const updated = await changeAsJudged(judged, (tx) => tx.asset.update({
       where: { id },
       data: {
@@ -1863,22 +1869,23 @@ router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res, until
       select: ASSET_PUBLIC_SELECT,
     }), { until });
 
-    // Only an admin can move another user's personal file: anyone else is
-    // refused above by mayChangeAsset.
-    if (asset.scope === 'USER' && scope !== 'USER' && asset.uploadedById && asset.uploadedById !== userId) {
-      const owner = await prisma.user.findUnique({ where: { id: asset.uploadedById }, select: { email: true } });
+    if (takenFrom) {
       const where = scope === 'CAMPAIGN' ? `into the campaign "${campaignName}"` : 'to Global';
       await writeAdminLog(
         userId,
-        `Moved the personal file "${asset.name}" of ${owner?.email ?? 'a deleted account'} ${where}`,
+        `Moved the personal file "${asset.name}" of ${takenFrom.email ?? 'a deleted account'} ${where}`,
         'INFO',
-        { targetUserId: asset.uploadedById, assetId: asset.id, scope, campaignId: resolvedCampaignId }
+        { targetUserId: takenFrom.id, assetId: asset.id, scope, campaignId: resolvedCampaignId }
       );
     }
 
     // As the list says of each asset, so the Asset Library can keep offering
     // Delete and Move by the server's rule once the asset is somewhere new.
-    const canChange = await mayChangeAsset(updated, userId, isAdmin);
+    // Left out where it cannot be read, which the list then says: it is moved.
+    const canChange = await mayChangeAsset(updated, userId, isAdmin).catch((err: unknown) => {
+      logger.warn('An asset was moved, and whether its mover may change it there could not be read', { err, assetId: id });
+      return undefined;
+    });
     return res.json({ message: 'Asset scope updated successfully', asset: { ...updated, canChange } });
   } catch (error) {
     if (error instanceof JudgedByWhatWas) throw error;

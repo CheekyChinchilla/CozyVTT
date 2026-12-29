@@ -46,7 +46,7 @@ function errorResponse(err: unknown): { status?: unknown; data?: ApiErrorBody } 
   return response as { status?: unknown; data?: ApiErrorBody };
 }
 
-/** Thrown for a change that is saved where the server has nothing to answer it with: the thing has gone since, or is not the sender's to see any more. */
+/** Thrown for a change that is saved where the server has nothing to answer it with: the thing has gone since, is not the sender's to see any more, or could not be read. */
 export class SavedAndNotSent extends Error {}
 
 /** Thrown for a download that stopped before all of it had arrived, which no answer says: the server ended it, or the connection was lost. */
