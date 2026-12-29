@@ -236,7 +236,7 @@ function NewBackupCodes({ codes, copyId, onClose }: { codes: string[]; copyId: s
 export default function MFASection() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { user, refreshUser, disableMFA } = useAuth();
+  const { user, refreshUser, disableMFA, dismissBackupCodesLeft } = useAuth();
   const [activeForm, setActiveForm] = useState<'disable' | 'regenerate' | null>(null);
   // Each of the two buttons names the form it opens by an id made from this.
   const formId = useId();
@@ -268,6 +268,8 @@ export default function MFASection() {
       // The form with the keyboard in it goes as the codes come.
       focusNext(`${formId}-copy`);
       setNewCodes(result.backupCodes);
+      // The notice after a sign-in with a backup code counts the old ones.
+      dismissBackupCodesLeft();
       // The count of codes left, shown beside Enabled, starts again.
       void refreshUser();
     } catch (err) {

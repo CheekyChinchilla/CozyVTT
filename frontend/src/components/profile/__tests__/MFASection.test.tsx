@@ -11,7 +11,7 @@ import { MemoryRouter } from 'react-router';
 
 const disableMFA = vi.fn();
 vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'me', mfaEnabled: true }, disableMFA: (...a: unknown[]) => disableMFA(...a) }),
+  useAuth: () => ({ user: { id: 'me', mfaEnabled: true }, disableMFA: (...a: unknown[]) => disableMFA(...a), refreshUser: vi.fn(), dismissBackupCodesLeft: vi.fn() }),
 }));
 const mfaRegenerateBackupCodes = vi.fn().mockResolvedValue({ message: 'ok', backupCodes: ['ABCD-EFGH', 'JKLM-NPQR'] });
 vi.mock('@/services/api', () => {

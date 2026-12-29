@@ -34,6 +34,12 @@ vi.mock('@/services/auth.service', () => ({
   },
 }));
 
+const mfaRegenerateBackupCodes = vi.fn();
+vi.mock('@/services/api', () => {
+  const api = { mfaRegenerateBackupCodes: (...args: never[]) => mfaRegenerateBackupCodes(...args) };
+  return { api, default: api };
+});
+
 const sam: User = {
   id: 'sam',
   email: 'sam@example.test',
@@ -76,7 +82,7 @@ async function signInWithBackupCode(remaining: number) {
       <Probe />
       <MemoryRouter initialEntries={['/dashboard']}>
         <Routes>
-          <Route path="/dashboard" element={<ProtectedRoute><p>Dashboard</p></ProtectedRoute>} />
+          <Route path="/dashboard" element={<ProtectedRoute><p>Dashboard</p><MFASection /></ProtectedRoute>} />
           <Route path="/auth/login" element={<LoginStub />} />
         </Routes>
       </MemoryRouter>
@@ -115,6 +121,33 @@ describe('after a sign-in with a backup code', () => {
     await signInWithBackupCode(0);
 
     expect(screen.getByRole('status')).toHaveTextContent('You signed in with your last backup code: make new ones from Backup Codes on your Profile page.');
+  });
+});
+
+describe('once new codes are made', () => {
+  // "Only 2 backup codes are left" stayed on every page until it was dismissed.
+  it('the notice goes as they come, whether or not the account can be read again', async () => {
+    await signInWithBackupCode(2);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    getCurrentUser.mockRejectedValue(new Error('no answer'));
+    mfaRegenerateBackupCodes.mockResolvedValue({ message: 'ok', backupCodes: ['ABCD-EFGH'] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Backup Codes' }));
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'Another1!Password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+
+    expect(await screen.findByText('ABCD-EFGH')).toBeInTheDocument();
+    expect(screen.queryByText(/backup codes are left/)).toBeNull();
+  });
+
+  it.each(['a new set-up', 'turning it off'])('the notice goes with the codes it counts, after %s', async (change) => {
+    await signInWithBackupCode(2);
+    completeMFASetup.mockResolvedValue({ message: 'ok', backupCodes: ['ABCD-EFGH'] });
+    disableMFA.mockResolvedValue(undefined);
+
+    await act(async () => { await (change === 'a new set-up' ? auth!.completeMFASetup('654321') : auth!.disableMFA('Another1!Password', '123456')); });
+
+    expect(auth!.backupCodesLeft).toBeNull();
   });
 });
 

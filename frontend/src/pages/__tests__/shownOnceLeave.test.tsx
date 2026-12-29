@@ -18,7 +18,7 @@ const account = vi.hoisted(() => ({ role: 'ADMIN' }));
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
     user: { id: 'me', email: 'root@example.test', displayName: 'Root', platformRole: account.role, mfaEnabled: true, apiKeysAllowed: true, avatarUrl: null },
-    logout: vi.fn(), refreshUser: vi.fn(), changePassword: vi.fn(),
+    logout: vi.fn(), refreshUser: vi.fn(), changePassword: vi.fn(), dismissBackupCodesLeft: vi.fn(),
   }),
 }));
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));

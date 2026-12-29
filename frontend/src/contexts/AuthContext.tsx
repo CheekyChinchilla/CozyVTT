@@ -403,6 +403,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     if (user) {
       setUser({ ...user, mfaEnabled: true, adminMfaDeadline: null, mfaBackupCodesRemaining: response.backupCodes.length });
     }
+    setBackupCodesLeft(null);
     // The codes are shown once, so they do not wait for the account to be read.
     void refreshUser();
 
@@ -420,6 +421,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     if (user) {
       setUser({ ...user, mfaEnabled: false, mfaBackupCodesRemaining: null });
     }
+    setBackupCodesLeft(null);
   }, [authenticated, user]);
 
   // ============================================
