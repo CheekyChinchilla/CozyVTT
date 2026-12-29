@@ -37,6 +37,7 @@ import path from 'path';
 import { shortenFileName, MAX_ORIGINAL_NAME_LENGTH } from '../validators/assets';
 import { ASSET_LIMITS } from '../validators/assetLimits';
 import { cutText } from '../utils/cutText';
+import { bytesHeld } from '../utils/bytesHeld';
 import { bytesOnceRead } from '../utils/bytesOnceRead';
 import { jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../utils/jsonDepth';
 import { removeNulCharacters } from '../validators/nulCharacter';
@@ -60,6 +61,8 @@ import {
   prepareTokenTemplate,
   importedGameSystem,
   label,
+  takenFrom,
+  type PreparedMap,
   type SkippedItem,
   type SkippedKind,
 } from './campaignImportContent';
@@ -401,35 +404,45 @@ function displayName(originalName: string, type: ImportableAssetType, ext: strin
   return shortenFileName(`${base}.${ext}`, MAX_ORIGINAL_NAME_LENGTH);
 }
 
-/** Rows written to the database in one statement, so a long list is never held as one. */
-const WRITE_BATCH = 500;
+/**
+ * The most rows written to the database in one statement, and the most they
+ * may come to in memory, unless there is one: the database client copies them
+ * several times over on their way, and keeps how it wrote each row of its last
+ * 25 or so statements, 6 to 8 KB a row.
+ */
+export const WRITE_BATCH = { rows: 25, bytes: 1_000_000 };
 
 /**
  * Prepare each item and write the rows in batches, returning how many were
- * written. Written whole, a list as long as its 10 MB file allows (some
- * 65,000 creatures) took the heap to about a gigabyte in one createMany and
- * stopped the server.
+ * written. Each item is taken out of `items` as it comes, so a list goes as
+ * its rows are written.
  */
-export async function inBatches<Row>(
-  items: unknown[],
-  prepare: (item: unknown) => Row | null,
+export async function inBatches<Item, Row>(
+  items: Item[],
+  prepare: (item: Item, index: number) => Row | null,
   write: (rows: Row[]) => Promise<unknown>
 ): Promise<number> {
   let written = 0;
+  let index = 0;
   let batch: Row[] = [];
-  for (const item of items) {
-    const row = prepare(item);
-    if (row) batch.push(row);
-    if (batch.length === WRITE_BATCH) {
-      await write(batch);
-      written += batch.length;
-      batch = [];
-    }
+  let bytes = 0;
+  const writeBatch = async (): Promise<void> => {
+    const rows = batch;
+    batch = [];
+    bytes = 0;
+    await write(rows);
+    written += rows.length;
+  };
+  for (const item of takenFrom(items)) {
+    const row = prepare(item, index);
+    index += 1;
+    if (row === null) continue;
+    const more = bytesHeld(row);
+    if (batch.length === WRITE_BATCH.rows || (batch.length > 0 && bytes + more > WRITE_BATCH.bytes)) await writeBatch();
+    batch.push(row);
+    bytes += more;
   }
-  if (batch.length > 0) {
-    await write(batch);
-    written += batch.length;
-  }
+  if (batch.length > 0) await writeBatch();
   return written;
 }
 
@@ -899,8 +912,8 @@ export async function importCampaign(
       keptVibe && typeof keptVibe === 'object' && ambient ? { ...(keptVibe as Record<string, unknown>), atmosphereAudio: ambient } : keptVibe;
     const name = campaignName || campaignSettings.name;
 
-    /** The map at `index` of the archive, and its drawings; null where it is left out. */
-    const importMap = async (tx: Prisma.TransactionClient, index: number): Promise<{ id: string; tokenCount: number } | null> => {
+    /** The map at `index` of the archive as it is to be written, with nothing kept of what it was read from; null where it is left out. */
+    const readMap = async (index: number): Promise<PreparedMap | null> => {
       const mapEntry = directory.files.find((f) => f.path === `maps/map-${index}.json`);
       if (!mapEntry) {
         report.skip('map', `Map ${index + 1}`, 'Its file is missing from the archive.');
@@ -921,24 +934,26 @@ export async function importCampaign(
         report.skip('map', `Map ${index + 1}`, error.reason);
         return null;
       }
-      const prepared = prepareMap(mapRaw, { index, importTokens, remapAsset, isMapPicture, isTokenPicture, report, carriedPackage, campaignSystem: gameSystem });
+      return prepareMap(mapRaw, { index, importTokens, remapAsset, isMapPicture, isTokenPicture, report, carriedPackage, campaignSystem: gameSystem });
+    };
+
+    /** The map at `index` of the archive, and its drawings; null where it is left out. */
+    const importMap = async (tx: Prisma.TransactionClient, index: number): Promise<{ id: string; tokenCount: number } | null> => {
+      const prepared = await readMap(index);
       if (!prepared) return null;
 
       const mapId = randomUUID();
       await tx.map.create({
         data: { ...prepared.data, id: mapId, campaignId: newCampaignId, createdAt: new Date(importedAt + assets.length + index) },
+        // Given back whole otherwise, as large as it was sent.
+        select: { id: true },
       });
-      // In one statement, after their map, with no author and each a
-      // millisecond after the last, so drawings with the same sortKey
-      // keep the archive's order.
-      if (prepared.drawings.length > 0) {
-        await tx.mapDrawing.createMany({
-          // The GM's share goes back to the importing GM, the players' with no author.
-          data: prepared.drawings.map(({ share, ...drawing }, n) => ({
-            ...drawing, mapId, authorId: share === 'GM' ? importingUserId : null, createdAt: new Date(importedAt + n),
-          })),
-        });
-      }
+      // After their map, with no author and each a millisecond after the
+      // last, so drawings with the same sortKey keep the archive's order.
+      await inBatches(prepared.drawings, ({ share, ...drawing }, n) => ({
+        // The GM's share goes back to the importing GM, the players' with no author.
+        ...drawing, mapId, authorId: share === 'GM' ? importingUserId : null, createdAt: new Date(importedAt + n),
+      }), (data: Prisma.MapDrawingCreateManyInput[]) => tx.mapDrawing.createMany({ data }));
       return { id: mapId, tokenCount: prepared.tokenCount };
     };
 
@@ -998,28 +1013,24 @@ export async function importCampaign(
           await tx.campaignMembership.create({
             data: { id: randomUUID(), userId: importingUserId, campaignId: newCampaignId, role: 'GM' },
           });
-          if (assets.length > 0) {
-            await tx.asset.createMany({
-              data: assets.map((a, i) => ({
-                id: a.newId,
-                type: a.type,
-                scope: 'CAMPAIGN' as const,
-                uploadedById: importingUserId,
-                campaignId: newCampaignId,
-                filename: a.filename,
-                originalName: a.originalName,
-                mimeType: a.mimeType,
-                fileSize: a.fileSize,
-                filePath: a.finalPath.replace(/\\/g, '/'),
-                // An archive made before names were carried has none: the
-                // asset is named after its file.
-                name: a.name ?? cutText(a.originalName.replace(/\.[^.]+$/, ''), ASSET_LIMITS.maxNameLength),
-                description: a.description ?? null,
-                tags: a.tags,
-                createdAt: new Date(importedAt + i),
-              })),
-            });
-          }
+          await inBatches([...assets], (a, i) => ({
+            id: a.newId,
+            type: a.type,
+            scope: 'CAMPAIGN' as const,
+            uploadedById: importingUserId,
+            campaignId: newCampaignId,
+            filename: a.filename,
+            originalName: a.originalName,
+            mimeType: a.mimeType,
+            fileSize: a.fileSize,
+            filePath: a.finalPath.replace(/\\/g, '/'),
+            // An archive made before names were carried has none: the
+            // asset is named after its file.
+            name: a.name ?? cutText(a.originalName.replace(/\.[^.]+$/, ''), ASSET_LIMITS.maxNameLength),
+            description: a.description ?? null,
+            tags: a.tags,
+            createdAt: new Date(importedAt + i),
+          }), (data: Prisma.AssetCreateManyInput[]) => tx.asset.createMany({ data }));
 
           // Maps are read from the archive one at a time as they are written,
           // so no more than one is in memory.

@@ -287,6 +287,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Exporting a campaign with many large maps no longer fills the server's memory.** An export read all of them at once, which could stop the backend for everybody. It now reads one at a time, and an export may be asked to try again in a moment while others are under way.
 
+- **Importing a campaign with very large maps takes about half the memory.** What was read of a map is let go of before the map is written, and long lists of drawings, creatures and token templates are written a few at a time.
+
 - **A small damaged or hand-made campaign archive can no longer stop the server.** A few kilobytes could unpack to more than the server has memory for. Such a file is now left out or refused with the reason, and archives are read one after another, whoever sends them.
 
 - **One uploaded picture can no longer stop the server.** A small file can hold an enormous picture, and unpacking one to make its preview could take more memory than the server has. Previews are now made one at a time, and a very large picture of a kind that can only be unpacked whole is shown itself where its preview would be.
