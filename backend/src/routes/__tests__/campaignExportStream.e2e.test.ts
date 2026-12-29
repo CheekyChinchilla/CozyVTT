@@ -2,7 +2,7 @@
  * Campaign export, streamed.
  *
  * The export built the whole archive in memory and then sent it, holding it
- * twice at the end, inside a backend whose container has 512 MB for every
+ * twice at the end, inside a backend whose container has a few hundred MB for every
  * table. One export of a campaign with a few large maps could end the
  * server, and nothing checked its size against the limit an import would
  * accept. The archive now goes to the response as it is made, after a check

@@ -2569,3 +2569,20 @@ describe('where the page puts a token and where the server does', () => {
     expect(counted.moved).toBeGreaterThan(20);
   });
 });
+
+describe('the memory the backend has when BACKEND_MEMORY_LIMIT is not set', () => {
+  // docker-compose.yml sets it, and a comment or a guide cannot read it from there.
+  const unset = /\$\{BACKEND_MEMORY_LIMIT:-(\d+)M\}/.exec(read('docker-compose.yml'))?.[1] ?? 'not found';
+
+  it.each<[file: string, said: (mb: string) => string]>([
+    ['docker-compose.yml', (mb) => `BACKEND_MEMORY_LIMIT in .env, ${mb}M when unset`],
+    ['.env.example', (mb) => `\n# BACKEND_MEMORY_LIMIT=${mb}M\n`],
+    ['docker-compose.override.example.yml', (mb) => `than the default ${mb}M limit`],
+    ['docs/DEPLOYMENT.md', (mb) => `The backend container may use up to ${mb} MB of memory`],
+    ['docs/DEPLOYMENT.md', (mb) => `the default of ${mb}M applies`],
+    ['docs/ARCHITECTURE.md', (mb) => `for the backend, ${mb} MB when unset`],
+    ['docs/ARCHITECTURE.md', (mb) => `in a container of ${mb} MB, the default`],
+  ])('is said in %s as docker-compose.yml has it', (file, said) => {
+    expect(read(file)).toContain(said(unset));
+  });
+});

@@ -13,8 +13,6 @@
  * of. What an imported one of those comes to takes all the places a map is read in.
  *
  * In no sum, and so beside all of it when it happens:
- * - the 64 MB of each password being checked, two at a time (HASH_SLOTS in
- *   services/auth.ts);
  * - what the database client keeps of its last 25 statements or so: how one that
  *   writes many rows was put together, the values of one written as SQL and what
  *   one that failed was sent (an import's are counted);
@@ -26,12 +24,15 @@
  *   picture sent, an export;
  * - what only an administrator can start: a package read or taken off the server,
  *   whose sheets, maps and creatures are gone through a few at a time;
- * - what a map's tokens hold past those of the largest ordinary one, whose 1,000
- *   have nothing written on them: 4 MB at most in all (MAX_TOKENS_BYTES in
- *   utils/tokensHeld.ts), or as much as a map stored before that limit has;
+ * - what the tokens of a map stored before they had a limit hold past it
+ *   (MAX_TOKENS_BYTES in utils/tokensHeld.ts);
  * - what the system keeps of connections nobody reads.
  */
 
+import fs from 'fs';
+import path from 'path';
+
+import { HASH_SLOTS } from '../services/auth';
 import { EXPORTS } from '../services/exportsAtOnce';
 import { IMPORTS } from '../services/importsAtOnce';
 import { MAX_UVTT_BYTES_ONCE_READ } from '../services/uvttParser';
@@ -42,6 +43,7 @@ import { GROUNDS_MET_KEPT } from '../utils/groundsMet';
 import { CORNER_BYTES } from '../utils/outline';
 import { GROUNDS_KEPT, LEFT_OUT_KEPT, REACH_CORNERS_KEPT } from '../utils/spirit-layer';
 import { THUMBNAILS } from '../utils/thumbnails';
+import { MAX_TOKENS_BYTES } from '../utils/tokensHeld';
 import { UNDER_WAY, UNKNOWN_UNDER_WAY } from '../utils/underWay';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
 import { HELD_BY_AN_IMPORT } from './helpers/importHeld';
@@ -51,10 +53,14 @@ import { QUEUED_IN_ALL } from '../websocket/outgoingQueue';
 import { UNTOLD_KEPT } from '../websocket/shared';
 
 const MB = 1_000_000;
-/** What the backend's container has, unless BACKEND_MEMORY_LIMIT says otherwise. */
-const CONTAINER = 512 * 1024 * 1024;
-/** What Node gives the heap of it. */
-const HEAP = 268 * MB;
+const MIB = 1024 * 1024;
+/** What the backend's container has, unless BACKEND_MEMORY_LIMIT says otherwise: as docker-compose.yml has it. */
+const [, unset] = /\$\{BACKEND_MEMORY_LIMIT:-(\d+)M\}/.exec(fs.readFileSync(path.resolve(__dirname, '../../../docker-compose.yml'), 'utf8')) ?? [];
+const CONTAINER = Number(unset) * MIB;
+/** What docs/DEPLOYMENT.md has the owner of a server with 1 GB of memory set. */
+const SMALL_CONTAINER = 512 * MIB;
+/** What Node gives the heap of a container: half of it. */
+const heapOf = (container: number): number => container / 2;
 /** What the process takes besides what is added up here, with the space the heap has and does not use. */
 const PROCESS = 100 * MB;
 
@@ -65,13 +71,17 @@ const SERVER = 55 * MB;
  * fog of 500 squares by 500, as it is read, with the text it is read from.
  */
 const MAP = 7 * MB;
-/** The connections to the database (pg's own default), and what one that reads for a change has of a map's tokens. */
+/** The connections to the database (pg's own default), and what one that reads for a change has of that map's tokens. */
 const CONNECTIONS = 10;
 const READ_FOR_A_CHANGE = 2 * MB;
+/** The tokens of a map that hold all they may, as they are read, and the text they are read from. */
+const FULL_TOKENS = 2 * MAX_TOKENS_BYTES;
+/** What a password takes while it is checked (memoryCost in services/auth.ts). */
+const PASSWORD = 64 * MIB;
 /** The names and places of the 1,000 files an archive may hold. */
 const FILES_OF_AN_EXPORT = 0.5 * MB;
-/** What all of it needs past what the container has. */
-const PAST_THE_CONTAINER = 10 * MB;
+/** What it needs past what a container of 512M has, with ordinary maps and no password being checked. */
+const PAST_THE_SMALL_CONTAINER = 10 * MB;
 
 const heap: Record<string, number> = {
   'the server itself': SERVER,
@@ -107,16 +117,23 @@ const outside: Record<string, number> = {
 };
 const sumOf = (parts: Record<string, number>): number => Object.values(parts).reduce((sum, bytes) => sum + bytes, 0);
 
-it('comes to no more than nine tenths of the heap with every limit reached at once', () => {
-  expect({ heap, isWithin: sumOf(heap) <= 0.9 * HEAP }).toEqual({ heap, isWithin: true });
+/** What comes beside those where every map has as many long stat blocks as it may, and passwords are being checked. */
+const fullMaps = (READING.inAll + ROOMS.inAll + CONNECTIONS) * (FULL_TOKENS - READ_FOR_A_CHANGE);
+const passwords = HASH_SLOTS * PASSWORD;
+
+it('comes to no more than nine tenths of the heap, and than the container has, with every limit reached at once', () => {
+  const inHeap = sumOf(heap) + fullMaps;
+  const isWithin = { heap: inHeap <= 0.9 * heapOf(CONTAINER), container: PROCESS + inHeap + sumOf(outside) + passwords <= CONTAINER };
+  expect({ heap, outside, isWithin }).toEqual({ heap, outside, isWithin: { heap: true, container: true } });
 });
 
-// More than the container has, by what an import holds beside the file it reads:
-// a server with every limit reached in one moment, an import of the largest map
-// there may be among them, runs out of memory in 512 MB.
-it('comes, with what is outside the heap and the process itself, to 10 MB more than the container has', () => {
-  const past = PROCESS + sumOf(heap) + sumOf(outside) - CONTAINER;
-  expect({ heap, outside, isPastBy: Math.ceil(past / MB) * MB }).toEqual({ heap, outside, isPastBy: PAST_THE_CONTAINER });
+// A server set to 512M with every limit reached in one moment runs out of
+// memory, by what an import holds beside the file it reads. An ordinary table
+// comes to a small part of all this.
+it('comes to 10 MB more than a server set to 512M has, with ordinary maps and no password being checked', () => {
+  const past = PROCESS + sumOf(heap) + sumOf(outside) - SMALL_CONTAINER;
+  const isHeapWithin = sumOf(heap) <= 0.9 * heapOf(SMALL_CONTAINER);
+  expect({ heap, outside, isHeapWithin, isPastBy: Math.ceil(past / MB) * MB }).toEqual({ heap, outside, isHeapWithin: true, isPastBy: PAST_THE_SMALL_CONTAINER });
 });
 
 it('counts a Universal VTT file that is read as what the places it takes have', () => {

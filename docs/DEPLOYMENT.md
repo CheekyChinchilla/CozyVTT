@@ -33,7 +33,7 @@ This guide covers deploying CozyVTT to a **production server** using Docker Comp
 - A Linux server (Ubuntu 22.04 LTS recommended)
 - Docker 24+ and Docker Compose v2
 - A domain name pointing to your server's IP (optional for LAN-only use)
-- At least 1 GB RAM; 2 GB recommended for comfortable operation
+- At least 1 GB RAM; 2 GB recommended for comfortable operation. With 1 GB, set the backend's memory limit to 512M ([Backend memory](#backend-memory))
 - PostgreSQL 13 or newer, only if you use a database server of your own instead of the one the Docker setup runs (which is 15). On an older one the backend does not start, and its log says `CozyVTT needs PostgreSQL 13 or newer`; without Docker, see [Install PostgreSQL 15](#2-install-postgresql-15)
 
 Once it is built, CozyVTT needs no internet access to run, and visitors' browsers contact no site but yours: the pages, pictures and fonts all come from your own server. Building the images, or pulling the published ones, downloads software, and the Creature Library's **Import 5E SRD** button fetches the creatures from Open5e (api.open5e.com) when an administrator presses it; email is sent only through the SMTP server you configure.
@@ -1320,9 +1320,17 @@ Uploading pictures, sound and documents, and importing Universal VTT maps, are n
 
 ### Backend memory
 
-The backend container may use up to 512 MB of memory, and Node gives about half of that to the work in hand at once, such as a campaign archive being read. That is enough for an ordinary instance. On a server with memory to spare, raise it if importing a large campaign fails or the backend restarts during one:
+The backend container may use up to 768 MB of memory, and Node gives about half of that to the work in hand at once, such as a campaign archive being read. This is the most it may have: it takes far less most of the time, and only 256 MB is set aside for it. Every kind of large work at the same moment fits in it. In ten tests out of ten the backend came through five people uploading pictures and long documents, importing and exporting campaigns and maps, saving long sheets and opening full maps at once, with a dozen tables on maps full of lights. If your `.env` has a `BACKEND_MEMORY_LIMIT` line, that value still applies.
 
-1. Add this line to `.env` (pick a size your server can spare: `1G`, `2G`):
+**On a server with 1 GB of memory, set it to 512M.** The database, nginx and the system need the rest. Ordinary play fits in 512 MB, and so does each kind of large work on its own. Several hostile accounts doing all of it at the same moment can bring the backend to its limit. Docker then ends it and starts it again: every table loses its connection, and the pages reconnect by themselves once the backend is back. What was saved is kept. An upload, an import or a change that was under way has to be made again.
+
+**Without Docker nothing limits the backend's memory,** and it takes more there than in the container: about 1 GB for that same large work, where the container took up to 680 MB.
+
+**On a server with memory to spare**, raise it if importing a large campaign fails or the backend restarts during one.
+
+To set it:
+
+1. Add this line to `.env`, with the size you want (`512M`, `1G`, `2G`):
 
    ```env
    BACKEND_MEMORY_LIMIT=1G
@@ -1336,7 +1344,7 @@ The backend container may use up to 512 MB of memory, and Node gives about half 
 
    The backend is recreated with the new limit. `docker stats` shows it in the **MEM USAGE / LIMIT** column.
 
-It cannot go below **256M**, the amount reserved for the backend: with a smaller value Docker does not start the backend at all, and `docker compose up -d` says "Minimum memory limit can not be less than memory reservation limit". Leave the line out and the default of 512M applies. A limit set in `docker-compose.override.yml` still takes precedence.
+It cannot go below **256M**, the amount reserved for the backend: with a smaller value Docker does not start the backend at all, and `docker compose up -d` says "Minimum memory limit can not be less than memory reservation limit". Leave the line out and the default of 768M applies. A limit set in `docker-compose.override.yml` still takes precedence.
 
 ### Other settings
 

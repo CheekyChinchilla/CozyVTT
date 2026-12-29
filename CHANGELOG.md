@@ -31,7 +31,7 @@ docker compose logs backend | grep -i migrat
 
 You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
-There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all four.
+There is no new setting and no manual step, and `.env` needs no change. The backend may now use 768 MB of memory, where it had 512 MB. **On a server with 1 GB of memory,** put `BACKEND_MEMORY_LIMIT=512M` in `.env` to keep it as it was (see [Backend memory](docs/DEPLOYMENT.md#backend-memory)). If your `.env` sets `BACKEND_MEMORY_LIMIT`, your value stays. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all four.
 
 Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
@@ -62,6 +62,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+
+- **The backend may use up to 768 MB of memory, up from 512 MB.** Every kind of large work at the same moment fits in it. On a server with 1 GB, set `BACKEND_MEMORY_LIMIT=512M` in `.env`; a value already there is kept. See [Backend memory](docs/DEPLOYMENT.md#backend-memory).
 
 - **A Universal VTT map arrives with its grid lined up.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The import uses the square size the file gives, decimals included, where it fits the file's picture. The picture was always stretched to whole squares before, and still is where the size does not fit; the Map Library then says so. See [Importing a Universal VTT file](docs/GM_GUIDE.md#importing-a-universal-vtt-file).
 
