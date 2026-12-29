@@ -289,12 +289,13 @@ export interface MapChange<T> extends WhoseChange {
    */
   first?: (tx: Prisma.TransactionClient) => Promise<void>;
   /**
-   * Runs in the transaction once it has the maps, before the change: asks what
-   * no lock keeps as it was, such as whether the sender is signed in still,
-   * after all the change has waited for. One that fails undoes it, with
-   * nothing made.
+   * Runs in the transaction once it has the maps, before the change, and once
+   * more after it: asks what no lock keeps as it was, such as the sender's role
+   * and whether they are signed in still. A change can wait for rows beside its
+   * maps, such as a drawing or its author's account, for as long as `timeout`.
+   * One that fails undoes it, with nothing made.
    */
-  onceHeld?: (tx: Prisma.TransactionClient) => Promise<void>;
+  mayStill?: (tx: Prisma.TransactionClient) => Promise<void>;
   /** How many milliseconds the transaction is given at least once it has the maps, and may wait for each lock after them. */
   timeout?: number;
   /**
@@ -340,7 +341,7 @@ export interface MapChange<T> extends WhoseChange {
 export async function withMapsLocked<T>(
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  { sender, isGm, until = Date.now() + MAP_TURN_LIMITS.waitMs, first, onceHeld, timeout = TRANSACTION_MS, saved, telling }: MapChange<T> = {},
+  { sender, isGm, until = Date.now() + MAP_TURN_LIMITS.waitMs, first, mayStill, timeout = TRANSACTION_MS, saved, telling }: MapChange<T> = {},
 ): Promise<T> {
   const ids = [...new Set(mapIds)].sort();
   const release = await turnsFor(ids, { sender, isGm }, until);
@@ -367,8 +368,9 @@ export async function withMapsLocked<T>(
     // In the order the deletion of a campaign and the update of a game system take them.
     await tx.$queryRaw`SELECT id FROM "Map" WHERE id = ANY(${ids}) ORDER BY id FOR NO KEY UPDATE`;
     await waitForTheRest(timeout);
-    await onceHeld?.(tx);
+    await mayStill?.(tx);
     const result = await fn(tx);
+    await mayStill?.(tx);
     made = { result };
     return result;
   }, { maxWait: MAP_TURN_LIMITS.connectMs, timeout: MAP_TURN_LIMITS.waitMs, workMs: timeout, until: Math.max(until, Date.now() + 1) });

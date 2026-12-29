@@ -60,7 +60,7 @@ import { errorMessage } from '../utils/errors';
 import { roleNow } from '../websocket/mapAccess';
 import { changeThatWaits, DatabaseReplaced } from '../services/changeThatWaits';
 import { writeSystemLog } from '../services/systemLog';
-import { changeCampaignAsGm, refusalOf, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
+import { changeCampaignAsGm, refusalOf, gmRefusalFor, holdToGm, NOT_A_MEMBER, NotTheGmNow, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants, type CombatantEntry } from '../websocket/initiativeState';
 import { orderFollows, resendInitiativeSoon } from '../websocket/handlers/initiative';
@@ -2500,21 +2500,21 @@ interface EditedToken { was: TokenAsItStood; token: Token; role: string; news: T
 
 /**
  * withMapsLocked, for a request, as one of its sender's changes. They are
- * asked again whether they are signed in once the change has the map, where
- * that took a while, and are refused as its guards refuse them otherwise, with
- * nothing changed. It waits as long as a change of a map does, and never
- * longer than the request may wait in all (waitLeft).
+ * asked again whether they are signed in once the change has the map and once
+ * it is made, where that took a while, and are refused as its guards refuse
+ * them otherwise, with nothing changed. It waits as long as a change of a map
+ * does, and never longer than the request may wait in all (waitLeft).
  */
 async function withMapsLockedForRequest<T>(
   req: AuthenticatedRequest,
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  { until = Date.now() + MAP_TURN_LIMITS.waitMs, ...change }: Omit<MapChange<T>, 'saved' | 'onceHeld'> = {},
+  { until = Date.now() + MAP_TURN_LIMITS.waitMs, ...change }: Omit<MapChange<T>, 'saved'> = {},
 ): Promise<T | Refusal> {
   try {
-    return await withMapsLocked<T>(mapIds, fn, { sender: req.session.userId, ...change, onceHeld: (tx) => holdToSignIn(req, tx), until: Math.min(until, Date.now() + waitLeft(req)) });
+    return await withMapsLocked<T>(mapIds, fn, { sender: req.session.userId, mayStill: (tx) => holdToSignIn(req, tx), ...change, until: Math.min(until, Date.now() + waitLeft(req)) });
   } catch (error) {
-    const refusal = signInRefusalOf(error);
+    const refusal = error instanceof NotTheGmNow ? gmRefusalFor(error.role) : signInRefusalOf(error);
     if (refusal) return refusal;
     throw error;
   }
@@ -2522,24 +2522,16 @@ async function withMapsLockedForRequest<T>(
 
 /**
  * The same, for a change only the GM may make. The role is asked again
- * under the lock, as withMapLockedFor asks it of the socket's events: one who
- * handed it over while the request waited for the map is answered as
- * campaignGM answers them, and changes nothing.
+ * with the sign-in, as withMapLockedFor asks it of the socket's events: one who
+ * handed it over while the request waited is answered as campaignGM answers
+ * them, and changes nothing.
  */
-async function withMapsLockedForGm<T>(
+const withMapsLockedForGm = <T>(
   req: AuthenticatedRequest,
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  { telling, ...change }: Omit<MapChange<T>, 'saved' | 'onceHeld'> = {},
-): Promise<T | Refusal> {
-  const outcome = await withMapsLockedForRequest<{ made: T } | { refusal: Refusal }>(req, mapIds, async (tx) => {
-    const role = await roleNow(tx, senderOf(req));
-    if (role !== 'GM') return { refusal: gmRefusalFor(role) };
-    return { made: await fn(tx) };
-  }, { isGm: true, ...change, telling: (result) => ('made' in result ? telling?.(result.made) ?? null : null) });
-  if ('made' in outcome) return outcome.made;
-  return 'refusal' in outcome ? outcome.refusal : outcome;
-}
+  change: Omit<MapChange<T>, 'saved' | 'mayStill'> = {},
+): Promise<T | Refusal> => withMapsLockedForRequest(req, mapIds, fn, { isGm: true, ...change, mayStill: (tx) => holdToGm(tx, senderOf(req)) });
 
 /** Said of a token that is not on the map, and of one the sender may not know is there. */
 const NO_SUCH_TOKEN = { status: 404, error: 'Not Found', message: 'Token not found on this map' } as const;

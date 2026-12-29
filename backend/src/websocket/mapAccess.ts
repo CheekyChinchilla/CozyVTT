@@ -7,7 +7,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import type { AskedIn } from '../middleware/oneAfterAnother';
 import { canReadMap } from '../services/permissions';
-import { turnThatIsWaitedFor } from '../services/changeThatWaits';
+import { gaveUp, turnThatIsWaitedFor } from '../services/changeThatWaits';
 import { MAP_TURN_LIMITS, mapChangesWaiting, withMapsLocked, type MapChange } from '../utils/mapTokens';
 import { SERIALIZABLE_ATTEMPTS } from '../utils/serializable';
 import { createTurnQueue, TurnNotInTime, TURN_KEPT, WAITING_AT_MOST } from '../utils/turnQueue';
@@ -155,10 +155,13 @@ export async function oneForMember<T>(userId: string | undefined, work: () => Pr
 const asking = createTurnQueue();
 
 /** How withMapLockedFor makes a change. */
-export interface MemberChange<T> extends MapChange<T> {
+export interface MemberChange<T> extends Omit<MapChange<T>, 'mayStill'> {
   /** For an event only the GM may send: what any other member is answered, a GM who is not one any more by the time the change is made included. */
   gmOnly?: string;
 }
+
+/** Thrown in a change of a member who may not make it any more, with what they are answered. It undoes the change. */
+class NotTheirsToMake extends Error {}
 
 /**
  * withMapsLocked, for the one map a member's event names. A map that is not
@@ -166,36 +169,37 @@ export interface MemberChange<T> extends MapChange<T> {
  * joins the map's line: a member of any campaign can name any map, and one
  * that waited there held up the table it belongs to. `fn` asks that again
  * under the lock, and is given the member's role as it is by then (roleNow).
+ * That is asked once more when `fn` is done: one who may not make the change
+ * by then is refused, and one it was judged of as another role is told that it
+ * was not made, and may send it again as who they are.
  */
 export async function withMapLockedFor<T>(
   mapId: string,
   member: MapMember,
   fn: (tx: Prisma.TransactionClient, role: string | undefined) => Promise<T>,
-  { gmOnly, saved, telling, ...change }: MemberChange<T> = {},
+  { gmOnly, ...change }: MemberChange<T> = {},
 ): Promise<T | Refused> {
   const until = Date.now() + MAP_TURN_LIMITS.waitMs;
   const isGm = member.role === 'GM';
   const next = await turnThatIsWaitedFor(member.userId, asking, `${member.campaignId}:${mapId}`, until, { room: mapChangesWaiting, goesAhead: isGm });
-  let changing: Promise<{ made: T } | Refused>;
+  let judgedAs: string | undefined;
+  const mayStill = async (tx: Prisma.TransactionClient): Promise<void> => {
+    const role = await roleNow(tx, member);
+    if (role === undefined) throw new NotTheirsToMake(NOT_IN_CAMPAIGN);
+    if (gmOnly !== undefined && role !== 'GM') throw new NotTheirsToMake(gmOnly);
+    if (judgedAs !== undefined && role !== judgedAs) throw gaveUp('Its sender\'s role was changed while it was made');
+    judgedAs = role;
+  };
+  let changing: Promise<T>;
   try {
     if (!(await within(MAP_TURN_LIMITS.tellMs, 'Asking whose map it is', mayActOnMap(mapId, member)))) return NOT_THEIR_MAP;
     // Takes its place in the map's line as it is called, before the next event asks.
-    changing = withMapsLocked<{ made: T } | Refused>([mapId], async (tx) => {
-      const role = await roleNow(tx, member);
-      if (role === undefined) return { refused: NOT_IN_CAMPAIGN };
-      if (gmOnly !== undefined && role !== 'GM') return { refused: gmOnly };
-      return { made: await fn(tx, role) };
-    }, {
-      sender: member.userId,
-      isGm,
-      until,
-      ...change,
-      saved: (outcome) => { if ('made' in outcome) saved?.(outcome.made); },
-      telling: (outcome) => ('made' in outcome ? telling?.(outcome.made) ?? null : null),
-    });
+    changing = withMapsLocked([mapId], (tx) => fn(tx, judgedAs), { sender: member.userId, isGm, until, ...change, mayStill });
   } finally {
     next();
   }
-  const outcome = await changing;
-  return 'made' in outcome ? outcome.made : outcome;
+  return changing.catch((error: unknown) => {
+    if (error instanceof NotTheirsToMake) return { refused: error.message };
+    throw error;
+  });
 }

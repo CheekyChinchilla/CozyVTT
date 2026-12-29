@@ -396,6 +396,29 @@ it.each<Event>([
   expect(await everything()).toEqual(before);
 });
 
+describe('a drawing somebody has, which its removal waits for once it has the map', () => {
+  const theDrawing = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "MapDrawing" WHERE id = ${DRAWING_ID} FOR UPDATE`;
+  const removed = (meanwhile: () => Promise<unknown>) => askedWhileHeld(prisma, { lock: theDrawing, ask: () => answerOf(sender, ['drawing:remove', { drawingId: DRAWING_ID }, true]), meanwhile });
+  beforeEach(() => { jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0); });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it.each<[what: string, meanwhile: () => Promise<unknown>, answered: string]>([
+    ['is a spectator', () => become('SPECTATOR'), NOT_MADE.tooLong],
+    ['has been taken out', () => become(null), NOT_IN_CAMPAIGN],
+    ['has signed out', () => signOut(), NOT_IN_CAMPAIGN],
+  ])('stays where its GM %s by then', async (_what, meanwhile, error) => {
+    const before = await everything();
+    expect(await removed(meanwhile)).toEqual({ ok: false, error });
+    await backgroundWork.finished();
+    expect(await everything()).toEqual(before);
+  });
+
+  it('goes for a GM who is one still', async () => {
+    expect(await removed(async () => undefined)).toMatchObject({ ok: true });
+    expect((await everything()).drawings).toEqual([]);
+  });
+});
+
 describe('one whose sender has signed out while it waited', () => {
   const refusal = (acknowledged: boolean) => (acknowledged ? { ok: false, error: NOT_IN_CAMPAIGN } : { message: NOT_IN_CAMPAIGN });
   const DROP: Event = ['token.move.end', { tokenId: TOKEN.id, x: 5, y: 5 }, false];

@@ -34,6 +34,7 @@ import { mayRemoveAsset } from './assetRemoval';
 import { changeThatWaits, gaveUp } from './changeThatWaits';
 import { deleteFilesOf } from './filesOfDeletedRows';
 import { isAdminNow } from './permissions';
+import { isHeldAsAdmin } from './platformAdmins';
 import { readSomeUnreadDocuments, readUnreadDocumentsBy, type NamedUnkept } from './sharedDocumentPictures';
 import logger from '../utils/logger';
 
@@ -138,7 +139,9 @@ async function standingOf(db: Prisma.TransactionClient, campaignId: string, view
  * caller is neither its owner nor an administrator by then. One who still is,
  * but has lost a role that let them delete its files, deletes none.
  * `stillSentBy` is asked then too, and throws where the caller may not send
- * the request any more (holdToSignIn in middleware/oneAfterAnother.ts).
+ * the request any more (holdToSignIn in middleware/oneAfterAnother.ts). Both
+ * are asked again once all of it is deleted: what goes with the campaign, its
+ * messages and rolls among it, can be somebody's for a long while.
  */
 export async function deleteCampaignAndFiles(
   campaignId: string,
@@ -170,6 +173,8 @@ export async function deleteCampaignAndFiles(
     const [campaign] = await tx.$queryRaw<{ ownerId: string }[]>`SELECT "ownerId" FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
     await stillSentBy?.(tx);
     if (!campaign) throw new NotDeleted('gone');
+    // Their role in it stays what it is from here on.
+    await tx.$queryRaw`SELECT id FROM "CampaignMembership" WHERE "campaignId" = ${campaignId} AND "userId" = ${viewer.userId} FOR UPDATE`;
     const now = await standingOf(tx, campaignId, viewer);
     if (campaign.ownerId !== viewer.userId && !now.isAdmin) throw new NotDeleted('not-theirs');
     // Everything of the campaign's that something else changes for long: its
@@ -191,6 +196,12 @@ export async function deleteCampaignAndFiles(
     }
     await tx.asset.updateMany({ where: { campaignId, scope: 'CAMPAIGN' }, data: { scope: 'USER', campaignId: null } });
     await tx.campaign.delete({ where: { id: campaignId } });
+    const isOwner = campaign.ownerId === viewer.userId;
+    // Last, so that the row of their account is held for a moment.
+    if ((!isOwner || (now.isAdmin && doomed.length > 0)) && !(await isHeldAsAdmin(tx, viewer.userId))) {
+      throw isOwner ? gaveUp('Its owner is no administrator any more, as whom its files were theirs to delete') : new NotDeleted('not-theirs');
+    }
+    await stillSentBy?.(tx);
     return doomed;
   }, { ...CAMPAIGN_DELETION, until });
 

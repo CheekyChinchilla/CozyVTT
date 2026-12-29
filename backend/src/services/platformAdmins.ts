@@ -34,10 +34,15 @@ export interface Asker {
   stillSentBy(db: Prisma.TransactionClient, asked?: AskedIn): Promise<void>;
 }
 
-/** Ask, in a change, that `adminId` is an administrator. Nobody changes that until the change ends. Throws NotAnAdminNow otherwise. */
-async function holdToRole(tx: Prisma.TransactionClient, adminId: string): Promise<void> {
+/** Whether `adminId` is an administrator, asked in a change. Nobody changes that until the change ends. */
+export async function isHeldAsAdmin(tx: Prisma.TransactionClient, adminId: string): Promise<boolean> {
   const [held] = await tx.$queryRaw<{ platformRole: string }[]>`SELECT "platformRole" FROM "User" WHERE id = ${adminId} FOR SHARE`;
-  if (held?.platformRole !== 'ADMIN') throw new NotAnAdminNow();
+  return held?.platformRole === 'ADMIN';
+}
+
+/** Ask the same of one who asked for the change as one. Throws NotAnAdminNow otherwise. */
+async function holdToRole(tx: Prisma.TransactionClient, adminId: string): Promise<void> {
+  if (!(await isHeldAsAdmin(tx, adminId))) throw new NotAnAdminNow();
 }
 
 /** Ask, in a change that `admin` asked for as an administrator, that they still are one and signed in. Throws NotAnAdminNow, or what `stillSentBy` does, otherwise. */
