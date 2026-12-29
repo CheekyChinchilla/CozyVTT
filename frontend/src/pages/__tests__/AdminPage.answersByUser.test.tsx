@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router';
-import { historySettles, onAPageWithOneBefore, reloadAsks } from '@/test/leavingAPage';
+import { aMomentLater, historySettles, onAPageWithOneBefore, reloadAsks } from '@/test/leavingAPage';
 import AdminPage from '../AdminPage';
 
 const showToast = vi.hoisted(() => vi.fn());
@@ -147,7 +147,7 @@ describe('a temporary password that comes after something else was pressed', () 
     expect(under('Kim')).toContain('FOR-KIM');
     expect(under('Ola')).toContain('FOR-OLA');
 
-    press('Close, temporary password: Ola');
+    aMomentLater(() => press('Close, temporary password: Ola'));
     expect(screen.queryByText('FOR-OLA')).toBeNull();
     expect(under('Kim')).toContain('FOR-KIM');
   });
@@ -288,7 +288,7 @@ describe('the keyboard, once a panel under a row goes', () => {
     await pressFocused('Pwd, reset password: Kim');
     await pressFocused('Generate Temporary Password');
     focused('Copy, temporary password: Kim');
-    await pressFocused('Close, temporary password: Kim');
+    await aMomentLater(() => pressFocused('Close, temporary password: Kim'));
     focused('Pwd, reset password: Kim');
   });
 

@@ -147,9 +147,16 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
     setConfirmError('');
   };
 
+  // As a new key shows, the keyboard is for a moment on the button the last
+  // window came from: a held Enter there opened another window over the key.
   const openEditor = (next: Editing) => {
+    if (revealed) return;
     setEditError('');
     setEditing(next);
+  };
+
+  const askAbout = (next: NonNullable<typeof confirming>) => {
+    if (!revealed) setConfirming(next);
   };
 
   // An account that may not make keys sees the section only while it holds some.
@@ -243,7 +250,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                 {canMake && (
                   <button
                     type="button"
-                    onClick={() => setConfirming({ action: 'regenerate', key })}
+                    onClick={() => askAbout({ action: 'regenerate', key })}
                     disabled={key.expired}
                     className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
                     aria-label={`Regenerate ${key.name}`}
@@ -254,7 +261,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                 )}
                 <button
                   type="button"
-                  onClick={() => setConfirming({ action: 'revoke', key })}
+                  onClick={() => askAbout({ action: 'revoke', key })}
                   className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors"
                   aria-label={`Revoke ${key.name}`}
                   title="Revoke"

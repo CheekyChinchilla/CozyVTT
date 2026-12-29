@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router';
 import { api } from '@/services/api';
-import { goBack, historySettles, onAPageWithOneBefore, reloadAsks } from '@/test/leavingAPage';
+import { aMomentLater, goBack, historySettles, onAPageWithOneBefore, reloadAsks } from '@/test/leavingAPage';
 import AdminPage from '../AdminPage';
 import ProfilePage from '../ProfilePage';
 
@@ -153,7 +153,7 @@ describe.each(SECRETS)('$what on screen, shown once (closed with $done)', ({ wha
 
   it('asks nothing once it is put away', async () => {
     await open();
-    press(done);
+    aMomentLater(() => press(done));
     await waitFor(() => expect(reloadAsks()).toBe(false));
     await act(historySettles);
     fireEvent.click(screen.getByRole('button', { name: back, hidden: true }));

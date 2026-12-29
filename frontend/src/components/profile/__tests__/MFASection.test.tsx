@@ -21,6 +21,7 @@ vi.mock('@/services/api', () => {
 
 import MFASection from '../MFASection';
 import { expectFolds } from '@/test/foldingHeading';
+import { aMomentLater } from '@/test/leavingAPage';
 
 it('shows each regenerated code as the server sends it', async () => {
   render(<MemoryRouter><MFASection /></MemoryRouter>);
@@ -93,7 +94,7 @@ describe('the answer to Regenerate, once its form was folded away', () => {
     expect(screen.getByRole('button', { name: 'Backup Codes' })).toHaveAttribute('aria-expanded', 'true');
     // What was opened meanwhile is left as it is.
     expect(screen.queryByRole('button', { name: 'Disable MFA' }) !== null).toBe(name === 'Disable');
-    press('Done');
+    aMomentLater(() => press('Done'));
     expect(screen.queryByText('ABCD-EFGH')).toBeNull();
   });
 
@@ -193,7 +194,7 @@ describe('the keyboard, once a form or the codes go', () => {
     fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'MyPassword123!' } });
     await press('Regenerate');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copy all' })).toHaveFocus());
-    await press('Done');
+    await aMomentLater(() => press('Done'));
     expect(screen.getByRole('button', { name: 'Backup Codes' })).toHaveFocus();
   });
 });

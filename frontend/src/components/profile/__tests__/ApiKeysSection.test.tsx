@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import ApiKeysSection from '../ApiKeysSection';
 import type { ApiKey, ApiKeyPermission } from '@/types';
+import { aMomentLater } from '@/test/leavingAPage';
 
 const listApiKeys = vi.fn();
 const listApiKeyPermissions = vi.fn();
@@ -121,7 +122,7 @@ describe('ApiKeysSection', () => {
     // Escape does not throw the key away; Done does.
     fireEvent.keyDown(reveal, { key: 'Escape' });
     expect(screen.getByRole('dialog', { name: 'Your API key' })).toBeInTheDocument();
-    fireEvent.click(within(reveal).getByRole('button', { name: 'Done' }));
+    aMomentLater(() => fireEvent.click(within(reveal).getByRole('button', { name: 'Done' })));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Your API key' })).not.toBeInTheDocument());
     expect(screen.queryByDisplayValue('cozy_new0000secret')).not.toBeInTheDocument();
     expect(screen.getByText('Importer')).toBeInTheDocument();

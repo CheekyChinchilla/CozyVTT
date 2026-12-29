@@ -5,6 +5,8 @@
  * waits for `historySettles` after its cleanup.
  */
 
+import { vi } from 'vitest';
+
 /** Put the page at `path`, with /before one Back away. */
 export function onAPageWithOneBefore(path: string): void {
   window.history.pushState({}, '', '/before');
@@ -27,4 +29,19 @@ export function historySettles(): Promise<void> {
 export async function goBack(): Promise<void> {
   window.history.back();
   await historySettles();
+}
+
+/**
+ * Do `press` as if a second had gone by, for a button that puts away a secret
+ * shown once: it does nothing until there has been time to see it
+ * (hooks/useOnceSeen.ts).
+ */
+export function aMomentLater<T>(press: () => T): T {
+  const now = performance.now.bind(performance);
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + 1000);
+  try {
+    return press();
+  } finally {
+    clock.mockRestore();
+  }
 }

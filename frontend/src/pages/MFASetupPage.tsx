@@ -19,6 +19,7 @@ import Button from '@/components/ui/Button';
 import ShownOnceGuard from '@/components/common/ShownOnceGuard';
 import { focusOnReturnTo, useFocusNext } from '@/hooks/useFocusNext';
 import { apiErrorMessage } from '@/utils/errors';
+import { useOnceSeen } from '@/hooks/useOnceSeen';
 import { copyText } from '@/utils/clipboard';
 
 type Step = 'password' | 'scan' | 'backup-codes';
@@ -57,6 +58,7 @@ export default function MFASetupPage() {
   // The backup codes exist only on this page once two-factor authentication
   // is on, so leaving before they are marked saved asks first.
   const codesUnsaved = step === 'backup-codes' && !codesAcknowledged;
+  const onceSeen = useOnceSeen(step === 'backup-codes' ? backupCodes.join('\n') : null);
 
   // ============================================
   // Handlers
@@ -416,7 +418,7 @@ export default function MFASetupPage() {
             </label>
 
             <Button
-              onClick={backToProfile}
+              onClick={() => onceSeen(backToProfile)}
               disabled={!codesAcknowledged}
               className="w-full"
             >

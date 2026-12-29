@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import { useOnceSeen } from '@/hooks/useOnceSeen';
 
 interface TemporaryPasswordProps {
   /** The user it was made for. */
@@ -20,6 +21,7 @@ interface TemporaryPasswordProps {
 
 export default function TemporaryPassword({ name, password, onCopy, onClose, copyId }: TemporaryPasswordProps) {
   const [copied, setCopied] = useState(false);
+  const onceSeen = useOnceSeen(password);
   return (
     <div className="max-w-md wrap-anywhere">
       <p className="text-sm font-medium text-stone-gray mb-3">
@@ -43,7 +45,7 @@ export default function TemporaryPassword({ name, password, onCopy, onClose, cop
         </Button>
       </div>
       <button
-        onClick={onClose}
+        onClick={() => onceSeen(onClose)}
         aria-label={`Close, temporary password: ${name}`}
         className="mt-3 text-xs text-warm-gray hover:text-stone-gray"
       >

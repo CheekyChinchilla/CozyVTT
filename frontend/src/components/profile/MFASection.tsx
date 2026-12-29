@@ -27,6 +27,7 @@ import { useFocusNext, useFocusOnReturn } from '@/hooks/useFocusNext';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import { apiErrorMessage } from '@/utils/errors';
 import { holdWhile } from '@/services/unsavedWork';
+import { useOnceSeen } from '@/hooks/useOnceSeen';
 import { copyText } from '@/utils/clipboard';
 import { BACKUP_CODE_COUNT } from '@/constants/accountLimits';
 
@@ -190,6 +191,8 @@ function NewBackupCodes({ codes, copyId, onClose }: { codes: string[]; copyId: s
   /** What the last press of Copy all did; a failure stays until the next press. */
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
+  const onceSeen = useOnceSeen(codes.join('\n'));
+
   const copyAll = async () => {
     const copied = await copyText(codes.join('\n'));
     setCopyState(copied ? 'copied' : 'failed');
@@ -228,7 +231,7 @@ function NewBackupCodes({ codes, copyId, onClose }: { codes: string[]; copyId: s
           ))}
         </div>
       </div>
-      <Button onClick={onClose} variant="secondary" className="w-full text-sm">Done</Button>
+      <Button onClick={() => onceSeen(onClose)} variant="secondary" className="w-full text-sm">Done</Button>
     </div>
   );
 }

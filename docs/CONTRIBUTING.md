@@ -134,6 +134,10 @@ starts with or holds the words on it or its label: `Set Active: Cave`, `Remove G
 Every other control has a name too, in each state it is drawn in: words, a label, an `aria-label` or a
 `title`. `src/__tests__/controlNames.test.ts` finds one with none, such as an icon alone.
 
+Something shown once, such as a new API key, has the focus on its Copy as it comes, and the button that puts
+it away does so through `useOnceSeen` (`src/hooks/useOnceSeen.ts`), so a second Enter cannot lose it.
+`src/__tests__/shownOnceKeys.test.tsx` finds every file that shows one and draws each.
+
 A small menu or box that opens over the page beside its button takes its keys from `useSmallMenu`
 (`src/hooks/useSmallMenu.ts`): the arrow keys go through it, Escape and a choice put the focus back on
 the button, and Tab past its end closes it. One drawn on the body with `FloatingLayer` takes them from

@@ -11,7 +11,7 @@ import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { BrowserRouter, MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import MFASection from '@/components/profile/MFASection';
-import { goBack, historySettles } from '@/test/leavingAPage';
+import { aMomentLater, goBack, historySettles } from '@/test/leavingAPage';
 import MFASetupPage from '../MFASetupPage';
 import type { AuthContextType } from '@/types/user.types';
 
@@ -194,7 +194,7 @@ describe('going back to the profile', () => {
     fireEvent.click(deadline === null ? screen.getByRole('button', { name: 'Enable' }) : screen.getByRole('link', { name: 'Set it up now' }));
     await screen.findByLabelText('Current password');
     if (end === 'Done') await toTheCodes();
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${end}`) }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${end}`) })));
     await screen.findByRole('button', { name: 'Enable' });
     await act(goBack);
     expect(screen.getByText('Dashboard')).toBeInTheDocument();
@@ -218,7 +218,7 @@ describe('going back to the profile', () => {
       </MemoryRouter>,
     );
     if (name === 'Done') await toTheCodes();
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) })));
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
     expect(await screen.findByText('Dashboard')).toBeInTheDocument();
   });

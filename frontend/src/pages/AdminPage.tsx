@@ -86,6 +86,7 @@ import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
+import { useOnceSeen } from '@/hooks/useOnceSeen';
 import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
@@ -279,6 +280,7 @@ export default function AdminPage() {
     making: resettingId !== null || (creatingUser && createUserMode === 'create'),
     what: 'the temporary password',
   });
+  const oncePasswordSeen = useOnceSeen(newUserPassword || null);
   // 'create' generates a temporary password; 'invite' emails a set-password link
   // Success message shown after an invite or an emailed create
   const [createUserSuccess, setCreateUserSuccess] = useState('');
@@ -3006,7 +3008,7 @@ export default function AdminPage() {
                 {newUserPasswordCopied ? 'Copied' : 'Copy'}
               </Button>
             </div>
-            <Button onClick={closeCreateUserModal} className="w-full">
+            <Button onClick={() => oncePasswordSeen(closeCreateUserModal)} className="w-full">
               Done
             </Button>
           </div>

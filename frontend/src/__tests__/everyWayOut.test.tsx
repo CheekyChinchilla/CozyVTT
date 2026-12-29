@@ -15,7 +15,7 @@ import AppRouter from '@/AppRouter';
 import { queryClient } from '@/lib/queryClient';
 import { api } from '@/services/api';
 import { registerLeaveGuard } from '@/services/pageLeave';
-import { historySettles, reloadAsks } from '@/test/leavingAPage';
+import { aMomentLater, historySettles, reloadAsks } from '@/test/leavingAPage';
 import { onSheetEntry } from '@/components/campaign/compact/sheetHistory';
 
 const server = vi.hoisted(() => {
@@ -385,7 +385,7 @@ describe('a secret shown once, with the sign-in over', () => {
 
     fireEvent.click(screen.getByRole('checkbox'));
     await act(historySettles);
-    press(/^Done/);
+    aMomentLater(() => press(/^Done/));
     await waitFor(() => expect(window.location.pathname).toBe('/profile'));
     await refusedRequest();
     expect(loaded).toContain('/auth/login?next=%2Fprofile');
@@ -404,7 +404,7 @@ describe('a secret shown once, with the sign-in over', () => {
     expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
     expect(loaded).toEqual([]);
 
-    press('Done');
+    aMomentLater(() => press('Done'));
     await refusedRequest();
     expect(loaded).toEqual(['/auth/login?next=%2Fprofile']);
   });
@@ -420,7 +420,7 @@ describe('a secret shown once, with the sign-in over', () => {
     expect(screen.getByDisplayValue('SHOWN-ONCE')).toBeInTheDocument();
     expect(loaded).toEqual([]);
 
-    press('Done');
+    aMomentLater(() => press('Done'));
     await waitFor(() => expect(screen.queryByDisplayValue('SHOWN-ONCE')).toBeNull());
     await refusedRequest();
     expect(loaded).toEqual(['/auth/login?next=%2Fprofile']);
@@ -496,7 +496,7 @@ describe('a secret asked for', () => {
     expect(loaded).toEqual([]);
     expect(reloadAsks()).toBe(true);
 
-    press(secret === 'an API key' ? 'Done' : 'Close, temporary password: Kim');
+    aMomentLater(() => press(secret === 'an API key' ? 'Done' : 'Close, temporary password: Kim'));
     await waitFor(() => expect(reloadAsks()).toBe(false));
     await act(async () => { await api.listCampaigns().catch(() => undefined); });
     await waitFor(() => expect(loaded).toHaveLength(1));

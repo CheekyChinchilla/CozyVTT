@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import MFASection from '@/components/profile/MFASection';
 import AdminPage from '../AdminPage';
 import MFASetupPage from '../MFASetupPage';
+import { aMomentLater } from '@/test/leavingAPage';
 
 const auth = vi.hoisted(() => ({ mfaEnabled: false }));
 vi.mock('@/contexts/AuthContext', () => ({
@@ -91,7 +92,7 @@ describe('setting up two-factor authentication', () => {
     await reaches(() => screen.getByRole('button', { name: 'Copy all' }));
 
     fireEvent.click(screen.getByRole('checkbox'));
-    press(screen.getByRole('button', { name: /^Done/ }));
+    aMomentLater(() => press(screen.getByRole('button', { name: /^Done/ })));
     await reaches(() => screen.getByRole('button', { name: 'Backup Codes' }));
   });
 
