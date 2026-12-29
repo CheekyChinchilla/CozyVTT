@@ -52,7 +52,7 @@ vi.mock('axios', async (importOriginal) => {
     'get /api/campaigns': () => ({ campaigns: [] }),
     'get /api/campaigns/left': () => ({ campaigns: [] }),
     'get /api/characters': () => ({ characters: [] }),
-    'get /api/invitations': () => ({ invitations: [] }),
+    'get /api/invitations': () => [],
     'get /api/assets': () => ({ assets: [], pagination: none }),
     'get /api/api-keys': () => ({ apiKeys: [] }),
   };

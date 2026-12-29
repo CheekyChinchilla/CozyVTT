@@ -102,6 +102,7 @@ import { counted, formatDuration, formatFileSize, formatRelativeTime } from '@/u
 import { tabKeyTarget } from '@/utils/tabKeys';
 import { CHOICE, CHOICE_FILLED, CHOICE_ON } from '@/components/common/choice';
 import { bringInto } from '@/utils/focusInView';
+import { namesApart } from '@/utils/namesApart';
 
 /** The four colours the appearance form edits. */
 interface AppearanceColors {
@@ -1143,6 +1144,9 @@ export default function AdminPage() {
   // Render
   // ============================================
 
+  const userNames = namesApart(filteredUsers.map((u) => u.displayName));
+  const assetNames = namesApart(adminAssets.map((asset) => asset.name));
+
   return (
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
 
@@ -1469,7 +1473,7 @@ export default function AdminPage() {
                           </td>
                         </tr>
                       ) : (
-                        filteredUsers.map(u => {
+                        filteredUsers.map((u, index) => {
                           const isSelf = u.id === user?.id;
                           const isDeleteExpanded = deletingUser?.id === u.id;
                           const isResetExpanded = resetTarget?.id === u.id;
@@ -1481,6 +1485,7 @@ export default function AdminPage() {
                             <React.Fragment key={u.id}>
                               <UserRow
                                 user={u}
+                                called={userNames[index]}
                                 isSelf={isSelf}
                                 changingRole={roleChangingId === u.id}
                                 changingAssets={togglingGlobalAssets === u.id}
@@ -1744,7 +1749,7 @@ export default function AdminPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {adminAssets.map(asset => {
+                      {adminAssets.map((asset, index) => {
                         const isScopePickerOpen = assetScopePicker?.assetId === asset.id;
                         const isChangingScope = assetScopeChanging === asset.id;
 
@@ -1752,6 +1757,7 @@ export default function AdminPage() {
                           <React.Fragment key={asset.id}>
                             <AssetRow
                               asset={asset}
+                              called={assetNames[index]}
                               changingScope={isChangingScope}
                               deleting={assetDeleting === asset.id}
                               onScope={chooseAssetScope}
@@ -1769,7 +1775,7 @@ export default function AdminPage() {
                                   )}
                                   <select
                                     value={assetScopePicker?.campaignId ?? ''}
-                                    aria-label={`Move ${asset.name} to campaign`}
+                                    aria-label={`Move ${assetNames[index]} to campaign`}
                                     onChange={e => setAssetScopePicker(p => p ? { ...p, campaignId: e.target.value } : null)}
                                     className="input-cozy text-xs min-w-0 flex-1 max-sm:basis-full"
                                     autoFocus

@@ -38,7 +38,7 @@ function asset(type: AssetType, originalName: string): Asset {
 }
 
 function renderCard(a: Asset, viewMode: 'grid' | 'list' = 'grid') {
-  return render(<AssetCard asset={a} viewMode={viewMode} onView={vi.fn()} onDelete={vi.fn()} />);
+  return render(<AssetCard asset={a} called={a.name} viewMode={viewMode} onView={vi.fn()} onDelete={vi.fn()} />);
 }
 
 describe('AssetCard', () => {

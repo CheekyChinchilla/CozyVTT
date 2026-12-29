@@ -34,6 +34,7 @@ import { fixedRowName, freeRowName, ownKeys, storedText } from '../sheetValues';
 import { movedRow, rowsOf, withKey, type SheetEditing } from '../sheetEdits';
 import { SectionFrame } from './SectionFrame';
 import { PACKAGE_TABLE, PACKAGE_TABLE_LABEL } from './tableClasses';
+import { namesApart } from '@/utils/namesApart';
 
 const ROW_BUTTON = 'touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink';
 
@@ -94,6 +95,7 @@ function FixedRows({ section, editing }: { section: PackageTableSection; editing
 function FreeRows({ section, editing }: { section: PackageTableSection; editing: SheetEditing }) {
   const rows = rowsOf(editing.reading.stored.get(section.id));
   const seen = new Set<string>();
+  const called = namesApart(rows.map((entry, index) => freeRowName(section, ownKeys(entry), index)));
   const changeRows = (next: (rows: readonly unknown[]) => unknown[]) => editing.change(section.id, (stored) => next(rowsOf(stored)));
   return (
     <tbody className="block sm:table-row-group">
@@ -104,7 +106,7 @@ function FreeRows({ section, editing }: { section: PackageTableSection; editing:
         const own = typeof id === 'string' && !seen.has(id) ? id : null;
         const key = own !== null ? `id:${own}` : `at:${index}`;
         if (typeof id === 'string') seen.add(id);
-        const name = freeRowName(section, cells, index);
+        const name = called[index];
         const place = `${section.title} ${index + 1}`;
         const cell = (column: PackageColumn): ReactNode => (column.type === 'label' ? null : (
           <CellInput

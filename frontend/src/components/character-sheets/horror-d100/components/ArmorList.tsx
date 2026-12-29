@@ -16,6 +16,7 @@ import ListLimitNote, { listIsFull } from '../../ListLimitNote';
 import { LIMIT_NOTE_CLASS } from '../limitNoteClass';
 import { HORROR_D100_VALUE_MAX, SHEET_LONG_TEXT_MAX, SHEET_SHORT_TEXT_MAX } from '@/constants/sheetLimits';
 import type { HorrorD100SheetArmor } from '@/types/game-systems/horrorD100Sheet';
+import { namesApart } from '@/utils/namesApart';
 
 interface ArmorListProps {
   /** The pieces of armor from character data */
@@ -39,6 +40,7 @@ export const ArmorList: React.FC<ArmorListProps> = ({ armor, editable = false, o
     onChange?.(armor.map((piece, i) => (i === index ? { ...piece, [field]: value } : piece)));
 
   const full = listIsFull(armor);
+  const called = namesApart(armor.map((piece, index) => piece.name || `armor ${index + 1}`));
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
@@ -95,7 +97,7 @@ export const ArmorList: React.FC<ArmorListProps> = ({ armor, editable = false, o
                   <button
                     type="button"
                     onClick={() => onChange?.(armor.filter((_, i) => i !== index))}
-                    aria-label={`Remove ${piece.name || `armor ${index + 1}`}`}
+                    aria-label={`Remove ${called[index]}`}
                     title="Remove"
                     className="touch-target inline-flex items-center justify-center p-1 rounded-sm text-danger-ink hover:bg-danger/10"
                   >

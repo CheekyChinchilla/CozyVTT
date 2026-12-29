@@ -26,6 +26,7 @@ import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
 import { gameSystemName } from '@/constants/game-systems';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { AboutButton } from '@/components/common/AboutDialog';
+import { namesApart } from '@/utils/namesApart';
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
@@ -77,6 +78,8 @@ export default function DashboardPage() {
     const membership = campaign.memberships?.find(m => m.userId === user?.id);
     return membership?.role || CampaignRole.PLAYER;
   };
+
+  const invitationNames = namesApart(invitations.map((invitation) => invitation.campaign?.name ?? 'a campaign'));
 
   return (
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
@@ -176,7 +179,7 @@ export default function DashboardPage() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {invitations.map((invitation) => (
+                {invitations.map((invitation, index) => (
                   <div
                     key={invitation.id}
                     className="p-4 rounded-lg bg-parchment/50 border border-moss-green/20 hover:border-moss-green/40 transition-colors cursor-pointer"
@@ -194,7 +197,7 @@ export default function DashboardPage() {
                       <span>
                         {invitation.campaign?.gm && `${CAMPAIGN_ROLE_LABEL[CampaignRole.GM]}: ${invitation.campaign.gm.displayName}`}
                       </span>
-                      <button aria-label={`View Invitation to ${invitation.campaign?.name ?? 'a campaign'}`} className="text-brand-ink hover:underline font-medium">
+                      <button aria-label={`View Invitation to ${invitationNames[index]}`} className="text-brand-ink hover:underline font-medium">
                         View Invitation →
                       </button>
                     </div>

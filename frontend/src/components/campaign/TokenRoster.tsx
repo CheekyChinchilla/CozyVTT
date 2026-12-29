@@ -33,6 +33,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import { tokenHitPointWords } from '@/game-systems/hitPointWords';
 import { MAP_REFRESHED, placedDrawnOn, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
+import { namesApart } from '@/utils/namesApart';
 
 // ============================================
 // Props
@@ -64,13 +65,15 @@ function hpLabel(token: Token): string {
 
 interface TokenRowProps {
   token: Token;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   campaignId: string;
   mapId: string;
   onEditToken?: (token: Token) => void;
 }
 
 /** Drawn again only when something of its own changes. */
-const TokenRow = memo(function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
+const TokenRow = memo(function TokenRow({ token, called, campaignId, mapId, onEditToken }: TokenRowProps) {
   const { campaign, viewedMap, refreshCurrentMap } = useCampaign();
   const memberships = campaign?.memberships;
   // Its hit points are called as an installed package calls them, once its definition has come.
@@ -196,7 +199,7 @@ const TokenRow = memo(function TokenRow({ token, campaignId, mapId, onEditToken 
           <button
             onClick={() => onEditToken(token)}
             title="Edit token"
-            aria-label={`Edit ${token.name}`}
+            aria-label={`Edit ${called}`}
             className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-moss-green/10 text-brand-ink transition-colors"
           >
             <Edit2 className="w-3.5 h-3.5" />
@@ -207,7 +210,7 @@ const TokenRow = memo(function TokenRow({ token, campaignId, mapId, onEditToken 
         <button
           onClick={handleToggleVisible}
           title={token.visible ? 'Hide from players' : 'Show to players'}
-          aria-label={token.visible ? `Hide ${token.name} from players` : `Show ${token.name} to players`}
+          aria-label={token.visible ? `Hide ${called} from players` : `Show ${called} to players`}
           className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-moss-green/10 text-stone-gray transition-colors"
         >
           {token.visible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -217,7 +220,7 @@ const TokenRow = memo(function TokenRow({ token, campaignId, mapId, onEditToken 
         <button
           onClick={handleToggleObscured}
           title={token.obscured ? 'Reveal identity' : 'Obscure identity'}
-          aria-label={token.obscured ? `Reveal identity of ${token.name}` : `Obscure identity of ${token.name}`}
+          aria-label={token.obscured ? `Reveal identity of ${called}` : `Obscure identity of ${called}`}
           className={`p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-moss-green/10 transition-colors ${token.obscured ? 'text-brand-ink' : 'text-stone-gray'}`}
         >
           <HelpCircle className="w-3.5 h-3.5" />
@@ -228,7 +231,7 @@ const TokenRow = memo(function TokenRow({ token, campaignId, mapId, onEditToken 
           onClick={handleDuplicate}
           disabled={isDuplicating}
           title="Duplicate token"
-          aria-label={`Duplicate ${token.name}`}
+          aria-label={`Duplicate ${called}`}
           className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-moss-green/10 text-stone-gray transition-colors disabled:opacity-40"
         >
           {isDuplicating ? (
@@ -243,7 +246,7 @@ const TokenRow = memo(function TokenRow({ token, campaignId, mapId, onEditToken 
           onClick={() => setConfirmingRemove(true)}
           disabled={isDeleting}
           title="Remove from map"
-          aria-label={`Remove ${token.name} from map`}
+          aria-label={`Remove ${called} from map`}
           className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-danger/10 text-danger-ink transition-colors disabled:opacity-40"
         >
           {isDeleting ? (
@@ -282,6 +285,8 @@ function TokenGroup({ label, tokens, campaignId, mapId, onEditToken, defaultOpen
   const listId = useId();
   if (tokens.length === 0) return null;
 
+  const called = namesApart(tokens.map((token) => token.name));
+
   return (
     <div>
       <button
@@ -296,10 +301,11 @@ function TokenGroup({ label, tokens, campaignId, mapId, onEditToken, defaultOpen
       </button>
       {isOpen && (
         <div id={listId}>
-          {tokens.map((t) => (
+          {tokens.map((t, index) => (
             <TokenRow
               key={t.id}
               token={t}
+              called={called[index]}
               campaignId={campaignId}
               mapId={mapId}
               onEditToken={onEditToken}

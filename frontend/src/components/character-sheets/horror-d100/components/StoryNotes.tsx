@@ -12,6 +12,7 @@ import ListLimitNote, { listIsFull } from '../../ListLimitNote';
 import { LIMIT_NOTE_CLASS } from '../limitNoteClass';
 import { SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import type { HorrorD100SheetStoryNote } from '@/types/game-systems/horrorD100Sheet';
+import { namesApart } from '@/utils/namesApart';
 
 interface StoryNotesProps {
   /** The character's notes, in the order they are shown. */
@@ -23,9 +24,6 @@ interface StoryNotesProps {
   /** Edit mode: replaces the list. */
   onChange?: (notes: HorrorD100SheetStoryNote[]) => void;
 }
-
-/** What a note is called by its controls and where it has no title. */
-const called = (note: HorrorD100SheetStoryNote, index: number) => (note.title.trim() === '' ? `note ${index + 1}` : note.title);
 
 /**
  * StoryNotes - the titled notes of a character's story
@@ -59,6 +57,7 @@ export const StoryNotes: React.FC<StoryNotesProps> = ({ notes, editable = false,
   }
 
   const full = listIsFull(notes);
+  const called = namesApart(notes.map((note, index) => (note.title.trim() === '' ? `note ${index + 1}` : note.title)));
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
@@ -99,7 +98,7 @@ export const StoryNotes: React.FC<StoryNotesProps> = ({ notes, editable = false,
               type="button"
               onClick={() => move(index, index - 1)}
               disabled={index === 0}
-              aria-label={`Move ${called(note, index)} up`}
+              aria-label={`Move ${called[index]} up`}
               title="Move up"
               className="touch-target inline-flex items-center justify-center p-1 rounded-sm text-ink-secondary hover:bg-ink/5 disabled:opacity-30 disabled:cursor-not-allowed"
             >
@@ -109,7 +108,7 @@ export const StoryNotes: React.FC<StoryNotesProps> = ({ notes, editable = false,
               type="button"
               onClick={() => move(index, index + 1)}
               disabled={index === notes.length - 1}
-              aria-label={`Move ${called(note, index)} down`}
+              aria-label={`Move ${called[index]} down`}
               title="Move down"
               className="touch-target inline-flex items-center justify-center p-1 rounded-sm text-ink-secondary hover:bg-ink/5 disabled:opacity-30 disabled:cursor-not-allowed"
             >
@@ -118,7 +117,7 @@ export const StoryNotes: React.FC<StoryNotesProps> = ({ notes, editable = false,
             <button
               type="button"
               onClick={() => onChange?.(notes.filter((_, i) => i !== index))}
-              aria-label={`Remove ${called(note, index)}`}
+              aria-label={`Remove ${called[index]}`}
               title="Remove"
               className="touch-target inline-flex items-center justify-center p-1 rounded-sm text-danger-ink hover:bg-danger/10"
             >

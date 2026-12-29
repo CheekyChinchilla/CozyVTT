@@ -14,6 +14,8 @@ import { ADMIN_SIZES, assetScopeId } from './rows';
 
 interface AssetRowProps {
   asset: Asset;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   changingScope: boolean;
   deleting: boolean;
   /** A scope is chosen in its list. */
@@ -21,7 +23,7 @@ interface AssetRowProps {
   onDelete: (asset: Asset) => void;
 }
 
-export default memo(function AssetRow({ asset, changingScope, deleting, onScope, onDelete }: AssetRowProps) {
+export default memo(function AssetRow({ asset, called, changingScope, deleting, onScope, onDelete }: AssetRowProps) {
   const thumbUrl = asset.type === AssetType.AVATAR
     ? (asset.uploadedById ? api.getAssetUrl(asset.uploadedById, 'avatars') : '')
     : asset.type === AssetType.MAP
@@ -105,7 +107,7 @@ export default memo(function AssetRow({ asset, changingScope, deleting, onScope,
               onChange={e => onScope(asset, e.target.value)}
               className="text-xs py-1 px-2 pr-6 rounded-sm field-edge text-stone-gray bg-paper-white cursor-pointer disabled:opacity-50 appearance-none"
               title="Change scope"
-              aria-label={`Change scope: ${asset.name}`}
+              aria-label={`Change scope: ${called}`}
             >
               <option value={AssetScope.GLOBAL}>Global</option>
               <option value={AssetScope.USER}>Personal</option>
@@ -124,7 +126,7 @@ export default memo(function AssetRow({ asset, changingScope, deleting, onScope,
             disabled={deleting || changingScope}
             className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-50"
             title="Delete asset"
-            aria-label={`Delete asset ${asset.name}`}
+            aria-label={`Delete asset ${called}`}
           >
             {deleting
               ? <Loader2 className="w-3 h-3 animate-spin" />

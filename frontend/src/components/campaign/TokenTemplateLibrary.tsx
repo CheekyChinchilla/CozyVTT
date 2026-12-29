@@ -53,6 +53,7 @@ import { useStableHandler } from '@/hooks/useStableHandler';
 import { systemEntry } from '@/game-systems/registry';
 import { creatureHitPointWords } from '@/game-systems/hitPointWords';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
+import { namesApart } from '@/utils/namesApart';
 
 // ============================================
 // Props
@@ -289,6 +290,8 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   const toggleRowCopyMenu = useStableHandler((template: TokenTemplate) => setCopyMenuId(copyMenuId === template.id ? null : template.id));
   const copyRow = useStableHandler(handleCopyToCampaign);
 
+  const called = namesApart(templates.map((template) => template.name));
+
   return (
     <>
     <SlideOver
@@ -383,10 +386,11 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
           </div>
         ) : (
           <div className="divide-y divide-moss-green/10">
-            {templates.map((template) => (
+            {templates.map((template, index) => (
               <TemplateRow
                 key={template.id}
                 template={template}
+                called={called[index]}
                 isExpanded={expandedId === template.id}
                 isPlacing={placingId === template.id}
                 showCopyMenu={copyMenuId === template.id}
@@ -452,6 +456,8 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
 
 interface TemplateRowProps {
   template: TokenTemplate;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   isExpanded: boolean;
   isPlacing: boolean;
   showCopyMenu: boolean;
@@ -473,6 +479,7 @@ interface TemplateRowProps {
 /** Drawn again only when something of its own changes. */
 const TemplateRow = memo(function TemplateRow({
   template,
+  called,
   isExpanded,
   isPlacing,
   showCopyMenu,
@@ -500,6 +507,8 @@ const TemplateRow = memo(function TemplateRow({
     npc: 'bg-danger/10 text-danger-ink',
     player: 'bg-token-player/10 text-token-player-ink',
   };
+
+  const campaignNames = namesApart(gmCampaigns.map((c) => c.name));
 
   return (
     <div>
@@ -548,7 +557,7 @@ const TemplateRow = memo(function TemplateRow({
             <button
               onClick={() => onPlace(template)}
               disabled={isPlacing}
-              aria-label={`${isPlacing ? 'Placing...' : 'Place on Map'}: ${template.name}`}
+              aria-label={`${isPlacing ? 'Placing...' : 'Place on Map'}: ${called}`}
               className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy bg-moss-green/10 text-brand-ink border border-moss-green/30 hover:bg-moss-green/15 transition-colors font-medium"
             >
               {isPlacing ? <Loader2 className="w-3 h-3 animate-spin" /> : <MapPin className="w-3 h-3" />}
@@ -559,7 +568,7 @@ const TemplateRow = memo(function TemplateRow({
               onClick={(e) => onEdit(template, e.currentTarget)}
               className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-brand-ink hover:bg-moss-green/10 transition-colors"
               title="Edit template"
-              aria-label={`Edit ${template.name}`}
+              aria-label={`Edit ${called}`}
             >
               <Pencil className="w-3 h-3" /> Edit
             </button>
@@ -571,7 +580,7 @@ const TemplateRow = memo(function TemplateRow({
                 aria-controls={copyMenuId}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-stone-gray hover:border-moss-green/40 transition-colors"
                 title="Copy to another campaign"
-                aria-label={`Copy ${template.name} to another campaign`}
+                aria-label={`Copy ${called} to another campaign`}
               >
                 <Copy className="w-3 h-3" /> Copy
               </button>
@@ -580,9 +589,10 @@ const TemplateRow = memo(function TemplateRow({
                   <div className="px-2 py-1 text-[9px] text-stone-gray uppercase tracking-wide font-semibold">
                     Copy to campaign
                   </div>
-                  {gmCampaigns.map((c) => (
+                  {gmCampaigns.map((c, index) => (
                     <button
                       key={c.id}
+                      aria-label={campaignNames[index]}
                       onClick={() => onCopyToCampaign(template, c)}
                       disabled={isCopying}
                       className="w-full text-left px-3 py-1.5 text-xs hover:bg-moss-green/5 transition-colors truncate disabled:opacity-50 disabled:cursor-wait"
@@ -604,7 +614,7 @@ const TemplateRow = memo(function TemplateRow({
             </div>
             <button
               onClick={() => onDelete(template)}
-              aria-label={`Delete ${template.name}`}
+              aria-label={`Delete ${called}`}
               className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-danger/20 text-danger-ink hover:bg-danger/10 transition-colors"
             >
               <Trash2 className="w-3 h-3" /> Delete

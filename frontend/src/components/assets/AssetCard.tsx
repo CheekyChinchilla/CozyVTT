@@ -23,6 +23,8 @@ import { errorSummary } from '@/utils/errors';
 
 interface AssetCardProps {
   asset: Asset;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   viewMode: 'grid' | 'list';
   onView: (asset: Asset) => void;
   /** Resolves when the first delete request is answered; see useAssetDelete. */
@@ -33,7 +35,7 @@ interface AssetCardProps {
  * AssetCard Component
  * Displays a single asset with thumbnail and actions
  */
-function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
+function AssetCardInner({ asset, called, viewMode, onView, onDelete }: AssetCardProps) {
   const cardExit = useMotionExit({ opacity: 0, scale: 0.9 });
   const [isDeleting, setIsDeleting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -197,7 +199,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
               onClick={() => onView(asset)}
               className="p-2 rounded-lg bg-moss-green/10 hover:bg-moss-green/15 text-brand-ink transition-colors"
               title="View details"
-              aria-label={`View ${asset.name}`}
+              aria-label={`View ${called}`}
             >
               <Eye className="w-5 h-5" />
             </button>
@@ -206,7 +208,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
               onClick={handleDownload}
               className="p-2 rounded-lg bg-sunset-orange/10 hover:bg-sunset-orange/15 text-accent-ink transition-colors"
               title="Download"
-              aria-label={`Download ${asset.name}`}
+              aria-label={`Download ${called}`}
             >
               <Download className="w-5 h-5" />
             </button>
@@ -216,7 +218,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
                 disabled={isDeleting}
                 className="p-2 rounded-lg bg-danger/10 hover:bg-danger/15 text-danger-ink transition-colors disabled:opacity-50"
                 title="Delete"
-                aria-label={`Delete ${asset.name}`}
+                aria-label={`Delete ${called}`}
               >
                 <Trash2 className="w-5 h-5" />
               </button>
@@ -281,7 +283,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
             onClick={() => onView(asset)}
             className="p-3 [@media(hover:none)]:p-2 [@media(hover:none)]:shadow-md bg-paper-white rounded-full hover:bg-surface transition-colors"
             title="View details"
-            aria-label={`View ${asset.name}`}
+            aria-label={`View ${called}`}
           >
             <Eye className="w-5 h-5 text-brand-ink" aria-hidden="true" />
           </button>
@@ -290,7 +292,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
             onClick={handleDownload}
             className="p-3 [@media(hover:none)]:p-2 [@media(hover:none)]:shadow-md bg-paper-white rounded-full hover:bg-surface transition-colors"
             title="Download"
-            aria-label={`Download ${asset.name}`}
+            aria-label={`Download ${called}`}
           >
             <Download className="w-5 h-5 text-accent-ink" aria-hidden="true" />
           </button>
@@ -301,7 +303,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
               disabled={isDeleting}
               className="p-3 [@media(hover:none)]:p-2 [@media(hover:none)]:shadow-md bg-danger-fill text-white rounded-full hover:bg-danger-hover transition-colors disabled:opacity-50"
               title="Delete"
-              aria-label={`Delete ${asset.name}`}
+              aria-label={`Delete ${called}`}
             >
               <Trash2 className="w-5 h-5 text-white" aria-hidden="true" />
             </button>

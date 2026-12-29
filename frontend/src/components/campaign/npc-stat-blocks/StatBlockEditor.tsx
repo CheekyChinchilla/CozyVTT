@@ -31,6 +31,7 @@ import { SCORE_BOX_CLASS } from './scoreBox';
 import { changeAbilitiesOrRating } from './statBlockProficiency';
 import { readAttributeModifiers, setAttributeModifier } from './fantasyD20StatBlock';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
+import { namesApart } from '@/utils/namesApart';
 
 interface StatBlockEditorProps {
   statBlock: NpcStatBlock;
@@ -422,6 +423,8 @@ function ActionListEditor({
     onChange(items.filter((_, i) => i !== idx));
   };
 
+  const called = namesApart(items.map((item, i) => item.name.trim() || `entry ${i + 1}`));
+
   return (
     <div className="pl-1 space-y-1.5">
       {items.map((item, i) => (
@@ -451,7 +454,7 @@ function ActionListEditor({
             onClick={() => removeItem(i)}
             className="p-1 mt-1 text-ink-muted hover:text-danger-ink transition-colors shrink-0"
             title="Remove"
-            aria-label={`Remove ${item.name.trim() || `entry ${i + 1}`} from ${title}`}
+            aria-label={`Remove ${called[i]} from ${title}`}
           >
             <X className="w-3 h-3" />
           </button>

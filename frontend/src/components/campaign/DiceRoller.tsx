@@ -25,6 +25,7 @@ import { formatRollTime } from '@/utils/format';
 import { MAX_ROLL_CHARACTER_NAME_LENGTH, MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { cn } from '@/utils/cn';
 import { useDiceLogOnScreen } from '@/utils/diceLogOnScreen';
+import { namesApart } from '@/utils/namesApart';
 
 /**
  * Stable identity for a roll, used to dedupe the live socket stream against
@@ -622,10 +623,12 @@ export default function DiceRoller() {
     </button>
   ));
 
-  const savedRollButtons = macros.map((macro) => (
+  const savedRollNames = namesApart(macros.map((macro) => macro.name));
+  const savedRollButtons = macros.map((macro, index) => (
     <button
       key={macro.id}
       onClick={() => handleQuickRoll(macro.expression, macro)}
+      aria-label={savedRollNames[index]}
       disabled={isRolling}
       title={[`${macro.name} - ${macro.expression}`, savedRollDetail(macro)].filter(Boolean).join(', ')}
       className={`

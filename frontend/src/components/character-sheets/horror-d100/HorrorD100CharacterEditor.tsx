@@ -80,6 +80,7 @@ import SheetRefusals from '../SheetRefusals';
 import { askedAsItOpens, askedBox, stillAsked, type Refusals } from '../refusals';
 import { useSheetChanges } from '../useSheetChanges';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
+import { namesApart } from '@/utils/namesApart';
 
 interface HorrorD100CharacterEditorProps {
   onDirtyChange?: (dirty: boolean) => void;
@@ -328,6 +329,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   };
 
   // Render header with save/cancel buttons
+  const contactNames = namesApart((formData.contacts ?? []).map((contact, index) => contact.name || `contact ${index + 1}`));
+
   const renderHeader = () => {
     // Determine the current background style
     const headerStyle = isCustomColor
@@ -930,7 +933,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                   <button
                     type="button"
                     onClick={() => setFormData((prev) => ({ ...prev, contacts: (prev.contacts ?? []).filter((_, i) => i !== index) }))}
-                    aria-label={`Remove ${contact.name || `contact ${index + 1}`}`}
+                    aria-label={`Remove ${contactNames[index]}`}
                     className="touch-target inline-flex items-center justify-center p-1 rounded-sm text-danger-ink hover:bg-danger/10"
                   >
                     <X className="w-4 h-4" />

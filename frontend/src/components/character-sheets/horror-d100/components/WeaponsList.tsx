@@ -27,6 +27,7 @@ import { HORROR_D100_FIXED_SKILLS, horrorD100DamageWithModifier, horrorD100Weapo
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { damagePurpose } from '@/utils/rollPurposes';
 import { notARoll, ROLL_FOCUS_RING, rollControl, sheetRoll } from '../../useSheetRolls';
+import { namesApart } from '@/utils/namesApart';
 
 // The weapon shape lives in types/game-systems. This file used to keep its own
 // copy, which required `skill`, `damage` and the rest that the backend schema
@@ -104,6 +105,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
     onChange(updated);
   };
 
+  const called = namesApart(weapons.map((weapon, index) => weapon.name || `weapon ${index + 1}`));
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -350,7 +352,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDeleteWeapon(index)}
-                        aria-label={`Delete ${weapon.name || `weapon ${index + 1}`}`}
+                        aria-label={`Delete ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1 hover:bg-danger/10 rounded-sm text-danger-ink transition-colors"
                         title="Delete weapon"
                       >

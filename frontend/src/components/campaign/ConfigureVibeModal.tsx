@@ -21,6 +21,7 @@ import { settableAudioAssets } from '@/utils/audioAssets';
 import { listEveryAsset } from '@/services/assetPages';
 import { vibePeriodAudioAssetId } from '@/utils/vibeAudio';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
+import { namesApart } from '@/utils/namesApart';
 
 // ============================================
 // Default presets (mirrors backend vibe-presets.ts)
@@ -72,6 +73,8 @@ function buildFilter(v: FilterValues): string {
 
 interface PeriodEditorProps {
   period: VibePeriod;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   index: number;
   canDelete: boolean;
   /** The tracks this GM may open to the table; the picker offers nothing else. */
@@ -81,11 +84,10 @@ interface PeriodEditorProps {
   onDelete: (index: number) => void;
 }
 
-function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onChange, onDelete }: PeriodEditorProps) {
+function PeriodEditor({ period, called, index, canDelete, audioAssets, audioLoading, onChange, onDelete }: PeriodEditorProps) {
   const filterVals = parseFilter(period.filter ?? '');
   // Each label names its control by an id made from this, one set per period.
   const fieldId = useId();
-  const periodName = period.name.trim() || `period ${index + 1}`;
 
   const updateFilterVal = (key: keyof FilterValues, val: number) => {
     const updated = { ...filterVals, [key]: val };
@@ -113,7 +115,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
           onClick={() => onDelete(index)}
           disabled={!canDelete}
           title={canDelete ? 'Remove this period' : 'Cannot remove the only period'}
-          aria-label={canDelete ? `Remove ${periodName}` : `Cannot remove ${periodName}, the only period`}
+          aria-label={canDelete ? `Remove ${called}` : `Cannot remove ${called}, the only period`}
           className="touch-target mt-5 inline-flex items-center justify-center p-2 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
         >
           <Trash2 className="w-4 h-4" />
@@ -125,14 +127,14 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
         <span id={`${fieldId}-hue`} className="block text-xs font-medium text-stone-gray mb-2">Hue Color</span>
         <div role="group" aria-labelledby={`${fieldId}-hue`} className="flex items-center gap-3">
           <input
-            aria-label={`Color picker: ${periodName}`}
+            aria-label={`Color picker: ${called}`}
             type="color"
             value={period.hue}
             onChange={(e) => onChange(index, { ...period, hue: e.target.value })}
             className="w-10 h-10 rounded-lg border border-field-edge cursor-pointer bg-transparent"
           />
           <input
-            aria-label={`Hex code: ${periodName}`}
+            aria-label={`Hex code: ${called}`}
             type="text"
             value={period.hue}
             maxLength={7}
@@ -164,7 +166,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             </div>
             <input
               id={`${fieldId}-brightness`}
-              aria-label={`Brightness: ${periodName}`}
+              aria-label={`Brightness: ${called}`}
               type="range"
               min={0.3} max={1.5} step={0.05}
               value={filterVals.brightness}
@@ -181,7 +183,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             </div>
             <input
               id={`${fieldId}-saturation`}
-              aria-label={`Saturation: ${periodName}`}
+              aria-label={`Saturation: ${called}`}
               type="range"
               min={0} max={2} step={0.05}
               value={filterVals.saturate}
@@ -198,7 +200,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             </div>
             <input
               id={`${fieldId}-contrast`}
-              aria-label={`Contrast: ${periodName}`}
+              aria-label={`Contrast: ${called}`}
               type="range"
               min={0.5} max={1.5} step={0.05}
               value={filterVals.contrast}
@@ -215,7 +217,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             </div>
             <input
               id={`${fieldId}-hue-shift`}
-              aria-label={`Hue Shift: ${periodName}`}
+              aria-label={`Hue Shift: ${called}`}
               type="range"
               min={-90} max={90} step={5}
               value={filterVals.hueRotate}
@@ -266,7 +268,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
           onChange={(e) => onChange(index, { ...period, audio: e.target.value || null })}
           className="input-cozy w-full"
           disabled={audioLoading}
-          aria-label={`Audio track for ${period.name}`}
+          aria-label={`Audio track for ${called}`}
         >
           <option value="">{audioLoading ? 'Loading audio library…' : 'No audio'}</option>
           {audioAssets.map((a) => (
@@ -427,6 +429,8 @@ export default function ConfigureVibeModal({ onClose }: ConfigureVibeModalProps)
   // Render
   // ============================================
 
+  const called = namesApart(periods.map((period, index) => period.name.trim() || `period ${index + 1}`));
+
   return (
     <>
       {/* fitViewport with the buttons in the Modal's own footer: the period
@@ -483,6 +487,7 @@ export default function ConfigureVibeModal({ onClose }: ConfigureVibeModalProps)
               <PeriodEditor
                 key={index}
                 period={period}
+                called={called[index]}
                 index={index}
                 canDelete={periods.length > 1}
                 audioAssets={audioAssets}

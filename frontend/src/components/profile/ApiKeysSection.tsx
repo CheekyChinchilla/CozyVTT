@@ -24,6 +24,7 @@ import type { ApiKey, ApiKeyPermission } from '@/types';
 import ApiKeyEditor, { type ApiKeyDraft } from './ApiKeyEditor';
 import ApiKeyReveal from './ApiKeyReveal';
 import { expiresSoon, expiryFor, expiryText, lastUsedText, permissionSummary } from './apiKeyFormat';
+import { namesApart } from '@/utils/namesApart';
 
 type Editing = { mode: 'new' } | { mode: 'edit'; key: ApiKey } | null;
 type Confirming = { action: 'regenerate' | 'revoke'; key: ApiKey } | null;
@@ -163,6 +164,8 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
   // An account that may not make keys sees the section only while it holds some.
   if (!canMake && (loading || loadError || keys.length === 0)) return null;
 
+  const called = namesApart(keys.map((key) => key.name));
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -210,7 +213,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
         <p className="text-sm text-warm-gray py-2">You have no API keys yet.</p>
       ) : (
         <ul className="divide-y divide-moss-green/10 rounded-lg border border-moss-green/15" aria-label="Your API keys">
-          {keys.map((key) => (
+          {keys.map((key, index) => (
             <li key={key.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -242,7 +245,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                     type="button"
                     onClick={() => openEditor({ mode: 'edit', key })}
                     className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors"
-                    aria-label={`Edit ${key.name}`}
+                    aria-label={`Edit ${called[index]}`}
                     title="Edit"
                   >
                     <Pencil className="w-4 h-4" aria-hidden="true" />
@@ -254,7 +257,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                     onClick={() => askAbout({ action: 'regenerate', key })}
                     disabled={key.expired}
                     className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                    aria-label={`Regenerate ${key.name}`}
+                    aria-label={`Regenerate ${called[index]}`}
                     title={key.expired ? 'Expired: give it a new expiry first' : 'Regenerate'}
                   >
                     <RefreshCw className="w-4 h-4" aria-hidden="true" />
@@ -264,7 +267,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                   type="button"
                   onClick={() => askAbout({ action: 'revoke', key })}
                   className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors"
-                  aria-label={`Revoke ${key.name}`}
+                  aria-label={`Revoke ${called[index]}`}
                   title="Revoke"
                 >
                   <Trash2 className="w-4 h-4" aria-hidden="true" />

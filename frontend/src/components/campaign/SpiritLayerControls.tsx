@@ -16,6 +16,7 @@ import { parseSpiritStyle } from '@/utils/styleAllowlists';
 import { apiErrorMessage } from '@/utils/errors';
 import { tokenStanding } from './map/standing';
 import { CHOICE } from '@/components/common/choice';
+import { namesApart } from '@/utils/namesApart';
 
 // ============================================
 // Spirit Layer Style Options
@@ -254,6 +255,8 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
   // Render
   // ============================================
 
+  const called = namesApart(spiritTokens.map((token) => token.name));
+
   return (
     <SlideOver
       open={isOpen}
@@ -454,7 +457,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
             </p>
           ) : (
             <div className="space-y-2">
-              {spiritTokens.map((token) => {
+              {spiritTokens.map((token, index) => {
                 const isToggling = tokenTogglingIds.has(token.id);
                 return (
                   <div
@@ -492,7 +495,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                           : 'text-stone-gray hover:bg-stone-gray/10'
                       }`}
                       title={token.visible ? 'Hide token' : 'Show token'}
-                      aria-label={`${token.visible ? 'Hide' : 'Show'} ${token.name}`}
+                      aria-label={`${token.visible ? 'Hide' : 'Show'} ${called[index]}`}
                     >
                       {isToggling ? (
                         <Loader2 className="w-4 h-4 animate-spin" />

@@ -49,6 +49,7 @@ import type {
   HorrorD100SheetSkills,
   HorrorD100SheetSpecialty,
 } from '@/types/game-systems/horrorD100Sheet';
+import { namesApart } from '@/utils/namesApart';
 
 interface SkillsListProps {
   /** The skills block from character data; a sheet read as stored may lack some of it. */
@@ -373,11 +374,6 @@ function isSkill(entry: unknown): entry is HorrorD100SheetSkill {
   return typeof entry === 'object' && entry !== null && typeof (entry as { value?: unknown }).value === 'number';
 }
 
-/** Names that repeat in a list are told apart by their place in it. */
-function controlNames(names: string[]): string[] {
-  return names.map((name, index) => (names.indexOf(name) === names.lastIndexOf(name) ? name : `${name}, row ${index + 1}`));
-}
-
 /**
  * SkillsList - every skill, by category
  */
@@ -438,7 +434,7 @@ export const SkillsList: React.FC<SkillsListProps> = ({ skills, characteristics 
     const { name } = HORROR_D100_SPECIALISED_SKILLS[key];
     const language = key === 'languageOther';
     const names = entries.map((entry) => horrorD100SpecialtyName(key, typeof entry.specialty === 'string' ? entry.specialty : ''));
-    const controls = controlNames(names);
+    const controls = namesApart(names);
     const set = (index: number, patch: Partial<HorrorD100SheetSpecialty>) =>
       change({ [key]: entries.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)) });
     if (entries.length === 0) return null;
@@ -496,7 +492,7 @@ export const SkillsList: React.FC<SkillsListProps> = ({ skills, characteristics 
     });
 
   const ownNames = own.map((entry, index) => (typeof entry.name === 'string' && entry.name.trim() !== '' ? entry.name : `Own skill ${index + 1}`));
-  const ownControls = controlNames(ownNames);
+  const ownControls = namesApart(ownNames);
 
   return (
     <div className="space-y-6">

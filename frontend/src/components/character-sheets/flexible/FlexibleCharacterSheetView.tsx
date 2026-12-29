@@ -14,6 +14,7 @@ import { ListDisplay } from './components/sections/ListDisplay';
 import { TextDisplay } from './components/sections/TextDisplay';
 import { TableDisplay } from './components/sections/TableDisplay';
 import Button from '@/components/ui/Button';
+import { namesApart } from '@/utils/namesApart';
 
 interface FlexibleCharacterSheetViewProps {
   character: Character;
@@ -45,6 +46,7 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
     setCollapsedSections(newCollapsed);
   };
 
+  const sectionNames = namesApart(data.sections.map((section) => section.title));
   const renderSection = (section: FlexibleSection, index: number) => {
     const isCollapsed = collapsedSections.has(section.id);
 
@@ -52,6 +54,7 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
       <div key={section.id} className="bg-paper border border-ink/10 rounded-cozy shadow-lg overflow-hidden">
         <SectionHeader
           title={section.title}
+          called={sectionNames[index]}
           isCollapsed={isCollapsed}
           onToggle={() => toggleSection(section.id)}
           controls={`${bodyId}-${index}`}

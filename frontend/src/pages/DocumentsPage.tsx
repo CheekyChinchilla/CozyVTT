@@ -28,6 +28,7 @@ import api from '@/services/api';
 import { AssetType, type Asset } from '@/types';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { formatFileSize } from '@/utils/format';
+import { namesApart } from '@/utils/namesApart';
 
 export default function DocumentsPage() {
   const navigate = useNavigate();
@@ -75,6 +76,8 @@ export default function DocumentsPage() {
       setDeletingId(null);
     }
   };
+
+  const called = namesApart(documents.map((doc) => doc.name));
 
   return (
     <div className="min-h-page p-4 sm:p-6 lg:p-8">
@@ -147,7 +150,7 @@ export default function DocumentsPage() {
             </div>
           ) : (
             <ul className="space-y-2">
-              {documents.map((doc) => {
+              {documents.map((doc, index) => {
                 const format = documentFormat(doc.filename);
                 return (
                   <li
@@ -161,6 +164,7 @@ export default function DocumentsPage() {
                       <button
                         type="button"
                         onClick={() => setReading(doc)}
+                        aria-label={called[index]}
                         className="text-sm font-medium text-brand-ink hover:underline truncate block text-left max-w-full"
                       >
                         {doc.name}
@@ -175,7 +179,7 @@ export default function DocumentsPage() {
                         type="button"
                         variant="secondary"
                         onClick={() => setReading(doc)}
-                        aria-label={`Read ${doc.name}`}
+                        aria-label={`Read ${called[index]}`}
                         className="flex items-center gap-2 text-sm"
                       >
                         <BookOpen className="w-4 h-4" />
@@ -186,7 +190,7 @@ export default function DocumentsPage() {
                         target="_blank"
                         rel="noopener noreferrer"
                         className="touch-target inline-flex items-center justify-center p-2 rounded-lg text-ink-secondary hover:bg-surface transition-colors"
-                        aria-label={`Open ${doc.name} in a new tab`}
+                        aria-label={`Open ${called[index]} in a new tab`}
                         title="Open in a new tab"
                       >
                         <ExternalLink className="w-4 h-4" />
@@ -197,7 +201,7 @@ export default function DocumentsPage() {
                           onClick={() => setToDelete(doc)}
                           disabled={deletingId === doc.id}
                           className="touch-target inline-flex items-center justify-center p-2 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-40"
-                          aria-label={`Delete ${doc.name}`}
+                          aria-label={`Delete ${called[index]}`}
                           title="Delete"
                         >
                           {deletingId === doc.id ? (

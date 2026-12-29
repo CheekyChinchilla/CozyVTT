@@ -31,6 +31,7 @@ import ClearSearch from '@/components/common/ClearSearch';
 import Pager from '@/components/common/Pager';
 import { useStableHandler } from '@/hooks/useStableHandler';
 import { counted } from '@/utils/format';
+import { namesApart } from '@/utils/namesApart';
 
 type ViewMode = 'grid' | 'list';
 type FolderScope = 'all' | 'global' | 'user' | 'campaign';
@@ -155,6 +156,8 @@ export default function AssetLibraryPage() {
     { key: 'user', label: 'Personal', icon: <User className="w-4 h-4" /> },
     { key: 'campaign', label: 'Campaign', icon: <Users className="w-4 h-4" /> },
   ];
+
+  const called = namesApart(filteredAssets.map((asset) => asset.name));
 
   return (
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
@@ -385,10 +388,11 @@ export default function AssetLibraryPage() {
             }
           >
             <AnimatePresence>
-              {filteredAssets.map((asset) => (
+              {filteredAssets.map((asset, index) => (
                 <AssetCard
                   key={asset.id}
                   asset={asset}
+                  called={called[index]}
                   viewMode={viewMode}
                   onView={setSelectedAsset}
                   onDelete={handleDeleteAsset}

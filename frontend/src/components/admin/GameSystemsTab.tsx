@@ -18,8 +18,9 @@ import { Loader2, Package, RefreshCw } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { refetchAfterGameSystemChange, useAdminGameSystemsQuery } from '@/hooks/queries';
 import { apiErrorMessage } from '@/utils/errors';
-import { GameSystemRow } from './game-systems/GameSystemRow';
+import { GameSystemRow, shownSystemName } from './game-systems/GameSystemRow';
 import { PackageFilePanel } from './game-systems/PackageFilePanel';
+import { namesApart } from '@/utils/namesApart';
 
 /** The guide for writing a package, on the project's repository. */
 const PACKAGE_GUIDE = 'https://github.com/CheekyChinchilla/CozyVTT/blob/main/docs/GAME_SYSTEM_PACKAGES.md';
@@ -33,6 +34,8 @@ export default function GameSystemsTab({ onOpenBackups }: GameSystemsTabProps = 
   const client = useQueryClient();
   const { data: systems, isLoading, isFetching, error, refetch } = useAdminGameSystemsQuery();
   const onChanged = (id: string) => { void refetchAfterGameSystemChange(client, id); };
+
+  const called = namesApart((systems ?? []).map(shownSystemName));
 
   return (
     <div className="max-w-4xl space-y-6">
@@ -75,7 +78,7 @@ export default function GameSystemsTab({ onOpenBackups }: GameSystemsTabProps = 
           </div>
         ) : (
           <ul aria-label="Game systems">
-            {systems.map((system) => <GameSystemRow key={system.id} system={system} onChanged={onChanged} onOpenBackups={onOpenBackups} />)}
+            {systems.map((system, index) => <GameSystemRow key={system.id} system={system} called={called[index]} onChanged={onChanged} onOpenBackups={onOpenBackups} />)}
           </ul>
         )}
       </section>

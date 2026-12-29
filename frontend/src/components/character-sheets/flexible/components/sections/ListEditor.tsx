@@ -15,9 +15,12 @@ import type { ListSection } from '../../../../../types/flexible-character-sheet'
 import { generateId } from '../../utils/section-helpers';
 import { FLEXIBLE_MAX_ROWS, SHEET_SHORT_TEXT_MAX } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../../../ListLimitNote';
+import { namesApart } from '@/utils/namesApart';
 
 interface ListEditorProps {
   section: ListSection;
+  /** The section's name for its controls, told apart from another of the same name. */
+  called: string;
   onUpdate: (updates: Partial<ListSection>) => void;
   /** Whether each entry has a tick; true unless said otherwise. An entry added to a list without is stored with none. */
   checkable?: boolean;
@@ -25,16 +28,12 @@ interface ListEditorProps {
   max?: number;
 }
 
-/** What an entry is called for a screen reader: its text, or its place while it is empty. */
-const entryName = (text: string, index: number) => text.trim() || `entry ${index + 1}`;
-
 const ROW_BUTTON = 'shrink-0 touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink';
 
-export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, checkable = true, max = FLEXIBLE_MAX_ROWS }) => {
+export const ListEditor: React.FC<ListEditorProps> = ({ section, called, onUpdate, checkable = true, max = FLEXIBLE_MAX_ROWS }) => {
   // The server keeps at most `max` entries in the list, so Add Item turns
   // off there.
   const itemsFull = listIsFull(section.items, max);
-  const listName = section.title.trim() || 'List';
   const addItem = () => {
     if (itemsFull) return;
     const newItem = checkable ? { id: generateId(), text: '', checked: false } : { id: generateId(), text: '' };
@@ -64,6 +63,8 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
     onUpdate({ items: moved });
   };
 
+  const itemNames = namesApart(section.items.map((item, index) => item.text.trim() || `entry ${index + 1}`));
+
   return (
     <div className="p-4 space-y-4">
       {section.items.length > 0 ? (
@@ -86,7 +87,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
                       onClick={() =>
                         updateItem(item.id, { checked: !item.checked })
                       }
-                      aria-label={`${item.text.trim() || `Entry ${index + 1}`} done`}
+                      aria-label={`${itemNames[index]} done`}
                       aria-pressed={item.checked === true}
                       className="shrink-0 touch-target inline-flex items-center justify-center rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                     >
@@ -103,7 +104,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
                   value={item.text}
                   onChange={(e) => updateItem(item.id, { text: e.target.value })}
                   maxLength={SHEET_SHORT_TEXT_MAX}
-                  aria-label={`${listName}, entry ${index + 1}`}
+                  aria-label={`${called}, entry ${index + 1}`}
                   className="min-w-0 flex-1 basis-32 pointer-coarse:min-h-11 px-1 bg-transparent field-line text-ink"
                   placeholder="Enter item text..."
                 />
@@ -113,7 +114,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
                     type="button"
                     onClick={() => moveItem(index, index - 1)}
                     disabled={index === 0}
-                    aria-label={`Move ${entryName(item.text, index)} up`}
+                    aria-label={`Move ${itemNames[index]} up`}
                     title="Move up"
                     className={`${ROW_BUTTON} text-ink-secondary hover:bg-ink/5`}
                   >
@@ -123,7 +124,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
                     type="button"
                     onClick={() => moveItem(index, index + 1)}
                     disabled={index === section.items.length - 1}
-                    aria-label={`Move ${entryName(item.text, index)} down`}
+                    aria-label={`Move ${itemNames[index]} down`}
                     title="Move down"
                     className={`${ROW_BUTTON} text-ink-secondary hover:bg-ink/5`}
                   >
@@ -131,7 +132,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
                   </button>
                   <button
                     onClick={() => removeItem(item.id)}
-                    aria-label={`Remove ${entryName(item.text, index)}`}
+                    aria-label={`Remove ${itemNames[index]}`}
                     className="shrink-0 touch-target inline-flex items-center justify-center p-1 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                     title="Remove item"
                   >
@@ -152,7 +153,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
       <button
         onClick={addItem}
         disabled={itemsFull}
-        aria-label={`Add Item: ${listName}`}
+        aria-label={`Add Item: ${called}`}
         className={`flex items-center gap-2 px-4 py-2 pointer-coarse:min-h-11 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
       >
         <Plus className="w-4 h-4" />

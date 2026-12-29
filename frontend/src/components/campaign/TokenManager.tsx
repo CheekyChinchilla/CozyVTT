@@ -43,6 +43,7 @@ import { creatureHitPointWords, tokenHitPointWords } from '@/game-systems/hitPoi
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { useStableHandler } from '@/hooks/useStableHandler';
 import { CHOICE, CHOICE_ON, PICTURE_CHOSEN } from '@/components/common/choice';
+import { namesApart } from '@/utils/namesApart';
 
 // ============================================
 // Props
@@ -61,6 +62,8 @@ interface TokenManagerProps {
 
 interface TokenListRowProps {
   token: Token;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   memberships: Campaign['memberships'];
   /** The maps it can be moved to. */
   otherMaps: CampaignMap[];
@@ -82,11 +85,12 @@ interface TokenListRowProps {
 
 /** One token on the map, drawn again only when something of its own changes. */
 const TokenListRow = memo(function TokenListRow({
-  token, memberships, otherMaps, isTogglingVis, isTogglingLyr, isDeleting, isShowingMapPicker, isMoving,
+  token, called, memberships, otherMaps, isTogglingVis, isTogglingLyr, isDeleting, isShowingMapPicker, isMoving,
   onEditToken, onToggleObscured, onToggleVisibility, onToggleLayer, onShowMapPicker, onMoveToMap, onRemove,
 }: TokenListRowProps) {
   const isSpirit = token.layer === TokenLayer.SPIRIT;
   const controller = tokenControllerStanding(token.controlledBy, memberships);
+  const mapNames = namesApart(otherMaps.map((map) => map.name));
   return (
     <div className="glass-panel p-3">
       <div className="flex items-center gap-2">
@@ -146,7 +150,7 @@ const TokenListRow = memo(function TokenListRow({
               onClick={() => onEditToken(token)}
               className="p-1.5 rounded-sm hover:bg-moss-green/10 text-brand-ink transition-colors"
               title="Edit token"
-              aria-label={`Edit ${token.name}`}
+              aria-label={`Edit ${called}`}
             >
               <Edit2 className="w-3.5 h-3.5" />
             </button>
@@ -158,7 +162,7 @@ const TokenListRow = memo(function TokenListRow({
             disabled={isTogglingVis}
             className="p-1.5 rounded-sm hover:bg-moss-green/10 transition-colors"
             title={token.obscured ? 'Reveal identity' : 'Obscure identity'}
-            aria-label={token.obscured ? `Reveal identity of ${token.name}` : `Obscure identity of ${token.name}`}
+            aria-label={token.obscured ? `Reveal identity of ${called}` : `Obscure identity of ${called}`}
           >
             <HelpCircle className={`w-3.5 h-3.5 ${token.obscured ? 'text-brand-ink' : 'text-stone-gray'}`} />
           </button>
@@ -169,7 +173,7 @@ const TokenListRow = memo(function TokenListRow({
             disabled={isTogglingVis}
             className="p-1.5 rounded-sm hover:bg-moss-green/10 transition-colors"
             title={token.visible ? 'Hide from players' : 'Show to players'}
-            aria-label={token.visible ? `Hide ${token.name} from players` : `Show ${token.name} to players`}
+            aria-label={token.visible ? `Hide ${called} from players` : `Show ${called} to players`}
           >
             {isTogglingVis ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-stone-gray" />
@@ -189,7 +193,7 @@ const TokenListRow = memo(function TokenListRow({
               disabled={isTogglingLyr}
               className="p-1.5 rounded-sm hover:bg-spirit-purple/10 transition-colors"
               title={isSpirit ? 'Return to Material Plane' : 'Send to Spirit Realm'}
-              aria-label={isSpirit ? `Return ${token.name} to Material Plane` : `Send ${token.name} to Spirit Realm`}
+              aria-label={isSpirit ? `Return ${called} to Material Plane` : `Send ${called} to Spirit Realm`}
             >
               {isTogglingLyr ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-stone-gray" />
@@ -214,7 +218,7 @@ const TokenListRow = memo(function TokenListRow({
               }`}
               title="Move to another map"
               aria-expanded={isShowingMapPicker}
-              aria-label={`Move ${token.name} to another map`}
+              aria-label={`Move ${called} to another map`}
             >
               <MapIcon className="w-3.5 h-3.5" />
             </button>
@@ -226,7 +230,7 @@ const TokenListRow = memo(function TokenListRow({
             disabled={isDeleting}
             className="p-1.5 rounded-sm hover:bg-danger/10 transition-colors"
             title="Remove from map"
-            aria-label={`Remove ${token.name} from map`}
+            aria-label={`Remove ${called} from map`}
           >
             {isDeleting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-stone-gray" />
@@ -250,9 +254,10 @@ const TokenListRow = memo(function TokenListRow({
             </div>
           ) : (
             <div className="space-y-0.5">
-              {otherMaps.map((m) => (
+              {otherMaps.map((m, index) => (
                 <button
                   key={m.id}
+                  aria-label={mapNames[index]}
                   onClick={() => onMoveToMap(token, m.id)}
                   className="w-full text-left px-2 py-1.5 text-xs text-charcoal hover:bg-moss-green/10 rounded-sm flex items-center gap-1.5 transition-colors"
                 >
@@ -582,6 +587,8 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
   // ============================================
   // Render
   // ============================================
+
+  const tokenNames = namesApart(tokens.map((token) => token.name));
 
   return (
     <>
@@ -1003,10 +1010,11 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
             </p>
           ) : (
             <div className="space-y-2">
-              {tokens.map((token) => (
+              {tokens.map((token, index) => (
                 <TokenListRow
                   key={token.id}
                   token={token}
+                  called={tokenNames[index]}
                   memberships={campaign?.memberships}
                   otherMaps={otherMaps}
                   isTogglingVis={togglingVisibilityId === token.id}

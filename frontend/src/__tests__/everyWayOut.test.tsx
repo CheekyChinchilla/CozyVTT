@@ -63,7 +63,7 @@ const server = vi.hoisted(() => {
     'get /api/campaigns': { campaigns: [campaign] },
     'get /api/campaigns/left': { campaigns: [] },
     'get /api/characters': { characters: [character] },
-    'get /api/invitations': { invitations: [] },
+    'get /api/invitations': [],
     'get /api/assets': { assets: [], pagination: none },
     'get /api/character-templates': { templates: [], pagination: none },
     'get /api/users': { users: [state.user, kim] },

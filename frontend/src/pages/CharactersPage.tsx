@@ -25,6 +25,7 @@ import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
 import { canEditCharacterIn } from '@/services/permissions';
 import type { CharacterData } from '@/types';
+import { namesApart } from '@/utils/namesApart';
 
 export default function CharactersPage() {
   const { logout, user } = useAuth();
@@ -198,6 +199,8 @@ export default function CharactersPage() {
   const assignCard = useStableHandler(handleAssignClick);
   const exportCard = useStableHandler(handleExport);
 
+  const called = namesApart(characters.map((character) => character.name));
+
   return (
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
       {/* Header */}
@@ -327,10 +330,11 @@ export default function CharactersPage() {
             {/* Character Grid */}
             {!loading && characters.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {characters.map((character) => (
+                {characters.map((character, index) => (
                   <CharacterCard
                     key={character.id}
                     character={character}
+                    called={called[index]}
                     campaign={getCharacterCampaign(character)}
                     onView={viewCard}
                     onEdit={editCard}

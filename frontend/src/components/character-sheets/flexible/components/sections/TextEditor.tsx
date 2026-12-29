@@ -9,10 +9,12 @@ import { SHEET_LONG_TEXT_MAX } from '@/constants/sheetLimits';
 
 interface TextEditorProps {
   section: TextSection;
+  /** The section's name for its controls, told apart from another of the same name. */
+  called: string;
   onUpdate: (updates: Partial<TextSection>) => void;
 }
 
-export const TextEditor: React.FC<TextEditorProps> = ({ section, onUpdate }) => {
+export const TextEditor: React.FC<TextEditorProps> = ({ section, called, onUpdate }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Auto-resize textarea based on content
@@ -32,7 +34,7 @@ export const TextEditor: React.FC<TextEditorProps> = ({ section, onUpdate }) => 
     <div className="p-4">
       <textarea
         ref={textareaRef}
-        aria-label={section.title.trim() || 'Text'}
+        aria-label={called}
         value={section.value}
         onChange={handleChange}
         maxLength={SHEET_LONG_TEXT_MAX}

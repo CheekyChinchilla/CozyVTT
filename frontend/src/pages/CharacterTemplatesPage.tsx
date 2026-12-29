@@ -31,9 +31,12 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import NewCharacterTemplateModal from '@/components/character/NewCharacterTemplateModal';
 import CharacterTemplateEditorModal from '@/components/character/CharacterTemplateEditorModal';
 import ImportCharacterModal from '@/components/character/ImportCharacterModal';
+import { namesApart } from '@/utils/namesApart';
 
 interface TemplateCardProps {
   template: CharacterTemplateSummary;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   canModify: boolean;
   using: boolean;
   opening: boolean;
@@ -43,7 +46,7 @@ interface TemplateCardProps {
 }
 
 /** One template, drawn again only when something of its own changes. */
-const TemplateCard = memo(function TemplateCard({ template, canModify, using, opening, onUse, onEdit, onDelete }: TemplateCardProps) {
+const TemplateCard = memo(function TemplateCard({ template, called, canModify, using, opening, onUse, onEdit, onDelete }: TemplateCardProps) {
   // Named by its game system, which a package's list may bring later.
   useInstalledSystems();
   return (
@@ -83,7 +86,7 @@ const TemplateCard = memo(function TemplateCard({ template, canModify, using, op
         {isSupportedOrNoSystem(template.gameSystem) && (
           <Button
             onClick={() => onUse(template)}
-            aria-label={`Use ${template.name}`}
+            aria-label={`Use ${called}`}
             loading={using}
             className="flex items-center gap-1.5 flex-1"
           >
@@ -99,7 +102,7 @@ const TemplateCard = memo(function TemplateCard({ template, canModify, using, op
               loading={opening}
               variant="secondary"
               iconOnly
-              aria-label={`Edit ${template.name}`}
+              aria-label={`Edit ${called}`}
               title="Edit this template"
             >
               <Pencil className="w-4 h-4" />
@@ -108,7 +111,7 @@ const TemplateCard = memo(function TemplateCard({ template, canModify, using, op
               onClick={() => onDelete(template)}
               variant="secondary"
               iconOnly
-              aria-label={`Delete ${template.name}`}
+              aria-label={`Delete ${called}`}
               title="Delete this template"
             >
               <Trash2 className="w-4 h-4" />
@@ -206,6 +209,8 @@ export default function CharacterTemplatesPage() {
       setIsDeleting(false);
     }
   };
+
+  const called = namesApart(templates.map((template) => template.name));
 
   return (
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
@@ -332,10 +337,11 @@ export default function CharacterTemplatesPage() {
           />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {templates.map((template) => (
+            {templates.map((template, index) => (
               <TemplateCard
                 key={template.id}
                 template={template}
+                called={called[index]}
                 canModify={canModify(template)}
                 using={usingId === template.id}
                 opening={openingId === template.id}

@@ -76,6 +76,7 @@ import TokenDisplayModeField from './TokenDisplayModeField';
 import TokenSizeField from './TokenSizeField';
 import { autoPlacement } from './map/viewCentre';
 import { CHOICE } from '@/components/common/choice';
+import { namesApart } from '@/utils/namesApart';
 
 // ============================================
 // Constants
@@ -525,6 +526,9 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const listed = [...creatures, ...favoriteCreatures];
   const mayListSrdCreature = listed.some((c) => c.source === 'srd') || ((srdCount ?? 0) > 0 && listed.length > 0);
 
+  const creatureNames = namesApart(creatures.map((creature) => creature.name));
+  const favoriteNames = namesApart(favoriteCreatures.map((creature) => creature.name));
+
   return (
     <>
     <SlideOver
@@ -723,10 +727,11 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                   Loading favorites...
                 </div>
               ) : (
-                favoriteCreatures.map((creature) => (
+                favoriteCreatures.map((creature, index) => (
                   <CreatureRow
                     key={`fav-${creature.id}`}
                     creature={creature}
+                    called={favoriteNames[index]}
                     isExpanded={expandedId === creature.id}
                     isPlacing={placingId === creature.id}
                     isFavorite={true}
@@ -811,10 +816,11 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           </div>
         ) : (
           <div className="divide-y divide-moss-green/10">
-            {creatures.map((creature) => (
+            {creatures.map((creature, index) => (
               <CreatureRow
                 key={creature.id}
                 creature={creature}
+                called={creatureNames[index]}
                 isExpanded={expandedId === creature.id}
                 isPlacing={placingId === creature.id}
                 isFavorite={favoriteIds.has(creature.id)}
@@ -906,6 +912,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
 interface CreatureRowProps {
   creature: CreatureTemplate;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   isExpanded: boolean;
   isPlacing: boolean;
   isFavorite: boolean;
@@ -925,6 +933,7 @@ interface CreatureRowProps {
 /** Drawn again only when something of its own changes. */
 const CreatureRow = memo(function CreatureRow({
   creature,
+  called,
   isExpanded,
   isPlacing,
   isFavorite,
@@ -1006,7 +1015,7 @@ const CreatureRow = memo(function CreatureRow({
           onClick={() => onToggleFavorite(creature)}
           className="touch-target absolute top-1/2 right-11 -translate-y-1/2 inline-flex items-center justify-center p-0.5 rounded-sm hover:bg-warning/10 transition-colors"
           title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-          aria-label={isFavorite ? `Remove ${creature.name} from favorites` : `Add ${creature.name} to favorites`}
+          aria-label={isFavorite ? `Remove ${called} from favorites` : `Add ${called} to favorites`}
         >
           <Star className={`w-3.5 h-3.5 transition-colors ${
             isFavorite
@@ -1024,7 +1033,7 @@ const CreatureRow = memo(function CreatureRow({
             <button
               onClick={() => onPlace(creature)}
               disabled={isPlacing}
-              aria-label={`${isPlacing ? 'Placing...' : 'Place on Map'}: ${creature.name}`}
+              aria-label={`${isPlacing ? 'Placing...' : 'Place on Map'}: ${called}`}
               className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy bg-moss-green/10 text-brand-ink border border-moss-green/30 hover:bg-moss-green/15 transition-colors font-medium"
             >
               {isPlacing ? (
@@ -1040,7 +1049,7 @@ const CreatureRow = memo(function CreatureRow({
                 onClick={(e) => onEdit(creature, e.currentTarget)}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-brand-ink hover:bg-moss-green/10 transition-colors"
                 title="Edit creature"
-                aria-label={`Edit ${creature.name}`}
+                aria-label={`Edit ${called}`}
               >
                 <Pencil className="w-3 h-3" /> Edit
               </button>
@@ -1049,14 +1058,14 @@ const CreatureRow = memo(function CreatureRow({
               onClick={() => onDuplicate(creature)}
               className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-stone-gray hover:border-moss-green/40 transition-colors"
               title="Duplicate as custom creature"
-              aria-label={`Duplicate ${creature.name}`}
+              aria-label={`Duplicate ${called}`}
             >
               <Copy className="w-3 h-3" /> Duplicate
             </button>
             {creature.source !== 'srd' && (
               <button
                 onClick={() => onDelete(creature)}
-                aria-label={`Delete ${creature.name}`}
+                aria-label={`Delete ${called}`}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-danger/20 text-danger-ink hover:bg-danger/10 transition-colors"
               >
                 <Trash2 className="w-3 h-3" /> Delete
@@ -1092,6 +1101,7 @@ function NameDescriptionList({
   onChange: (items: Array<{ name: string; description: string }>) => void;
 }) {
   const labelId = useId();
+  const called = namesApart(items.map((item, i) => item.name.trim() || `entry ${i + 1}`));
   return (
     <div role="group" aria-labelledby={labelId} className="space-y-1.5">
       <div className="flex items-center justify-between">
@@ -1140,7 +1150,7 @@ function NameDescriptionList({
             onClick={() => onChange(items.filter((_, idx) => idx !== i))}
             className="p-1 text-danger-ink hover:text-danger-ink shrink-0 mt-0.5"
             title="Remove"
-            aria-label={`Remove ${item.name.trim() || `entry ${i + 1}`}`}
+            aria-label={`Remove ${called[i]}`}
           >
             <Trash2 className="w-3 h-3" />
           </button>

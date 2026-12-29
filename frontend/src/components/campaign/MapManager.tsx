@@ -45,6 +45,7 @@ import {
   hasOutOfBounds,
 } from '@/utils/uvttImport';
 import type { UvttImportDecision } from '@/utils/uvttImport';
+import { namesApart } from '@/utils/namesApart';
 
 interface MapManagerProps {
   isOpen: boolean;
@@ -59,6 +60,8 @@ interface MapManagerProps {
 
 interface MapCardProps {
   map: CampaignMap;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   isActive: boolean;
   /** The map the GM has open to prepare on this page. */
   isPrepared: boolean;
@@ -76,6 +79,7 @@ interface MapCardProps {
 /** Drawn again only when something of its own changes. */
 const MapCard = memo(function MapCard({
   map,
+  called,
   isActive,
   isPrepared,
   onSetActive,
@@ -149,7 +153,7 @@ const MapCard = memo(function MapCard({
             onClick={() => onSetActive(map)}
             disabled={isActive || isSwitchingToThis}
             title={isActive ? 'Already active' : 'Set as active map'}
-            aria-label={`${isActive ? 'Active' : 'Set Active'}: ${map.name}`}
+            aria-label={`${isActive ? 'Active' : 'Set Active'}: ${called}`}
             className={`touch-target flex-1 text-xs py-1.5 px-2 rounded-lg transition-colors flex items-center justify-center gap-1 ${
               isActive
                 ? 'bg-moss-green/10 text-brand-ink/50 cursor-not-allowed'
@@ -171,7 +175,7 @@ const MapCard = memo(function MapCard({
               onClick={() => onOpenToPrepare(map)}
               disabled={isPrepared || isOpeningThis}
               title={isPrepared ? 'On your screen now, while the players stay on the active map' : 'Open on your screen only, while the players stay on the active map'}
-              aria-label={`${isPrepared ? 'Preparing' : 'Open to prepare'}: ${map.name}`}
+              aria-label={`${isPrepared ? 'Preparing' : 'Open to prepare'}: ${called}`}
               className={`touch-target flex-1 text-xs py-1.5 px-2 rounded-lg transition-colors flex items-center justify-center gap-1 ${
                 isPrepared
                   ? 'bg-info/10 text-info-ink/60 cursor-not-allowed'
@@ -189,7 +193,7 @@ const MapCard = memo(function MapCard({
             type="button"
             onClick={() => onEdit(map)}
             title="Edit map"
-            aria-label={`Edit map ${map.name}`}
+            aria-label={`Edit map ${called}`}
             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg bg-warm-amber/10 hover:bg-warm-amber/15 text-accent-ink transition-colors"
           >
             <Pencil className="w-3.5 h-3.5" />
@@ -199,7 +203,7 @@ const MapCard = memo(function MapCard({
             type="button"
             onClick={() => onExport(map)}
             title="Export as .uvtt file"
-            aria-label={`Export ${map.name} as .uvtt file`}
+            aria-label={`Export ${called} as .uvtt file`}
             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg bg-moss-green/10 hover:bg-moss-green/15 text-brand-ink transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
@@ -210,7 +214,7 @@ const MapCard = memo(function MapCard({
             onClick={() => onDelete(map)}
             disabled={isActive}
             title={isActive ? 'Cannot delete the active map' : 'Delete map'}
-            aria-label={isActive ? `Cannot delete ${map.name}, the active map` : `Delete map ${map.name}`}
+            aria-label={isActive ? `Cannot delete ${called}, the active map` : `Delete map ${called}`}
             className={`touch-target inline-flex items-center justify-center p-1.5 rounded-lg transition-colors ${
               isActive
                 ? 'bg-danger/5 text-danger-ink/40 cursor-not-allowed'
@@ -543,6 +547,8 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
 
   if (!campaign) return null;
 
+  const called = namesApart(maps.map((map) => map.name));
+
   return (
     <>
       <SlideOver
@@ -643,10 +649,11 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
             // 150 px, too narrow for Set Active, Edit, Export and Delete.
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <AnimatePresence>
-                {maps.map((map) => (
+                {maps.map((map, index) => (
                   <div key={map.id}>
                     <MapCard
                       map={map}
+                      called={called[index]}
                       isActive={map.id === activeMapId}
                       isPrepared={map.id === preparedMapId}
                       onSetActive={setActive}

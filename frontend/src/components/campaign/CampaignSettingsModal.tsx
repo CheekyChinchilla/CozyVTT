@@ -36,6 +36,7 @@ import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/Slide
 import { apiErrorMessage } from '@/utils/errors';
 import { CAMPAIGN_ROLE_LABEL, isCampaignOwner } from '@/utils/campaignRoles';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
+import { namesApart } from '@/utils/namesApart';
 
 interface CampaignSettingsModalProps {
   isOpen: boolean;
@@ -373,6 +374,9 @@ export default function CampaignSettingsModal({
 
   // ── Render ───────────────────────────────────
 
+  const memberNames = namesApart(memberships.map((membership) => membership.user?.displayName ?? 'this member'));
+  const invitedNames = namesApart(invitations.map((invitation) => invitation.user.displayName));
+
   return (
     <>
       <SlideOver
@@ -652,12 +656,12 @@ export default function CampaignSettingsModal({
 
               {/* Member list */}
               <div ref={memberListRef} className="space-y-2">
-                {memberships.map((membership) => {
+                {memberships.map((membership, index) => {
                   const isSelf = membership.userId === user?.id;
                   const isGm = membership.role === 'GM';
                   const isRemoving = removingMemberId === membership.userId;
                   const pendingRole = pendingRoles[membership.userId];
-                  const memberName = membership.user?.displayName ?? 'this member';
+                  const memberName = memberNames[index];
 
                   // The controls go under the name when they do not fit beside it.
                   return (
@@ -736,9 +740,9 @@ export default function CampaignSettingsModal({
                             type="button"
                             onClick={() => setMemberToPromote(membership)}
                             disabled={promotingMemberId === membership.userId}
-                            title={`Make ${membership.user?.displayName ?? 'this player'} the GM`}
+                            title={`Make ${memberName} the GM`}
                             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-spirit-ink hover:bg-spirit-purple/10 transition-colors disabled:opacity-40"
-                            aria-label={`Make ${membership.user?.displayName} the GM`}
+                            aria-label={`Make ${memberName} the GM`}
                           >
                             {promotingMemberId === membership.userId ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
@@ -756,7 +760,7 @@ export default function CampaignSettingsModal({
                             disabled={isRemoving}
                             data-remove-member
                             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-40"
-                            aria-label={`Remove ${membership.user?.displayName} from campaign`}
+                            aria-label={`Remove ${memberName} from campaign`}
                           >
                             {isRemoving ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
@@ -775,7 +779,7 @@ export default function CampaignSettingsModal({
               {isGmViewer && invitations.length > 0 && (
                 <div className="space-y-2">
                   <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide">Invited</h3>
-                  {invitations.map((invitation) => (
+                  {invitations.map((invitation, index) => (
                     <div
                       key={invitation.id}
                       className="flex items-center justify-between p-3 rounded-lg bg-parchment/30 border border-dashed border-moss-green/20"
@@ -793,7 +797,7 @@ export default function CampaignSettingsModal({
                         onClick={() => handleWithdrawInvitation(invitation)}
                         disabled={withdrawingId === invitation.id}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-40"
-                        aria-label={`Withdraw the invitation to ${invitation.user.displayName}`}
+                        aria-label={`Withdraw the invitation to ${invitedNames[index]}`}
                         title="Withdraw the invitation"
                       >
                         {withdrawingId === invitation.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}

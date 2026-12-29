@@ -11,7 +11,7 @@
 // shell lives one level up instead of behind `showSearch`-style flags.
 // ============================================
 
-import { memo, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
 import { assetDirectory } from '@/utils/assetUrl';
 import { Check, Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
@@ -23,6 +23,7 @@ import { useStableHandler } from '@/hooks/useStableHandler';
 import { PICTURE_CHOSEN } from '@/components/common/choice';
 import LoadFailed from '@/components/common/LoadFailed';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { namesApart } from '@/utils/namesApart';
 
 /** Serving sub-route for each asset type — see GET /api/assets/{dir}/:id. */
 export interface AssetGridProps {
@@ -76,6 +77,8 @@ const COLUMN_CLASS: Record<number, string> = {
 
 interface AssetTileProps {
   asset: Asset;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   dir: ReturnType<typeof assetDirectory>;
   isSelected: boolean;
   /** Its thumbnail did not load. */
@@ -87,11 +90,12 @@ interface AssetTileProps {
 }
 
 /** One picture, drawn again only when something of its own changes. */
-const AssetTile = memo(function AssetTile({ asset, dir, isSelected, failed, showName, checkSize, onPick, onFail }: AssetTileProps) {
+const AssetTile = memo(function AssetTile({ asset, called, dir, isSelected, failed, showName, checkSize, onPick, onFail }: AssetTileProps) {
   return (
     <button
       type="button"
       title={asset.name}
+      aria-label={called}
       aria-pressed={isSelected}
       onClick={() => onPick(asset, isSelected)}
       className={`relative rounded-cozy overflow-hidden transition-all aspect-square ${
@@ -220,12 +224,15 @@ export default function AssetGrid({
     }
   };
 
-  const extra = (prepend ?? []).filter((a) => !fetched.some((f) => f.id === a.id));
-  const assets = controlled ? providedAssets : [...extra, ...fetched];
-  // The server has searched the grid's own fetch already.
-  const filtered = controlled && search
-    ? assets.filter((a) => a.name.toLowerCase().includes(search.toLowerCase()))
-    : assets;
+  const filtered = useMemo(() => {
+    const extra = (prepend ?? []).filter((a) => !fetched.some((f) => f.id === a.id));
+    const assets = controlled ? providedAssets : [...extra, ...fetched];
+    // The server has searched the grid's own fetch already.
+    return controlled && search
+      ? assets.filter((a) => a.name.toLowerCase().includes(search.toLowerCase()))
+      : assets;
+  }, [prepend, fetched, controlled, providedAssets, search]);
+  const called = useMemo(() => namesApart(filtered.map((asset) => asset.name)), [filtered]);
   const searching = controlled ? !!search : !!serverSearch;
 
   // The same functions at each draw: Load more takes the grid to hundreds, and
@@ -233,7 +240,7 @@ export default function AssetGrid({
   const pick = useStableHandler((asset: Asset, wasSelected: boolean) => onSelect(wasSelected ? null : asset));
   const pictureFailed = useCallback((assetId: string) => setFailed((prev) => new Set(prev).add(assetId)), []);
 
-  if (loading && assets.length === 0) {
+  if (loading && filtered.length === 0) {
     return (
       <div className="flex justify-center py-4">
         <Loader2 className="w-6 h-6 text-brand-ink animate-spin" />
@@ -263,10 +270,11 @@ export default function AssetGrid({
     <div className={`${maxHeightClass} overflow-y-auto p-1`}>
       <div className={`grid ${COLUMN_CLASS[columns]} ${gapClass}`}>
         {leadingItem}
-        {filtered.map((asset) => (
+        {filtered.map((asset, index) => (
           <AssetTile
             key={asset.id}
             asset={asset}
+            called={called[index]}
             dir={dir}
             isSelected={selectedId === asset.id}
             failed={failed.has(asset.id)}

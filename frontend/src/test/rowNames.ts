@@ -76,8 +76,60 @@ const isRowMap = (node: ts.Node): boolean =>
 const isFunction = (node: ts.Node | undefined): boolean => node !== undefined && (ts.isArrowFunction(node) || ts.isFunctionExpression(node)
   || (ts.isCallExpression(node) && /useCallback$/.test(node.expression.getText()) && isFunction(node.arguments[0])));
 
+/** What a person or a file calls a thing, which another may be called too. */
+const GIVEN_NAME = /\??\.(?:name|displayName|userName|title|filename|originalName|text|class)\b(?!\s*\()/;
+
+/** Whether `node` reads a name a person gave, itself or through a constant of the file, that `namesApart` has not told apart. */
+function readsGivenName(node: ts.Node, file: ts.SourceFile): boolean {
+  if (GIVEN_NAME.test(node.getText(file))) return true;
+  let reads = false;
+  const visit = (inner: ts.Node): void => {
+    if (ts.isIdentifier(inner)) {
+      const held = new RegExp(`const ${inner.text}\\b[^=\\n]*= (?!namesApart)([^;\\n]*);`).exec(file.text)?.[1] ?? '';
+      if (GIVEN_NAME.test(held) && !held.includes('=>')) reads = true;
+    }
+    ts.forEachChild(inner, visit);
+  };
+  visit(node);
+  return reads;
+}
+
+/** A control named by what a button shows, where that is only a name. */
+const shownName = (node: ts.Node, file: ts.SourceFile): ts.Node | undefined => (ts.isJsxElement(node)
+  ? node.children.find((child) => ts.isJsxExpression(child) && child.expression !== undefined && ts.isPropertyAccessExpression(child.expression) && GIVEN_NAME.test(child.getText(file)))
+  : undefined);
+
+/**
+ * Each control in a row that is named by a name somebody gave, which two rows
+ * may share: it takes the name from `namesApart`, and so does what a row is
+ * handed as `called`.
+ */
+export const givenNameOnRows = (sources: [string, string][]): string[] => controlsOnRows(sources, (node, tag, drawn, file) => {
+  const handed = attributeOf(tag, 'called');
+  if (handed && readsGivenName(handed, file)) return `called=${handed.getText(file)}`;
+  if (!FIELD.test(drawn) && !NAMED.test(drawn)) return null;
+  const label = attributeOf(tag, 'aria-label') ?? (NAMED.test(drawn) ? shownName(node, file) : undefined);
+  return label && readsGivenName(label, file) ? label.getText(file) : null;
+});
+
 /** Each control in `sources`, pairs of a file's path and its text, that stands in a row and has a name every row's has. */
-export function sameNameOnEachRow(sources: [string, string][]): string[] {
+export const sameNameOnEachRow = (sources: [string, string][]): string[] => controlsOnRows(sources, (node, tag, drawn, file, labels) => {
+  if (FIELD.test(drawn)) {
+    const { says, name } = fieldName(tag, file, labels);
+    return says ? null : name;
+  }
+  if (!NAMED.test(drawn)) return null;
+  const label = attributeOf(tag, 'aria-label');
+  const title = attributeOf(tag, 'title');
+  const words = file.text.slice(tag.end, node.end).replace(/<[^>]*>/g, '').trim();
+  const says = attributeOf(tag, 'aria-labelledby') ? true : label ? saysMore(label) : (ts.isJsxElement(node) && saysMore(node)) || (!words && title !== undefined && saysMore(title));
+  return says ? null : label ? label.getText(file) : words || title?.getText(file) || '';
+});
+
+/** What is wrong with an element that stands in a row, or null. */
+type Judge = (node: ts.Node, tag: Tag, drawn: string, file: ts.SourceFile, labels: Map<string, ts.JsxElement[]>) => string | null;
+
+function controlsOnRows(sources: [string, string][], judge: Judge): string[] {
   const found: Named[] = [];
   // Two components may share a name; a row that draws one is taken as drawing both.
   const components = new Map<string, Component[]>();
@@ -128,18 +180,8 @@ export function sameNameOnEachRow(sources: [string, string][]): string[] {
           if (inRow) found.push(one);
           else own?.fixed.push(one);
         };
-        if (FIELD.test(drawn)) {
-          const { says, name } = fieldName(tag, file, labels);
-          if (!says) note(name);
-        }
-        if (NAMED.test(drawn)) {
-          const label = attributeOf(tag, 'aria-label');
-          const pointed = attributeOf(tag, 'aria-labelledby');
-          const title = attributeOf(tag, 'title');
-          const words = file.text.slice(tag.end, node.end).replace(/<[^>]*>/g, '').trim();
-          const says = pointed ? true : label ? saysMore(label) : (ts.isJsxElement(node) && saysMore(node)) || (!words && title !== undefined && saysMore(title));
-          if (!says) note(label ? label.getText(file) : words || title?.getText(file) || '');
-        }
+        const wrong = judge(node, tag, drawn, file, labels);
+        if (wrong !== null) note(wrong);
       }
       const rowHere = inRow || isRowMap(node);
       ts.forEachChild(node, (child) => read(child, own, rowHere));

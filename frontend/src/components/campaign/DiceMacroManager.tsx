@@ -23,6 +23,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import { savedRollDetail } from '@/utils/savedRolls';
 import { MAX_MACRO_CHARACTER_NAME_LENGTH, MAX_MACRO_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import type { DiceMacro } from '@/types';
+import { namesApart } from '@/utils/namesApart';
 
 interface DiceMacroManagerProps {
   isOpen: boolean;
@@ -177,6 +178,8 @@ export default function DiceMacroManager({
     }
   };
 
+  const called = namesApart(macros.map((macro) => macro.name));
+
   return (
     <>
       <Modal open={isOpen} onClose={onClose} title="Saved rolls" icon={Dices} size="md">
@@ -207,7 +210,7 @@ export default function DiceMacroManager({
           ) : (
             // Edit, Delete, Save and Cancel are a 16 px icon each: 44 by 44 on a touch screen.
             <ul className="space-y-1.5">
-              {macros.map((macro) => (
+              {macros.map((macro, index) => (
                 <li
                   key={macro.id}
                   className="flex items-center gap-2 p-2 rounded-lg border border-moss-green/20 bg-surface/40"
@@ -218,20 +221,20 @@ export default function DiceMacroManager({
                         <Input
                           value={editName}
                           onChange={(e) => setEditName(e.target.value)}
-                          aria-label={`Name for ${macro.name}`}
+                          aria-label={`Name for ${called[index]}`}
                           className="min-w-0"
                         />
                         <Input
                           value={editExpression}
                           onChange={(e) => setEditExpression(e.target.value)}
-                          aria-label={`Expression for ${macro.name}`}
+                          aria-label={`Expression for ${called[index]}`}
                           className="min-w-0 font-mono"
                         />
                         <Input
                           value={editCharacter}
                           onChange={(e) => setEditCharacter(e.target.value)}
                           placeholder="Character (optional)"
-                          aria-label={`Character for ${macro.name}`}
+                          aria-label={`Character for ${called[index]}`}
                           maxLength={MAX_MACRO_CHARACTER_NAME_LENGTH}
                           className="min-w-0"
                         />
@@ -239,7 +242,7 @@ export default function DiceMacroManager({
                           value={editPurpose}
                           onChange={(e) => setEditPurpose(e.target.value)}
                           placeholder="Purpose (optional)"
-                          aria-label={`Purpose for ${macro.name}`}
+                          aria-label={`Purpose for ${called[index]}`}
                           maxLength={MAX_MACRO_PURPOSE_LENGTH}
                           className="min-w-0"
                         />
@@ -248,7 +251,7 @@ export default function DiceMacroManager({
                         type="button"
                         onClick={handleSaveEdit}
                         disabled={saving}
-                        aria-label={`Save changes to ${macro.name}`}
+                        aria-label={`Save changes to ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-success-ink hover:bg-success/10 disabled:opacity-40"
                       >
                         {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
@@ -256,7 +259,7 @@ export default function DiceMacroManager({
                       <button
                         type="button"
                         onClick={() => setEditingId(null)}
-                        aria-label={`Cancel editing ${macro.name}`}
+                        aria-label={`Cancel editing ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-ink-secondary hover:bg-surface"
                       >
                         <X className="w-4 h-4" />
@@ -276,7 +279,7 @@ export default function DiceMacroManager({
                       <button
                         type="button"
                         onClick={() => startEditing(macro)}
-                        aria-label={`Edit ${macro.name}`}
+                        aria-label={`Edit ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-ink-secondary hover:bg-surface"
                       >
                         <Pencil className="w-4 h-4" />
@@ -285,7 +288,7 @@ export default function DiceMacroManager({
                         type="button"
                         onClick={() => setMacroToDelete(macro)}
                         disabled={deletingId === macro.id}
-                        aria-label={`Delete ${macro.name}`}
+                        aria-label={`Delete ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 disabled:opacity-40"
                       >
                         {deletingId === macro.id ? (

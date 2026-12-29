@@ -8,13 +8,16 @@ import type { StatsSection } from '../../../../../types/flexible-character-sheet
 import { calculateModifier, formatModifier, generateId } from '../../utils/section-helpers';
 import { FLEXIBLE_MAX_FIELDS, SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../../../ListLimitNote';
+import { namesApart } from '@/utils/namesApart';
 
 interface StatsEditorProps {
   section: StatsSection;
+  /** The section's name for its controls, told apart from another of the same name. */
+  called: string;
   onUpdate: (updates: Partial<StatsSection>) => void;
 }
 
-export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) => {
+export const StatsEditor: React.FC<StatsEditorProps> = ({ section, called, onUpdate }) => {
   // The server keeps at most FLEXIBLE_MAX_FIELDS stats in a section, so Add
   // Stat turns off there.
   const statsFull = listIsFull(section.fields, FLEXIBLE_MAX_FIELDS);
@@ -50,6 +53,8 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
     });
   };
 
+  const statNames = namesApart(section.fields.map((field, index) => field.name.trim() || `stat ${index + 1}`));
+
   return (
     <div className="p-4 space-y-4">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -62,7 +67,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
               onClick={() => removeField(field.id)}
               className="absolute top-2 right-2 touch-target inline-flex items-center justify-center p-1 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15"
               title="Remove stat"
-              aria-label={`Remove ${field.name.trim() || 'stat'}`}
+              aria-label={`Remove ${statNames[index]}`}
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -70,7 +75,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
             <div className="space-y-2">
               <input
                 type="text"
-                aria-label={`Name of stat ${index + 1} of ${section.title.trim() || 'Stats'}`}
+                aria-label={`Name of stat ${index + 1} of ${called}`}
                 value={field.name}
                 onChange={(e) => updateField(field.id, { name: e.target.value })}
                 maxLength={SHEET_NAME_MAX}
@@ -82,7 +87,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
               <div className="flex items-baseline gap-2">
                 <input
                   type="number"
-                  aria-label={`Value of ${field.name.trim() || `stat ${index + 1}`}`}
+                  aria-label={`Value of ${statNames[index]}`}
                   value={field.value}
                   onChange={(e) =>
                     updateField(field.id, { value: parseInt(e.target.value) || 0 })
@@ -101,7 +106,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
       <button
         onClick={addField}
         disabled={statsFull}
-        aria-label={`Add Stat: ${section.title.trim() || 'Stats'}`}
+        aria-label={`Add Stat: ${called}`}
         className={`flex items-center gap-2 px-4 py-2 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
       >
         <Plus className="w-4 h-4" />

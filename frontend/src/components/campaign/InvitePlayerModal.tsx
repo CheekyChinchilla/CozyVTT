@@ -19,6 +19,7 @@ import type { InvitableUser } from '@/types';
 import { Button, Modal, Field, Input } from '@/components/ui';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { INVITE_SEARCH_MIN_LENGTH, INVITE_SEARCH_MAX_RESULTS } from '@/constants/inviteSearchLimits';
+import { namesApart } from '@/utils/namesApart';
 
 /** How long typing has to pause before a search goes out. */
 const SEARCH_DELAY_MS = 300;
@@ -135,6 +136,8 @@ export default function InvitePlayerModal({
   const showNoMatches = !searching && answered === term && users.length === 0;
   const wholeNameOnly = term.length < INVITE_SEARCH_MIN_LENGTH;
 
+  const called = namesApart(users.map((user) => user.displayName));
+
   return (
     <Modal
       open={open}
@@ -193,7 +196,7 @@ export default function InvitePlayerModal({
 
         {!searching && users.length > 0 && (
           <div role="radiogroup" aria-label="People who match" className="space-y-1 max-h-64 overflow-y-auto">
-            {users.map((user) => (
+            {users.map((user, index) => (
               <label
                 key={user.id}
                 className={`flex items-center gap-3 p-2 rounded-lg cursor-pointer border ${
@@ -206,7 +209,7 @@ export default function InvitePlayerModal({
                   type="radio"
                   name="invitee"
                   value={user.id}
-                  aria-label={user.displayName}
+                  aria-label={called[index]}
                   checked={selectedUserId === user.id}
                   onChange={() => { setSelectedUserId(user.id); setError(''); }}
                   disabled={sending}

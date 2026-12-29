@@ -13,6 +13,7 @@ import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { expiryText, lastUsedText, permissionSummary } from '@/components/profile/apiKeyFormat';
 import type { ApiKey } from '@/types';
+import { namesApart } from '@/utils/namesApart';
 
 export default function ApiKeysPanel() {
   const [keys, setKeys] = useState<ApiKey[] | null>(null);
@@ -52,6 +53,8 @@ export default function ApiKeysPanel() {
     }
   };
 
+  const called = namesApart((keys ?? []).map((key) => key.name));
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
@@ -73,7 +76,7 @@ export default function ApiKeysPanel() {
 
       {keys && keys.length > 0 && (
         <ul className="divide-y divide-warm-gray/15 rounded-lg border border-warm-gray/20" aria-label="Every API key">
-          {keys.map((key) => (
+          {keys.map((key, index) => (
             <li key={key.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -94,7 +97,7 @@ export default function ApiKeysPanel() {
                 type="button"
                 onClick={() => setRevoking(key)}
                 className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors"
-                aria-label={`Revoke ${key.name}`}
+                aria-label={`Revoke ${called[index]}`}
                 title="Revoke"
               >
                 <Trash2 className="w-4 h-4" aria-hidden="true" />

@@ -24,6 +24,10 @@ import { FLEXIBLE_MAX_SECTIONS } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
 import PortraitPicker from '../PortraitPicker';
+import { namesApart } from '@/utils/namesApart';
+
+/** What the controls of a section with no title call it. */
+const SECTION_NAMES: Record<FlexibleSection['type'], string> = { stats: 'Stats', list: 'List', text: 'Text', table: 'Table' };
 
 interface FlexibleCharacterSheetEditProps {
   character: Character;
@@ -176,21 +180,22 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
     );
   };
 
+  const sectionNames = namesApart(sections.map((section) => section.title.trim() || SECTION_NAMES[section.type]));
   const renderSectionEditor = (section: FlexibleSection, place: number, grip: DragGrip) => {
     let editor: React.ReactNode;
 
     switch (section.type) {
       case 'stats':
-        editor = <StatsEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <StatsEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
       case 'list':
-        editor = <ListEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <ListEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
       case 'text':
-        editor = <TextEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <TextEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
       case 'table':
-        editor = <TableEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <TableEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
     }
 
@@ -198,6 +203,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
       <SectionEditor
         key={section.id}
         section={section}
+        called={sectionNames[place - 1]}
         place={place}
         onUpdate={(updates) => updateSection(section.id, updates)}
         onRemove={() => removeSection(section.id)}

@@ -17,6 +17,8 @@ export type UserAction =
 
 interface UserRowProps {
   user: AdminListedUser;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   /** The administrator's own row. */
   isSelf: boolean;
   /** What the server is being asked for this user. */
@@ -35,7 +37,7 @@ interface UserRowProps {
 }
 
 export default memo(function UserRow({
-  user: u, isSelf, changingRole, changingAssets, changingTemplates, changingApiKeys, inviting, approving, countingFiles,
+  user: u, called, isSelf, changingRole, changingAssets, changingTemplates, changingApiKeys, inviting, approving, countingFiles,
   offersApiKeys, sendsEmail, onAction,
 }: UserRowProps) {
   const isPending = u.isApproved === false;
@@ -73,7 +75,7 @@ export default memo(function UserRow({
           <button
             onClick={() => onAction('role', u)}
             disabled={isSelf || changingRole}
-            aria-label={`Change role of ${u.displayName} (currently ${u.platformRole})`}
+            aria-label={`Change role of ${called} (currently ${u.platformRole})`}
             title={isSelf ? 'Cannot change your own role' : 'Change role (asks to confirm)'}
             className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
               u.platformRole === PlatformRole.ADMIN
@@ -90,7 +92,7 @@ export default memo(function UserRow({
               onClick={() => onAction('globalAssets', u)}
               disabled={isSelf || changingAssets}
               title="Can upload and delete global assets"
-              aria-label={`Global Assets, ${u.displayName}`}
+              aria-label={`Global Assets, ${called}`}
               aria-pressed={!!u.globalAssetManager}
               className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                 u.globalAssetManager
@@ -111,7 +113,7 @@ export default memo(function UserRow({
               onClick={() => onAction('templates', u)}
               disabled={isSelf || changingTemplates}
               title="Can edit and delete anyone's character template"
-              aria-label={`Templates, ${u.displayName}`}
+              aria-label={`Templates, ${called}`}
               aria-pressed={!!u.templateEditor}
               className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                 u.templateEditor
@@ -132,7 +134,7 @@ export default memo(function UserRow({
               onClick={() => onAction('apiKeys', u)}
               disabled={isSelf || changingApiKeys}
               title="Can make API keys for scripts and other tools"
-              aria-label={`API Keys, ${u.displayName}`}
+              aria-label={`API Keys, ${called}`}
               aria-pressed={!!u.apiKeysEnabled}
               className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                 u.apiKeysEnabled
@@ -176,7 +178,7 @@ export default memo(function UserRow({
               onClick={() => onAction('invite', u)}
               disabled={inviting}
               title="Email a fresh invitation link (invalidates any previous one)"
-              aria-label={`Invite ${u.displayName} again`}
+              aria-label={`Invite ${called} again`}
               className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/5 transition-colors disabled:opacity-50"
             >
               {inviting
@@ -190,7 +192,7 @@ export default memo(function UserRow({
             <button
               onClick={() => onAction('clearLock', u)}
               title="Let this account sign in again at once (asks to confirm)"
-              aria-label={`Clear lock of ${u.displayName}`}
+              aria-label={`Clear lock of ${called}`}
               className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors whitespace-nowrap"
             >
               <LockOpen className="w-3 h-3" />
@@ -203,7 +205,7 @@ export default memo(function UserRow({
               onClick={() => onAction('approve', u)}
               disabled={approving}
               title="Approve this account"
-              aria-label={`Approve ${u.displayName}`}
+              aria-label={`Approve ${called}`}
               className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-success/30 text-success-ink hover:bg-success/10 transition-colors disabled:opacity-50"
             >
               {approving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
@@ -217,7 +219,7 @@ export default memo(function UserRow({
               onClick={() => onAction('mfa', u)}
               disabled={isSelf}
               title={isSelf ? 'Cannot reset your own MFA here' : 'Reset MFA'}
-              aria-label={`MFA, reset: ${u.displayName}`}
+              aria-label={`MFA, reset: ${called}`}
               className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
                 isSelf
                   ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'
@@ -234,7 +236,7 @@ export default memo(function UserRow({
             onClick={() => onAction('password', u)}
             disabled={isSelf}
             title={isSelf ? 'Cannot reset your own password here' : 'Reset password'}
-            aria-label={`Pwd, reset password: ${u.displayName}`}
+            aria-label={`Pwd, reset password: ${called}`}
             variant="secondary" className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}`}
           >
             <RefreshCw className="w-3 h-3" />
@@ -246,7 +248,7 @@ export default memo(function UserRow({
             onClick={() => onAction('delete', u)}
             disabled={isSelf || countingFiles}
             title={isSelf ? 'Cannot delete your own account' : 'Delete user'}
-            aria-label={`Delete ${u.displayName}`}
+            aria-label={`Delete ${called}`}
             className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
               isSelf
                 ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'

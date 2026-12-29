@@ -27,6 +27,7 @@ import { CHOICE, CHOICE_ON } from '@/components/common/choice';
 import LoadFailed from '@/components/common/LoadFailed';
 import { counted as count } from '@/utils/format';
 import '@/styles/note-markdown.css';
+import { namesApart } from '@/utils/namesApart';
 
 /** The note being read, fetched when it is opened. */
 function NoteText({ campaignId, note }: { campaignId: string; note: PersonalNoteSummary }) {
@@ -113,6 +114,8 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
     }
   };
 
+  const noteNames = namesApart((detail?.notes ?? []).map((note) => note.title));
+
   return (
     <Modal
       open={campaign !== null}
@@ -161,11 +164,12 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
           {detail.notes.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] gap-4">
               <ul className="space-y-1" aria-label="Your notes">
-                {detail.notes.map((note) => (
+                {detail.notes.map((note, index) => (
                   <li key={note.id}>
                     <button
                       type="button"
                       onClick={() => setSelectedId(note.id)}
+                      aria-label={noteNames[index]}
                       aria-pressed={note.id === selectedId}
                       className={`w-full text-left text-sm px-3 py-2 rounded-lg border wrap-break-word transition-colors ${
                         note.id === selectedId ? `${CHOICE_ON} font-medium` : `${CHOICE} hover:bg-moss-green/5`
@@ -214,6 +218,8 @@ export default function LeftCampaignNotes() {
     ) : null;
   }
 
+  const called = namesApart(campaigns.map((campaign) => campaign.name));
+
   return (
     <section className="glass-panel p-6" aria-labelledby="left-campaign-notes-heading">
       <div className="flex items-center gap-3 mb-2">
@@ -229,7 +235,7 @@ export default function LeftCampaignNotes() {
         read and download. If a campaign is deleted, they are deleted with it, so download anything you want to keep.
       </p>
       <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {campaigns.map((campaign) => (
+        {campaigns.map((campaign, index) => (
           <li
             key={campaign.id}
             className="flex items-center justify-between gap-3 p-4 rounded-lg bg-parchment/50 border border-moss-green/20"
@@ -243,7 +249,7 @@ export default function LeftCampaignNotes() {
             <Button
               variant="secondary"
               onClick={() => setOpened(campaign)}
-              aria-label={`Open your notes from ${campaign.name}`}
+              aria-label={`Open your notes from ${called[index]}`}
               className="shrink-0 text-sm py-1.5 px-3"
             >
               Open

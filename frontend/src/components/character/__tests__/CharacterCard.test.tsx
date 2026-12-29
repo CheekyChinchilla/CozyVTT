@@ -21,7 +21,7 @@ const noop = () => undefined;
 function openMenu(canEdit?: boolean) {
   render(
     <CharacterCard
-      character={character} campaign={null} onView={noop} onEdit={noop} canEdit={canEdit}
+      character={character} called={character.name} campaign={null} onView={noop} onEdit={noop} canEdit={canEdit}
       onCopy={noop} onDelete={noop} onAssign={noop} onExport={noop}
     />
   );
@@ -44,7 +44,7 @@ describe('the character card menu', () => {
 it('tells a screen reader whether the card menu is open', async () => {
   render(
     <CharacterCard
-      character={character} campaign={null} onView={noop} onEdit={noop}
+      character={character} called={character.name} campaign={null} onView={noop} onEdit={noop}
       onCopy={noop} onDelete={noop} onAssign={noop} onExport={noop}
     />
   );
@@ -57,7 +57,7 @@ describe('the character card menu from the keyboard', () => {
     render(
       <>
         <CharacterCard
-          character={character} campaign={null} onView={onView} onEdit={noop}
+          character={character} called={character.name} campaign={null} onView={onView} onEdit={noop}
           onCopy={onCopy} onDelete={noop} onAssign={noop} onExport={noop}
         />
         <button type="button">After</button>
@@ -129,7 +129,7 @@ describe('the character card name', () => {
   it('shows the whole name as a title while it is cut, and none while it fits', () => {
     render(
       <CharacterCard
-        character={character} campaign={null} onView={noop} onEdit={noop}
+        character={character} called={character.name} campaign={null} onView={noop} onEdit={noop}
         onCopy={noop} onDelete={noop} onAssign={noop} onExport={noop}
       />
     );

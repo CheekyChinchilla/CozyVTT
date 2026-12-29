@@ -23,16 +23,18 @@ import type { PackageSheetRoll } from './rolls';
 interface RollButtonProps {
   /** The roll: its dice with every placeholder filled, its name, and what the dice log calls it. */
   roll: PackageSheetRoll;
+  /** The roll's name for the button, where another row has one of the same name. */
+  called?: string;
   /** Rolls it at the table. */
   onRoll: (roll: PackageSheetRoll) => void;
   /** Text shown beside the dice mark: the roll's label, where a row has several rolls. */
   text?: string | null;
 }
 
-export const RollButton: React.FC<RollButtonProps> = ({ roll, onRoll, text = null }) => (
+export const RollButton: React.FC<RollButtonProps> = ({ roll, called = roll.name, onRoll, text = null }) => (
   <button
     type="button"
-    aria-label={`Roll ${roll.name}`}
+    aria-label={`Roll ${called}`}
     onClick={() => onRoll(roll)}
     onKeyDown={oneRollForAHeldKey}
     {...sheetRoll}

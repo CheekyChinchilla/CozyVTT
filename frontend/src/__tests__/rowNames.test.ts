@@ -2,10 +2,12 @@
  * A control in a list's row or on a card says which it is for. "Set Active",
  * "Edit" and "Read" were the same on every map, creature and document, and so
  * were "Change scope", "Equip" and "Expertise" on every file, item and skill.
+ * Where two rows may be called the same, the name comes from `namesApart`:
+ * three hit dice of one class had three buttons of one name.
  */
 
 import { describe, it, expect } from 'vitest';
-import { sameNameOnEachRow } from '@/test/rowNames';
+import { givenNameOnRows, sameNameOnEachRow } from '@/test/rowNames';
 
 const sources = Object.entries(import.meta.glob<string>(['/src/**/*.tsx', '!/src/**/__tests__/**', '!/src/test/**'], { query: '?raw', import: 'default', eager: true }));
 const found = sameNameOnEachRow(sources);
@@ -29,6 +31,53 @@ it('names what each control in a row or on a card is for', () => {
   for (const [end, { count }] of Object.entries(ONE_AT_A_TIME)) {
     expect(found.filter((place) => listed(place) === end), end).toHaveLength(count);
   }
+});
+
+/** Controls in a row named by a name `namesApart` has not seen, by file, with why no two are the same. */
+const NEVER_THE_SAME: Record<string, { count: number; why: string }> = {
+  'admin/game-systems/PackageFilePanel.tsx': { count: 2, why: 'the row that draws it gives it a name told apart' },
+  'campaign/CreateMapModal.tsx': { count: 1, why: 'the colours of a new map, a list of ours' },
+  'campaign/HpAmountBox.tsx': { count: 1, why: 'what hit points are called; the row gives it the name' },
+  'campaign/MapPreviewPanel.tsx': { count: 1, why: 'the parts of a picture, a list of ours' },
+  'campaign/PaintControls.tsx': { count: 1, why: 'the colours to paint with, a list of ours' },
+  'campaign/PaintStrip.tsx': { count: 1, why: 'the colours to paint with, a list of ours' },
+  'package/SectionLinks.tsx': { count: 1, why: 'the sections of a game system, as its package titles them' },
+  'package/sections/ListSectionEditor.tsx': { count: 1, why: 'a section of a game system, as its package titles it' },
+  'package/sections/LongTextSectionEditor.tsx': { count: 1, why: 'a section of a game system, as its package titles it' },
+  'package/sections/TableEditor.tsx': { count: 1, why: 'a section of a game system, as its package titles it' },
+  'pages/AdminPage.tsx': { count: 2, why: 'the backups, files of one folder' },
+};
+
+it('tells two rows of one name apart in the names of their controls', () => {
+  const given = givenNameOnRows(sources);
+  const listed = (place: string) => Object.keys(NEVER_THE_SAME).find((end) => place.includes(`/${end}:`));
+  expect(given.filter((place) => !listed(place))).toEqual([]);
+  for (const [end, { count }] of Object.entries(NEVER_THE_SAME)) {
+    expect(given.filter((place) => listed(place) === end), end).toHaveLength(count);
+  }
+});
+
+describe('the check of names somebody gave', () => {
+  const inRow = (drawn: string, before = '') => givenNameOnRows([['0.tsx', `const List = () => { ${before} return <ul>{maps.map((map, index) => <li key={map.id}>${drawn}</li>)}</ul>; };`]]);
+
+  it.each([
+    ['a label with the name in it', '<button aria-label={`Edit ${map.name}`} />'],
+    ['a label with a name that may be missing', "<input aria-label={`Role of ${map.owner?.displayName ?? 'nobody'}`} />"],
+    ['a button with the name on it', '<button><Icon /> {map.name}</button>'],
+    ['a name handed to a row', '<Row called={map.name} />'],
+  ])('finds %s', (_what, drawn) => {
+    expect(inRow(drawn)).toHaveLength(1);
+  });
+
+  it('finds a name held in a constant', () => {
+    expect(inRow('<button aria-label={`Edit ${name}`} />', 'const name = map.name.trim();')).toHaveLength(1);
+  });
+
+  it('leaves a name told apart, and a place in the list', () => {
+    expect(inRow('<button aria-label={`Edit ${names[index]}`} />', 'const names = namesApart(maps.map((map) => map.name));')).toEqual([]);
+    expect(inRow('<input aria-label={`Name of map ${index + 1}`} value={map.name} />')).toEqual([]);
+    expect(inRow('<Row called={names[index]} title={map.name} />')).toEqual([]);
+  });
 });
 
 describe('the check', () => {
