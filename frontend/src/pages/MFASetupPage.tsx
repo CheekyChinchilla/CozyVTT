@@ -9,7 +9,7 @@
 // ============================================
 
 import { useState, useId } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import ServerUnreachablePanel from '@/components/ServerUnreachablePanel';
 import { Shield, Copy, CheckCircle, AlertTriangle, Loader2, ChevronRight } from 'lucide-react';
@@ -26,8 +26,12 @@ type Step = 'password' | 'scan' | 'backup-codes';
 /** What the last press of a Copy button did; 'idle' once its note has gone. */
 type CopyState = 'idle' | 'copied' | 'failed';
 
+const openedFromProfile = (state: unknown): boolean =>
+  typeof state === 'object' && state !== null && 'from' in state && state.from === '/profile';
+
 export default function MFASetupPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { authenticated, loading, serverUnreachable, retryAuthCheck, setupMFA, completeMFASetup } = useAuth();
 
   // Setup data
@@ -118,10 +122,13 @@ export default function MFASetupPage() {
     if (copied) setTimeout(() => setCodesCopy('idle'), 2000);
   };
 
-  // In place of this page: Back from the profile goes to what was before it, and never to a set-up that is over.
+  // Back from the profile goes to what was before it, and never to a set-up
+  // that is over: the profile takes this page's place, unless it is the page
+  // before this one, which is then gone back to.
   const backToProfile = () => {
     focusOnReturnTo('two-factor');
-    void navigate('/profile', { replace: true });
+    if (openedFromProfile(location.state)) void navigate(-1);
+    else void navigate('/profile', { replace: true });
   };
 
   // ============================================

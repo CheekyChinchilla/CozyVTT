@@ -261,7 +261,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **One week, one month and one unread message are written as one.** Campaign and character cards and the Chat tab's badge used the plural for them.
 
-- **Back from your profile no longer returns to a two-factor set-up that is over.** It goes to the page you were on before the set-up, after **Done** and after **Cancel**.
+- **Back from your profile no longer returns to a two-factor set-up that is over.** One press goes to the page you were on before, after **Done** and after **Cancel**.
 
 - **The notice telling an administrator to set up two-factor authentication goes once it is set up.** It stayed on every page until you reloaded.
 

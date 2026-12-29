@@ -119,12 +119,13 @@ export default function ProtectedRoute({
  * administrator to the setup page.
  */
 function AdminMfaBanner({ deadline }: { deadline: string }) {
+  const { pathname } = useLocation();
   const when = new Date(deadline);
   const date = Number.isNaN(when.getTime()) ? deadline : when.toLocaleDateString();
   return (
     <div role="status" className="bg-warning/15 border-b border-warning/40 text-warning-ink text-sm px-4 py-2 text-center">
       Administrator accounts must use two-factor authentication. Yours has none; set it up by {date} or you will be asked to before you can continue.{' '}
-      <Link to="/auth/mfa-setup" className="font-semibold underline">Set it up now</Link>
+      <Link to="/auth/mfa-setup" state={{ from: pathname }} className="font-semibold underline">Set it up now</Link>
     </div>
   );
 }

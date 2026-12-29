@@ -7,8 +7,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { BrowserRouter, MemoryRouter, Route, Routes, useNavigate } from 'react-router';
+import ProtectedRoute from '@/components/ProtectedRoute';
+import MFASection from '@/components/profile/MFASection';
+import { goBack, historySettles } from '@/test/leavingAPage';
 import MFASetupPage from '../MFASetupPage';
 import type { AuthContextType } from '@/types/user.types';
 
@@ -157,6 +160,46 @@ describe('the code box of MFA setup', () => {
 });
 
 describe('going back to the profile', () => {
+  /** To the last step, with the codes said to be saved. */
+  async function toTheCodes() {
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'MyPassword123!' } });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+    fireEvent.change(await screen.findByPlaceholderText('000000'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /verify & enable/i }));
+    await screen.findByText('ABCD-EFGH');
+    fireEvent.click(screen.getByRole('checkbox'));
+    // The hold on the browser's Back comes off, which lands a moment later.
+    await act(historySettles);
+  }
+
+  // From the profile, putting a second one in place of the set-up made Back need two presses.
+  it.each([
+    { by: 'Enable', end: 'Cancel' }, { by: 'the notice', end: 'Cancel' }, { by: 'Enable', end: 'Done' },
+  ])('goes back to the one the set-up was opened from by $by, on $end, so one Back leaves it', async ({ by, end }) => {
+    const setupMFA = vi.fn().mockResolvedValue({ message: 'ok', qrCodeUrl: 'data:image/png;base64,AA', secret: 'SECRETKEY' });
+    const completeMFASetup = vi.fn().mockResolvedValue({ message: 'ok', backupCodes: ['ABCD-EFGH'] });
+    const deadline = by === 'the notice' ? '2026-12-31T00:00:00.000Z' : null;
+    mockUseAuth.mockReturnValue(authState({ user: { id: 'me', platformRole: 'ADMIN', mfaEnabled: false, adminMfaDeadline: deadline } as unknown as AuthContextType['user'], refreshUser: vi.fn(), setupMFA, completeMFASetup }));
+    window.history.pushState({}, '', '/dashboard');
+    window.history.pushState({}, '', '/profile');
+    render(
+      <BrowserRouter>
+        <Routes>
+          <Route path="/dashboard" element={<p>Dashboard</p>} />
+          <Route path="/auth/mfa-setup" element={<MFASetupPage />} />
+          <Route path="/profile" element={<ProtectedRoute><MFASection /></ProtectedRoute>} />
+        </Routes>
+      </BrowserRouter>,
+    );
+    fireEvent.click(deadline === null ? screen.getByRole('button', { name: 'Enable' }) : screen.getByRole('link', { name: 'Set it up now' }));
+    await screen.findByLabelText('Current password');
+    if (end === 'Done') await toTheCodes();
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${end}`) }));
+    await screen.findByRole('button', { name: 'Enable' });
+    await act(goBack);
+    expect(screen.getByText('Dashboard')).toBeInTheDocument();
+  });
+
   it.each(['Done', 'Cancel'])('takes the place of the set-up on %s, so Back does not return to it', async (name) => {
     const setupMFA = vi.fn().mockResolvedValue({ message: 'ok', qrCodeUrl: 'data:image/png;base64,AA', secret: 'SECRETKEY' });
     const completeMFASetup = vi.fn().mockResolvedValue({ message: 'ok', backupCodes: ['ABCD-EFGH'] });
@@ -174,14 +217,7 @@ describe('going back to the profile', () => {
         </Routes>
       </MemoryRouter>,
     );
-    if (name === 'Done') {
-      fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'MyPassword123!' } });
-      fireEvent.click(screen.getByRole('button', { name: /continue/i }));
-      fireEvent.change(await screen.findByPlaceholderText('000000'), { target: { value: '123456' } });
-      fireEvent.click(screen.getByRole('button', { name: /verify & enable/i }));
-      await screen.findByText('ABCD-EFGH');
-      fireEvent.click(screen.getByRole('checkbox'));
-    }
+    if (name === 'Done') await toTheCodes();
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
     expect(await screen.findByText('Dashboard')).toBeInTheDocument();

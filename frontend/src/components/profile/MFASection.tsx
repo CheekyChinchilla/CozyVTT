@@ -6,7 +6,7 @@
 // ============================================
 
 import { useState, useId } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   Shield,
@@ -235,6 +235,7 @@ function NewBackupCodes({ codes, copyId, onClose }: { codes: string[]; copyId: s
 
 export default function MFASection() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { user, refreshUser, disableMFA } = useAuth();
   const [activeForm, setActiveForm] = useState<'disable' | 'regenerate' | null>(null);
   // Each of the two buttons names the form it opens by an id made from this.
@@ -368,7 +369,7 @@ export default function MFASection() {
           {!isEnabled && (
             <Button
               id={`${formId}-enable`}
-              onClick={() => navigate('/auth/mfa-setup')}
+              onClick={() => navigate('/auth/mfa-setup', { state: { from: pathname } })}
               className="text-sm py-1.5 px-3"
             >
               Enable
