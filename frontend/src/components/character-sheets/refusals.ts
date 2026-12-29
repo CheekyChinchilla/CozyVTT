@@ -9,3 +9,7 @@ export type Refusals = Record<string, string>;
  */
 export const stillAsked = (said: Refusals, now: Refusals, asks: (key: string) => boolean): Refusals =>
   Object.fromEntries(Object.entries(said).flatMap(([key, message]) => (!asks(key) ? [[key, message]] : key in now ? [[key, now[key]]] : [])));
+
+/** Whether a feature row holds text and no name: Save asks for the name, since a row with none is not stored. */
+export const isNamelessText = (row: { name: string; description?: string }): boolean =>
+  row.name.trim() === '' && (row.description ?? '').trim() !== '';

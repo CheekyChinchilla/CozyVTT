@@ -177,6 +177,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Horror d100 editor asks for a character's name.** **Save** with the box empty was refused by the server and marked nothing. The box is now marked with what is missing, as in the other editors. A line in **Possessions** that begins with a dash no longer has the whole sheet refused.
 
+- **A sheet no longer drops the description of a feature that has no name.** In the 5E and Fantasy d20 editors, saving with a feature's name empty removed the whole feature and said nothing. **Save** now asks you to name it or remove it. A row left wholly blank is still left out.
+
 - **A box Save asked you to fill in is no longer marked once you have.** In the Fantasy d20 editor it stayed red, and in the list above the sheet, until you pressed **Save** again.
 
 - **The Asset Library's search box shows all of its hint.** The words were cut off, and now read "Name or tag". On a window 1024 to 1240 pixels wide the box had shrunk to its magnifying glass; the lists beside it now go on a second row there.

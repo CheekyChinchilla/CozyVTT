@@ -32,6 +32,7 @@ import type {
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { FIFTH_EDITION_CONDITIONS } from '@/utils/conditions';
 import { collectSheetFeatures, readFeatureEntriesForEditing } from '@/utils/featureEntries';
+import { isNamelessText } from '../refusals';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import NumberField from '../../ui/NumberField';
@@ -130,6 +131,7 @@ function tabOfError(key: string): TabId | null {
   if (key === 'armorClass' || /^(hp|attacks|hitDice)\./.test(key)) return 'combat';
   if (key.startsWith('spellcasting.')) return 'spells';
   if (key.startsWith('inventory.')) return 'inventory';
+  if (key.startsWith('featuresAndTraits.')) return 'features';
   return null;
 }
 
@@ -204,7 +206,11 @@ const formatModifier = (mod: number): string => {
  * was deleted.
  */
 function withoutOrphanFeatures(sheet: FifthEditionFormData): FifthEditionFormData {
-  const settled = { ...sheet, featuresAndTraits: collectSheetFeatures(sheet) };
+  // The reader leaves out an entry with no name. One that holds text comes
+  // after the rest, for the player to name or remove.
+  const { features } = sheet as { features?: unknown };
+  const nameless = [sheet.featuresAndTraits, features].flatMap(readFeatureEntriesForEditing).filter(isNamelessText);
+  const settled = { ...sheet, featuresAndTraits: [...collectSheetFeatures(sheet), ...nameless] };
   delete (settled as Record<string, unknown>).features;
   return settled;
 }
@@ -860,6 +866,10 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
     (formData.spellcasting?.spells ?? []).forEach((row, i) => {
       if (kept(row) && blank(row.name)) newErrors[`spellcasting.spells.${i}.name`] = 'Name this spell, or remove it';
     });
+    // A feature row left wholly blank is left out of the save too.
+    readFeatureEntriesForEditing(formData.featuresAndTraits).forEach((row, i) => {
+      if (isNamelessText(row)) newErrors[`featuresAndTraits.${i}.name`] = 'Name this feature, or remove it';
+    });
     if (passivePerception < 1) {
       newErrors.passivePerceptionBonus = 'Passive Perception must be at least 1. Raise its Other bonus.';
     }
@@ -920,7 +930,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
       // sheet that arrives holding strings, or holding the separate field the
       // built-in templates used to write, is saved back as one list of named
       // entries. Rows left completely blank are dropped rather than saved as
-      // nameless features.
+      // nameless features; one with text and no name was refused above.
       //
       // `features` goes with it: the templates' copy has been folded into the
       // list above, and leaving it behind would mean the same features were
@@ -3050,6 +3060,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       }
                       placeholder="Feature name, e.g. Darkvision"
                       aria-label={`Feature ${index + 1} name`}
+                      {...errorProps(`featuresAndTraits.${index}.name`)}
                       className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold"
                     />
                     <button
@@ -3065,6 +3076,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       ×
                     </button>
                   </div>
+                  {fieldError(`featuresAndTraits.${index}.name`)}
                   <textarea
                     value={feature.description}
                     onChange={(e) =>

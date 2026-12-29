@@ -85,7 +85,7 @@ import {
 } from '@/constants/sheetLimits';
 import { COLOR_PRESETS } from './colorPresets';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
-import { stillAsked, type Refusals } from '../refusals';
+import { isNamelessText, stillAsked, type Refusals } from '../refusals';
 import { useSheetChanges } from '../useSheetChanges';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
 
@@ -139,7 +139,7 @@ function tabOfError(key: string): TabId | null {
   if (key.startsWith('strikes.')) return 'combat';
   if (key.startsWith('spellcasting.')) return 'spells';
   if (key.startsWith('inventory.')) return 'inventory';
-  if (key.startsWith('feats.')) return 'feats';
+  if (/^(feats|classFeatures)\./.test(key)) return 'feats';
   return null;
 }
 
@@ -182,6 +182,10 @@ function refusedIn(form: FantasyD20FormData): Refusals {
   for (const [key, feats] of Object.entries(form.feats ?? {})) {
     named(feats as { name?: string }[] | undefined, `feats.${key}`, 'feat');
   }
+  // A class feature starts with no name, and one left wholly blank is left out of the save.
+  readFeatureEntriesForEditing(form.classFeatures).forEach((row, i) => {
+    if (isNamelessText(row)) refused[`classFeatures.${i}.name`] = 'Name this class feature, or remove it';
+  });
   return refused;
 }
 
@@ -849,7 +853,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
       const updatedData = {
         ...formData,
         // Drop class-feature rows left blank. The editor keeps them while you
-        // type; storage should not.
+        // type; storage should not. One with text and no name was refused above.
         classFeatures: readFeatureEntries(formData.classFeatures),
         themeColor: isCustomColor ? (toStoredHexColor(customColorHex) ?? '') : (unlistedColor ?? selectedColor.name),
       } as CharacterData;
@@ -1824,6 +1828,7 @@ min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} va
                     maxLength={SHEET_SHORT_TEXT_MAX}
                      placeholder="Class Feature Name"
                     aria-label={`Class feature ${index + 1} name`}
+                    aria-invalid={!!errors[`classFeatures.${index}.name`]}
                     className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm"
                   />
                   <button onClick={() => updateField('classFeatures', classFeatureRows.filter((_, i) => i !== index))} aria-label={`Remove ${feature.name || 'class feature'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
