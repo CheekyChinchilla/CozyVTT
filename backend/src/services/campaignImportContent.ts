@@ -42,7 +42,7 @@ import { NewDrawingSchema, drawingOutsideMap, markupLimitReached, archiveShare, 
 import { positionOnMap, type PositionedMap } from '../utils/mapTokens';
 import { lightEntriesAsRead, readFog, wallEntriesAsRead } from '../utils/prisma-json';
 import { roundPosition, scaleInStep } from '../utils/rules/mapGrid';
-import { cutText } from '../utils/cutText';
+import { cutText, ownCopy } from '../utils/cutText';
 import { RETIRED_GAME_SYSTEM } from '../legacy/retiredGameSystem';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isSupportedGameSystem } from '../game-systems';
@@ -77,13 +77,13 @@ export class ImportReport {
 
   /** Something imported in a changed form. */
   warn(message: string): void {
-    if (this.warnings.length < MAX_LISTED) this.warnings.push(message);
+    if (this.warnings.length < MAX_LISTED) this.warnings.push(ownCopy(message));
     else this.unlisted++;
   }
 
   /** Something left out of the import. */
   skip(kind: SkippedKind, name: string, reason: string): void {
-    if (this.skipped.length < MAX_LISTED) this.skipped.push({ kind, name, reason });
+    if (this.skipped.length < MAX_LISTED) this.skipped.push({ kind, name: ownCopy(name), reason: ownCopy(reason) });
     else this.unlisted++;
   }
 
