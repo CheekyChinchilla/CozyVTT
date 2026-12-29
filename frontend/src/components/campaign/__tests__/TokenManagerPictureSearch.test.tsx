@@ -11,6 +11,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { waitForDialogFocus } from '@/test/dialogFocus';
 import userEvent from '@testing-library/user-event';
 import { useGameStore } from '@/stores/gameStore';
+import { searchThePictures } from '@/test/pictureSearch';
 import { watchRowDraws } from '@/test/rowDraws';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
@@ -80,6 +81,10 @@ it('offers Load more for pictures past the first lot', async () => {
   render(<TokenManager isOpen onClose={() => {}} />);
   await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
   expect(await screen.findByAltText('Old ogre')).toBeInTheDocument();
+});
+
+it('searches, brings more of what it found, drops a late answer and shows everything again once emptied', async () => {
+  await searchThePictures(api.listAssets, () => render(<TokenManager isOpen onClose={() => {}} />));
 });
 
 it('says when the pictures could not be loaded', async () => {

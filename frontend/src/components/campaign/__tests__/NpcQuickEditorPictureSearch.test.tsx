@@ -11,6 +11,7 @@ import { it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { waitForDialogFocus } from '@/test/dialogFocus';
 import userEvent from '@testing-library/user-event';
+import { searchThePictures } from '@/test/pictureSearch';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
@@ -98,4 +99,11 @@ it('offers Load more for pictures past the first lot', async () => {
   fireEvent.click(screen.getByTitle('Add a token image'));
   fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
   expect(await screen.findByAltText('Old ogre')).toBeInTheDocument();
+});
+
+it('searches, brings more of what it found, drops a late answer and shows everything again once emptied', async () => {
+  await searchThePictures(api.listAssets, () => {
+    open();
+    fireEvent.click(screen.getByTitle('Add a token image'));
+  });
 });
