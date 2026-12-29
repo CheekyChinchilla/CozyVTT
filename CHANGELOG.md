@@ -269,7 +269,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The notice that few backup codes are left goes once you make new ones.** After a sign-in with a backup code it stayed on every page, with the old count, until you clicked **Dismiss**.
 
-- **A refusal to turn off two-factor authentication, or to make new backup codes, is shown when you open its form again.** It was lost if you had folded the form away while the server was answering.
+- **A refusal to turn off two-factor authentication, or to make new backup codes, is shown with its form folded away too.** It was lost if you had folded the form away while the server was answering.
 
 - **A small menu closes when Tab leaves it.** **Copy** in Token Templates, **Add Section**, a sheet's colours and the menus of character cards, the map, the roster and the initiative tracker stayed open over the page. The arrow keys now go through each, and **Esc** closes it with the keyboard back where you opened it from.
 

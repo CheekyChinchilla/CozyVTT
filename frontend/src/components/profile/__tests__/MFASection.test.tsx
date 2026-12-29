@@ -115,15 +115,16 @@ describe('the answer to Regenerate, once its form was folded away', () => {
     expect(mfaRegenerateBackupCodes).toHaveBeenCalledTimes(1);
   });
 
-  it('says it was refused in the form opened again', async () => {
+  // Nothing on the page said so until its form was opened again.
+  it('says it was refused as the answer comes, and in the form opened again', async () => {
     const request = await regenerateHeld();
     press('Backup Codes');
     await request.refuse();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not make new backup codes. Something went wrong. Please try again.');
     press('Disable');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not make new backup codes. Something went wrong. Please try again.');
     press('Backup Codes');
-    expect(screen.getByRole('alert')).toHaveTextContent('Failed to regenerate backup codes');
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Something went wrong\. Please try again\.$/);
     // Read once, it is gone the next time.
     press('Backup Codes');
     press('Backup Codes');
@@ -147,13 +148,14 @@ describe('the answer to Disable, once its form was folded away', () => {
     return () => act(async () => refuse(new Error('refused')));
   };
 
-  it.each(['Disable', 'Backup Codes'])('says it was refused in the form opened again after %s', async (name) => {
+  // Nothing on the page said so until its form was opened again.
+  it.each(['Disable', 'Backup Codes'])('says it was refused as the answer comes, and in the form opened again, after %s', async (name) => {
     const refuse = await disableHeld();
     press(name);
     await refuse();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not turn off two-factor authentication. Something went wrong. Please try again.');
     press('Disable');
-    expect(screen.getByRole('alert')).toHaveTextContent('Failed to disable MFA');
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Something went wrong\. Please try again\.$/);
     // Read once, it is gone the next time.
     press('Disable');
     press('Disable');

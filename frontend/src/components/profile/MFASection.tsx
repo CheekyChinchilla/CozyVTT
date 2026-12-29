@@ -29,6 +29,9 @@ import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
 import { BACKUP_CODE_COUNT } from '@/constants/accountLimits';
 
+/** The box a refusal is shown in, in its form or with the form folded away. */
+const REFUSED = 'p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink';
+
 // ============================================
 // Inline Disable Form
 // ============================================
@@ -79,7 +82,7 @@ function DisableForm({ submitting, error, success, onSubmit, onClose }: DisableF
   return (
     <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-moss-green/10 pt-4">
       {error && (
-        <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
+        <div role="alert" className={REFUSED}>
           {error}
         </div>
       )}
@@ -151,7 +154,7 @@ function RegenerateForm({ submitting, error, onSubmit, onClose }: RegenerateForm
   return (
     <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-moss-green/10 pt-4">
       {error && (
-        <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}</div>
+        <div role="alert" className={REFUSED}>{error}</div>
       )}
       <div>
         <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
@@ -233,6 +236,9 @@ function NewBackupCodes({ codes, copyId, onClose }: { codes: string[]; copyId: s
 // MFA Section (main export)
 // ============================================
 
+/** What a refusal says where the server gave no reason; it follows what was refused, or stands in its form. */
+const NO_REASON = 'Something went wrong. Please try again.';
+
 export default function MFASection() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -273,13 +279,13 @@ export default function MFASection() {
       // The count of codes left, shown beside Enabled, starts again.
       void refreshUser();
     } catch (err) {
-      setRegenerateError(apiErrorMessage(err) || 'Failed to regenerate backup codes');
+      setRegenerateError(apiErrorMessage(err) || NO_REASON);
     } finally {
       setRegenerating(false);
     }
   };
 
-  // Kept here too, so a refusal shows in the form opened again.
+  // Kept here too, so a refusal shows whether or not the form is open.
   const [disabling, setDisabling] = useState(false);
   const [disableError, setDisableError] = useState('');
   const [disabled, setDisabled] = useState(false);
@@ -300,7 +306,7 @@ export default function MFASection() {
         focusNext(`${formId}-enable`);
       }, 1500);
     } catch (err) {
-      setDisableError(apiErrorMessage(err) || 'Failed to disable MFA');
+      setDisableError(apiErrorMessage(err) || NO_REASON);
     } finally {
       setDisabling(false);
     }
@@ -415,6 +421,15 @@ export default function MFASection() {
             MFA is required for admin accounts and cannot be disabled.
           </p>
         </div>
+      )}
+
+      {/* A refusal that came once its form was folded away, or another opened.
+          The form opened again shows it too, and folding that away ends it. */}
+      {disableError && activeForm !== 'disable' && (
+        <p role="alert" className={REFUSED}>Could not turn off two-factor authentication. {disableError}</p>
+      )}
+      {regenerateError && !regenerateOpen && (
+        <p role="alert" className={REFUSED}>Could not make new backup codes. {regenerateError}</p>
       )}
 
       {/* Expanded forms */}
