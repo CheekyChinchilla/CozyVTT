@@ -261,6 +261,10 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Clear search leaves the keyboard in the search box.** Pressed with **Enter**, the cross in the box of the **Asset Library**, **Character Templates** and the Admin Panel's **Assets** tab left it on nothing, and **Tab** started from the top of the page.
 
+- **A button that has nothing left to do passes the keyboard on.** **Next** at the last page and **Previous** at the first turn off, and the keyboard was then on nothing; the page buttons of the **Asset Library** and **Documents** left it so at every page. It goes to the other button. The same goes for the last **Undo**, **Zoom In** at its nearest and moving an entry to the top, and any other goes to the heading above it.
+
+- **Load more keeps the keyboard in its list.** As the last of a list came the button went, and **Tab** started from the top of the page. It goes on from the first of what came.
+
 - **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so holding **Enter** on **Create key** or **Regenerate**, or pressing it twice, closed the window before anyone had read it. It now starts on **Copy**. The button that puts away a key, a temporary password or backup codes does nothing in the first moment.
 
 - **The keyboard is on Copy as a temporary password or new backup codes show.** After **Create User** and at the end of a two-factor set-up it was on nothing, and **Tab** started from the top of the page. Back on your profile after the set-up, it is on **Backup Codes**.

@@ -1,13 +1,15 @@
 /**
  * A button that turns itself off while it works has the keyboard again when
- * it is done. A browser drops the focus as the button is turned off, which
- * jsdom does not, so each test drops it as the browser would.
+ * it is done, and one that stays off passes it on. A browser drops the focus
+ * as the button is turned off, which jsdom does not, so each test drops it as
+ * the browser would.
  */
 
 import { useState } from 'react';
 import { describe, it, expect } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import appSource from '@/App?raw';
+import { requestAnswered, requestOpened } from '@/services/requestsOpen';
 import { useFocusKeptOverWork } from '../useFocusKeptOverWork';
 
 let finish = () => {};
@@ -74,5 +76,83 @@ describe('a button that is off while it works', () => {
 
   it('is watched for over the whole app', () => {
     expect(appSource).toMatch(/function App\(\) \{\n {2}useFocusKeptOverWork\(\);/);
+  });
+});
+
+/** Past the wait before a button that is off counts as off for good. */
+const settled = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 130); }); });
+
+/** Buttons that have nothing more to do once pressed, by name, under a heading. */
+function Panel({ names }: { names: string[] }) {
+  const [off, setOff] = useState<string[]>([]);
+  useFocusKeptOverWork();
+  finish = () => setOff([]);
+  return (
+    <main>
+      <h2>Drawing</h2>
+      {names.map((name) => (
+        <button key={name} type="button" disabled={off.includes(name)} onClick={() => setOff([name])}>{name}</button>
+      ))}
+      <button type="button">Delete everything</button>
+      <h2>Below</h2>
+    </main>
+  );
+}
+async function pressAndDrop(name: string) {
+  button(name).focus();
+  await act(async () => { button(name).click(); });
+  button(name).blur();
+}
+const heading = () => screen.getByRole('heading', { name: 'Drawing' });
+
+describe('a button that stays off once it is pressed', () => {
+  it.each([
+    ['Undo', 'Redo'], ['Redo', 'Undo'], ['Undo wall edit', 'Redo wall edit'],
+    ['Zoom In', 'Zoom Out'], ['Zoom Out', 'Zoom In'],
+    ['Move Lamp up', 'Move Lamp down'], ['Move Lamp down', 'Move Lamp up'],
+  ])('passes the keyboard from %s to %s', async (from, to) => {
+    render(<Panel names={['Move Rope up', from, to, 'Move Rope down']} />);
+    await pressAndDrop(from);
+    expect(document.body).toHaveFocus();
+    await settled();
+    expect(button(to)).toHaveFocus();
+  });
+
+  it('passes it to the heading over it, never to another action', async () => {
+    render(<Panel names={['Save', 'Discard']} />);
+    await pressAndDrop('Save');
+    await settled();
+    expect(heading()).toHaveFocus();
+  });
+
+  it('waits for the server, and for a key held down', async () => {
+    render(<Panel names={['Save']} />);
+    requestOpened();
+    await pressAndDrop('Save');
+    await settled();
+    expect(document.body).toHaveFocus();
+    requestAnswered();
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    await settled();
+    expect(document.body).toHaveFocus();
+    fireEvent.keyUp(document.body, { key: 'Enter' });
+    await settled();
+    expect(heading()).toHaveFocus();
+  });
+
+  it('has it back if it turns on after all, unless a key was pressed since', async () => {
+    const { unmount } = render(<Panel names={['Save']} />);
+    await pressAndDrop('Save');
+    await settled();
+    await done();
+    expect(button('Save')).toHaveFocus();
+    unmount();
+
+    render(<Panel names={['Save']} />);
+    await pressAndDrop('Save');
+    await settled();
+    fireEvent.keyDown(heading(), { key: 'ArrowDown' });
+    await done();
+    expect(heading()).toHaveFocus();
   });
 });

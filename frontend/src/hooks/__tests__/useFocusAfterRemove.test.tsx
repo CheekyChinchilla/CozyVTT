@@ -286,3 +286,35 @@ describe('removing a part of a sheet', () => {
     expect(add).toHaveFocus();
   });
 });
+
+describe('Load more', () => {
+  /** A list that comes in parts, `Load more` under it until all is there. */
+  function Parts({ quiet = false }: { quiet?: boolean }) {
+    const [shown, setShown] = useState(['rope']);
+    return (
+      <AppShell>
+        <main>
+          <h2>Things</h2>
+          {shown.map((name) => (quiet ? <p key={name}>{name}</p> : <button key={name} type="button">{name}</button>))}
+          {shown.length < 3 && <button type="button" onClick={() => setShown(shown.length < 2 ? ['rope', 'lamp'] : ['rope', 'lamp', 'tent'])}>Load more</button>}
+          <button type="button">Place all</button>
+        </main>
+      </AppShell>
+    );
+  }
+
+  it('leaves the keyboard on it while there is more, and on the first of what came when it goes', async () => {
+    render(<Parts />);
+    await press(button('Load more'));
+    expect(button('Load more')).toHaveFocus();
+    await press(button('Load more'));
+    expect(button('tent')).toHaveFocus();
+  });
+
+  it('leaves it on the heading where what came has nothing to press', async () => {
+    render(<Parts quiet />);
+    await press(button('Load more'));
+    await press(button('Load more'));
+    expect(screen.getByRole('heading', { name: 'Things' })).toHaveFocus();
+  });
+});

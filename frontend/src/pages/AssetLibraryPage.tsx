@@ -28,6 +28,7 @@ import AssetCardSkeleton from '../components/skeletons/AssetCardSkeleton';
 import Button from '@/components/ui/Button';
 import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
 import ClearSearch from '@/components/common/ClearSearch';
+import Pager from '@/components/common/Pager';
 import { counted } from '@/utils/format';
 
 type ViewMode = 'grid' | 'list';
@@ -81,7 +82,6 @@ export default function AssetLibraryPage() {
   const assetsQuery = useAssetsQuery(assetParams);
 
   const assets = assetsQuery.data?.assets ?? NO_ASSETS;
-  const totalPages = assetsQuery.data?.pagination.totalPages ?? 1;
   const totalCount = assetsQuery.data?.pagination.total ?? 0;
   const loading = assetsQuery.isPending;
 
@@ -374,52 +374,29 @@ export default function AssetLibraryPage() {
             )}
           </div>
         ) : (
-          <>
-            <motion.div
-              layout
-              className={
-                viewMode === 'grid'
-                  ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6'
-                  : 'space-y-4'
-              }
-            >
-              <AnimatePresence>
-                {filteredAssets.map((asset) => (
-                  <AssetCard
-                    key={asset.id}
-                    asset={asset}
-                    viewMode={viewMode}
-                    onView={() => setSelectedAsset(asset)}
-                    onDelete={handleDeleteAsset}
-                  />
-                ))}
-              </AnimatePresence>
-            </motion.div>
-
-            {/* Pagination */}
-            {totalPages > 1 && (
-              <div className="flex items-center justify-center gap-2 mt-8">
-                <Button
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  variant="secondary" className="disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Previous
-                </Button>
-                <span className="px-4 py-2 text-stone-gray">
-                  Page {currentPage} of {totalPages}
-                </span>
-                <Button
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={currentPage === totalPages}
-                  variant="secondary" className="disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Next
-                </Button>
-              </div>
-            )}
-          </>
+          <motion.div
+            layout
+            className={
+              viewMode === 'grid'
+                ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6'
+                : 'space-y-4'
+            }
+          >
+            <AnimatePresence>
+              {filteredAssets.map((asset) => (
+                <AssetCard
+                  key={asset.id}
+                  asset={asset}
+                  viewMode={viewMode}
+                  onView={() => setSelectedAsset(asset)}
+                  onDelete={handleDeleteAsset}
+                />
+              ))}
+            </AnimatePresence>
+          </motion.div>
         )}
+
+        <Pager page={currentPage} totalPages={assetsQuery.data?.pagination.totalPages} onPage={setCurrentPage} className="mt-8 justify-center" />
       </main>
 
       {/* Upload Modal */}

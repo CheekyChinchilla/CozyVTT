@@ -17,6 +17,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, BookOpen, ExternalLink, FilePlus, FileText, Loader2, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import Pager from '@/components/common/Pager';
 import AssetUploadModal from '@/components/assets/AssetUploadModal';
 import DocumentReader, { documentFormat, FORMAT_LABEL } from '@/components/documents/DocumentReader';
 import NewDocumentDialog from '@/components/documents/NewDocumentDialog';
@@ -212,24 +213,12 @@ export default function DocumentsPage() {
           </ul>
         )}
 
-        {pagination && pagination.total > pagination.limit && (
-          <div className="flex items-center justify-center gap-3 text-sm">
-            <Button type="button" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-              Previous
-            </Button>
-            <span className="text-ink-secondary">
-              Page {pagination.page} of {Math.ceil(pagination.total / pagination.limit)}
-            </span>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={page * pagination.limit >= pagination.total}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        )}
+        <Pager
+          page={page}
+          totalPages={pagination && Math.ceil(pagination.total / pagination.limit)}
+          onPage={setPage}
+          className="justify-center"
+        />
       </div>
 
       <AssetUploadModal

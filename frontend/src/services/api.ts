@@ -1,6 +1,7 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { goOnceAnswered, handleUnauthorized } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
+import { requestAnswered, requestOpened } from '@/services/requestsOpen';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { signInPath } from '@/utils/returnTo';
 import type { WallSegment, WallsAdded } from '@/types/walls';
@@ -136,7 +137,7 @@ class ApiClient {
     // Request interceptor
     this.client.interceptors.request.use(
       (config: InternalAxiosRequestConfig) => {
-        // Add any request modifications here (e.g., auth tokens if needed)
+        requestOpened();
         return config;
       },
       (error: AxiosError) => {
@@ -146,8 +147,12 @@ class ApiClient {
 
     // Response interceptor
     this.client.interceptors.response.use(
-      (response) => response,
+      (response) => {
+        requestAnswered();
+        return response;
+      },
       (error: AxiosError<ApiError>) => {
+        requestAnswered();
         // Handle common errors
         if (error.response) {
           const { status, data } = error.response;

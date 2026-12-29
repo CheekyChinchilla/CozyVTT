@@ -1,18 +1,15 @@
 import { useEffect } from 'react';
 import { openerOfMenu } from '@/hooks/useSmallMenu';
+import { canTake, focusable, follows, HEADING, nameOf, PANEL } from '@/utils/focusBeside';
 import { isFocusOnNothing, isShown } from '@/utils/focusLost';
 
 const REMOVE = /^(remove|delete|revoke)\b/i;
 const ADD = /^\+?\s*(add|new|create|upload)\b/i;
+/** Load more, which goes with the last of what it loads. */
+const MORE = /^load\b/i;
 const DIALOG = '[aria-modal="true"]';
-/** What a list is looked for in, and never past. */
-const PANEL = '[role="tabpanel"], [role="dialog"], aside, main';
-const HEADING = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
-
-const nameOf = (control: Element) => (control.getAttribute('aria-label') ?? control.getAttribute('title') ?? control.textContent ?? '').trim();
 /** What the control says it does: the first word of its name. */
 const verbOf = (control: Element) => nameOf(control).split(/\s/, 1)[0].toLowerCase();
-const follows = (one: Element, other: Element) => (other.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 /** The tooltip without the row's own name, where it quotes that. */
 const tooltip = (control: Element) => (control.getAttribute('title') ?? '').replace(/".*"/, '');
 /** The same action on another row: rows of one kind are drawn by the same code, so their controls have the same classes, tooltip and verb. */
@@ -27,6 +24,8 @@ interface Place {
   before: ReadonlySet<Element>;
   /** The Add in a table's header adds columns. */
   inHead: boolean;
+  /** For a Load more, every button there was: any other is of what it loaded. */
+  known: ReadonlySet<Element> | null;
 }
 
 function placeOf(control: HTMLElement): Place {
@@ -36,6 +35,7 @@ function placeOf(control: HTMLElement): Place {
     within,
     before: new Set([...document.querySelectorAll(`${control.tagName}, button, ${HEADING}`)].filter((other) => follows(control, other))),
     inHead: control.closest('thead') !== null,
+    known: MORE.test(nameOf(control)) ? new Set(document.querySelectorAll('button')) : null,
   };
 }
 
@@ -50,8 +50,11 @@ function placeOf(control: HTMLElement): Place {
  *
  * Past the last of these it is the tab that shows the panel. Anything else is
  * a different action, which the next Enter would do unasked.
+ *
+ * From a Load more it is the first button of what came, or else that heading
+ * or tab.
  */
-function nextStop(control: HTMLElement, { within, before, inHead }: Place): HTMLElement | null {
+function nextStop(control: HTMLElement, { within, before, inHead, known }: Place): HTMLElement | null {
   const from = within.findIndex((around) => around.isConnected);
   if (from < 0) return null;
   const panel = within[from].closest(PANEL);
@@ -63,10 +66,13 @@ function nextStop(control: HTMLElement, { within, before, inHead }: Place): HTML
   const inARow = (element: Element, around: Element) =>
     [...within[from].children].some((child) => child.contains(element) && isRow(child))
     || [...around.children].some((child) => child !== element && child.contains(element) && [...child.querySelectorAll(control.tagName)].some((other) => sameAction(other, control)));
-  const canTake = (button: HTMLElement) => !button.matches(':disabled') && isShown(button);
 
   for (let at = from; at < within.length; at += 1) {
     const around = within[at];
+    if (known !== null) {
+      const first = [...around.querySelectorAll('button')].find((button) => !known.has(button) && canTake(button));
+      if (first) return first;
+    }
     const isAdd = (button: HTMLButtonElement) =>
       ADD.test(nameOf(button)) && !(button.type === 'submit' && button.form !== null)
       && (inHead || button.closest('thead') === null) && !inARow(button, around);
@@ -76,20 +82,17 @@ function nextStop(control: HTMLElement, { within, before, inHead }: Place): HTML
     const after = stops.find((stop) => !before.has(stop));
     const previous = stops.filter((stop) => before.has(stop)).pop();
     const place = [after, previous].find((stop) => stop !== undefined && rows.includes(stop)) ?? after ?? previous;
-    if (place) return place;
+    if (place && known === null) return place;
 
     const heading = [...around.querySelectorAll<HTMLElement>(HEADING)].filter((one) => before.has(one) && !inARow(one, around) && isShown(one)).pop();
-    if (heading) {
-      if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
-      return heading;
-    }
+    if (heading) return focusable(heading);
     if (around === panel) break;
   }
   const tab = panel?.getAttribute('role') === 'tabpanel' ? document.getElementById(panel.getAttribute('aria-labelledby') ?? '') : null;
   return tab !== null && canTake(tab) ? tab : null;
 }
 
-/** A row that was asked to go, and may not have gone yet. */
+/** A row that was asked to go, or a Load more that was pressed, and may not have gone yet. */
 interface Going {
   /** What had the keyboard last outside the question, and goes with the row. */
   control: HTMLElement;
@@ -108,6 +111,9 @@ interface Going {
  * A Remove or Delete that asks first is followed through its question, and
  * until the server has answered: whatever the dialog gives the focus back to
  * is what is watched then. The first key or press after the question ends it.
+ *
+ * Load more under a list is followed in the same way, as it goes once all of
+ * the list is there.
  *
  * For the app as a whole, once, as useFocusKeptOverWork is, so a new list has
  * it with nothing added. A list that places the focus itself keeps its say:
@@ -140,7 +146,7 @@ export function useFocusAfterRemove(): void {
 
     const onClick = (event: MouseEvent) => {
       const button = event.target instanceof Element ? event.target.closest('button') : null;
-      if (button === null || button !== document.activeElement || !REMOVE.test(nameOf(button))) return;
+      if (button === null || button !== document.activeElement || !(REMOVE.test(nameOf(button)) || MORE.test(nameOf(button)))) return;
       // The question's own Delete.
       if (isQuestion(button.closest(DIALOG))) return;
       // A menu closes as its item is pressed, and the button that opened it stays with the row.

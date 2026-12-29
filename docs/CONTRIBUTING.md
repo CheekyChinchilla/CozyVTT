@@ -135,7 +135,12 @@ Every other control has a name too, in each state it is drawn in: words, a label
 `title`. `src/__tests__/controlNames.test.ts` finds one with none, such as an icon alone.
 
 The cross that empties a search box is `ClearSearch` (`src/components/common/`), which puts the focus in
-the box as it goes; `src/__tests__/searchesAndPages.test.tsx` finds one drawn without it.
+the box as it goes, and the buttons that turn a list's pages are `Pager` there, which stays drawn while a
+page is read. `src/__tests__/searchesAndPages.test.tsx` finds either drawn without them.
+
+A button that turns itself off needs nothing: `src/hooks/useFocusKeptOverWork.ts` gives it the focus back
+when it is on again, or, once no request is open, passes the focus to the button that does the opposite
+(**Undo** and **Redo**) or the heading above.
 
 Each page has an `h1`, which takes the focus as someone arrives there (`src/hooks/useFocusOnArrival.ts`),
 unless the page puts the focus somewhere itself. `src/__tests__/focusOnArrival.test.tsx` fails for a page

@@ -44,7 +44,6 @@ import {
   FileAudio,
   Image as ImageIcon,
   ArrowRightLeft,
-  ChevronRight,
   Upload,
   RotateCcw,
   Palette,
@@ -85,6 +84,7 @@ import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
 import ClearSearch from '@/components/common/ClearSearch';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import Pager from '@/components/common/Pager';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import { useOnceSeen } from '@/hooks/useOnceSeen';
 import Button from '@/components/ui/Button';
@@ -2158,27 +2158,7 @@ export default function AdminPage() {
                     {adminAssetsTotal} asset{adminAssetsTotal !== 1 ? 's' : ''} total
                     {(adminAssetsScope || adminAssetsType || adminAssetsSearch || adminAssetsOwner) ? ' (filtered)' : ''}
                   </span>
-                  {adminAssetsTotalPages > 1 && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setAdminAssetsPage(p => Math.max(1, p - 1))}
-                        disabled={adminAssetsPage <= 1 || adminAssetsLoading}
-                        aria-label="Previous page"
-                        className="p-1 rounded-sm hover:bg-moss-green/10 disabled:opacity-40"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <span>Page {adminAssetsPage} of {adminAssetsTotalPages}</span>
-                      <button
-                        onClick={() => setAdminAssetsPage(p => Math.min(adminAssetsTotalPages, p + 1))}
-                        disabled={adminAssetsPage >= adminAssetsTotalPages || adminAssetsLoading}
-                        aria-label="Next page"
-                        className="p-1 rounded-sm hover:bg-moss-green/10 disabled:opacity-40"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
+                  <Pager arrows page={adminAssetsPage} totalPages={adminAssetsTotalPages} onPage={setAdminAssetsPage} />
                 </div>
               )}
             </div>
