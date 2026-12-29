@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useEffectEvent, useState } from 'react';
+import { isFocusOnNothing } from '@/utils/focusLost';
 
 /** Focuses the first of these that is on the page, unless something has the focus. */
 function focusFirst(ids: string[]): void {
-  if (document.activeElement !== null && document.activeElement !== document.body) return;
+  if (!isFocusOnNothing()) return;
   ids.map((id) => document.getElementById(id)).find((control) => control !== null)?.focus();
 }
 

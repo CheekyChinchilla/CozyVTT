@@ -18,6 +18,7 @@
 // ============================================
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react';
+import { isFocusOnNothing } from '@/utils/focusLost';
 import { isAnyTrapOpen } from '@/hooks/useFocusTrap';
 import { ARROW_STEPS } from '@/utils/tabKeys';
 
@@ -51,8 +52,6 @@ export function moveInMenu(e: KeyboardEvent, menu: HTMLElement | null, opener: H
   items[next].focus();
 }
 
-const nowhere = () => document.activeElement === null || document.activeElement === document.body;
-
 /** The small menus open now, each with the button that opened it. */
 const openMenus = new Map<HTMLElement, HTMLElement>();
 
@@ -80,7 +79,7 @@ export function useSmallMenu({ open, menuRef, openerRef, onClose }: SmallMenu): 
   useLayoutEffect(() => {
     if (!open) return;
     const opener = openerRef.current;
-    return () => { if (heldRef.current && nowhere()) opener?.focus({ preventScroll: true }); };
+    return () => { if (heldRef.current && isFocusOnNothing()) opener?.focus({ preventScroll: true }); };
   }, [open, openerRef]);
 
   useEffect(() => {
@@ -98,7 +97,7 @@ export function useSmallMenu({ open, menuRef, openerRef, onClose }: SmallMenu): 
     const onKey = (e: KeyboardEvent) => {
       byTab = e.key === 'Tab';
       moveInMenu(e, menu, opener);
-      if (e.key !== 'Escape' || e.isComposing || !(ours(document.activeElement) || nowhere())) return;
+      if (e.key !== 'Escape' || e.isComposing || !(ours(document.activeElement) || isFocusOnNothing())) return;
       e.preventDefault();
       e.stopPropagation();
       opener?.focus({ preventScroll: true });
@@ -127,7 +126,7 @@ export function useSmallMenu({ open, menuRef, openerRef, onClose }: SmallMenu): 
       document.removeEventListener('pointerdown', onPress, true);
       document.removeEventListener('focusin', onFocus);
       document.removeEventListener('focusout', onBlur);
-      if (heldRef.current && (nowhere() || inMenu(document.activeElement))) opener?.focus({ preventScroll: true });
+      if (heldRef.current && (isFocusOnNothing() || inMenu(document.activeElement))) opener?.focus({ preventScroll: true });
     };
   }, [open, menuRef, openerRef]);
 }

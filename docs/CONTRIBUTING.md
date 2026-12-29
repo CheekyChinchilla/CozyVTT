@@ -134,6 +134,10 @@ starts with or holds the words on it or its label: `Set Active: Cave`, `Remove G
 Every other control has a name too, in each state it is drawn in: words, a label, an `aria-label` or a
 `title`. `src/__tests__/controlNames.test.ts` finds one with none, such as an icon alone.
 
+Each page has an `h1`, which takes the focus as someone arrives there (`src/hooks/useFocusOnArrival.ts`),
+unless the page puts the focus somewhere itself. `src/__tests__/focusOnArrival.test.tsx` fails for a page
+without one.
+
 Something shown once, such as a new API key, has the focus on its Copy as it comes, and the button that puts
 it away does so through `useOnceSeen` (`src/hooks/useOnceSeen.ts`), so a second Enter cannot lose it.
 `src/__tests__/shownOnceKeys.test.tsx` finds every file that shows one and draws each.

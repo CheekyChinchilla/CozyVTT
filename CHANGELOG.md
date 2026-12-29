@@ -255,6 +255,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The keyboard stays near a row or a panel that goes away.** After you removed a section, a row or an entry of a sheet, deleted a map, a document or another thing in a list, or closed a panel under a user in the Admin Panel or in two-factor authentication on your profile, **Tab** started again from the top of the page. It goes on from the next row or the one before, the button that adds one, the list's heading or the button that opened the panel.
 
+- **The keyboard starts on a page's title when you go to another page.** A link, a button or being sent somewhere, such as to the dashboard after you were removed from a campaign, left it on nothing. A screen reader said nothing of the new page, and **Tab** started from the top of the browser.
+
 - **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so holding **Enter** on **Create key** or **Regenerate**, or pressing it twice, closed the window before anyone had read it. It now starts on **Copy**. The button that puts away a key, a temporary password or backup codes does nothing in the first moment.
 
 - **The keyboard is on Copy as a temporary password or new backup codes show.** After **Create User** and at the end of a two-factor set-up it was on nothing, and **Tab** started from the top of the page. Back on your profile after the set-up, it is on **Backup Codes**.

@@ -8,6 +8,7 @@ import { hasSignedOut } from '@/services/signedOut';
 import { queryClient } from '@/lib/queryClient';
 import { useFocusAfterRemove } from '@/hooks/useFocusAfterRemove';
 import { useFocusKeptOverWork } from '@/hooks/useFocusKeptOverWork';
+import { useFocusOnArrival } from '@/hooks/useFocusOnArrival';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
@@ -59,6 +60,12 @@ function PageLoader() {
   );
 }
 
+/** Apart from App, which would be drawn again with every change of page. */
+function FocusOnArrival() {
+  useFocusOnArrival();
+  return null;
+}
+
 function App() {
   useFocusKeptOverWork();
   useFocusAfterRemove();
@@ -74,6 +81,7 @@ function App() {
         <AuthProvider>
           {/* Sync per-user theme prefs with auth state */}
           <ThemeSyncBridge />
+          <FocusOnArrival />
           {/* The game systems an administrator installed, while signed in */}
           <InstalledSystemsBridge />
           {/* Skip to main content — WCAG 2.4.1 Bypass Blocks */}

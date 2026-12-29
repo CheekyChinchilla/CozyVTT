@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { isFocusOnNothing } from '@/utils/focusLost';
 
 /**
  * Gives the keyboard back to a control that turned itself off while it worked
@@ -14,7 +15,6 @@ export function useFocusKeptOverWork(): void {
     /** What has the focus, or had it as it was turned off. */
     let held: HTMLElement | null = null;
     const isOff = (el: HTMLElement) => el.matches(':disabled');
-    const nowhere = () => document.activeElement === null || document.activeElement === document.body;
 
     const onFocus = (e: FocusEvent) => { held = e.target instanceof HTMLElement ? e.target : null; };
     // A browser may say that a control turned off has lost the focus. Any other loss is the user's.
@@ -25,7 +25,7 @@ export function useFocusKeptOverWork(): void {
     const observer = new MutationObserver(() => {
       if (held === null || isOff(held)) return;
       if (!held.isConnected) held = null;
-      else if (nowhere()) held.focus({ preventScroll: true });
+      else if (isFocusOnNothing()) held.focus({ preventScroll: true });
     });
     document.addEventListener('focusin', onFocus);
     document.addEventListener('focusout', onBlur);

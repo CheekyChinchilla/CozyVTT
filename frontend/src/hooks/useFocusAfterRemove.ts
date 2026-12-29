@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { openerOfMenu } from '@/hooks/useSmallMenu';
+import { isFocusOnNothing, isShown } from '@/utils/focusLost';
 
 const REMOVE = /^(remove|delete|revoke)\b/i;
 const ADD = /^\+?\s*(add|new|create|upload)\b/i;
@@ -17,16 +18,6 @@ const tooltip = (control: Element) => (control.getAttribute('title') ?? '').repl
 /** The same action on another row: rows of one kind are drawn by the same code, so their controls have the same classes, tooltip and verb. */
 const sameAction = (one: Element, other: Element) =>
   one.tagName === other.tagName && one.className === other.className && tooltip(one) === tooltip(other) && verbOf(one) === verbOf(other);
-const nowhere = () => document.activeElement === null || document.activeElement === document.body;
-
-/** Seen by the user: a panel that is not the open one stays in the page, hidden. */
-function isShown(element: Element): boolean {
-  if (getComputedStyle(element).visibility !== 'visible') return false;
-  for (let at: Element | null = element; at !== null; at = at.parentElement) {
-    if (at.hasAttribute('inert') || getComputedStyle(at).display === 'none') return false;
-  }
-  return true;
-}
 
 /** Where a control of a row stood, for once it has gone. */
 interface Place {
@@ -135,7 +126,7 @@ export function useFocusAfterRemove(): void {
       observer.disconnect();
     };
     const check = () => {
-      if (going === null || going.control.isConnected || !nowhere() || asking()) return;
+      if (going === null || going.control.isConnected || !isFocusOnNothing() || asking()) return;
       const { control, place, byPointer } = going;
       stop();
       nextStop(control, place)?.focus({ preventScroll: byPointer });
