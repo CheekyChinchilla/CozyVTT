@@ -184,7 +184,6 @@ export function oneAfterAnother(handler: Handler, of: Line = 'maps'): (req: Auth
       return;
     }
     const waits = requests.isTaken(line);
-    foundAt.set(req, performance.now());
     const ask = async () => {
       const isIn = await isStillSignedIn(req, res);
       foundAt.set(req, performance.now());

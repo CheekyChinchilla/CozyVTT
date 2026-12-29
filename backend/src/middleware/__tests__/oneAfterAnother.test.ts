@@ -13,7 +13,7 @@ import type { AddressInfo } from 'net';
 import { rememberMeMaxAge } from '../../config/sessionDurations';
 import { TURN_KEPT, WAITING_AT_MOST } from '../../utils/turnQueue';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
-import { oneAfterAnother, type MayStill } from '../oneAfterAnother';
+import { noteSignInRead, oneAfterAnother, type MayStill } from '../oneAfterAnother';
 
 /** The sign-ins the server has stored, by the session's id, which here is the member's. */
 const stored = new Map<string, Partial<SessionData>>();
@@ -35,6 +35,9 @@ beforeAll(async () => {
     Object.assign(req, { sessionID, sessionStore, session });
     next();
   });
+  app.use(noteSignInRead);
+  // A guard that asks the database, for as long as it is told to.
+  app.use((req, _res, next) => { setTimeout(() => next(), Number(req.get('x-guard') ?? 0)); });
   app.all('/:what', oneAfterAnother((req, res, mayStill) => new Promise((resolve, reject) => {
     const work = {
       what: req.params.what,
@@ -155,6 +158,17 @@ it('has a handler find out whether its sender is signed in still, once a second 
   begun[1].end('fail');
   begun[0].end('answer');
   expect((await first.answer).status).toBe(200);
+});
+
+it('counts what the guards took since the sign-in was found', async () => {
+  jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 200);
+  const slow = await send('GET', 'slow', 'ada', { 'x-guard': '250' });
+  stored.delete('ada');
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  expect(names()).toEqual(['slow']);
+  expect(await begun[0].mayStill()).toBe(false);
+  expect((await slow.answer).status).toBe(401);
+  begun[0].end('fail');
 });
 
 it('keeps the next waiting for so long and no longer where one hangs', async () => {
