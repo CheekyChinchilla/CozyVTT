@@ -95,9 +95,9 @@ function arrive(names: string[]) {
 
 /** The messages on screen, top to bottom. */
 const shown = () => {
-  // Read straight from the log: the text query's walk of up to 850 messages' accessibility
-  // and ignore rules was most of this file's time.
-  const log = screen.queryByRole('log', { name: 'Chat messages' });
+  // Read straight from the log: a query by text or role walks up to 850 messages'
+  // accessibility rules each time. scrollLog finds the log by its role and name.
+  const log = document.querySelector('[role="log"]');
   return Array.from(log?.querySelectorAll('*') ?? [], (el) => el)
     .filter((el) => el.childElementCount === 0 && /^(Old|Live|New) \d+$/.test(el.textContent ?? ''))
     .map((el) => el.textContent);
@@ -187,6 +187,18 @@ it('lets go once the reader is back at the newest, and Load More then reaches ba
   await pressLoadMore();
   expect(shown()).toEqual(range('Live', 1, 421));
   expect(loadMore()).toBeNull();
+});
+
+it('draws only the message that changed: not the others as one arrives, or as someone types', async () => {
+  stored = range('Old', 1, 50).map(said);
+  await openPanel();
+  // Each draw of a message writes its time out in full once.
+  const drawn = vi.spyOn(Date.prototype, 'toLocaleString');
+  arrive(['Live 1']);
+  expect(drawn).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Chat message' }), { target: { value: 'Hello' } });
+  expect(drawn).toHaveBeenCalledTimes(1);
+  drawn.mockRestore();
 });
 
 it('holds at most twice as many while the reader stays scrolled up', async () => {
@@ -323,8 +335,8 @@ it('drops a page that lands as a rejoin starts the list again', async () => {
 });
 
 // This one draws over 1,300 messages (the list grows to 850 over 16 pages of 50,
-// the real sizes), which takes about 4 s with coverage here and about 2.7 times
-// as long on CI's runner, past the default 5 s, so it has 30 s.
+// the real sizes), each once: it took four times as long while every page drew
+// the messages already there again.
 it('keeps what a reader scrolled up brought back while people chat, until they are back at the newest', async () => {
   stored = range('Old', 1, 1000).map(said);
   await openPanel();
@@ -356,7 +368,7 @@ it('keeps what a reader scrolled up brought back while people chat, until they a
   scrollLog('top');
   arrive(range('Live', 404, 804));
   expect(shown()).toEqual(range('Live', 5, 804));
-}, 30_000);
+});
 
 it('has a chat that does not load read out', async () => {
   getMessages.mockRejectedValue(new Error('The chat is unreachable'));

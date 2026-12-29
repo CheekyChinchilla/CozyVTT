@@ -279,6 +279,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The panel you asked for last is the one that opens under a user in the Admin Panel.** After **Delete** on one user, **Pwd** or **MFA** on another could leave both panels open, or the wrong one.
 
+- **Typing and new messages stay quick in a long chat.** Each letter typed in the chat box, and each message that arrived, drew every message on screen again, up to 800 of them. Only what changed is drawn now.
+
 - **One week, one month and one unread message are written as one.** Campaign and character cards and the Chat tab's badge used the plural for them.
 
 - **Back from your profile no longer returns to a two-factor set-up that is over.** One press goes to the page you were on before, after **Done** and after **Cancel**.

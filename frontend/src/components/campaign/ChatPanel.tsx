@@ -985,8 +985,9 @@ export default function ChatPanel() {
                   isCurrentUser={message.userId === user?.id}
                   isPending={isPending(message) && !(message.id in notSent)}
                   notSentReason={notSent[message.id]}
-                  onRetry={retry}
-                  onDiscard={discard}
+                  // Made anew at every draw, so given only to a message that uses them: any other keeps the draw it has (memo).
+                  onRetry={message.id in notSent ? retry : undefined}
+                  onDiscard={message.id in notSent ? discard : undefined}
                   whisperLabel={whisper?.label}
                   whisperPeer={whisper?.peer}
                   sentByGM={!!gmUserId && message.userId === gmUserId}
