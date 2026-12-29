@@ -101,7 +101,7 @@ describe('what the in-page editor says about a refused save', () => {
 
     const [text, kind] = await saveRefused();
 
-    expect(text).toBe('Not saved. Inventory: Can hold at most 500 entries; Backstory: Can be at most 100,000 characters');
+    expect(text).toBe('Not saved. Inventory can hold at most 500 entries; Backstory can be at most 100,000 characters');
     expect(kind).toBe('error');
   });
 

@@ -10,7 +10,7 @@ import { getDiceRolls } from '@/services/dice.service';
 import api from '@/services/api';
 import { mayDisplayRoll, visibleRolls } from '@/utils/secretRolls';
 import type { DiceRolledEvent, DiceRolledSecretEvent, DiceMacro } from '@/types';
-import { rollDice as rollExpression } from '@/utils/dice-parser';
+import { MAX_EXPRESSION_LENGTH, rollDice as rollExpression } from '@/utils/dice-parser';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { CampaignStatus } from '@/types';
 import DiceResult from './DiceResult';
@@ -665,6 +665,7 @@ export default function DiceRoller() {
       id="expression"
       type="text"
       value={expression}
+      maxLength={MAX_EXPRESSION_LENGTH}
       onChange={(e) => { setExpression(e.target.value); setTyped(true); }}
       onKeyDown={handleKeyDown}
       placeholder="e.g., 2d6+3, 1d20+5, 4d6kh3"

@@ -16,6 +16,7 @@ import path from 'path';
 import { prisma } from '../../config/database';
 import { Prisma } from '@prisma/client';
 import { toJson, readTokens } from '../../utils/prisma-json';
+import { DIM_UNDER_BRIGHT_MESSAGE } from '../../validators/walls';
 import { clearState as clearCombatState } from '../initiativeState';
 import {
   createWsTestServer,
@@ -492,7 +493,7 @@ describe('lights', () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const denial = waitForEvent<{ message: string }>(gm, 'error');
     gm.emit('light:add', { mapId, light: { ...validLight(), brightRadius: 10, dimRadius: 5 } });
-    expect((await denial).message).toContain('dimRadius');
+    expect((await denial).message).toBe(DIM_UNDER_BRIGHT_MESSAGE);
     gm.disconnect();
   });
 

@@ -393,7 +393,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                   onChange={(e) => edit({ name: e.target.value })}
                   placeholder="Map name..."
                   className="input-cozy"
-                  maxLength={100}
+                  maxLength={MAP_LIMITS.maxNameLength}
                 />
               </div>
 

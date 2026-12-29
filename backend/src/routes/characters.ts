@@ -704,11 +704,7 @@ router.get('/:id/validate', authenticated, withSheetInHand('signedIn', async (re
     }
     return res.status(200).json({
       isValid: false,
-      errors: result.errors.issues.map((issue) => ({
-        path: issue.path.join('.') || 'root',
-        message: issue.message,
-        code: issue.code,
-      })),
+      errors: sheetIssues(result.errors).map((issue) => ({ ...issue, path: issue.path || 'root' })),
     });
   } catch (error) {
     logger.error('Error validating character', { err: error });

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import ListLimitNote, { listChangeAllowed } from '../character-sheets/ListLimitNote';
+import ListLimitNote, { entryChangeAllowed, listChangeAllowed } from '../character-sheets/ListLimitNote';
 
 /**
  * A text box that holds a list: "Common, Elven", or one item per line.
@@ -35,6 +35,8 @@ interface ListFieldProps<T> {
    * taken, and a note says why. A list already past it may still be shortened.
    */
   max?: number;
+  /** Whether an entry is as short as the server keeps one; without it, one line of text is asked for. */
+  fits?: (item: T) => boolean;
   /** The limit note's classes, when the sheet's palette is not the default. */
   noteClassName?: string;
 }
@@ -56,6 +58,7 @@ export default function ListField<T>({
   id,
   'aria-label': ariaLabel,
   max,
+  fits,
   noteClassName,
 }: ListFieldProps<T>) {
   // What was typed, while the box is in use. Null shows the list as written.
@@ -72,6 +75,7 @@ export default function ListField<T>({
       return;
     }
     setTurnedAway(false);
+    if (!entryChangeAllowed(items, value, fits)) return;
     setDraft(text);
     onChange(items);
   };

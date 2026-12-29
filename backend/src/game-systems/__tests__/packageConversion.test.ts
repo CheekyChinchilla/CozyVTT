@@ -17,7 +17,7 @@ import { flexibleCharacterDataSchema, type FlexibleCharacterData } from '../../v
 import {
   FLEXIBLE_MAX_COLUMNS, FLEXIBLE_MAX_FIELDS, FLEXIBLE_MAX_ROWS, FLEXIBLE_MAX_SECTIONS, SHEET_LONG_TEXT_MAX,
 } from '../../validators/game-systems/sheetLimits';
-import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../../validators/personalNotes';
+import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../../validators/noteLimits';
 import { STAT_BLOCK_LIMITS } from '../../validators/statBlockLimits';
 import { MAX_STAT_BLOCK_LENGTH, NpcStatBlockSchema } from '../../validators/statBlock';
 import { MAX_REQUEST_BODY_BYTES } from '../../middleware/bodyParsers';

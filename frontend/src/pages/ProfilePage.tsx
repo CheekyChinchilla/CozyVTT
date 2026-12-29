@@ -45,7 +45,7 @@ import { SIDEWAYS_QUERY } from '@/constants/layout';
 import { apiErrorMessage } from '@/utils/errors';
 import { isSignedOutSave, saidByNotice } from '@/utils/signedOut';
 import { isStrongPassword } from '@/utils/validation';
-import { DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
+import { BIO_MAX_LENGTH, DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 
 /** How long a dragged custom colour has to stay put before it is saved. */
 const PREFS_SAVE_DELAY_MS = 400;
@@ -463,7 +463,7 @@ export default function ProfilePage() {
       setProfileError(`Display name must be ${DISPLAY_NAME_MAX_LENGTH} characters or fewer`);
       return;
     }
-    if (bio.length > 500) {
+    if (bio.length > BIO_MAX_LENGTH) {
       setProfileError('Bio must be 500 characters or less');
       return;
     }
@@ -893,12 +893,12 @@ export default function ProfilePage() {
                       id={`${fieldId}-bio`}
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
-                      maxLength={500}
+                      maxLength={BIO_MAX_LENGTH}
                       rows={3}
                       placeholder="Tell the table a bit about yourself..."
                       className="input-cozy w-full resize-none text-sm"
                     />
-                    <p className="text-xs text-warm-gray mt-0.5 text-right">{bio.length}/500</p>
+                    <p className="text-xs text-warm-gray mt-0.5 text-right">{bio.length}/{BIO_MAX_LENGTH}</p>
                   </>
                 ) : (
                   <p className="text-sm text-warm-gray">

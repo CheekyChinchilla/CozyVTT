@@ -25,9 +25,9 @@ import { apiErrorMessage } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
 import { formatDuration } from '@/utils/format';
 import type { SessionSummary } from '@/types';
+import { MAX_SESSION_NOTES_LENGTH } from '@/constants/noteLimits';
 
 /** Matches the server's cap on a session recap. */
-const MAX_SESSION_NOTES = 2000;
 
 /** "8 Jan 2026" — short enough for a side panel, unambiguous about the month. */
 function formatDate(iso: string): string {
@@ -193,7 +193,7 @@ export default function SessionHistory() {
                     <textarea
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
-                      maxLength={MAX_SESSION_NOTES}
+                      maxLength={MAX_SESSION_NOTES_LENGTH}
                       rows={5}
                       aria-label={`Notes for session ${session.sessionNumber}`}
                       placeholder="What happened this session? Leave empty to clear these notes."
@@ -202,7 +202,7 @@ export default function SessionHistory() {
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] text-warm-gray">
                         {draft.trim()
-                          ? `${draft.length.toLocaleString()} / ${MAX_SESSION_NOTES.toLocaleString()}`
+                          ? `${draft.length.toLocaleString()} / ${MAX_SESSION_NOTES_LENGTH.toLocaleString()}`
                           : 'Saving empty will clear these notes.'}
                       </span>
                       <div className="flex items-center gap-1">

@@ -26,6 +26,7 @@ import { AssetType, AssetScope, TokenLayer, TokenType, TokenDisposition } from '
 import { gmTokenControls } from '@/utils/gmTokenMenu';
 import { apiErrorMessage } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
+import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import Button from '@/components/ui/Button';
@@ -529,6 +530,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
               id={nameBoxId}
               type="text"
               value={tokenName}
+              maxLength={TOKEN_LIMITS.maxNameLength}
               onChange={(e) => setTokenName(e.target.value)}
               placeholder="e.g. Goblin, Party Wizard…"
               className="input-cozy w-full text-sm"
@@ -624,6 +626,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                 <textarea
                   id={notesBoxId}
                   value={tokenNotes}
+                  maxLength={TOKEN_LIMITS.maxNotesLength}
                   onChange={(e) => setTokenNotes(e.target.value)}
                   placeholder="Guard post, key holder…"
                   rows={2}
@@ -662,6 +665,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                 <textarea
                   id={notesBoxId}
                   value={tokenNotes}
+                  maxLength={TOKEN_LIMITS.maxNotesLength}
                   onChange={(e) => setTokenNotes(e.target.value)}
                   placeholder="Locked with iron key…"
                   rows={2}

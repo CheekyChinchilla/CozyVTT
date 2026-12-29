@@ -323,10 +323,11 @@ info:
       and the setup-gate 403, as described above and below.
     - **400** `{ error: 'Validation Error', message }` for a value the route
       does not take. `message` is about the first problem found and, where it
-      is no sentence of the route's own, starts with the field's path:
-      `x: Invalid input: expected number, received undefined`, or
-      `lights.1.color: Invalid input: expected string, received number` in a
-      list.
+      is no sentence of the route's own, names the field in words and says
+      what it can be: `Name can be at most 200 characters`, `X must be a
+      number`, or `Lights 2 color must be text` for the second of a list. It
+      is a sentence for a person: a field sent as `dimRadius` is called "Dim
+      radius" there.
     - **413** `{ error: 'Payload Too Large' }` for a JSON body over 1 MB, and
       **400** `{ error: 'Bad Request' }` for a body that is not valid JSON.
     - **415** `{ error: 'Unsupported Media Type', message }` for a body in a
@@ -3221,7 +3222,7 @@ paths:
         Update campaign settings (GM only). Every field is optional and is
         validated when present; a bad value is a 400 whose message describes
         the first problem found and names the field, such as
-        `name: Invalid input: expected string, received number`.
+        `Name must be text`.
         Unknown fields are ignored. Changing `gameSystem` after characters
         have been created logs a warning, but the change is still allowed,
         between the systems CozyVTT ships and none. A change to or from an
@@ -4097,9 +4098,8 @@ paths:
           description: >-
             `userId` is text that is not a user id (`Validation Error`, "A
             campaign member must be named by their user id"), is missing or
-            not text (`Validation Error`, "userId: Invalid input: expected
-            string, received undefined" or the type received), or names the sitting
-            GM (`Bad Request`, "That member is already the GM").
+            not text (`Validation Error`, "User ID must be given" or "User ID
+            must be text"), or names the sitting GM (`Bad Request`, "That member is already the GM").
           content:
             application/json:
               schema:
@@ -4177,9 +4177,8 @@ paths:
           description: >-
             `userId` is text that is not a user id (`Validation Error`, "A
             campaign member must be named by their user id"), is missing or
-            not text (`Validation Error`, "userId: Invalid input: expected
-            string, received undefined" or the type received), or names the sitting
-            GM (`Bad Request`, "That member is already the GM").
+            not text (`Validation Error`, "User ID must be given" or "User ID
+            must be text"), or names the sitting GM (`Bad Request`, "That member is already the GM").
           content:
             application/json:
               schema:
@@ -7310,7 +7309,7 @@ paths:
                       type: object
                       properties:
                         path: { type: string, example: 'stats.strength' }
-                        message: { type: string, example: 'Invalid input: expected number, received string' }
+                        message: { type: string, description: 'What is wrong with the field, to be read on from its name.', example: 'Must be a number' }
                         code: { type: string, example: 'invalid_type' }
               examples:
                 valid:
@@ -7323,7 +7322,7 @@ paths:
                     isValid: false
                     errors:
                       - path: 'stats.strength'
-                        message: 'Invalid input: expected number, received string'
+                        message: 'Must be a number'
                         code: 'invalid_type'
         '403':
           description: The caller may read the character but does not own it.
@@ -9815,11 +9814,11 @@ paths:
         map's bottom-left corner and must be on the map (`x` at least 0 and
         less than the map's width, `y` likewise with its height; 400
         otherwise). On a map whose `gridType` is `square` both sides are
-        whole numbers, or the answer is 400 (`Invalid token position (x):
+        whole numbers, or the answer is 400 (`Token position x
         must be a whole number of squares`). On a map of any other type they
         may hold a fraction, kept to a thousandth of a cell (3.12345 is
         stored as 3.123). A side that is not a finite number answers 400 on
-        every map (`Invalid token position (x): must be a number`). The
+        every map (`Token position x must be a number`). The
         map's type is read under its lock as the token is stored. A token
         whose footprint (`size`) would then hang off the far edge is moved
         back until it fits, and one larger than the map is put at its corner;
@@ -11505,7 +11504,7 @@ paths:
                     id, is kept only when the stat block's `gameSystem` names the package its campaign is on,
                     which the server holds with a `creatures` block, each value
                     held to its part and anything the package does not name dropped;
-                    otherwise it answers 400 (`statBlock.values: A stat block holds
+                    otherwise it answers 400 (`Stat block values: A stat block holds
                     values only when it names an installed game system that
                     describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none.
                 gameSystem:
@@ -11515,7 +11514,7 @@ paths:
                     `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, null, or the
                     id of the installed package the campaign is on, enabled or
                     disabled. Any other value, another installed package among
-                    them, enabled or disabled, answers 400 (`gameSystem: CozyVTT
+                    them, enabled or disabled, answers 400 (`Game system: CozyVTT
                     does not support that game system.`).
                 challengeRating:
                   type: string
@@ -11564,9 +11563,9 @@ paths:
         '400':
           description: >-
             `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each starting with the field it is about, such as
-            `statBlock.traits.0.description: Too big: expected string to
-            have <=5000 characters` or `statBlock: Stat block is too large
+            problem with `; `, each naming the field it is about, such as
+            `Stat block traits 1 description can be at most 5,000
+            characters` or `Stat block is too large
             (64 KB maximum)`.
           content:
             application/json:
@@ -11678,7 +11677,7 @@ paths:
                     id, is kept only when the stat block's `gameSystem` names the package its campaign is on,
                     which the server holds with a `creatures` block, each value
                     held to its part and anything the package does not name dropped;
-                    otherwise it answers 400 (`statBlock.values: A stat block holds
+                    otherwise it answers 400 (`Stat block values: A stat block holds
                     values only when it names an installed game system that
                     describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem` (or, where it names none, the system CozyVTT ships it is read as), are kept as stored.
                 gameSystem:
@@ -11688,7 +11687,7 @@ paths:
                     `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, null, or the
                     id of the installed package the campaign is on, enabled or
                     disabled. Any other value, another installed package among
-                    them, enabled or disabled, answers 400 (`gameSystem: CozyVTT
+                    them, enabled or disabled, answers 400 (`Game system: CozyVTT
                     does not support that game system.`).
                 challengeRating:
                   type: string
@@ -11734,9 +11733,9 @@ paths:
         '400':
           description: >-
             `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each starting with the field it is about, such as
-            `statBlock.traits.0.description: Too big: expected string to
-            have <=5000 characters` or `statBlock: Stat block is too large
+            problem with `; `, each naming the field it is about, such as
+            `Stat block traits 1 description can be at most 5,000
+            characters` or `Stat block is too large
             (64 KB maximum)`. An empty body is refused.
           content:
             application/json:
@@ -12236,9 +12235,9 @@ paths:
         '400':
           description: >-
             `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each starting with the field it is about, such as
-            `statBlock.traits.0.description: Too big: expected string to
-            have <=5000 characters` or `statBlock: Stat block is too large
+            problem with `; `, each naming the field it is about, such as
+            `Stat block traits 1 description can be at most 5,000
+            characters` or `Stat block is too large
             (64 KB maximum)`.
           content:
             application/json:
@@ -12327,9 +12326,9 @@ paths:
         '400':
           description: >-
             `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each starting with the field it is about, such as
-            `statBlock.traits.0.description: Too big: expected string to
-            have <=5000 characters` or `statBlock: Stat block is too large
+            problem with `; `, each naming the field it is about, such as
+            `Stat block traits 1 description can be at most 5,000
+            characters` or `Stat block is too large
             (64 KB maximum)`.
           content:
             application/json:
@@ -12429,9 +12428,9 @@ paths:
         '400':
           description: >-
             `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each starting with the field it is about, such as
-            `statBlock.traits.0.description: Too big: expected string to
-            have <=5000 characters` or `statBlock: Stat block is too large
+            problem with `; `, each naming the field it is about, such as
+            `Stat block traits 1 description can be at most 5,000
+            characters` or `Stat block is too large
             (64 KB maximum)`.
           content:
             application/json:
@@ -13642,7 +13641,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Validation Error
-                message: 'customThemeColors.background: background must be #RRGGBB'
+                message: 'Custom theme colors background must be a colour written as #RRGGBB'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -14234,9 +14233,9 @@ paths:
         Changes the fields sent. A field sent with the value it already has (`clientSecret` aside) is no change, and a save with no change needs no password;
         any other needs `currentPassword` (400 "Enter your current password to change how people sign in" when missing, 401 "Current password is incorrect" when wrong),
         or, for an administrator with no password, a sign-in again at the provider first (`GET /api/auth/openid/confirm`; until then 401 with `code: "CONFIRM_WITH_PROVIDER"`).
-        A field an environment variable sets is refused with 400 "<field>: is set by an environment variable".
+        A field an environment variable sets is refused with 400 "<Field> is set by an environment variable".
         `clientSecret` is stored encrypted and never answered.
-        A provider address that is not an `http://` or `https://` address, or holds a user name or password, is refused with `400` "<field>: must be an http:// or https:// address".
+        A provider address that is not an `http://` or `https://` address, or holds a user name or password, is refused with `400` "<Field> must be an http:// or https:// address".
         In production a provider address (`issuerUrl`, `tokenEndpoint`, `userinfoEndpoint`, `jwksUri`) that is plain `http://`
         is refused with `400` unless its host is a loopback address, `localhost`, a private address (10/8, 172.16/12, 192.168/16, fc00::/7)
         or a name without a dot, such as a Docker service; `authorizationEndpoint`, which each person's browser opens, is refused unless its host is loopback.
@@ -18657,10 +18656,9 @@ components:
             which the server holds with a `creatures` block, each value
             held to its part and anything the package does not name dropped;
             otherwise it answers 400. On the map's token routes the message is
-            `Invalid token statBlock (values): A stat block holds values only
-            when it names an installed game system that describes
-            creatures.`; on the token template routes it starts
-            `statBlock.values: ` instead. A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem` (or, where it names none, the system CozyVTT ships it is read as), are kept as stored.
+            `A stat block holds values only when it names an installed game
+            system that describes creatures.`; on the token template routes it
+            starts `Stat block values: ` as well. A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem` (or, where it names none, the system CozyVTT ships it is read as), are kept as stored.
         creatureTemplateId:
           type: string
           format: uuid

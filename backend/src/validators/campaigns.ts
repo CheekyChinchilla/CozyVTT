@@ -54,9 +54,9 @@ export const MAX_INVITE_EXPIRY_DAYS = 365;
 export const CampaignInviteSchema = z.object({
   userId: z.string({ error: 'User ID is required' }).min(1, { error: 'User ID is required' }),
   expiresInDays: z
-    .number({ error: 'expiresInDays must be a number of days' })
-    .int({ error: 'expiresInDays must be a whole number of days' })
-    .max(MAX_INVITE_EXPIRY_DAYS, { error: `expiresInDays must be at most ${MAX_INVITE_EXPIRY_DAYS}` })
+    .number({ error: 'The days an invitation lasts must be a number' })
+    .int({ error: 'The days an invitation lasts must be a whole number' })
+    .max(MAX_INVITE_EXPIRY_DAYS, { error: `An invitation can last at most ${MAX_INVITE_EXPIRY_DAYS} days` })
     .nullable()
     .optional(),
 });
@@ -111,7 +111,7 @@ export const ImportVibeSettingsSchema = z.object({
   periods: z.array(z.object({ name: z.string().max(100), ...vibePeriodLook }).strip()).max(CAMPAIGN_LIMITS.maxVibePeriods),
 }).passthrough();
 
-const COOLDOWN_MESSAGE = 'chatCooldownSeconds must be an integer between 1 and 300';
+const COOLDOWN_MESSAGE = 'The message cooldown must be a whole number of seconds from 1 to 300';
 
 /**
  * The statuses settings may set, between sessions. ACTIVE, PAUSED and

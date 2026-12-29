@@ -11,6 +11,7 @@
 
 import { z } from 'zod';
 import { MAX_EMAIL_LENGTH } from '../utils/validation';
+import { PASSWORD_MAX_LENGTH } from './accountLimits';
 import { firstIssueMessage } from './issueMessages';
 
 /**
@@ -18,7 +19,7 @@ import { firstIssueMessage } from './issueMessages';
  * costs what hashing any password costs. Argon2 hashes any length, so without
  * a ceiling a megabyte of "password" would be hashed on every attempt.
  */
-export const MAX_PASSWORD_LENGTH = 1024;
+export const MAX_PASSWORD_LENGTH = PASSWORD_MAX_LENGTH;
 
 /** A reset or invitation link token: 64 hex characters, or a 36-character UUID from an older link. */
 const MAX_TOKEN_LENGTH = 256;

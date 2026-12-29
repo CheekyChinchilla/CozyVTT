@@ -29,6 +29,7 @@ import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
 import { conditionKey, conditionsOffered, effectsOffered } from '@/utils/conditions';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
+import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
@@ -754,6 +755,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         <input
           type="text"
           value={name}
+          maxLength={TOKEN_LIMITS.maxNameLength}
           aria-label="Token name"
           onChange={(e) => setNameDraft(e.target.value)}
           onBlur={handleNameBlur}
@@ -873,6 +875,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                         id={duplicateNameId}
                         type="text"
                         value={duplicateName}
+                        maxLength={STAT_BLOCK_LIMITS.maxNameLength}
                         onChange={(e) => setDuplicateName(e.target.value)}
                         placeholder="e.g. Goblin (Forest Variant)"
                         className="input-cozy w-full text-xs"
@@ -1313,6 +1316,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
           <textarea
             aria-labelledby={notesHeadingId}
             value={notes}
+            maxLength={TOKEN_LIMITS.maxNotesLength}
             onChange={(e) => setNotesDraft(e.target.value)}
             onBlur={handleNotesBlur}
             placeholder="Guard post, special abilities, loot…"

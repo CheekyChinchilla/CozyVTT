@@ -24,7 +24,7 @@ const NOT_LOADED = 'pkg-creature-not-loaded';
 const SYSTEMS = [OWN, OTHER, DISABLED, NOT_LOADED];
 const app = createTestApp();
 
-const NOT_SUPPORTED = { error: 'Validation Error', message: `gameSystem: ${GAME_SYSTEM_NOT_SUPPORTED}` };
+const NOT_SUPPORTED = { error: 'Validation Error', message: `Game system: ${GAME_SYSTEM_NOT_SUPPORTED}` };
 
 let gmId: string;
 let gm: ReturnType<typeof request.agent>;
@@ -264,7 +264,7 @@ describe('a creature\'s values', () => {
     const campaignId = await campaignOn(OWN);
     const res = await gm.post(`/api/campaigns/${campaignId}/creatures`).send(creatureOf(OWN, statBlockOf(OWN, { values: { grit: 301 } })));
     expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/^statBlock\.values\.grit: /);
+    expect(res.body.message).toMatch(/^Stat block values grit can be at most \d+$/);
   });
 
   it.each([
@@ -275,7 +275,7 @@ describe('a creature\'s values', () => {
     const campaignId = await campaignOn(OWN);
     const res = await gm.post(`/api/campaigns/${campaignId}/creatures`).send(creatureOf(null, statBlockOf(label, { values: { grit: 60 } })));
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ error: 'Validation Error', message: `statBlock.values: ${STAT_BLOCK_VALUES_REFUSED}` });
+    expect(res.body).toEqual({ error: 'Validation Error', message: `Stat block values: ${STAT_BLOCK_VALUES_REFUSED}` });
     expect(await creaturesIn(campaignId)).toBe(0);
   });
 });

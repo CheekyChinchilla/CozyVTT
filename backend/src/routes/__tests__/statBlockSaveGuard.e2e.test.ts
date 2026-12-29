@@ -356,7 +356,7 @@ describe('a token placed with values the package refuses now', () => {
     const campaignId = await campaignOn(ID);
     const written = await place(campaignId, { statBlock: overBounds, systemChecksum: loaded }, before());
     expect(written.status).toBe(400);
-    expect(written.body.message).toMatch(/^Invalid token statBlock \(values\.knack\): /);
+    expect(written.body.message).toMatch(/^Token stat block values knack /);
   });
 });
 

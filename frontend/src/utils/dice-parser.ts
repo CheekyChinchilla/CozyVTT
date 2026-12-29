@@ -34,7 +34,7 @@
 const MAX_DICE = 100;
 const MAX_DIE_SIZE = 1000;
 const MAX_MODIFIER = 9999;
-const MAX_EXPRESSION_LENGTH = 200;
+export const MAX_EXPRESSION_LENGTH = 200;
 /** The dice log stores a total as a 32-bit integer. */
 const MIN_TOTAL = -2147483648;
 const MAX_TOTAL = 2147483647;

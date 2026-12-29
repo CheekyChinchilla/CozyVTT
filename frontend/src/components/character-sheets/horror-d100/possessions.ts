@@ -3,6 +3,7 @@
  * "Item Name - Notes".
  */
 
+import { SHEET_LONG_TEXT_MAX, SHEET_SHORT_TEXT_MAX } from '@/constants/sheetLimits';
 import type { HorrorD100SheetPossession } from '@/types/game-systems/horrorD100Sheet';
 
 /**
@@ -26,3 +27,7 @@ export function parsePossessions(text: string): HorrorD100SheetPossession[] {
 export function formatPossessions(items: readonly HorrorD100SheetPossession[]): string {
   return items.map((item) => `${item.name}${item.notes ? ` - ${item.notes}` : ''}`).join('\n');
 }
+
+/** Whether an item's name and its notes are as short as the server keeps them. */
+export const possessionFits = ({ name, notes }: HorrorD100SheetPossession): boolean =>
+  name.length <= SHEET_SHORT_TEXT_MAX && (notes?.length ?? 0) <= SHEET_LONG_TEXT_MAX;

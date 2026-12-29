@@ -26,6 +26,7 @@ import { apiErrorMessage, apiErrorStatus, errorMessage as thrownMessage } from '
 import { isSignedOutSave } from '@/utils/signedOut';
 import { readArchiveManifest, readArchivePackageVersion } from '@/utils/archiveManifest';
 import { formatFileSize } from '@/utils/format';
+import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
 
 interface CampaignImportDialogProps {
   isOpen: boolean;
@@ -276,7 +277,7 @@ export default function CampaignImportDialog({
                   type="text"
                   value={campaignName}
                   onChange={(e) => setCampaignName(e.target.value)}
-                  maxLength={200}
+                  maxLength={CAMPAIGN_LIMITS.maxNameLength}
                   className="input-cozy w-full"
                   placeholder={preview.campaignName}
                 />

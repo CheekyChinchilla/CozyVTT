@@ -27,3 +27,12 @@ export const MAX_MACRO_CHARACTER_NAME_LENGTH = MAX_ROLL_CHARACTER_NAME_LENGTH;
 
 /** A saved roll's own purpose: under a roll's, which also has room for what a sheet adds. */
 export const MAX_MACRO_PURPOSE_LENGTH = 200;
+
+/** The longest name of a saved roll. */
+export const MAX_MACRO_NAME_LENGTH = 60;
+
+/**
+ * The longest dice expression a saved roll keeps. A roll itself has the same
+ * limit, in the dice grammar (utils/dice-parser.ts).
+ */
+export const MAX_MACRO_EXPRESSION_LENGTH = 200;

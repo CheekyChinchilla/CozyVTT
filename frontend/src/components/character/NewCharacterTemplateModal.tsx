@@ -25,6 +25,7 @@ import Field from '@/components/ui/Field';
 import { Input, Textarea, Select } from '@/components/ui/Input';
 import { saidByNotice } from '@/utils/signedOut';
 import { pictureForTemplate, TEMPLATE_PUBLISHED_WITHOUT_PICTURE } from '@/utils/templatePicture';
+import { SHEET_NAME_MAX, TEMPLATE_DESCRIPTION_MAX } from '@/constants/sheetLimits';
 
 interface NewCharacterTemplateModalProps {
   onClose: () => void;
@@ -153,7 +154,7 @@ export default function NewCharacterTemplateModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Novice Fighter"
-              maxLength={200}
+              maxLength={SHEET_NAME_MAX}
             />
           )}
         </Field>
@@ -168,7 +169,7 @@ export default function NewCharacterTemplateModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
-              maxLength={2000}
+              maxLength={TEMPLATE_DESCRIPTION_MAX}
               placeholder="A straightforward melee character, good for a first session."
             />
           )}

@@ -24,7 +24,7 @@ import { saidByNotice } from '@/utils/signedOut';
 import { useAuth } from '@/contexts/AuthContext';
 import { PlatformRole, AssetScope, type Asset } from '@/types';
 import { assetScopeLabel } from '@/utils/assetUrl';
-import { MAX_DOCUMENT_NAME_LENGTH, MAX_TYPED_DOCUMENT_BYTES } from '@/utils/documentLimits';
+import { MAX_DOCUMENT_NAME_LENGTH, MAX_TYPED_DOCUMENT_BYTES, typedDocumentTooLong } from '@/utils/documentLimits';
 
 interface NewDocumentDialogProps {
   isOpen: boolean;
@@ -75,6 +75,11 @@ export default function NewDocumentDialog({
   };
 
   const handleSave = async () => {
+    const tooLong = typedDocumentTooLong(content);
+    if (tooLong) {
+      setError(tooLong);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {

@@ -53,7 +53,7 @@ import type { SystemPackage } from '../validators/systemPackage/schema';
 import { statBlockWithText } from '../game-systems/packageConversion';
 import { creatureValuesText, splitCreatureValues, valuesMovedLine } from '../game-systems/creatureValues';
 import { PACKAGE_ID_PATTERN } from '../validators/game-systems/sheetLimits';
-import { firstIssueMessage } from '../validators/issueMessages';
+import { firstIssueMessage, issueSentence } from '../validators/issueMessages';
 
 // ── The report ──────────────────────────────────────────────────────────────
 
@@ -179,8 +179,7 @@ export function fitToSchema<T>(schema: z.ZodType<T>, value: unknown): Fitted<T> 
 
 /** A Zod problem in words, with where it was. */
 export function describeIssue(issue: z.core.$ZodIssue): string {
-  const where = issue.path.length ? ` (${issue.path.map(String).join('.')})` : '';
-  return `${issue.message}${where}`;
+  return issueSentence(issue);
 }
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;

@@ -27,6 +27,8 @@ import {
 } from '../services/signInSettings';
 import { writeAdminLog } from '../services/systemLog';
 import { DiscoverSchema, UpdateSignInSettingsSchema } from '../validators/signInSettings';
+import { firstIssueMessage } from '../validators/issueMessages';
+import { fieldSentence } from '../utils/rules/fieldInWords';
 import logger from '../utils/logger';
 import { failedTo } from '../utils/failedTo';
 
@@ -119,8 +121,7 @@ router.get('/sign-in', async (req: Request, res: Response) => {
 router.put('/sign-in', hashingPerAddressWhen(asksForPassword), passwordCheckLimiter, async (req: Request, res: Response) => {
   const parsed = UpdateSignInSettingsSchema.safeParse(req.body);
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    return refuse(res, 400, 'Validation Error', `${issue.path.join('.') || 'settings'}: ${issue.message}`);
+    return refuse(res, 400, 'Validation Error', firstIssueMessage(parsed.error, 'Invalid settings'));
   }
   const { currentPassword, ...sent } = parsed.data;
   try {
@@ -131,7 +132,7 @@ router.put('/sign-in', hashingPerAddressWhen(asksForPassword), passwordCheckLimi
     const changed = Object.keys(changes);
 
     const pinned = pinnedFields().find((field) => changed.includes(field));
-    if (pinned) return refuse(res, 400, 'Validation Error', `${pinned}: is set by an environment variable`);
+    if (pinned) return refuse(res, 400, 'Validation Error', fieldSentence(pinned, 'is set by an environment variable'));
     const risk = lockoutRisk(req, changes, before, await previewSignInConfig(changes));
     if (risk) return refuse(res, 409, 'Conflict', risk);
 
@@ -166,7 +167,7 @@ router.put('/sign-in', hashingPerAddressWhen(asksForPassword), passwordCheckLimi
  */
 router.post('/sign-in/discover', discoveryLimiter, async (req: Request, res: Response) => {
   const parsed = DiscoverSchema.safeParse(req.body);
-  if (!parsed.success) return refuse(res, 400, 'Validation Error', `issuerUrl: ${parsed.error.issues[0].message}`);
+  if (!parsed.success) return refuse(res, 400, 'Validation Error', firstIssueMessage(parsed.error, 'Enter the address of the provider'));
   let found: ReturnType<typeof endpointsIn>;
   try {
     found = endpointsIn(await discover(parsed.data.issuerUrl, true));

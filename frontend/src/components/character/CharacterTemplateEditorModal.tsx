@@ -29,6 +29,7 @@ import { isOutdatedSave, isStaleCharacterSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
 import { discardKeepsForm, packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
+import { SHEET_NAME_MAX, TEMPLATE_DESCRIPTION_MAX } from '@/constants/sheetLimits';
 
 interface CharacterTemplateEditorModalProps {
   template: CharacterTemplate;
@@ -243,7 +244,7 @@ export default function CharacterTemplateEditorModal({
                 {...props}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                maxLength={200}
+                maxLength={SHEET_NAME_MAX}
               />
             )}
           </Field>
@@ -255,7 +256,7 @@ export default function CharacterTemplateEditorModal({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 rows={2}
-                maxLength={2000}
+                maxLength={TEMPLATE_DESCRIPTION_MAX}
               />
             )}
           </Field>

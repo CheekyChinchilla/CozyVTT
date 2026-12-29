@@ -253,11 +253,7 @@ function validateSheet(
   return {
     ok: false,
     message: 'Template data does not match game system schema',
-    issues: result.errors.issues.map((issue) => ({
-      path: issue.path.join('.'),
-      message: issue.message,
-      code: issue.code,
-    })),
+    issues: sheetIssues(result.errors),
   };
 }
 

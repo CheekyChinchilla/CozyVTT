@@ -24,7 +24,7 @@ import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
 import { savedRollDetail } from '@/utils/savedRolls';
-import { MAX_MACRO_CHARACTER_NAME_LENGTH, MAX_MACRO_PURPOSE_LENGTH } from '@/constants/diceLimits';
+import { MAX_MACRO_CHARACTER_NAME_LENGTH, MAX_MACRO_EXPRESSION_LENGTH, MAX_MACRO_NAME_LENGTH, MAX_MACRO_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import type { DiceMacro } from '@/types';
 
 interface DiceMacroManagerProps {
@@ -236,12 +236,14 @@ export default function DiceMacroManager({
                       <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <Input
                           value={editName}
+                          maxLength={MAX_MACRO_NAME_LENGTH}
                           onChange={(e) => setEditName(e.target.value)}
                           aria-label={`Name for ${macro.name}`}
                           className="min-w-0"
                         />
                         <Input
                           value={editExpression}
+                          maxLength={MAX_MACRO_EXPRESSION_LENGTH}
                           onChange={(e) => setEditExpression(e.target.value)}
                           aria-label={`Expression for ${macro.name}`}
                           className="min-w-0 font-mono"
@@ -326,6 +328,7 @@ export default function DiceMacroManager({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 value={newName}
+                maxLength={MAX_MACRO_NAME_LENGTH}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="Name, e.g. Random weather"
                 aria-label="Macro name"
@@ -334,6 +337,7 @@ export default function DiceMacroManager({
               />
               <Input
                 value={newExpression}
+                maxLength={MAX_MACRO_EXPRESSION_LENGTH}
                 onChange={(e) => setNewExpression(e.target.value)}
                 placeholder="e.g. 4d6kh3"
                 aria-label="Macro expression"

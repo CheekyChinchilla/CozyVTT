@@ -20,6 +20,7 @@ import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
 import { INVITE_SEARCH_MIN_LENGTH, INVITE_SEARCH_MAX_RESULTS } from '@/constants/inviteSearchLimits';
+import { DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 
 /** How long typing has to pause before a search goes out. */
 const SEARCH_DELAY_MS = 300;
@@ -180,7 +181,7 @@ export default function InvitePlayerModal({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              maxLength={50}
+              maxLength={DISPLAY_NAME_MAX_LENGTH}
               autoComplete="off"
               data-autofocus
               disabled={sending}

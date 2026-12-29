@@ -121,4 +121,21 @@ describe('ListField with a limit', () => {
     fireEvent.change(box(), { target: { value: Array.from({ length: 600 }, (_unused, i) => `n${i}`).join(', ') } });
     expect(screen.queryByRole('status')).toBeNull();
   });
+
+  // The server keeps an entry of up to 1,000 characters.
+  it('stops at the longest an entry may be, and lets one stored longer be shortened', () => {
+    const onList = vi.fn();
+    render(<Harness initial={['Common', 'x'.repeat(1200)]} onList={onList} />);
+    const box = screen.getByLabelText('Languages');
+
+    fireEvent.change(box, { target: { value: `Common, ${'x'.repeat(1201)}` } });
+    expect(onList).not.toHaveBeenCalled();
+
+    fireEvent.change(box, { target: { value: `Common, ${'x'.repeat(1100)}` } });
+    expect(onList).toHaveBeenLastCalledWith(['Common', 'x'.repeat(1100)]);
+
+    fireEvent.change(box, { target: { value: `Common, ${'x'.repeat(1000)}` } });
+    fireEvent.change(box, { target: { value: `Common, ${'x'.repeat(1001)}` } });
+    expect(onList).toHaveBeenLastCalledWith(['Common', 'x'.repeat(1000)]);
+  });
 });

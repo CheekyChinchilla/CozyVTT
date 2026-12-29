@@ -15,6 +15,8 @@
 import { z } from 'zod';
 import { NpcStatBlockSchema } from './statBlock';
 import { TOKEN_LIMITS } from './tokenLimits';
+import { firstIssueMessage } from './issueMessages';
+import { fieldSentence } from '../utils/rules/fieldInWords';
 import { MAX_TEMPORARY_HIT_POINTS } from '../utils/rules/hitPoints';
 
 /**
@@ -39,6 +41,9 @@ export const TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE = 'The token image must be 
  * game-systems/registry.ts): more than the token holds now.
  */
 export const TOKEN_NO_TEMPORARY_HIT_POINTS = "This creature's game system keeps no temporary hit points.";
+
+/** What a token is refused with when the person it is given to is not one of the campaign's players. */
+export const TOKEN_CONTROLLER_NOT_A_PLAYER = 'The person this token is given to is not a player in this campaign';
 
 const TokenSideSchema = z.number().int().min(TOKEN_LIMITS.minSideCells).max(TOKEN_LIMITS.maxSideCells);
 
@@ -107,8 +112,8 @@ export const TokenPositionSchema = z.object({
 export const TokenRotationSchema = z.number().min(0).max(360);
 
 // The same caps the token templates apply to the same fields.
-const TokenNameSchema = z.string().max(200);
-const TokenNotesSchema = z.string().max(5000);
+const TokenNameSchema = z.string().max(TOKEN_LIMITS.maxNameLength);
+const TokenNotesSchema = z.string().max(TOKEN_LIMITS.maxNotesLength);
 const TokenImageUrlSchema = z.string().max(500);
 const IdSchema = z.uuid();
 
@@ -162,14 +167,10 @@ export function validateTokenShapes(
     if (raw === undefined) return { parsed: undefined };
     if (raw === null) {
       if (nullable) return { parsed: null };
-      return { failed: `Token ${field} must not be null` };
+      return { failed: fieldSentence(`token.${field}`, 'must not be null') };
     }
     const result = schema.safeParse(raw);
-    if (!result.success) {
-      const issue = result.error.issues[0];
-      const path = issue?.path.length ? ` (${issue.path.join('.')})` : '';
-      return { failed: `Invalid token ${field}${path}: ${issue?.message ?? 'invalid'}` };
-    }
+    if (!result.success) return { failed: firstIssueMessage(result.error, 'Invalid token', `token.${field}`) };
     return { parsed: result.data };
   };
 

@@ -69,7 +69,7 @@ import {
   withHorrorD100Edu,
   withHorrorD100Skills,
 } from './sheetForm';
-import { parsePossessions, formatPossessions } from './possessions';
+import { formatPossessions, parsePossessions, possessionFits } from './possessions';
 import { HORROR_D100_VALUE_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
@@ -930,6 +930,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           onChange={(possessions) => setFormData((prev) => ({ ...prev, possessions }))}
           parse={parsePossessions}
           format={formatPossessions}
+          fits={possessionFits}
           max={SHEET_LIST_MAX}
           noteClassName={LIMIT_NOTE_CLASS}
           placeholder="List possessions, one per line. Format: Item Name - Notes"

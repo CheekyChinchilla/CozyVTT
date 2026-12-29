@@ -33,6 +33,7 @@ import {
   levelAtLeast,
   type ExpiryChoice,
 } from './apiKeyFormat';
+import { API_KEY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 
 export interface ApiKeyDraft {
   name: string;
@@ -53,7 +54,6 @@ interface ApiKeyEditorProps {
   onClose: () => void;
 }
 
-const NAME_MAX_LENGTH = 100;
 const FLOOR_LEVELS: ApiKeyLevel[] = ['none', 'read', 'write'];
 
 function LevelPicker({
@@ -183,7 +183,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
               // The note below is there as the window opens, too late to be announced: the box it opens in says it.
               aria-describedby={dropped > 0 ? droppedId : undefined}
               value={name}
-              maxLength={NAME_MAX_LENGTH}
+              maxLength={API_KEY_NAME_MAX_LENGTH}
               onChange={(e) => setName(e.target.value)}
               placeholder="What uses it, such as Dice bot for our group chat"
               className="input-cozy w-full text-sm"

@@ -28,6 +28,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { apiErrorMessage } from '@/utils/errors';
+import { typedDocumentTooLong } from '@/utils/documentLimits';
 import { saidByNotice } from '@/utils/signedOut';
 import api from '@/services/api';
 import '@/styles/note-markdown.css';
@@ -184,6 +185,11 @@ export default function DocumentReader({
 
   const handleSave = async () => {
     if (!documentId) return;
+    const tooLong = typedDocumentTooLong(draft);
+    if (tooLong) {
+      setSaveError(tooLong);
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {

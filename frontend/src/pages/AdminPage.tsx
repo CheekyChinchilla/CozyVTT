@@ -90,6 +90,8 @@ import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
 import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers, signInHasEnded } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
+import { DISPLAY_NAME_MAX_LENGTH, INSTANCE_NAME_MAX_LENGTH } from '@/constants/accountLimits';
+import { MAX_EMAIL_LENGTH } from '@/utils/validation';
 import Modal from '@/components/ui/Modal';
 import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/ScrollCue';
 import { cn } from '@/utils/cn';
@@ -2154,7 +2156,7 @@ export default function AdminPage() {
                     id="admin-instance-name"
                     type="text"
                     value={settingsForm.instanceName}
-                    maxLength={100}
+                    maxLength={INSTANCE_NAME_MAX_LENGTH}
                     onChange={e => setSettingsForm(f => ({ ...f, instanceName: e.target.value }))}
                     className="input-cozy w-full"
                     placeholder="CozyVTT"
@@ -2990,6 +2992,7 @@ export default function AdminPage() {
                 id="create-user-email"
                 type="email"
                 value={createUserForm.email}
+                maxLength={MAX_EMAIL_LENGTH}
                 onChange={e => setCreateUserForm(f => ({ ...f, email: e.target.value }))}
                 className="input-cozy w-full"
                 placeholder="user@example.com"
@@ -3008,7 +3011,7 @@ export default function AdminPage() {
                 onChange={e => setCreateUserForm(f => ({ ...f, displayName: e.target.value }))}
                 className="input-cozy w-full"
                 placeholder="Defaults to email username"
-                maxLength={50}
+                maxLength={DISPLAY_NAME_MAX_LENGTH}
               />
             </div>
 

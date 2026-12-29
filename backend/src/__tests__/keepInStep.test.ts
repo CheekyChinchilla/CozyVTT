@@ -953,6 +953,12 @@ describe('the chat limits', () => {
   });
 });
 
+describe('the limits of a note, and of the texts of the sign-in settings', () => {
+  it.each(['noteLimits.ts', 'signInLimits.ts'])('are the same file in the browser and on the server: %s', (file) => {
+    expect(read(`frontend/src/constants/${file}`)).toBe(read(`backend/src/validators/${file}`));
+  });
+});
+
 describe('the dice limits', () => {
   it('are the same file in the browser and on the server', () => {
     expect(read('frontend/src/constants/diceLimits.ts')).toBe(read('backend/src/validators/diceLimits.ts'));

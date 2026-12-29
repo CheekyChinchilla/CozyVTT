@@ -18,6 +18,7 @@ import { setPassword } from '../services/setPassword';
 import { changeAsAdmin, isOnlyAdmin } from '../services/platformAdmins';
 import { endLiveSockets, announceRosterChange } from '../websocket/utils';
 import { UpdateUserPreferencesSchema, type UserPreferences } from '../validators/userPreferences';
+import { BIO_MAX_LENGTH } from '../validators/accountLimits';
 import { parseDisplayName, parseAvatarUrl } from '../validators/users';
 import crypto from 'crypto';
 import logger from '../utils/logger';
@@ -105,8 +106,8 @@ router.get('/:id', requireAuth, async (req: Request<{ id: string }>, res: Respon
   }
 });
 
-/** A bio as it is stored: null clears it, and anything else is its text, trimmed and cut at 500 characters. Undefined where none is sent. */
-const bioSent = (sent: unknown): string | null | undefined => (sent === undefined || sent === null ? sent : sanitizeInput(String(sent)).slice(0, 500));
+/** A bio as it is stored: null clears it, and anything else is its text, trimmed and cut at its limit. Undefined where none is sent. */
+const bioSent = (sent: unknown): string | null | undefined => (sent === undefined || sent === null ? sent : sanitizeInput(String(sent)).slice(0, BIO_MAX_LENGTH));
 
 /**
  * PUT /api/users/:id

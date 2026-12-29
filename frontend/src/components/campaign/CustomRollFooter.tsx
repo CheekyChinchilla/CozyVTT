@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, KeyboardEvent } from 'react';
 import { Plus } from 'lucide-react';
 import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { diceExpressionProblem } from '@/utils/diceExpression';
+import { MAX_EXPRESSION_LENGTH } from '@/utils/dice-parser';
+import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 
 interface CustomRollFooterProps {
   /**
@@ -81,6 +83,7 @@ export default function CustomRollFooter({ onRoll, onRolled, compact = false }: 
         <input
           type="text"
           value={expression}
+          maxLength={MAX_EXPRESSION_LENGTH}
           onChange={(e) => { setExpression(e.target.value); setError(null); }}
           onKeyDown={onEnter}
           placeholder="e.g. 2d6+3"
@@ -98,6 +101,7 @@ export default function CustomRollFooter({ onRoll, onRolled, compact = false }: 
       <input
         type="text"
         value={label}
+        maxLength={MAX_ROLL_PURPOSE_LENGTH}
         onChange={(e) => setLabel(e.target.value)}
         onKeyDown={onEnter}
         placeholder="Label (optional, e.g. Fireball Damage)"

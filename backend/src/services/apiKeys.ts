@@ -15,6 +15,7 @@ import crypto from 'crypto';
 import type { ApiKey, PlatformRole, Prisma } from '@prisma/client';
 import { getSystemSettings } from './systemSettings';
 import type { KeyPermissions } from './apiKeyPermissions';
+import { API_KEY_NAME_MAX_LENGTH } from '../validators/accountLimits';
 
 export const KEY_PREFIX = 'cozy_';
 /** Characters of a key kept for display: `cozy_` and seven random ones. */
@@ -23,7 +24,7 @@ export const DISPLAY_PREFIX_LENGTH = 12;
 export const MAX_PRESENTED_LENGTH = 200;
 /** The header a key is sent in. Never a query parameter: those end up in logs. */
 export const API_KEY_HEADER = 'x-api-key';
-export const NAME_MAX_LENGTH = 100;
+export const NAME_MAX_LENGTH = API_KEY_NAME_MAX_LENGTH;
 /** lastUsedAt is written at most this often per key, so polling is not a write per request. */
 export const LAST_USED_THROTTLE_MS = 60 * 1000;
 

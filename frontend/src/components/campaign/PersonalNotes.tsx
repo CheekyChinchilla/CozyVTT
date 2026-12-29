@@ -32,9 +32,8 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import type { GameSystemChangedBroadcast, PersonalNoteSummary } from '@/types';
 import '@/styles/note-markdown.css';
+import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '@/constants/noteLimits';
 
-/** Matches the server's cap; the counter turns amber as it is approached. */
-const MAX_CONTENT = 100_000;
 
 /** How long to wait after the last keystroke before saving. */
 const SAVE_DEBOUNCE_MS = 1200;
@@ -343,7 +342,7 @@ export default function PersonalNotes() {
 
   if (!campaignId) return null;
 
-  const nearLimit = content.length > MAX_CONTENT * 0.9;
+  const nearLimit = content.length > MAX_NOTE_CONTENT_LENGTH * 0.9;
 
   return (
     <>
@@ -421,7 +420,7 @@ export default function PersonalNotes() {
               <input
                 value={title}
                 onChange={(e) => handleRename(e.target.value)}
-                maxLength={120}
+                maxLength={MAX_NOTE_TITLE_LENGTH}
                 aria-label="Note title"
                 className="flex-1 min-w-0 px-2 py-1 text-sm font-semibold border border-warm-amber/30 rounded-cozy bg-parchment/60 focus:outline-hidden focus:ring-2 focus:ring-warm-amber"
               />
@@ -455,7 +454,7 @@ export default function PersonalNotes() {
                 aria-label="Note content"
                 // Matches the server's cap, so the editor cannot get into a
                 // state where every autosave is refused.
-                maxLength={MAX_CONTENT}
+                maxLength={MAX_NOTE_CONTENT_LENGTH}
                 className="flex-1 min-h-0 w-full px-3 py-2 text-sm font-mono border border-warm-amber/30 rounded-cozy bg-parchment/60 resize-none focus:outline-hidden focus:ring-2 focus:ring-warm-amber"
               />
             ) : (
@@ -476,7 +475,7 @@ export default function PersonalNotes() {
                 {saving ? 'Saving…' : unsaved ? 'Unsaved changes…' : 'Saved'}
               </span>
               <span className={nearLimit ? 'text-danger-ink font-semibold' : ''}>
-                {content.length.toLocaleString()} / {MAX_CONTENT.toLocaleString()}
+                {content.length.toLocaleString()} / {MAX_NOTE_CONTENT_LENGTH.toLocaleString()}
               </span>
             </div>
           </>

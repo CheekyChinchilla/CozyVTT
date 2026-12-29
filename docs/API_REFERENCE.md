@@ -522,7 +522,7 @@ Get a single campaign's details. The embedded `maps` and `characters` arrays con
 
 ### `PUT /api/campaigns/:id`
 
-Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found and names the field, such as "name: Invalid input: expected string, received number". `vibeSettings` may hold up to 64 KB of JSON beside its `periods`. A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
+Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found and names the field, such as "Name must be text". `vibeSettings` may hold up to 64 KB of JSON beside its `periods`. A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
 
 A `gameSystem` that would change the campaign to or from an installed game system package answers `400` with "A campaign cannot be changed to or from a game system an administrator installed. Make a new campaign instead."; changes between the three systems CozyVTT ships and none work.
 
@@ -715,8 +715,7 @@ from the campaign, or leave it. Everything else a GM does follows the role.
 
 Rejected with `400` if `userId` is text that is not a user id ("A campaign
 member must be named by their user id"; a missing `userId`, or one that is not
-text, gets "userId: Invalid input: expected string, received
-undefined" or the like) or names the sitting GM ("That member is already the
+text, gets "User ID must be given" or "User ID must be text") or names the sitting GM ("That member is already the
 GM"), `404` if the campaign does not exist ("Campaign not found",
 checked before the caller is) or the named user is not a member ("That user is
 not a member of this campaign"), and `403` if the caller is none of the three
@@ -1159,7 +1158,7 @@ An update that changes `imageUrl` on a map lined up before or after it leaves wa
 
 A map holds at most 1,000 tokens, and its tokens at most 4,000,000 bytes together, as the server counts them: two for each character of their text, and about 1,400 for a token with nothing written on it. Adding a token, changing one or moving some onto a map answers `400` with `error: "Limit Exceeded"` where it would take the map past either, and nothing is changed. A map stored with more keeps it, and takes every change that makes its tokens hold no more.
 
-A token's `position` is in cells from the map's bottom-left corner. On a `square` map the server accepts and stores only whole numbers for `x` and `y`. On a map of any other type they may hold a fraction, kept to a thousandth of a cell (3.12345 is stored as 3.123). On every map the whole footprint is kept inside the map: an update that sends a `size` and no `position` moves the token back from the far edge until it fits, and on a `square` map puts one that stood on a fraction on the nearest whole square. This holds for a token added, updated or moved to another map, and for a drop at the live table (`token.move.end`). `Invalid token position (x): must be a whole number of squares` answers a fraction on a `square` map, and `Invalid token position (x): must be a number` anything that is not a finite number, on any map; both are `400`, naming the side.
+A token's `position` is in cells from the map's bottom-left corner. On a `square` map the server accepts and stores only whole numbers for `x` and `y`. On a map of any other type they may hold a fraction, kept to a thousandth of a cell (3.12345 is stored as 3.123). On every map the whole footprint is kept inside the map: an update that sends a `size` and no `position` moves the token back from the far edge until it fits, and on a `square` map puts one that stood on a fraction on the nearest whole square. This holds for a token added, updated or moved to another map, and for a drop at the live table (`token.move.end`). `Token position x must be a whole number of squares` answers a fraction on a `square` map, and `Token position x must be a number` anything that is not a finite number, on any map; both are `400`, naming the side.
 
 On a hex map the web page puts a token on a hex and the server does not, so a program that places one works the position out. On `hex-rows`, counting rows and hexes from 0 at the top left, hex `h` of row `r` has its centre `h + 0.5` cells from the left (`h + 1` in an odd row) and `r * 0.8660254 + 0.5773503` cells from the top. A token of size 1 or 3 stands with its middle there: its `x` is that distance less half its width, and its `y` the map's `height` less that distance less half its height. One of size 2 stands with its middle on a corner, where three hexes meet. On `hex-columns` across and down change places. With `autoPlace: true` a token added there stays at the position you send while that place is free, which is when no hex is under it and under another token of its layer. The hexes under a token are those with their centre nearer to its own than half its longer side: 1 for a token of size 1, 3 for size 2, 7 for 3 and 12 for 4. A token between hexes is counted from the hex, or the corner, it would be put on, and besides sharing no hex its middle has to be at least half the longer side of either token from the other's. Otherwise the new token goes on the nearest free place to that one, by the straight line: a hex's middle, or for an even size a corner, where it is whole on the map; of several as near, the one with the lowest `y`, then the lowest `x`. Where no hex leaves it whole one way, as when it is larger than the map or a map is one cell high, it is kept to the map's edge that way, a little off its hex, and goes along the other. With no free place it stays at the position you sent. The web page looks for a free place in the same way before it sends a token, from the middle of what is on the screen and by the tokens it has.
 
@@ -1377,7 +1376,7 @@ Create a new custom creature template (GM only).
 }
 ```
 
-`gameSystem` is optional: `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, `null`, or the id of the installed package the campaign is on, enabled or disabled. Any other value, another installed package among them, answers `400` "gameSystem: CozyVTT does not support that game system."
+`gameSystem` is optional: `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, `null`, or the id of the installed package the campaign is on, enabled or disabled. Any other value, another installed package among them, answers `400` "Game system: CozyVTT does not support that game system."
 
 ---
 
@@ -1455,8 +1454,8 @@ Enforced on every creature, token, token-template and campaign-import write:
 
 Failures return `400` with `{ "error": "Validation Error", "message": "..." }`.
 For a creature or token template, `message` lists every problem, joined with
-`; `, each starting with the field it is about:
-`statBlock.traits.0.description: Too big: expected string to have <=5000 characters`.
+`; `, each naming the field it is about:
+`Stat block traits 1 description can be at most 5,000 characters`.
 A campaign import applies the same limits but does not refuse: it cuts text and
 lists over them down to them, leaves a stat block it cannot store off a token or
 template, and leaves out a creature whose stat block it cannot store, saying so
@@ -2280,10 +2279,11 @@ accept and the shared `401`, and the character check (`GET /api/characters/:id/v
 one, then `message`.
 
 A `400` for a value of the wrong type or size is about the first problem found.
-Where its `message` is no sentence of the route's own, it starts with the path
-of the field: `x: Invalid input: expected number, received undefined`, or
-`lights.1.color: ...` for the second of a list. The live table's `error` and
-refused acknowledgements say it the same way.
+Where its `message` is no sentence of the route's own, it names the field in
+words and says what it can be: `Name can be at most 200 characters`, or
+`Lights 2 color must be text` for the second of a list. A field sent as
+`dimRadius` is called "Dim radius" there. The live table's `error` and refused
+acknowledgements say it the same way.
 
 ### Common HTTP Status Codes
 

@@ -13,6 +13,7 @@ import { Button, Modal } from '@/components/ui';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { formatDuration } from '@/utils/format';
+import { MAX_SESSION_NOTES_LENGTH } from '@/constants/noteLimits';
 
 /** How long ago, in milliseconds, the session started. */
 function timeSince(startedAt: string): number {
@@ -120,11 +121,11 @@ export default function EndSessionModal({
               onChange={(e) => setNotes(e.target.value)}
               disabled={isSubmitting}
               rows={3}
-              maxLength={2000}
+              maxLength={MAX_SESSION_NOTES_LENGTH}
               placeholder="What happened this session? Any notes for next time..."
               className="input-cozy w-full resize-none text-sm"
             />
-            <p className="text-xs text-warm-gray mt-1 text-right">{notes.length}/2000</p>
+            <p className="text-xs text-warm-gray mt-1 text-right">{notes.length}/{MAX_SESSION_NOTES_LENGTH}</p>
             <p className="text-xs text-warm-gray mt-1">
               Saved with this session and shown to everyone in the campaign under
               <span className="font-medium"> Session → Past Sessions</span>, so your players

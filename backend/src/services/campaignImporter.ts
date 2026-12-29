@@ -40,6 +40,7 @@ import { cutText } from '../utils/cutText';
 import { bytesOnceRead } from '../utils/bytesOnceRead';
 import { jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../utils/jsonDepth';
 import { removeNulCharacters } from '../validators/nulCharacter';
+import { firstIssueMessage, issueMessages } from '../validators/issueMessages';
 import fs from 'fs';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
@@ -364,9 +365,7 @@ function describeLimit(error: unknown, entry: ArchiveEntry, total: UnpackedTotal
 function parseArchiveFile<T>(schema: z.ZodType<T>, value: unknown, file: string): T {
   const parsed = schema.safeParse(value);
   if (parsed.success) return parsed.data;
-  const issue = parsed.error.issues[0];
-  const where = issue?.path.length ? ` (${issue.path.join('.')})` : '';
-  throw new ArchiveRefusedError(`${file} in the archive is not one CozyVTT can read${where}: ${issue?.message ?? 'invalid'}`);
+  throw new ArchiveRefusedError(`${file} in the archive is not one CozyVTT can read. ${firstIssueMessage(parsed.error, 'It is not valid')}`);
 }
 
 /** The archive's size on disk, refused when it is over the limit. */
@@ -538,7 +537,7 @@ export async function previewCampaignImport(
   const manifestRaw = await readJsonEntry(archivePath, manifestEntry, new UnpackedTotal(maxSize));
   const parsed = ManifestSchema.safeParse(manifestRaw);
   if (!parsed.success) {
-    throw new ArchiveRefusedError(`Invalid manifest: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
+    throw new ArchiveRefusedError(`manifest.json in the archive is not one CozyVTT can read. ${issueMessages(parsed.error)}`);
   }
 
   return parsed.data;

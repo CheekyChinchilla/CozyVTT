@@ -169,7 +169,7 @@ describe('Creature template routes', () => {
         .post(`/api/campaigns/${campaignId}/creatures`)
         .send({ name: 'Strong Commoner', statBlock: { ...statBlock, gameSystem: 'FIFTH_EDITION', skills: undefined } });
       expect(fifthEdition.status).toBe(400);
-      expect(fifthEdition.body.message).toBe('statBlock.abilities.str: Too big: expected number to be <=30');
+      expect(fifthEdition.body.message).toBe('Stat block STR can be at most 30');
     });
 
     it('refuses a player who is not the GM', async () => {

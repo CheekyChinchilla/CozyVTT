@@ -17,15 +17,13 @@
  */
 
 import { sanitizeInput } from './validation';
+import { INSTANCE_NAME_MAX_LENGTH } from '../validators/accountLimits';
 
 /** The subset of system settings the wizard can set. */
 export interface SetupSystemConfig {
   instanceName?: string;
   allowRegistration?: boolean;
 }
-
-/** Field cap, matching PUT /api/admin/settings so the two cannot disagree. */
-const MAX_INSTANCE_NAME = 100;
 
 /**
  * Pick the configuration fields out of a setup request body.
@@ -42,7 +40,7 @@ export function systemConfigFromSetupBody(body: unknown): SetupSystemConfig {
   const { instanceName, allowRegistration } = body as Record<string, unknown>;
 
   if (typeof instanceName === 'string' && instanceName.trim()) {
-    config.instanceName = sanitizeInput(instanceName).slice(0, MAX_INSTANCE_NAME);
+    config.instanceName = sanitizeInput(instanceName).slice(0, INSTANCE_NAME_MAX_LENGTH);
   }
   // Explicitly `boolean`, so that a `false` is carried through as a choice
   // rather than mistaken for an absent field — the difference between "left it

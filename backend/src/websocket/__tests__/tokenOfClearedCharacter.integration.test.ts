@@ -131,7 +131,7 @@ it('roll a plain d20 for initiative: the sheet is not read', async () => {
 it('give the character to no other token', async () => {
   const { status, body } = await agents.gm.post(`/api/campaigns/${campaignId}/maps/${maps.shown.mapId}/tokens`)
     .send({ name: 'Second', characterId, position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, layer: 'token' });
-  expect({ status, body: body as unknown }).toEqual({ status: 400, body: { error: 'Validation Error', message: 'Token characterId must name a character of this campaign' } });
+  expect({ status, body: body as unknown }).toEqual({ status: 400, body: { error: 'Validation Error', message: 'The character this token stands for is not in this campaign' } });
 });
 
 it('do not make a picture of the character’s one the table may see', async () => {

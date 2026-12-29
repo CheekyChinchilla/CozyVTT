@@ -26,6 +26,8 @@ import {
 import { sanitizeInput, validateEmail, isSameOriginPath } from '../utils/validation';
 import { UpdateSystemSettingsSchema } from '../validators/systemSettings';
 import { parseDisplayName, MAX_DISPLAY_NAME_LENGTH } from '../validators/users';
+import { INSTANCE_NAME_MAX_LENGTH } from '../validators/accountLimits';
+import { firstIssueMessage } from '../validators/issueMessages';
 import { hashPassword, sanitizeUser, answeredBusy } from '../services/auth';
 import { LINK_NOT_SENT, beforeAnEmail, isSmtpConfigured, sendTestEmail, sendWelcomeEmail, sendInvitationEmail } from '../services/email';
 import { voidOutstandingResetLinks, issueResetToken } from '../services/passwordResetTokens';
@@ -288,11 +290,7 @@ function sameSetting(a: unknown, b: unknown): boolean {
 router.put('/settings', async (req, res) => {
   const parsed = UpdateSystemSettingsSchema.safeParse(req.body);
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    return res.status(400).json({
-      error: 'Validation Error',
-      message: issue ? `${issue.path.join('.') || 'settings'}: ${issue.message}` : 'Invalid settings',
-    });
+    return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(parsed.error, 'Invalid settings') });
   }
   try {
     const {
@@ -314,7 +312,7 @@ router.put('/settings', async (req, res) => {
     const updateData: Parameters<typeof updateSystemSettings>[1] = {};
 
     if (instanceName !== undefined) {
-      updateData.instanceName = sanitizeInput(instanceName).slice(0, 100);
+      updateData.instanceName = sanitizeInput(instanceName).slice(0, INSTANCE_NAME_MAX_LENGTH);
     }
     if (allowRegistration !== undefined) {
       updateData.allowRegistration = allowRegistration;

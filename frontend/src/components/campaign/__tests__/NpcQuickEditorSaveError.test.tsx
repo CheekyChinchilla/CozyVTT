@@ -57,14 +57,14 @@ beforeEach(() => {
 
 describe('a change the server refuses', () => {
   it('is reported with the server\'s reason', async () => {
-    updateToken.mockRejectedValue({ response: { status: 400, data: { message: 'Invalid token notes: Too big: expected string to have <=5000 characters' } } });
+    updateToken.mockRejectedValue({ response: { status: 400, data: { message: 'Token notes can be at most 5,000 characters' } } });
     render(<NpcQuickEditor token={goblin} campaignId="campaign-1" mapId="map-1" onClose={() => {}} onTokenUpdate={() => {}} />);
 
     const notes = screen.getByPlaceholderText(/Guard post/);
     fireEvent.change(notes, { target: { value: 'Guards the bridge. Owes the ferryman.' } });
     fireEvent.blur(notes);
 
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/Invalid token notes/), 'error'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Token notes can be at most 5,000 characters', 'error'));
   });
 
   it('is not reported when the save succeeds', async () => {

@@ -211,9 +211,9 @@ describe('addresses that are not http:// or https://', () => {
   });
 
   it('are refused when saved, and ignored in an environment variable', async () => {
-    for (const fields of [{ tokenEndpoint: 'ftp://id.example.com/token' }, { jwksUri: 'id.example.com/keys' }]) {
+    for (const [fields, named] of [[{ tokenEndpoint: 'ftp://id.example.com/token' }, 'Token endpoint'], [{ jwksUri: 'id.example.com/keys' }, 'Jwks uri']] as const) {
       const res = await admin.put('/api/admin/sign-in').send({ ...fields, currentPassword: PASSWORD });
-      expect([fields, res.status, res.body.message]).toEqual([fields, 400, `${Object.keys(fields)[0]}: must be an http:// or https:// address`]);
+      expect([fields, res.status, res.body.message]).toEqual([fields, 400, `${named} must be an http:// or https:// address`]);
     }
     const logger = (require('../../utils/logger') as typeof import('../../utils/logger')).default;
     const warn = jest.spyOn(logger, 'warn');
@@ -256,18 +256,18 @@ describe('plain http:// addresses in production', () => {
     for (const fields of [{ tokenEndpoint: 'http://id.example.com/token' }, { jwksUri: 'http://169.254.169.254/keys' }, { issuerUrl: 'http://id.example.com' }]) {
       const [status, message] = await save(fields);
       expect([fields, status]).toEqual([fields, 400]);
-      expect(message).toMatch(/: must be an https:\/\/ address\. Put the provider behind HTTPS\./);
+      expect(message).toMatch(/^[A-Z][\w ]+ must be an https:\/\/ address\. Put the provider behind HTTPS\./);
     }
     // Each person's browser opens this one.
     expect(await save({ authorizationEndpoint: 'http://localhost:8080/authorize' })).toEqual([200, undefined]);
     const [status, message] = await save({ authorizationEndpoint: 'http://keycloak:8080/authorize' });
     expect(status).toBe(400);
-    expect(message).toMatch(/^authorizationEndpoint: must be an https:\/\/ address\..*only for localhost/);
+    expect(message).toMatch(/^Authorization endpoint must be an https:\/\/ address\..*only for localhost/);
   });
 
   it('are refused for Autopopulate, and in what the provider\'s discovery document names', async () => {
     const res = await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: 'http://id.example.com' });
-    expect([res.status, res.body.message]).toEqual([400, expect.stringMatching(/^issuerUrl: must be an https:\/\/ address\./)]);
+    expect([res.status, res.body.message]).toEqual([400, expect.stringMatching(/^Issuer URL must be an https:\/\/ address\./)]);
 
     provider.discovery = { authorization_endpoint: 'http://10.0.0.5/authorize' };
     const named = await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: provider.issuer });

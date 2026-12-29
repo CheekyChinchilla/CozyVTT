@@ -25,9 +25,9 @@ import { LEFT_OFF, unlessGone } from '../utils/inSteps';
 import { inEveryPlaceToRead, inPlaceToRead, inRoom, isForWantOfPlace } from '../utils/longWork';
 import { writeChunk } from '../utils/answerInPieces';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
-import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, SeenMapSchema, fogOperationFits, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
+import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, SeenMapSchema, fogOperationFits, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE, DIM_UNDER_BRIGHT_MESSAGE } from '../validators/walls';
 import { CLIENT_ID_REFUSAL, ClientIdSchema } from '../validators/clientId';
-import { validateTokenShapes, type TokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
+import { validateTokenShapes, type TokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS, TOKEN_CONTROLLER_NOT_A_PLAYER } from '../validators/tokens';
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
 import { MAP_TURN_LIMITS, tellInMapTurn, withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type MapChange, type MapTelling, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { tokenIdFor } from '../utils/addedOnce';
@@ -85,6 +85,7 @@ import { resendSightAfterChange } from '../websocket/sightResend';
 import { noteLightsAnswered, tellingLights } from '../websocket/lightNews';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 import { firstIssueMessage } from '../validators/issueMessages';
+import { fieldSentence } from '../utils/rules/fieldInWords';
 import { failedTo, MAY_BE_MADE } from '../utils/failedTo';
 
 /**
@@ -389,7 +390,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     if (!imageUrl || typeof imageUrl !== 'string') {
       return res.status(400).json({
         error: 'Validation Error',
-        message: 'Map imageUrl (asset ID) is required',
+        message: 'Choose a picture for the map',
       });
     }
 
@@ -436,7 +437,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     if (!normalizedImageUrl) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: 'Invalid map imageUrl',
+        message: 'The picture of a map must be one from the asset library',
       });
     }
 
@@ -1281,7 +1282,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       if (!normalizedImageUrl) {
         return res.status(400).json({
           error: 'Validation Error',
-          message: 'Invalid map imageUrl',
+          message: 'The picture of a map must be one from the asset library',
         });
       }
       // A picture the GM may read, as on create (canReferenceAsset)
@@ -1812,7 +1813,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     if (controlledBy && !(await canHoldTokens(campaignId, controlledBy))) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: 'Token controlledBy must name a player of this campaign',
+        message: TOKEN_CONTROLLER_NOT_A_PLAYER,
       });
     }
     if (characterId) {
@@ -1823,7 +1824,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       if (!character || character.campaignId !== campaignId) {
         return res.status(400).json({
           error: 'Validation Error',
-          message: 'Token characterId must name a character of this campaign',
+          message: 'The character this token stands for is not in this campaign',
         });
       }
       if (!controllerGiven && (await canHoldTokens(campaignId, character.userId))) {
@@ -2068,7 +2069,7 @@ async function tokenEdit(req: AuthenticatedRequest, mayStill: MayStill): Promise
   // Control can only be handed to a player of this campaign: the GM needs
   // no naming, and a spectator controls nothing.
   if (shapes.controlledBy && !(await canHoldTokens(campaignId, shapes.controlledBy))) {
-    return { status: 400, error: 'Validation Error', message: 'Token controlledBy must name a player of this campaign' };
+    return { status: 400, error: 'Validation Error', message: TOKEN_CONTROLLER_NOT_A_PLAYER };
   }
 
   // New art the GM may read; the art already on the token may stay.
@@ -2177,7 +2178,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother('member', asy
       if (metadata) {
         const merged = TokenMetadataSchema.safeParse(metadata);
         if (!merged.success) {
-          return { status: 400, error: 'Validation Error', message: `Invalid token metadata: ${firstIssueMessage(merged.error, 'invalid')}` };
+          return { status: 400, error: 'Validation Error', message: firstIssueMessage(merged.error, 'Invalid token metadata', 'token.metadata') };
         }
       }
 
@@ -2570,7 +2571,7 @@ const GEOMETRY = { width: true, height: true, gridSize: true } as const;
 function positionRefusal(what: string, { reason, side }: PositionProblem, map: PositionedMap) {
   const message = reason === 'outside'
     ? `${what} must be within map bounds (0-${map.width - 1}, 0-${map.height - 1})`
-    : `Invalid token position (${side}): ${reason === 'whole' ? POSITION_NOT_WHOLE : POSITION_NOT_A_NUMBER}`;
+    : fieldSentence(`token.position.${side}`, reason === 'whole' ? POSITION_NOT_WHOLE : POSITION_NOT_A_NUMBER);
   return { status: 400, error: 'Validation Error', message };
 }
 
@@ -3019,7 +3020,7 @@ router.patch('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReques
       // check can still be switched on and off.
       const radiusChanged = patch.brightRadius !== undefined || patch.dimRadius !== undefined;
       if (radiusChanged && !(merged.dimRadius >= merged.brightRadius)) {
-        return { status: 400, error: 'Validation Error', message: 'dimRadius must be >= brightRadius' };
+        return { status: 400, error: 'Validation Error', message: DIM_UNDER_BRIGHT_MESSAGE };
       }
       if (lightOutsideMap([merged], fresh, [existing[idx]])) {
         return { status: 400, error: 'Validation Error', message: LIGHT_OUTSIDE_MAP_MESSAGE };

@@ -347,7 +347,7 @@ export default function CreateMapModal({
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Tavern Interior, World Map..."
                   className="input-cozy"
-                  maxLength={100}
+                  maxLength={MAP_LIMITS.maxNameLength}
                 />
               </div>
 
