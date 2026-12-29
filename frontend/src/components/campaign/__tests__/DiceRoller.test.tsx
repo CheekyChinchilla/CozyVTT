@@ -7,9 +7,10 @@
  * let the server refuse it would have passed every test.
  */
 
-import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import type { DiceRolledEvent } from '@/types';
+import { watchRowDraws } from '@/test/rowDraws';
 import { PRESET_THEMES, deriveReadableTokens, type ThemeColors } from '@/themes';
 import { contrastRatioChannels, AA_TEXT } from '@/utils/color';
 
@@ -45,7 +46,8 @@ vi.mock('@/contexts/WebSocketContext', () => ({
     joinedEpoch: 1,
   }),
 }));
-vi.mock('@/services/dice.service', () => ({ getDiceRolls: vi.fn().mockResolvedValue([]) }));
+const getDiceRolls = vi.hoisted(() => vi.fn());
+vi.mock('@/services/dice.service', () => ({ getDiceRolls }));
 vi.mock('@/services/api', () => {
   const client = { listDiceMacros: vi.fn().mockResolvedValue({ macros: [] }), createDiceMacro: vi.fn(), updateDiceMacro: vi.fn(), deleteDiceMacro: vi.fn() };
   return { api: client, default: client };
@@ -53,6 +55,8 @@ vi.mock('@/services/api', () => {
 vi.mock('../DiceMacroManager', () => ({ default: () => null }));
 
 import DiceRoller from '../DiceRoller';
+
+beforeEach(() => { getDiceRolls.mockReset().mockResolvedValue([]); });
 
 // jsdom has no scrollTo; the panel scrolls its history into view on render.
 beforeAll(() => {
@@ -179,5 +183,35 @@ describe("DiceRoller's quick dice in every theme", () => {
       }
     }
     expect([...new Set(low)]).toEqual([]);
+  });
+});
+
+describe('the log while a roll is typed', () => {
+  const past = (at: number, id: string): DiceRolledEvent => ({
+    id, userId: 'other', userName: 'Ash', characterName: null, expression: '1d6', result: 4,
+    breakdown: { expression: '1d6', rolls: [{ type: 'dice', notation: '1d6', count: 1, sides: 6, results: [4], total: 4 }], total: 4, formula: '4 = 4' },
+    purpose: null, timestamp: new Date(at).toISOString(), secret: false,
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('draws no roll again for a letter', async () => {
+    const rolls = Array.from({ length: 50 }, (_, i) => past(Date.now() - 86_400_000 - i * 1000, `r-${i}`));
+    const drawn = watchRowDraws(rolls, 'expression');
+    getDiceRolls.mockResolvedValue(rolls);
+    render(<DiceRoller />);
+    await waitFor(() => expect(drawn()).toBe(50));
+
+    fireEvent.change(screen.getByPlaceholderText(/2d6\+3/), { target: { value: '1' } });
+    expect(drawn()).toBe(0);
+  });
+
+  it('still brings how long ago a roll was up to date as the panel is drawn', async () => {
+    getDiceRolls.mockResolvedValue([past(Date.now(), 'r-1')]);
+    render(<DiceRoller />);
+    expect(await screen.findByText('just now')).toBeInTheDocument();
+
+    vi.useFakeTimers({ now: Date.now() + 180_000, toFake: ['Date'] });
+    fireEvent.change(screen.getByPlaceholderText(/2d6\+3/), { target: { value: '1' } });
+    expect(screen.getByText('3m ago')).toBeInTheDocument();
   });
 });

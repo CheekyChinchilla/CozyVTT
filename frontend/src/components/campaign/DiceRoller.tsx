@@ -20,6 +20,7 @@ import DiceMacroManager from './DiceMacroManager';
 import JumpToNewest from './JumpToNewest';
 import { errorSummary } from '@/utils/errors';
 import { rollLabels, savedRollDetail } from '@/utils/savedRolls';
+import { formatRollTime } from '@/utils/format';
 import { MAX_ROLL_CHARACTER_NAME_LENGTH, MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { cn } from '@/utils/cn';
 import { useDiceLogOnScreen } from '@/utils/diceLogOnScreen';
@@ -918,6 +919,7 @@ export default function DiceRoller() {
                   isCurrentUser={user?.id === roll.userId}
                   rollerIsGM={roll.userId !== null && gmUserIds.has(roll.userId)}
                   dense
+                  when={formatRollTime(roll.timestamp)}
                 />
               </ErrorBoundary>
             ))}

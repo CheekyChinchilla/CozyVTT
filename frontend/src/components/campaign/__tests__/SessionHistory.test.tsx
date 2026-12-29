@@ -15,6 +15,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import SessionHistory from '../SessionHistory';
 import type { SessionSummary } from '@/types';
+import { watchRowDraws } from '@/test/rowDraws';
 
 const campaignState = {
   campaign: { id: 'camp-1' } as { id: string } | null,
@@ -137,4 +138,34 @@ describe('SessionHistory', () => {
       expect(screen.getByLabelText('Notes for session 1')).toHaveValue('worth keeping')
     );
   });
+});
+
+it('draws no other session again while notes are typed', async () => {
+  const many = Array.from({ length: 40 }, (_, i) => session({ id: `s${i + 1}`, sessionNumber: i + 1 }));
+  const drawn = watchRowDraws(many, 'startedAt');
+  listSessions.mockResolvedValue({ sessions: many });
+  render(<SessionHistory />);
+  fireEvent.click(await screen.findByLabelText('Edit notes for session 1'));
+  drawn();
+
+  fireEvent.change(screen.getByLabelText('Notes for session 1'), { target: { value: 'They ran.' } });
+  expect(screen.getByLabelText('Notes for session 1')).toHaveValue('They ran.');
+  expect(drawn()).toBeLessThanOrEqual(1);
+});
+
+it('keeps typed notes while the panel is folded away, and drops them on Cancel', async () => {
+  render(<SessionHistory />);
+  await waitFor(() => expect(editButton()).toBeInTheDocument());
+  fireEvent.click(editButton()!);
+  fireEvent.change(screen.getByLabelText('Notes for session 1'), { target: { value: 'They ran.' } });
+
+  const heading = screen.getByRole('button', { name: /^Past Sessions/ });
+  fireEvent.click(heading);
+  expect(screen.queryByLabelText('Notes for session 1')).toBeNull();
+  fireEvent.click(heading);
+  expect(screen.getByLabelText('Notes for session 1')).toHaveValue('They ran.');
+
+  fireEvent.click(screen.getByLabelText('Cancel editing the notes for session 1'));
+  fireEvent.click(editButton()!);
+  expect(screen.getByLabelText('Notes for session 1')).toHaveValue('The party met the twisted tree.');
 });

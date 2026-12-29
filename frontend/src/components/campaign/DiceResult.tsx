@@ -1,9 +1,10 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, memo, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { Dices, User, Target } from 'lucide-react';
 import type { DiceRolledEvent } from '@/types';
 import { onlyCounts, readBreakdown, successesWord, type DieMark, type ShownGroup } from '@/utils/storedRoll';
 import { cn } from '@/utils/cn';
+import { formatRollTime } from '@/utils/format';
 
 interface DiceResultProps {
   roll: DiceRolledEvent;
@@ -16,12 +17,17 @@ interface DiceResultProps {
   rollerIsGM?: boolean;
   /** Two lines, as the compact layout's log draws a roll; the full card otherwise. */
   dense?: boolean;
+  /**
+   * When it was made, as the log writes it at this draw. The log passes it, so
+   * that a roll already shown is drawn again as this changes and not otherwise.
+   */
+  when?: string;
 }
 
 /**
  * Display a single dice roll result with breakdown and animations
  */
-export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = false }: DiceResultProps) {
+function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = false, when }: DiceResultProps) {
   const { userName, characterName, expression, result, breakdown, purpose, timestamp, secret, heardBySome } = roll;
 
   /**
@@ -108,19 +114,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
   const secretTitle = heardBySome ? 'Shown only to the players who could see this creature' : ofGm;
   const secretWhose = isCurrentUser ? '' : ' (GM view)';
 
-  // Format timestamp
-  const formatTimestamp = (ts: string) => {
-    const date = new Date(ts);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffSecs = Math.floor(diffMs / 1000);
-    const diffMins = Math.floor(diffSecs / 60);
-
-    if (diffSecs < 10) return 'just now';
-    if (diffSecs < 60) return `${diffSecs}s ago`;
-    if (diffMins < 60) return `${diffMins}m ago`;
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
+  const shownTime = when ?? formatRollTime(timestamp);
 
   /**
    * The compact layout's log, where a sheet half a phone's height should show
@@ -176,7 +170,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                 </span>
               )}
             </div>
-            <span className="shrink-0 pl-1 text-ink-muted">{formatTimestamp(timestamp)}</span>
+            <span className="shrink-0 pl-1 text-ink-muted">{shownTime}</span>
           </div>
           <div className="flex items-start gap-1.5">
             <span className="shrink-0 font-mono text-ink">{expression}</span>
@@ -242,7 +236,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
         </div>
 
         <span className="text-xs text-ink-muted ml-2 shrink-0">
-          {formatTimestamp(timestamp)}
+          {shownTime}
         </span>
       </div>
 
@@ -358,6 +352,8 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
     </motion.div>
   );
 }
+
+export default memo(DiceResult);
 
 /** A number in a roll's formula: a group of dice's total or a modifier. */
 const FORMULA_NUMBER = /^\d+$/;

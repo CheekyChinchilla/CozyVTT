@@ -17,7 +17,7 @@
  * campaign's notes can run to tens of thousands of characters each.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Markdown from '@/components/common/Markdown';
 import { NotebookPen, Plus, Trash2, Eye, Pencil, Loader2 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
@@ -288,6 +288,12 @@ export default function PersonalNotes() {
     }
   };
 
+  // Kept between draws: there can be 200, and every letter typed in a note draws the panel.
+  const noteChoices = useMemo(
+    () => notes.map((note) => <option key={note.id} value={note.id}>{note.title}</option>),
+    [notes]
+  );
+
   if (!campaignId) return null;
 
   // Derived from state rather than the refs, so the label re-renders with it.
@@ -320,11 +326,7 @@ export default function PersonalNotes() {
             <option value="" disabled>
               {notes.length ? 'Choose a note…' : 'No notes yet'}
             </option>
-            {notes.map((note) => (
-              <option key={note.id} value={note.id}>
-                {note.title}
-              </option>
-            ))}
+            {noteChoices}
           </select>
           <button
             onClick={handleCreate}

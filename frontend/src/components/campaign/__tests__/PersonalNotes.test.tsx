@@ -18,6 +18,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import PersonalNotes from '../PersonalNotes';
 import { LayoutProvider } from '@/contexts/LayoutContext';
 import type { PersonalNote, PersonalNoteSummary } from '@/types';
+import { watchRowDraws } from '@/test/rowDraws';
 
 const campaign = { id: 'camp-1' };
 
@@ -294,4 +295,18 @@ describe('notes that do not load', () => {
     });
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load your notes.');
   });
+});
+
+it('draws no choice of note again while one is written', async () => {
+  const many = Array.from({ length: 200 }, (_, i) => summary(`n${i + 1}`, `Note ${i + 1}`));
+  const drawn = watchRowDraws(many, 'title');
+  listNotes.mockResolvedValue({ notes: many });
+  render(<PersonalNotes />);
+  await openNote('n1');
+  const box = await screen.findByRole('textbox', { name: 'Note content' });
+  drawn();
+
+  fireEvent.change(box, { target: { value: 'body of n1, and more' } });
+  expect(box).toHaveValue('body of n1, and more');
+  expect(drawn()).toBe(0);
 });

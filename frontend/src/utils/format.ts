@@ -51,6 +51,17 @@ export function formatRelativeTime(date: string | Date, options: RelativeTimeOpt
   return ago(days, 'd', 'day');
 }
 
+/** When a roll was made, for the dice log: "just now", "42s ago", "5m ago", then the time of day. */
+export function formatRollTime(date: string): string {
+  const d = new Date(date);
+  const seconds = Math.floor((Date.now() - d.getTime()) / 1000);
+  const minutes = Math.floor(seconds / 60);
+  if (seconds < 10) return 'just now';
+  if (seconds < 60) return `${seconds}s ago`;
+  if (minutes < 60) return `${minutes}m ago`;
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 /** How many days ago `date` was, for a card: "Today", "Yesterday", "3 days ago", "1 week ago", "2 months ago", "1 year ago". */
 export function formatDaysAgo(date: string | Date): string {
   const days = Math.floor((Date.now() - new Date(date).getTime()) / (24 * 60 * 60 * 1000));
