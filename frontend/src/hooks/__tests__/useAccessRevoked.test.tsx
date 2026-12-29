@@ -8,7 +8,8 @@
  * `campaign.access.revoked` with the reason, and the page shows it: a
  * removal or a deletion goes to the dashboard with a notice, and an ended
  * sign-in goes to the sign-in page, which shows the reason. Unsaved changes
- * in an editor keep the page where it is, as a lost sign-in already does.
+ * in an editor keep the page where it is, as a lost sign-in already does,
+ * until they are saved or discarded.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -116,6 +117,54 @@ describe('a member removed from the campaign', () => {
     } finally {
       release();
     }
+  });
+});
+
+// The page stayed on a table that no longer answered until they left it themselves.
+describe('a member removed while an editor holds unsaved changes', () => {
+  const removed: AccessRevoked = { campaignId: 'c1', reason: 'removed', message: 'You were removed from this campaign.' };
+  const moment = () => act(() => new Promise((resolve) => { setTimeout(resolve, 80); }));
+
+  it('is taken to the dashboard once nothing is held, and told again why', async () => {
+    const release = holdUnsavedWork();
+    renderCampaign();
+    revoke(removed);
+    showToast.mockReset();
+    await moment();
+    expect(screen.getByText('Campaign page')).toBeInTheDocument();
+
+    release();
+
+    expect(await screen.findByText('Dashboard')).toBeInTheDocument();
+    expect(showToast).toHaveBeenCalledExactlyOnceWith('You were removed from this campaign.', 'warning', 10000);
+  });
+
+  it('stays while anything is still held, and while one hold gives way to another', async () => {
+    const releases = [holdUnsavedWork(), holdUnsavedWork()];
+    renderCampaign();
+    revoke(removed);
+    releases[0]();
+    await moment();
+    expect(screen.getByText('Campaign page')).toBeInTheDocument();
+
+    releases[1]();
+    const next = holdUnsavedWork();
+    await moment();
+    expect(screen.getByText('Campaign page')).toBeInTheDocument();
+
+    next();
+    expect(await screen.findByText('Dashboard')).toBeInTheDocument();
+  });
+
+  it('goes nowhere once the person has left the page themselves', async () => {
+    const release = holdUnsavedWork();
+    const view = renderCampaign();
+    revoke(removed);
+    showToast.mockReset();
+    view.unmount();
+    release();
+    await moment();
+    expect(showToast).not.toHaveBeenCalled();
   });
 });
 

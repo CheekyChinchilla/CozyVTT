@@ -14,6 +14,7 @@ import { isPublicPath } from '@/utils/publicRoutes';
 let holders = 0;
 let signedOut = false;
 const listeners = new Set<(signedOut: boolean) => void>();
+const releaseListeners = new Set<() => void>();
 
 function setSignedOut(value: boolean): void {
   if (signedOut === value) return;
@@ -30,7 +31,22 @@ export function holdUnsavedWork(): () => void {
     released = true;
     holders -= 1;
     // Nothing left to protect, so a later refusal goes to sign-in as usual.
-    if (holders === 0) setSignedOut(false);
+    if (holders === 0) {
+      setSignedOut(false);
+      releaseListeners.forEach((listener) => listener());
+    }
+  };
+}
+
+/**
+ * Hears each time the last hold is released: saved, discarded, or its editor
+ * gone. Another may be taken in the same moment, so ask `hasUnsavedWork`
+ * again before acting on it. Returns the way to stop hearing.
+ */
+export function onUnsavedWorkReleased(listener: () => void): () => void {
+  releaseListeners.add(listener);
+  return () => {
+    releaseListeners.delete(listener);
   };
 }
 

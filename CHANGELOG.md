@@ -265,6 +265,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Back from your profile no longer returns to a two-factor set-up that is over.** One press goes to the page you were on before, after **Done** and after **Cancel**.
 
+- **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered.
+
 - **The notice telling an administrator to set up two-factor authentication goes once it is set up.** It stayed on every page until you reloaded.
 
 - **The notice that few backup codes are left goes once you make new ones.** After a sign-in with a backup code it stayed on every page, with the old count, until you clicked **Dismiss**.

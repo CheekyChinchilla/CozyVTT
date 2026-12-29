@@ -1039,7 +1039,9 @@ finds the membership gone, refused or caught by `settleMembership`, is told
 `removed` or `left` while that is recent. On the client, `socket.ts` stops
 reconnecting after it, the connection badge shows the reason, and
 `hooks/useAccessRevoked.ts` on the campaign page goes to the dashboard with a
-notice, or to the sign-in page, unless an editor holds unsaved changes.
+notice, or to the sign-in page, unless an editor holds unsaved changes. After a
+removal, a leave or a deletion it goes once they are saved or discarded
+(`onUnsavedWorkReleased` in `services/unsavedWork.ts`).
 
 ### MFA (TOTP)
 
