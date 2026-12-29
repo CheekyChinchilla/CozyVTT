@@ -134,6 +134,9 @@ starts with or holds the words on it or its label: `Set Active: Cave`, `Remove G
 Every other control has a name too, in each state it is drawn in: words, a label, an `aria-label` or a
 `title`. `src/__tests__/controlNames.test.ts` finds one with none, such as an icon alone.
 
+The cross that empties a search box is `ClearSearch` (`src/components/common/`), which puts the focus in
+the box as it goes; `src/__tests__/searchesAndPages.test.tsx` finds one drawn without it.
+
 Each page has an `h1`, which takes the focus as someone arrives there (`src/hooks/useFocusOnArrival.ts`),
 unless the page puts the focus somewhere itself. `src/__tests__/focusOnArrival.test.tsx` fails for a page
 without one.

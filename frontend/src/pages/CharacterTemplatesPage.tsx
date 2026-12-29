@@ -9,7 +9,7 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Home, Plus, X, Loader2, Pencil, Trash2, Copy, Upload, User as UserIcon } from 'lucide-react';
+import { Home, Plus, Loader2, Pencil, Trash2, Copy, Upload, User as UserIcon } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCharacterTemplatesQuery, refetchGameSystemsAfterRefusal, storeCharacterInList } from '@/hooks/queries';
@@ -23,6 +23,7 @@ import { isKnownSystem, offeredSystems, systemEntry } from '@/game-systems/regis
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
+import ClearSearch from '@/components/common/ClearSearch';
 import EmptyState from '@/components/common/EmptyState';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import NewCharacterTemplateModal from '@/components/character/NewCharacterTemplateModal';
@@ -174,13 +175,7 @@ export default function CharacterTemplatesPage() {
               />
               <SearchIcon className="left-3" />
               {search && (
-                <button
-                  onClick={() => setSearch('')}
-                  aria-label="Clear search"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray hover:text-brand-ink"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <ClearSearch onClear={() => setSearch('')} />
               )}
             </div>
 

@@ -31,7 +31,6 @@ import {
   UserPlus,
   Wifi,
   Clock,
-  X,
   BookUser,
   Download,
   HardDrive,
@@ -84,6 +83,7 @@ import {
 } from '@/themes';
 import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
+import ClearSearch from '@/components/common/ClearSearch';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import { useOnceSeen } from '@/hooks/useOnceSeen';
@@ -1902,13 +1902,7 @@ export default function AdminPage() {
                 />
                 <SearchIcon className="left-3" />
                 {adminAssetsSearch && (
-                  <button
-                    onClick={() => setAdminAssetsSearch('')}
-                    aria-label="Clear search"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-warm-gray hover:text-stone-gray"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                  <ClearSearch onClear={() => setAdminAssetsSearch('')} iconClassName="w-3.5 h-3.5" />
                 )}
               </div>
 

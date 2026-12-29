@@ -15,7 +15,6 @@ import {
   User,
   Home,
   AlertCircle,
-  X,
   Tag,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -28,6 +27,7 @@ import Toast from '../components/Toast';
 import AssetCardSkeleton from '../components/skeletons/AssetCardSkeleton';
 import Button from '@/components/ui/Button';
 import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
+import ClearSearch from '@/components/common/ClearSearch';
 import { counted } from '@/utils/format';
 
 type ViewMode = 'grid' | 'list';
@@ -211,13 +211,7 @@ export default function AssetLibraryPage() {
                 className="w-full pl-10 pr-9 py-2 bg-paper-white field-edge rounded-lg text-ink"
               />
               {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray hover:text-ink transition-colors"
-                  aria-label="Clear search"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <ClearSearch onClear={() => setSearchQuery('')} />
               )}
             </div>
 

@@ -259,6 +259,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The keyboard starts on a page's title when you go to another page.** A link, a button or being sent somewhere, such as to the dashboard after you were removed from a campaign, left it on nothing. A screen reader said nothing of the new page, and **Tab** started from the top of the browser.
 
+- **Clear search leaves the keyboard in the search box.** Pressed with **Enter**, the cross in the box of the **Asset Library**, **Character Templates** and the Admin Panel's **Assets** tab left it on nothing, and **Tab** started from the top of the page.
+
 - **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so holding **Enter** on **Create key** or **Regenerate**, or pressing it twice, closed the window before anyone had read it. It now starts on **Copy**. The button that puts away a key, a temporary password or backup codes does nothing in the first moment.
 
 - **The keyboard is on Copy as a temporary password or new backup codes show.** After **Create User** and at the end of a two-factor set-up it was on nothing, and **Tab** started from the top of the page. Back on your profile after the set-up, it is on **Backup Codes**.
