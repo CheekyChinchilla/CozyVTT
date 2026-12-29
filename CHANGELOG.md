@@ -245,6 +245,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The roster's characters and the dashboard's cards can be reached with Tab.** **Enter** on a character in the **Campaign Roster** opens its sheet and the menu key its menu, and a card on the dashboard opens its page. They answered only a click or a tap.
 
+- **Ctrl + Shift + Z redoes a wall change.** The list of shortcuts named it, and only **Ctrl + Y** did it. Both, and **Ctrl + Z**, now work with Caps Lock on too.
+
 - **The menu key puts the keyboard in a combatant's menu.** The menu key or **Shift+F10** on a name in the initiative tracker opened the menu and left the keyboard on the name.
 
 - **The arrow keys choose a new document's format and who can read it, and what an API key may do.** Each answer took a press of **Tab** of its own, and the arrows did nothing.

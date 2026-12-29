@@ -477,7 +477,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     door: WallSegment;
     x: number; // viewport x
     y: number; // viewport y
-    fromKeyboard?: { place: number; of: number };
+    fromKeyboard?: { place: number; of: number; middle: { x: number; y: number } };
   } | null>(null);
   const doorMenuRef = useRef<HTMLDivElement>(null);
   const [doorMenuPos, setDoorMenuPos] = useState<{ x: number; y: number } | null>(null);
@@ -1913,11 +1913,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     if (!isGM || !currentMap) return;
 
     const isCtrl = e.ctrlKey || e.metaKey;
+    // Shift or Caps Lock types a capital.
+    const letter = e.key.toLowerCase();
 
-    if (isCtrl && e.key === 'z' && !e.shiftKey) {
+    if (isCtrl && letter === 'z' && !e.shiftKey) {
       e.preventDefault();
       wallUndoKey();
-    } else if (isCtrl && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+    } else if (isCtrl && (letter === 'y' || (letter === 'z' && e.shiftKey))) {
       e.preventDefault();
       wallRedoKey();
     }
@@ -3678,15 +3680,16 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   };
 
   /**
-   * Pan `token` into the part of the map its action sheet leaves: above the
-   * sheet's top on the compact layout, left of its left side on a phone held
-   * sideways. A turn pressed in the sheet must be seen. A sheet that covers
-   * the whole map leaves nothing to pan into.
+   * Pan what an action sheet is on into the part of the map the sheet
+   * leaves, with `keep`: above the sheet's top on the compact layout, left of
+   * its left side on a phone held sideways. A turn pressed in a token's sheet
+   * must be seen, and which door D has come to. A sheet that covers the whole
+   * map leaves nothing to pan into.
    */
-  const keepInViewBeside = (token: Token, edge: SheetEdge) => {
+  const keepInViewBeside = (edge: SheetEdge, keep: (area: { width: number; height: number }) => void) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
-    keepInView(token, edge.side === 'right'
+    keep(edge.side === 'right'
       ? { width: Math.min(canvasSize.width, edge.at - rect.left), height: canvasSize.height }
       : { width: canvasSize.width, height: Math.min(canvasSize.height, edge.at - rect.top) });
   };
@@ -3748,7 +3751,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       door,
       x: rect.left + middle.x * mapControls.zoom + mapControls.panOffset.x + dx,
       y: rect.top + middle.y * mapControls.zoom + mapControls.panOffset.y + dy,
-      fromKeyboard: { place: at + 1, of: doors.length },
+      fromKeyboard: { place: at + 1, of: doors.length, middle },
     });
     return true;
   };
@@ -3764,8 +3767,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const action = mapKeyAction(e);
     if (!action) return false;
     // D is not a key of a door menu's own items, so it goes on from one door to the next.
-    const inDoorMenu = action.kind === 'door' && !e.defaultPrevented && !isAnyTrapOpen()
-      && doorMenuRef.current !== null && doorMenuRef.current.contains(document.activeElement);
+    // On the compact layout the menu is an action sheet, which is a dialog itself: the only one the keyboard can be in.
+    const focused = document.activeElement;
+    const doorHasFocus = compact
+      ? doorContextMenu !== null && focused !== null && focused.closest('[data-action-sheet]') !== null
+      : !isAnyTrapOpen() && doorMenuRef.current !== null && doorMenuRef.current.contains(focused);
+    const inDoorMenu = action.kind === 'door' && !e.defaultPrevented && doorHasFocus;
     if (!inDoorMenu && !keyBelongsToMap(e, layersRef.current, contextMenuRef.current)) return false;
     const selected = selectedShown();
     switch (action.kind) {
@@ -5529,7 +5536,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           leading={<TokenSheetPicture token={contextMenu.token} imageSrc={cachedTokenImage(contextMenu.token, tokenImages)?.src} />}
           items={tokenMenuItems(contextMenu.token, { ...tokenMenuView(contextMenu.token), actions: tokenMenuActions })}
           onClose={closeTokenMenu}
-          onPlaced={(edge) => keepInViewBeside(contextMenu.token, edge)}
+          onPlaced={(edge) => keepInViewBeside(edge, (area) => keepInView(contextMenu.token, area))}
         />
       )}
       {contextMenu && !compact && (
@@ -5734,14 +5741,18 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           map/doorMenuItems.ts. Same flex-column sizing as the token menu
           above, drawn on the body and placed as it is; see the notes there. */}
       {doorContextMenu && compact && (() => {
-        const menu = headedMenu(doorMenuItems(doorContextMenu.door, { role: userRole, actions: { setType: setDoorType } }), 'Door');
+        const { door, fromKeyboard } = doorContextMenu;
+        const menu = headedMenu(doorMenuItems(door, { role: userRole, actions: { setType: setDoorType } }), 'Door');
         return (
           <ActionSheet
+            // Another door's menu is another sheet, so its name is read out.
+            key={door.id}
             open
-            title={menu.title}
+            title={fromKeyboard ? `${menu.title}, ${fromKeyboard.place} of ${fromKeyboard.of}` : menu.title}
             leading={menu.mark ? <span aria-hidden="true" className="text-2xl leading-none">{menu.mark}</span> : undefined}
             items={menu.items}
             onClose={() => setDoorContextMenu(null)}
+            onPlaced={fromKeyboard && ((edge) => keepInViewBeside(edge, (area) => { keepPointInView(fromKeyboard.middle, area); }))}
           />
         );
       })()}
