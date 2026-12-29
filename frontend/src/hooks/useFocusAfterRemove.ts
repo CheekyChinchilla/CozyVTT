@@ -19,6 +19,15 @@ const sameAction = (one: Element, other: Element) =>
   one.tagName === other.tagName && one.className === other.className && tooltip(one) === tooltip(other) && verbOf(one) === verbOf(other);
 const nowhere = () => document.activeElement === null || document.activeElement === document.body;
 
+/** Seen by the user: a panel that is not the open one stays in the page, hidden. */
+function isShown(element: Element): boolean {
+  if (getComputedStyle(element).visibility !== 'visible') return false;
+  for (let at: Element | null = element; at !== null; at = at.parentElement) {
+    if (at.hasAttribute('inert') || getComputedStyle(at).display === 'none') return false;
+  }
+  return true;
+}
+
 /** Where a control of a row stood, for once it has gone. */
 interface Place {
   /** The elements it was in, from the nearest out. */
@@ -58,7 +67,7 @@ function nextStop(control: HTMLElement, { within, before, inHead }: Place): HTML
   /** In another row, such as an Add that adds a part to it. */
   const inARow = (element: Element, around: Element) =>
     [...around.children].some((child) => child !== element && child.contains(element) && [...child.querySelectorAll(control.tagName)].some((other) => sameAction(other, control)));
-  const canTake = (button: HTMLElement) => !button.matches(':disabled');
+  const canTake = (button: HTMLElement) => !button.matches(':disabled') && isShown(button);
 
   for (let at = from; at < within.length; at += 1) {
     const around = within[at];
@@ -73,7 +82,7 @@ function nextStop(control: HTMLElement, { within, before, inHead }: Place): HTML
     const place = [after, previous].find((stop) => stop !== undefined && rows.includes(stop)) ?? after ?? previous;
     if (place) return place;
 
-    const heading = [...around.querySelectorAll<HTMLElement>(HEADING)].filter((one) => before.has(one) && !inARow(one, around)).pop();
+    const heading = [...around.querySelectorAll<HTMLElement>(HEADING)].filter((one) => before.has(one) && !inARow(one, around) && isShown(one)).pop();
     if (heading) {
       if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
       return heading;

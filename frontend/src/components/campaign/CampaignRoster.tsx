@@ -14,6 +14,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
 import { useOnRejoin } from '@/hooks/useOnRejoin';
 import { secretRoll } from '@/utils/secretRolls';
+import { isAnyTrapOpen } from '@/hooks/useFocusTrap';
 import { useCoarsePointer } from '@/hooks/useMediaQuery';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useLongPress, type LongPressPoint } from '@/hooks/useLongPress';
@@ -322,14 +323,37 @@ export default function CampaignRoster() {
 
   const removingName = roster.flatMap((m) => m.characters).find((c) => c.id === confirmRemove)?.name ?? 'this character';
 
+  // Where the keyboard goes once a character removed here has left the list.
+  // The question gives it back to the character's row, which then goes. With
+  // the mouse no row had it: it is on the question's own button until that
+  // has faded out, and then on nothing.
+  const panelRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const leaving = useRef<{ characterId: string; near: string[] } | null>(null);
+  useEffect(() => {
+    const left = leaving.current;
+    if (left === null || roster.some((member) => member.characters.some(({ id }) => id === left.characterId))) return;
+    leaving.current = null;
+    const active = document.activeElement;
+    const inTheQuestion = !isAnyTrapOpen() && active?.closest('[aria-modal="true"]');
+    if (active !== null && active !== document.body && !inTheQuestion) return;
+    const rows = left.near.map((id) => panelRef.current?.querySelector<HTMLElement>(`[data-character-row="${CSS.escape(id)}"]`));
+    (rows.find((row) => row) ?? headingRef.current)?.focus();
+  }, [roster]);
+
   const handleConfirmRemove = async () => {
     const characterId = confirmRemove;
     setConfirmRemove(null);
     if (!characterId || !campaign) return;
+    const listed = [...panelRef.current?.querySelectorAll<HTMLElement>('[data-character-row]') ?? []].flatMap((row) => row.dataset.characterRow ?? []);
+    const at = listed.indexOf(characterId);
+    // The next characters in order, then the ones before, from the nearest.
+    leaving.current = { characterId, near: [...listed.slice(at + 1), ...listed.slice(0, Math.max(at, 0)).reverse()] };
     try {
       await api.assignCharacterToCampaign(characterId, null);
       await fetchRoster();
     } catch (error) {
+      leaving.current = null;
       console.error('Error removing character from campaign:', errorSummary(error));
       showToast(apiErrorMessage(error) || 'Failed to remove character from campaign', 'error');
     }
@@ -367,11 +391,11 @@ export default function CampaignRoster() {
 
   return (
     <>
-    <div className="glass-panel p-4 space-y-4">
+    <div ref={panelRef} className="glass-panel p-4 space-y-4">
       {/* Header */}
       <div className="flex items-center gap-2 pb-2 border-b border-moss-green/20">
         <Users className="w-5 h-5 text-brand-ink" />
-        <h3 className="text-lg font-semibold text-brand-ink">Campaign Roster</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-brand-ink">Campaign Roster</h3>
       </div>
 
       {loading ? (
@@ -772,7 +796,7 @@ function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: Ch
     >
       {/* A key on it is a click, which the row around it answers. Pointers go
           straight through it, so the row is dragged as before. */}
-      <button type="button" aria-labelledby={nameId} className="focus-inside pointer-events-none absolute inset-0 rounded-sm" />
+      <button type="button" data-character-row={character.id} aria-labelledby={nameId} className="focus-inside pointer-events-none absolute inset-0 rounded-sm" />
 
       {/* 44 pixels square to a finger, but 24 of the row's width: its
           target reaches 10 pixels into the padding and the gap either side,

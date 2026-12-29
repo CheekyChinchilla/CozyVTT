@@ -130,8 +130,8 @@ function Asked({ answer, menu = false }: { answer: Promise<void>; menu?: boolean
   );
 }
 
-/** One row, in a panel of its own, beside another panel with the same buttons. */
-function Panels({ children }: { children?: React.ReactNode }) {
+/** One row, in a panel of its own, beside another panel with the same buttons, hidden or not. */
+function Panels({ children, hidden = false }: { children?: React.ReactNode; hidden?: boolean }) {
   const [here, setHere] = useState(true);
   return (
     <AppShell>
@@ -141,7 +141,7 @@ function Panels({ children }: { children?: React.ReactNode }) {
           {children}
           <div>{here && <div className="row"><button type="button" aria-label="Remove rope" onClick={() => setHere(false)}>x</button></div>}</div>
         </div>
-        <div role="tabpanel">
+        <div role="tabpanel" style={hidden ? { visibility: 'hidden' } : undefined}>
           <button type="button" aria-label="Remove sword">x</button>
           <button type="button">Add weapon</button>
         </div>
@@ -151,16 +151,18 @@ function Panels({ children }: { children?: React.ReactNode }) {
 }
 
 describe('where the keyboard goes from a list with nothing left', () => {
-  it('stays in the panel of the list, on its tab', async () => {
-    render(<Panels />);
+  it.each([false, true])('stays in the panel of the list, on its tab, with another panel hidden: %s', async (hidden) => {
+    render(<Panels hidden={hidden} />);
     await press(button('Remove rope'));
     expect(screen.getByRole('tab', { name: 'Own' })).toHaveFocus();
   });
 
-  it('goes to the heading over the list, past an Add that is off and one that sends a form', async () => {
+  it('goes to the heading over the list, past an Add that is hidden, one that is off and one that sends a form', async () => {
     render(
       <Panels>
         <h2>Things</h2>
+        <button type="button" style={{ visibility: 'hidden' }}>Add a hidden thing</button>
+        <div style={{ display: 'none' }}><button type="button">Add a folded thing</button></div>
         <button type="button" disabled>Add a thing</button>
         <form><button type="submit">Create all</button></form>
       </Panels>,
