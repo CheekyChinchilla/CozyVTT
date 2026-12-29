@@ -12515,8 +12515,13 @@ paths:
         again when its turn to be written comes, so one changed while the
         archive is sent goes as it is by then, and one deleted meanwhile is
         left out. The campaign's data (everything but the asset files) has
-        to be taken within 5 minutes, or the response is cut off; the asset
-        files may take as long as they need. Whether the caller is signed in
+        to be taken within 5 minutes and the whole archive within 3 hours, or
+        the response is cut off. It is cut off sooner where another user waits
+        for a place among the exports and there is none: the export that has
+        had one longest gives it up, once it has waited 10 seconds for its
+        caller to take what was sent or been at the data for a minute, and at
+        the asset files once it has waited a minute or been under way for 10.
+        Ask for the export again then. Whether the caller is signed in
         and the campaign's GM is asked again before each file, and the response
         is cut off where they are not. It holds only the asset files the caller may read; a picture the campaign
         names that the caller cannot read, or that no longer exists, is left

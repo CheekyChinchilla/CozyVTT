@@ -23,7 +23,7 @@ process.env.UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 import { importCampaign } from '../campaignImporter';
 import { NotTheirsNow, type MayStill } from '../../middleware/oneAfterAnother';
 import { ExportTooLargeError, prepareCampaignExport } from '../campaignExporter';
-import { EXPORTS } from '../exportsAtOnce';
+import { EndedForOthers, EXPORTS } from '../exportsAtOnce';
 import { isForWantOfPlace } from '../../utils/longWork';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers } from '../../__tests__/helpers/db';
 import { readZip } from '../../__tests__/helpers/zipFixtures';
@@ -197,6 +197,35 @@ it('refuses one more than may be at their campaign data at once, with nothing se
   expect((await readZip(await late.file('late.cozyvtt'))).filter((entry) => entry.path.startsWith('maps/'))).toHaveLength(3);
   slower.goOn();
   await Promise.all(under);
+});
+
+it('ends the one that keeps its place longest for a slow reader where somebody waits for one', async () => {
+  EXPORTS.data.inAll = 2;
+  EXPORTS.keptWhileOthersWait.data.forReader = 200;
+  const [first, second, third] = [await campaignOf(3), await campaignOf(3), await campaignOf(1)];
+  const [slow, slower, late] = [new Downloader(1_000), new Downloader(1_000), new Downloader(Infinity)];
+  const cutOff = exportTo(slow, first).catch((error: unknown) => error);
+  await until(() => slow.taken >= 1_000);
+  const goesOn = exportTo(slower, second);
+  await until(() => slower.taken >= 1_000);
+
+  await exportTo(late, third);
+  expect((await readZip(await late.file('late-in.cozyvtt'))).map((entry) => entry.path)).toContain('maps/map-0.json');
+  expect(await cutOff).toBeInstanceOf(EndedForOthers);
+  expect([slow.destroyed, slower.destroyed]).toEqual([true, false]);
+  slower.goOn();
+  await goesOn;
+});
+
+it('ends one that takes longer over its pictures than any export may, and lets its owner export again', async () => {
+  EXPORTS.allMs = 1_500;
+  const whose = await campaignOf(1);
+  await pictureOn(whose, 'endless.png', 4_000_000);
+  const stuck = new Downloader(2_000_000);
+  await expect(exportTo(stuck, whose)).rejects.toThrow(/took longer than/);
+  expect(stuck.destroyed).toBe(true);
+  EXPORTS.allMs = kept.allMs;
+  await exportTo(new Downloader(Infinity), whose);
 });
 
 it('is in nobody\'s way once it is at its pictures', async () => {

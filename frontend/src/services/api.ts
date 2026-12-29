@@ -4,7 +4,7 @@ import { loadPage } from '@/services/pageLoad';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
 import { addedOnce } from '@/services/tokenAdds';
-import { apiErrorMessage, signInHasEnded } from '@/utils/errors';
+import { apiErrorMessage, DownloadCutOff, signInHasEnded } from '@/utils/errors';
 import { signInPath } from '@/utils/returnTo';
 import type { WallSegment, WallsAdded } from '@/types/walls';
 import type {
@@ -1677,7 +1677,8 @@ class ApiClient {
    * The save dialog opens only once the server has agreed to the export, so
    * a refusal never leaves an empty file behind. Rejects like any other
    * request when the server refuses, with its message readable by
-   * `apiErrorMessage`.
+   * `apiErrorMessage`, and with DownloadCutOff where the archive stopped
+   * coming: nothing is saved then.
    */
   async downloadCampaignExport(
     campaignId: string,
@@ -1707,12 +1708,16 @@ class ApiClient {
         // click that asked for it was too long ago. Its download still works.
       }
       if (target) {
-        await response.body.pipeTo(await target.createWritable());
+        const file = await target.createWritable();
+        // The browser says a response cut off with a TypeError. A file that
+        // cannot be written, as on a full disk, fails with another.
+        await response.body.pipeTo(file).catch((err: unknown) => { throw err instanceof TypeError ? new DownloadCutOff(EXPORT_CUT_OFF) : err; });
         return 'saved';
       }
     }
 
-    saveBlob(fileName, await response.blob());
+    const archive = await response.blob().catch(() => { throw new DownloadCutOff(EXPORT_CUT_OFF); });
+    saveBlob(fileName, archive);
     return 'saved';
   }
 
@@ -1793,6 +1798,9 @@ interface SaveFilePickerWindow extends Window {
     types: { description: string; accept: Record<string, string[]> }[];
   }) => Promise<FileSystemFileHandle>;
 }
+
+const EXPORT_CUT_OFF =
+  'The export stopped before all of it had arrived, so nothing was saved. The server may be busy with other exports, or you may have been signed out. Try again in a moment.';
 
 /**
  * A refused fetch, shaped as an axios error is, so `apiErrorMessage` and

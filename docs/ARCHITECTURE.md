@@ -1270,8 +1270,11 @@ archive would come to before anything is sent, holding none of it, and to write
 them, each read again once the one before it has been taken. Both read a map in
 a place among everybody's (`utils/longWork.ts`). What has been read waits in
 memory for whoever downloads it, so `services/exportsAtOnce.ts` lets two exports
-at once be at their data, for five minutes each, and 10 be under way in all;
-pictures and sounds are read from the disk as they are taken.
+at once be at their data, for five minutes each, and 10 be under way in all, for
+three hours each; pictures and sounds are read from the disk as they are taken.
+Whoever downloads may take their time, so somebody who has no place is given that
+of the export that has had one longest, which is ended, once its reader has kept
+it waiting for long (`EXPORTS.keptWhileOthersWait`).
 
 A read that waits is judged again when its wait is over. A guard asks who sent a
 request as it comes, and a turn or a place can take 20 seconds after that, so

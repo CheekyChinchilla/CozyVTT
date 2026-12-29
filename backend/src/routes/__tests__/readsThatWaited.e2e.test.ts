@@ -273,7 +273,7 @@ it('cuts a list off before the rows it had not read when its reader stopped bein
 
 it('does not begin an export for one who stopped being the GM as it waited for its place', async () => {
   const { EXPORTS, placeToExport } = exportsAtOnce;
-  const taken = await Promise.all(Array.from({ length: EXPORTS.data.inAll }, (_, nth) => placeToExport(`export ${nth}`, () => undefined)));
+  const taken = await Promise.all(Array.from({ length: EXPORTS.data.inAll }, (_, nth) => placeToExport(`export ${nth}`, { writableNeedDrain: false, destroy: () => undefined })));
   try {
     const { agent } = await signedIn(app, gm.email);
     const asked = jest.spyOn(exportsAtOnce, 'placeToExport');

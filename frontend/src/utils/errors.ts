@@ -49,9 +49,12 @@ function errorResponse(err: unknown): { status?: unknown; data?: ApiErrorBody } 
 /** Thrown for a change that is saved where the server has nothing to answer it with: the thing has gone since, or is not the sender's to see any more. */
 export class SavedAndNotSent extends Error {}
 
-/** `err.response.data.message` when it is a string, or what SavedAndNotSent says. */
+/** Thrown for a download that stopped before all of it had arrived, which no answer says: the server ended it, or the connection was lost. */
+export class DownloadCutOff extends Error {}
+
+/** `err.response.data.message` when it is a string, or what SavedAndNotSent or DownloadCutOff says. */
 export function apiErrorMessage(err: unknown): string | undefined {
-  if (err instanceof SavedAndNotSent) return err.message;
+  if (err instanceof SavedAndNotSent || err instanceof DownloadCutOff) return err.message;
   const message = errorResponse(err)?.data?.message;
   return typeof message === 'string' ? message : undefined;
 }

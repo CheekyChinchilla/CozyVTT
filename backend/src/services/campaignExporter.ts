@@ -239,7 +239,7 @@ export async function prepareCampaignExport(
     async writeTo(out: Writable, begins?: () => void): Promise<void> {
       /** Once the archive is on its way there is no answer left to give: what this throws cuts it off. */
       const mayRead = async () => { if (mayStill) await orStop(mayStill.unanswered); };
-      const place = await placeToExport(viewer.userId, (error) => out.destroy(error));
+      const place = await placeToExport(viewer.userId, out);
       // Asked for one after another, as the one before has been taken.
       const entries = function* (): Generator<ZipEntrySource> {
         yield { name: 'manifest.json', content: manifest };
