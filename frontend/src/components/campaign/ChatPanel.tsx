@@ -175,6 +175,7 @@ export default function ChatPanel() {
     if (!campaign?.id) return;
     setConfirmClearJoins(false);
     setClearingJoins(true);
+    setError(null);
     try {
       const { deleted } = await api.clearJoinLeaveMessages(campaign.id);
       if (deleted > 0) {

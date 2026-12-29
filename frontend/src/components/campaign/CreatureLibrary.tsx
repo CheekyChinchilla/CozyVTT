@@ -350,6 +350,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     if (!campaign || !viewedMap) return;
     setPlacingId(creature.id);
     setPlaceNotice(null);
+    setError(null);
 
     // HP from the creature's stat block; creatures saved before HP was tracked
     // fall back to 10, which the GM can adjust via NpcQuickEditor
@@ -407,6 +408,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // ── Duplicate creature ──
   const handleDuplicate = useCallback(async (creatureId: string) => {
     if (!campaign) return;
+    setError(null);
     try {
       const duplicate = await api.duplicateCreature(campaign.id, creatureId);
       setCreatures((prev) => [duplicate, ...prev]);
@@ -420,6 +422,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const handleDelete = useCallback(async (creatureId: string) => {
     if (!campaign) return;
     setCreatureToDelete(null);
+    setError(null);
     try {
       await api.deleteCreature(campaign.id, creatureId);
       setCreatures((prev) => prev.filter((c) => c.id !== creatureId));
@@ -469,6 +472,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // ── Toggle favorite ──
   const handleToggleFavorite = useCallback(async (creatureId: string) => {
     if (!campaign) return;
+    setError(null);
     try {
       const { favorited } = await api.toggleCreatureFavorite(campaign.id, creatureId);
       setFavoriteIds((prev) => {

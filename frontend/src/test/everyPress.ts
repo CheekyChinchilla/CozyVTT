@@ -10,8 +10,8 @@ import { isShown } from '@/utils/focusLost';
 
 /** A page, in how many tests its controls are pressed, so that each is short, and which of them are cut in more parts for the size of the window they open. */
 export type Page = readonly [path: string, tests: number, parts?: Readonly<Record<number, number>>];
-/** When a list cannot be read: never, until its Try again is pressed, or in the windows opened from a page that was read. */
-export type Refused = 'never' | 'at first' | 'in windows';
+/** When the server refuses: never, each list until its Try again is pressed, each list in the windows opened from a page that was read, or all that is not reading. */
+export type Refused = 'never' | 'at first' | 'in windows' | 'as it is changed';
 
 /** What says that a list is empty. */
 const EMPTY = /\b(?:No [a-z ]+(?:yet|found|match|right now)|Nothing [a-z ]*yet|no [a-z ]+ yet)\b.*/;
@@ -28,7 +28,7 @@ function linesIn(root: ParentNode): string[] {
 /** The lists said to be empty while none could be read yet. */
 function emptyUnread(refused: Refused): string[] {
   const root = refused === 'in windows' ? topWindow() : topWindow() ?? document;
-  if (root === null || refused === 'never' || server.mendedUntil !== 0) return [];
+  if (root === null || refused === 'never' || refused === 'as it is changed' || server.mendedUntil !== 0) return [];
   return linesIn(root).map((line) => EMPTY.exec(line)?.[0]).filter((line) => line !== undefined && !KNOWN.test(line)).map((line) => `Empty, and not read: ${line}`);
 }
 
@@ -42,6 +42,7 @@ export async function wrongAfterEveryPress(path: string, share: Share, refused: 
   queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
   const refuse = () => { server.fails = (request) => request.startsWith('get') && !NEEDED.test(request); };
   if (refused === 'at first') refuse();
+  if (refused === 'as it is changed') server.fails = (request) => !request.startsWith('get') && !NEEDED.test(request);
   await openApp(path);
   if (refused === 'in windows') refuse();
   const wrong = new Set<string>();
@@ -50,9 +51,10 @@ export async function wrongAfterEveryPress(path: string, share: Share, refused: 
     sharedNames(topWindow() ?? document).forEach((name) => wrong.add(`Two controls of one name: ${name}`));
   };
   look();
-  for (const { name, isLost, wordsGone } of await pressEverything(path, { look, share })) {
+  for (const { name, isLost, wordsGone, unseen } of await pressEverything(path, { look, share })) {
     pressedSoFar.push(name);
     wordsGone.forEach((box) => wrong.add(`Words lost from ${box} after: ${name}`));
+    unseen.forEach((words) => wrong.add(`Said out of sight after ${name}: ${words}`));
     if (isLost) wrong.add(`The keyboard is on nothing after: ${name}`);
   }
   return [...wrong];

@@ -138,6 +138,8 @@ const ROWS: [url: RegExp, list: ListName, called: string][] = [
 
 export const server = {
   held: held(),
+  /** The creatures marked as favorites. */
+  favorites: new Set<string>(),
   /** Whether a request is refused, by its method and address. */
   fails: (() => false) as (request: string) => boolean,
   asked: [] as string[],
@@ -155,6 +157,7 @@ export const server = {
   /** Holds again what it held first, and refuses what it did. */
   restart(): void {
     this.held = held();
+    this.favorites = new Set();
     this.asked = [];
     this.sent = [];
     this.mendedUntil = 0;
@@ -239,8 +242,13 @@ function answerTo(request: string, method: string, url: string, params: Record<s
   }
   if (/\/dice-rolls$/.test(url)) return { rolls: [] };
   if (/\/creatures\/seed\/status$/.test(url)) return { seeded: true, count: 0, available: 0 };
-  if (/\/creatures\/[^/]+\/favorite$/.test(url)) return { favorited: true };
-  if (/\/creatures\/favorites\/list$/.test(url)) return { favorites: [] };
+  const favorite = /\/creatures\/([^/]+)\/favorite$/.exec(url)?.[1];
+  if (favorite !== undefined) {
+    const favorited = !server.favorites.delete(favorite);
+    if (favorited) server.favorites.add(favorite);
+    return { favorited };
+  }
+  if (/\/creatures\/favorites\/list$/.test(url)) return { favoriteIds: [...server.favorites], creatures: server.held.creatures.filter((one) => server.favorites.has(one.id)) };
   if (/\/invitable-users$/.test(url)) return { users: [kim('u-4'), kim('u-5')], hasMore: false };
   if (/\/deletion-files$/.test(url)) return { files: [], total: 0 };
   return undefined;

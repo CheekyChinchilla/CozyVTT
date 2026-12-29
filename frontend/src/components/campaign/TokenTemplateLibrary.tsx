@@ -189,6 +189,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   const handlePlace = useCallback(async (template: TokenTemplate) => {
     if (!campaign || !viewedMap) return;
     setPlacingId(template.id);
+    setError(null);
 
     const size = sizeOfNew(template.size);
     setNotice(null);
@@ -236,6 +237,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   const handleDelete = useCallback(async (id: string) => {
     if (!campaign) return;
     setTemplateToDelete(null);
+    setError(null);
     try {
       await api.deleteTokenTemplate(campaign.id, id);
       setTemplates((prev) => prev.filter((t) => t.id !== id));

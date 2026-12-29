@@ -277,6 +277,7 @@ export default function PersonalNotes() {
   const handleDelete = async () => {
     if (!campaignId || !selectedId) return;
     setConfirmDelete(false);
+    setError(null);
     try {
       await api.deleteNote(campaignId, selectedId);
       // Drop the draft before clearing the selection, or the flush that runs on

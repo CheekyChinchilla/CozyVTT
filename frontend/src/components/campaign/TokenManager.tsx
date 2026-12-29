@@ -504,6 +504,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
   const handleToggleVisibility = async (token: Token) => {
     if (!campaign || !viewedMap) return;
     setTogglingVisibilityId(token.id);
+    setError(null);
     try {
       await setTokenFlag(campaign.id, viewedMap.id, token, 'visible', !token.visible);
     } catch (err) {
@@ -516,6 +517,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
   const handleToggleObscured = async (token: Token) => {
     if (!campaign || !viewedMap) return;
     setTogglingVisibilityId(token.id);
+    setError(null);
     try {
       await setTokenFlag(campaign.id, viewedMap.id, token, 'obscured', !token.obscured);
     } catch (err) {
@@ -528,6 +530,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
   const handleToggleLayer = async (token: Token) => {
     if (!campaign || !viewedMap) return;
     setTogglingLayerId(token.id);
+    setError(null);
     const newLayer = token.layer === TokenLayer.TOKEN ? TokenLayer.SPIRIT : TokenLayer.TOKEN;
     try {
       await api.updateToken(campaign.id, viewedMap.id, token.id, { layer: newLayer });
@@ -565,6 +568,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
     if (!campaign || !viewedMap) return;
     setTokenToRemove(null);
     setDeletingId(token.id);
+    setError(null);
     try {
       await api.deleteToken(campaign.id, viewedMap.id, token.id);
       useGameStore.getState().removeToken(token.id, viewedMap.id);

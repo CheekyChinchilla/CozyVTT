@@ -198,6 +198,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
     if (missing) return;
     const uploadedPicture = tokenImageFile;
     setIsSaving(true);
+    setTokenError('');
     try {
       let newTokenImageUrl: string | undefined;
       if (uploadedPicture) {

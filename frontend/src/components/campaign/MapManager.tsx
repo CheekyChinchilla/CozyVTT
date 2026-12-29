@@ -442,6 +442,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
     // The map on screen, being prepared: whatever holds it is asked first.
     // Deleting it ends preparing (removeCampaignMap).
     if (map.id === preparedMapId && !(await mayChangeViewedMap({ kind: 'delete', toMapId: activeMapId }))) return;
+    setError(null);
     try {
       await mapService.deleteMap(campaign.id, map.id);
       setMaps((prev) => prev.filter((m) => m.id !== map.id));

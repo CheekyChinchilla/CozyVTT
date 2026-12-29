@@ -40,6 +40,8 @@ export interface Pressed {
   isLost: boolean;
   /** The boxes that went with words in them that were neither sent nor kept. */
   wordsGone: string[];
+  /** What it was answered with, where nothing brought that into sight. */
+  unseen: string[];
 }
 
 /** Draws the whole app at `path`, on a computer. */
@@ -176,6 +178,11 @@ export async function pressEverything(path: string, { look, share: [which, of, p
     // Folded away, or under another tab, with its words kept: a press brings them back.
     await pressWithKey(after);
     await moment(10);
+    // Under a heading that is folded when it is drawn anew.
+    for (const folded of (topWindow() ?? document).querySelectorAll<HTMLElement>('button[aria-expanded="false"]:not([aria-haspopup])')) {
+      if (missing.every(({ value }) => isKept(value))) break;
+      await pressWithKey(folded);
+    }
     return missing.filter(({ value }) => !isKept(value)).map(({ name }) => name);
   };
   note();
@@ -216,6 +223,7 @@ export async function pressEverything(path: string, { look, share: [which, of, p
     const showing = beside?.querySelector<HTMLElement>('[aria-selected="true"], [aria-pressed="true"]') ?? element;
     kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
     if ((kinds.get(kind) ?? 0) > OF_A_KIND && !again.has(name) && !CLOSES.test(words(name))) continue;
+    const saidBefore = new Map(saidIn(document).map(({ message, words }) => [message, words]));
     last = name;
     pressedNames.add(name);
     lastSort = sortOf(name, element);
@@ -229,16 +237,37 @@ export async function pressEverything(path: string, { look, share: [which, of, p
       continue;
     }
     // A control that is off while it works has the focus again once it is on.
-    for (let tries = 0; tries < 20 && document.activeElement === document.body; tries += 1) await moment(20);
+    const settle = async () => { for (let tries = 0; tries < 20 && document.activeElement === document.body; tries += 1) await moment(20); };
+    await settle();
     look?.();
-    pressed.push({ name, isThere: element.isConnected, isLost: document.activeElement === document.body, wordsGone: CLOSES.test(words(name)) || TAKES_AWAY.test(words(name)) ? forget() : await wordsGone(showing) });
+    // Of several said at once, one is brought into sight.
+    const unseen = () => {
+      const said = saidIn(topWindow() ?? document).filter(({ message, words }) => saidBefore.get(message) !== words && isShown(message));
+      return said.some(({ message }) => looked.has(message)) ? [] : said.map(({ words }) => words);
+    };
+    for (let tries = 0; tries < 15 && unseen().length > 0; tries += 1) await moment(20);
+    // A search typed just before may be answered meanwhile, and take the row away.
+    await settle();
+    pressed.push({ name, unseen: unseen(), isThere: element.isConnected, isLost: document.activeElement === document.body, wordsGone: CLOSES.test(words(name)) || TAKES_AWAY.test(words(name)) ? forget() : await wordsGone(showing) });
     note();
   }
   throw new Error(`More than ${most} to press on ${path}`);
 }
 
+/** The messages whose place on the screen was asked for, to bring them into sight. */
+const looked = new WeakSet<Element>();
+const saidIn = (root: ParentNode) => [...root.querySelectorAll('[role="alert"]')].map((message) => ({ message, words: (message.textContent ?? '').trim() })).filter(({ words }) => words !== '');
+
 /** What jsdom has not got and the app's pages ask for. */
 export function standIns(): void {
+  // A message is off the screen until something looks for it. jsdom lays nothing out.
+  const place = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (!this.matches('[role="alert"]')) return place.call(this);
+    looked.add(this);
+    return new DOMRect(0, -1500, 300, 40);
+  });
+  document.elementFromPoint = () => null;
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockReturnValue(undefined);

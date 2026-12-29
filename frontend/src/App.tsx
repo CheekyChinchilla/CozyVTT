@@ -7,6 +7,7 @@ import { api } from '@/services/api';
 import { onHistoryEnd } from '@/services/passOver';
 import { hasSignedOut } from '@/services/signedOut';
 import { queryClient } from '@/lib/queryClient';
+import { useMessageInSight } from '@/hooks/useMessageInSight';
 import { useFocusAfterRemove } from '@/hooks/useFocusAfterRemove';
 import { useFocusKeptOverWork } from '@/hooks/useFocusKeptOverWork';
 import { useFocusOnArrival } from '@/hooks/useFocusOnArrival';
@@ -85,6 +86,7 @@ function HistoryEndNotice() {
 function App() {
   useFocusKeptOverWork();
   useFocusAfterRemove();
+  useMessageInSight();
   return (
     <ErrorBoundary>
       {/* reducedMotion="user" makes every framer-motion animation (toasts, dice

@@ -36,7 +36,7 @@ afterEach(async () => {
 
 const SHARES = sharesOf([['/campaigns/c-1', 30, { 0: 4, 2: 2, 3: 5, 4: 2, 24: 2, 29: 3 }]]);
 
-describe.each(['never', 'at first'] as const)('every press, with lists refused %s', (refused) => {
+describe.each(['never', 'at first', 'as it is changed'] as const)('every press, with the server refusing %s', (refused) => {
   it.each(SHARES)('leaves nothing wrong on %s, %j', async (path, share) => {
     expect(await wrongAfterEveryPress(path, share, refused)).toEqual([]);
   }, 60_000);

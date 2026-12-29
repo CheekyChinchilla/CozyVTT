@@ -518,6 +518,7 @@ export default function ProfilePage() {
     }
 
     setAvatarUploading(true);
+    setAvatarError('');
     try {
       const file = new File([blob], 'avatar.jpg', { type: 'image/jpeg' });
       // Show preview immediately

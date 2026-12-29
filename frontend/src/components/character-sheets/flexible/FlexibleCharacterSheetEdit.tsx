@@ -122,6 +122,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
     const savedSections = sections;
     const uploadedPicture = tokenImageFile;
     setIsSaving(true);
+    setTokenError('');
     try {
       // Upload token image if a new one was selected
       let newTokenImageUrl: string | undefined = undefined;
