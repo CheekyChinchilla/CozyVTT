@@ -9,9 +9,13 @@ import { controlsWithNoName } from '@/test/controlNames';
 
 const sources = Object.entries(import.meta.glob<string>(['/src/**/*.tsx', '!/src/**/__tests__/**', '!/src/test/**'], { query: '?raw', import: 'default', eager: true }));
 
-it('names every control in the app', () => {
-  expect(sources.length).toBeGreaterThan(100);
-  const found = sources.flatMap(([path, source]) => controlsWithNoName(source).map((one) => `${path}:${one}`));
+// Reading the whole app takes more than a second on a slow machine, so it is read in parts.
+const PARTS = 4;
+
+it.each(Array.from({ length: PARTS }, (_, part) => part))('names every control in the app, part %i', (part) => {
+  const read = sources.filter((_source, at) => at % PARTS === part);
+  expect(read.length).toBeGreaterThan(25);
+  const found = read.flatMap(([path, source]) => controlsWithNoName(source).map((one) => `${path}:${one}`));
   expect(found).toEqual([]);
 });
 
