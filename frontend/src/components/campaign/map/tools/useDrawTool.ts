@@ -31,6 +31,7 @@ import { isSignedOut } from '@/services/unsavedWork';
 import type { Drawing, DrawingPreview } from '@/types/drawings';
 import { canEraseDrawing, eraseRefusal } from '@/utils/drawingRules';
 import { douglasPeucker } from '@/utils/geometry';
+import { isNotSent } from '@/utils/offTable';
 import { randomId } from '@/utils/uuid';
 import type { MapControls, MapTool, PointerAt } from './types';
 import type { MapLayer } from '../useRenderLoop';
@@ -356,8 +357,8 @@ export function useDrawTool(options: DrawToolOptions) {
 
   /**
    * Store the label being written, if it has any words, and close its box.
-   * Signed out, the box stays with its words, and one refused for that opens
-   * again, to be stored once signed in.
+   * Signed out, the box stays with its words, and one refused for that, or
+   * for want of a connection, opens again, to be stored once that is back.
    */
   const commitText = useCallback(() => {
     const box = textRef.current;
@@ -372,13 +373,13 @@ export function useDrawTool(options: DrawToolOptions) {
     void drawings.add(box.mapId, { kind: 'text', color: look.color, width: look.width, audience: audience(), points: [box.at], text }, undefined, (message) => { why = message; }).then(async (stored) => {
       if (!stored) {
         await askWhetherSignedInAgain();
-        if (isSignedOut() && textRef.current === null && latest.current.mapId === box.mapId) {
-          // The notice by the box says why.
+        const back = (isSignedOut() || isNotSent(why)) && textRef.current === null && latest.current.mapId === box.mapId;
+        if (back) {
           textRef.current = box;
           setTextBox({ at: box.at, draft: box.draft });
-        } else {
-          drawings.tellRefused(why);
         }
+        // Signed out, the notice by the box says why.
+        if (!back || !isSignedOut()) drawings.tellRefused(why);
       }
       setLabelsSent((n) => n - 1);
     });

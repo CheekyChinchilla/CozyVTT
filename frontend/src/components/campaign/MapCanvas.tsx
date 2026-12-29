@@ -18,9 +18,11 @@ import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, u
 import { useMapControls } from '@/hooks/useMapControls';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { useSignedOut } from '@/hooks/useSignedOut';
+import { isSignedOut } from '@/services/unsavedWork';
 import { useCoarsePointer, useMediaQuery } from '@/hooks/useMediaQuery';
 import { SHORT_SCREEN_QUERY } from '@/constants/layout';
 import type {
+  AccessRevoked,
   Token,
   TokenMoveStartEvent,
   TokenMoveEvent,
@@ -143,7 +145,7 @@ import { doorMenuItems } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
 import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
-import { apiErrorMessage, errorSummary, SavedAndNotSent } from '@/utils/errors';
+import { apiErrorMessage, apiErrorStatus, errorSummary, SavedAndNotSent } from '@/utils/errors';
 import { useRenderLoop, type MapLayer } from './map/useRenderLoop';
 import { applyViewport, clearLayer, drawSaved, effectiveDpr, resetLayer, sizeBackingStore } from './map/layerCanvas';
 import api from '@/services/api';
@@ -169,6 +171,7 @@ import { extractAssetId } from '@/utils/assetUrl';
 import { preparingHoldsBack } from '@/components/campaign/PreparingBanner';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { canDraw, canEraseDrawing, drawingSentTo } from '@/utils/drawingRules';
+import { isNotSent } from '@/utils/offTable';
 import { whyNotDraw, whyNotMeasure, whyNotMove, whyOffTable, type AtTable } from '@/utils/whyNot';
 import HeldTokenBar from '@/components/campaign/HeldTokenBar';
 import DockParts, { type DockPart } from '@/components/campaign/DockParts';
@@ -589,7 +592,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const rightPanActiveRef = useRef(false);
   const { toast, showToast, hideToast } = useToast();
   // Why a wall, light or fog edit was not drawn, or was not made.
-  const refuseMapEdit = useCallback((message: string) => showToast(message, 'error'), [showToast]);
+  // One that was not sent at all is told of with everything else that was not (TableRefusals).
+  const refuseMapEdit = useCallback((message: string) => {
+    if (isNotSent(message)) socket?.sayNotSent();
+    else showToast(message, 'error');
+  }, [socket, showToast]);
   const mapEdits = useMapEdits({ socket, mapId: currentMap?.id, fogEnabled, ownEdits, refuse: refuseMapEdit });
   /** GM "Preview player view" toggle — when true, GM sees lighting as players do. */
   const [gmPreviewPlayerView, setGmPreviewPlayerView] = useState(false);
@@ -764,7 +771,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // and the traced outline of each, kept for every repaint.
   const mapDrawings = useMapDrawings({
     socket, mapId: currentMap?.id, joinedEpoch, role: userRole, userId: user?.id, markDirty,
-    onRefused: (message) => showToast(message, 'error'),
+    onRefused: refuseMapEdit,
   });
   const [drawingCache] = useState(createDrawingCache);
   // The lines of a hex map with many hexes in view, kept while it is moved.
@@ -1301,6 +1308,25 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     };
   }, [socket]);
 
+  // Where each token put down here stood before, until the server says where
+  // it went: the sign-in is found to have ended as a move or an edit comes,
+  // and nothing that was on its way then was made.
+  const putDownFromRef = useRef(new Map<string, Position>());
+  useEffect(() => { putDownFromRef.current.clear(); }, [currentMap?.id, joinedEpoch]);
+  useEffect(() => {
+    if (!socket) return;
+    const handleRevoked = ({ reason }: AccessRevoked) => {
+      if (reason !== 'signed-out') return;
+      for (const [tokenId, from] of putDownFromRef.current) useGameStore.getState().applyTokenMove(tokenId, from);
+      putDownFromRef.current.clear();
+      arrowSentRef.current.clear();
+      markDirty('tokens');
+      mapEdits.signInEnded();
+    };
+    socket.on('campaign.access.revoked', handleRevoked);
+    return () => { socket.off('campaign.access.revoked', handleRevoked); };
+  }, [socket, mapEdits, markDirty]);
+
   /**
    * Listen for token.moved events from other clients
    */
@@ -1320,6 +1346,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       const store = useGameStore.getState();
       const token = store.tokens[event.tokenId];
       if (!token) return;
+      if (!event.dragging) putDownFromRef.current.delete(event.tokenId);
       // A drop while this page waits to hear back about arrow moves of the
       // token: its own echo of an earlier square is not drawn
       // (map/selection.ts).
@@ -1393,7 +1420,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
   /** What a refused turn says; a ref, so the turns made once keep the newest. */
   const turnRefusedRef = useRef<(err: unknown) => void>(() => undefined);
-  turnRefusedRef.current = (err) => showToast(apiErrorMessage(err) || 'Could not turn the token', 'error');
+  turnRefusedRef.current = (err) => {
+    // Shown as it is made, as a move is, so it is told of as one where the sign-in or the connection has gone.
+    if (isSignedOut() || (apiErrorStatus(err) === undefined && socket?.isAtTable() === false)) socket?.sayNotSent();
+    else showToast(apiErrorMessage(err) || 'Could not turn the token', 'error');
+  };
   /**
    * A token's turns, sent one at a time (map/tokenChanges.ts), told each
    * facing the server sends by the map.changed listener below.
@@ -2597,7 +2628,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       // The GM any, at any time; a player those they control, the same rule
       // the server applies to the move, while the session lets players act; a
       // character binding alone is not control, and a spectator controls
-      // nothing. The details card gives the reason by the same function.
+      // nothing. The details card gives the reason by the same function. One
+      // put down while nothing reaches the table goes back (putDown).
       return whyNotMove({ role: userRole, session: campaign.status, offTable: null }, controlsToken(token, user?.id, userRole)) === null;
     },
     [campaign, userRole, user?.id]
@@ -2680,7 +2712,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     }
 
     // Emit token.move.end event
-    const sendable = canEmit() && !!currentMap.id;
+    const sendable = !!socket && !!currentMap.id;
     if (sendable) {
       if (start) {
         const pickUp: TokenMoveStartEvent = { tokenId: token.id, mapId: currentMap.id };
@@ -2692,7 +2724,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         x: square.x,
         y: square.y,
       };
-      socket!.emitTokenMoveEnd(event);
+      // Not sent, which the person is told: the token stays where it was.
+      if (socket!.emitTokenMoveEnd(event) === false) {
+        if (draggedToken?.id === token.id || carryRef.current?.tokenId === token.id) cancelHold();
+        markDirty('tokens');
+        return false;
+      }
+      const stood = useGameStore.getState().tokens[token.id]?.position ?? token.position;
+      if (!putDownFromRef.current.has(token.id)) putDownFromRef.current.set(token.id, stood);
     } else {
       console.warn('⚠️ Cannot emit token.move.end - socket not connected');
     }
@@ -4966,7 +5005,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             fogMode={fogMode}
             fogEnabled={fogEnabled}
             onResetExploration={(currentMap.lightingEnabled ?? false) && explorationEnabled
-              ? () => { socket?.getSocket()?.emit('exploration:reset', { mapId: currentMap.id }); }
+              ? () => { socket?.emitExplorationReset(currentMap.id); }
               : undefined}
             onFogEnabledChange={async (enabled) => {
               if (!campaign || !currentMap) return;

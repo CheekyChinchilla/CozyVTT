@@ -45,6 +45,7 @@ import { showRowWhileDraggedByGrip } from '@/utils/rowDrag';
 import { api } from '@/services/api';
 import { canEditCharacter } from '@/services/permissions';
 import { apiErrorMessage } from '@/utils/errors';
+import { isNotSent } from '@/utils/offTable';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Modal from '@/components/ui/Modal';
 import CharacterContextMenu from '@/components/campaign/CharacterContextMenu';
@@ -771,11 +772,13 @@ export default function InitiativeTracker() {
     reordered.splice(toIndex, 0, moved);
 
     // Optimistic update — the server's broadcast replaces this moments later.
-    // Refused, the order is asked for again, as others may have changed it.
+    // Refused, it goes back, and is asked for again, as others may have changed it.
     useGameStore.getState().setCombatState({ ...combatState, combatants: reordered });
     void socket.reorderInitiative({ orderedTokenIds: reordered.map((c) => c.tokenId) }).then((answer) => {
       if (answer.ok) return;
-      showToast(answer.error, 'error');
+      const now = useGameStore.getState().combat;
+      if (now.combatants === reordered) useGameStore.getState().setCombatState({ ...now, combatants: current });
+      if (!isNotSent(answer.error)) showToast(answer.error, 'error');
       socket.emitInitiativeRequestState();
     });
     return { moved, toIndex, total: reordered.length };

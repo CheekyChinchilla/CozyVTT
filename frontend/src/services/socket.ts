@@ -4,7 +4,9 @@ import { socketTarget } from '@/utils/socketTarget';
 import { api } from '@/services/api';
 import { isRefusedSignIn, isSignInRefusal } from '@/services/refusedSignIn';
 import { keepSessionAlive } from '@/services/sessionKeepAlive';
+import { isSignedOut } from '@/services/unsavedWork';
 import { apiErrorStatus, errorMessage } from '@/utils/errors';
+import { notSentWords } from '@/utils/offTable';
 import type {
   CampaignMap,
   TokenMoveStartEvent,
@@ -101,6 +103,9 @@ export function liveConnectionTarget(): { origin: string; options: Partial<Manag
 
 type EventCallback<T = unknown> = (data: T) => void;
 
+/** Who tells the person that something was not sent: this client, or whoever asked it to send it. */
+type NotSentTold = 'here' | 'caller';
+
 /** How long a chat message waits for the server's answer before it counts as not sent. */
 const CHAT_ANSWER_TIMEOUT_MS = 10_000;
 /** How long a roll, or a clear of the dice history, waits for its answer. */
@@ -109,6 +114,9 @@ const ROLL_ANSWER_TIMEOUT_MS = 10_000;
 const DRAWING_ANSWER_TIMEOUT_MS = 10_000;
 /** How long a change that the page shows already, of the initiative order or the playing track, waits for its answer. */
 const CHANGE_ANSWER_TIMEOUT_MS = 10_000;
+
+/** A change sent this short a time before the sign-in was found to have ended was not taken: the server asks about the sign-in as each one comes. */
+const REFUSED_WITH_SIGN_IN_MS = 5_000;
 
 /**
  * A listener as the registry holds it, once its payload type has been erased.
@@ -158,6 +166,12 @@ class SocketClient {
   private refusedBeforeJoin = false;
   /** The current socket has joined the campaign. */
   private joined = false;
+  /** It has joined on the connection it has now: what is sent reaches the table. False from a drop until the next join. */
+  private atTable = false;
+  /** When the last change was sent that gets no answer of its own. */
+  private changeSentAt = -Infinity;
+  /** Told each time something a person did was not sent. */
+  private notSentCallbacks = new Set<() => void>();
   private reconnectDelay = 1000; // Start with 1 second
   private isConnecting = false;
   private campaignId: string | null = null;
@@ -245,6 +259,7 @@ class SocketClient {
       this.accessRevoked = false;
       this.refusedBeforeJoin = false;
       this.joined = false;
+      this.atTable = false;
 
       // Disconnect and clean up any existing socket first
       if (this.socket) {
@@ -300,6 +315,7 @@ class SocketClient {
         this.signInChecks = 0;
         this.refusedRetries = 0;
         this.joined = true;
+        this.atTable = true;
         resolve();
       });
 
@@ -339,6 +355,7 @@ class SocketClient {
 
       // Disconnected
       this.socket.on('disconnect', (reason) => {
+        this.atTable = false;
         if (reason !== 'io server disconnect') return;
         // Told why first: there is nothing to reconnect to or to ask about.
         if (this.accessRevoked) return;
@@ -366,6 +383,9 @@ class SocketClient {
       // gone is answered this way too, and ends the connect under way.
       this.socket.on('campaign.access.revoked', (revoked: AccessRevoked) => {
         this.accessRevoked = true;
+        this.atTable = false;
+        // Once every listener has heard of it: the page notes there that it is signed out, which is what is said.
+        if (revoked.reason === 'signed-out' && Date.now() - this.changeSentAt < REFUSED_WITH_SIGN_IN_MS) setTimeout(() => this.sayNotSent(), 0);
         if (this.joined) return;
         clearTimeout(connectionTimeout);
         this.isConnecting = false;
@@ -497,6 +517,42 @@ class SocketClient {
   }
 
   /**
+   * Whether what is sent now reaches the table: connected, and joined since.
+   * The server drops what comes before the join, which is where socket.io
+   * would put what it kept while the connection was down.
+   */
+  isAtTable(): boolean {
+    return this.atTable && this.isConnected();
+  }
+
+  /** Call `callback` each time something a person did was not sent, for the one place that tells them; returns the unsubscribe. */
+  onNotSent(callback: () => void): () => void {
+    this.notSentCallbacks.add(callback);
+    return () => { this.notSentCallbacks.delete(callback); };
+  }
+
+  /** Have the person told that something they did was not sent (utils/offTable.ts). */
+  sayNotSent(): void {
+    for (const callback of this.notSentCallbacks) callback();
+  }
+
+  /**
+   * Send a change that gets no answer of its own. Where it would not reach
+   * the table nothing is sent or kept, the person is told, and the answer is
+   * false, for whoever has drawn it already to put back.
+   */
+  private sendChange(event: string, data?: unknown): boolean {
+    if (!this.isAtTable()) {
+      this.sayNotSent();
+      return false;
+    }
+    if (data === undefined) this.socket?.emit(event);
+    else this.socket?.emit(event, data);
+    this.changeSentAt = Date.now();
+    return true;
+  }
+
+  /**
    * A refusal from the server: `{ message }`, for a request sent without an
    * acknowledgement. One sent with one is answered through it instead.
    */
@@ -508,22 +564,23 @@ class SocketClient {
   // Token Movement Events
   // ============================================
 
+  /** A pick-up. Nothing has changed yet, so one that is not sent is not told of; a token held as the page joins is picked up again. */
   emitTokenMoveStart(data: TokenMoveStartEvent) {
-    this.socket?.emit('token.move.start', data);
+    if (this.isAtTable()) this.socket?.emit('token.move.start', data);
   }
 
   /**
    * A drag's frame, volatile: dropped when it cannot be sent at once, as
    * while the connection is down, where socket.io would keep every frame
-   * and send them all, ahead of the page's join, on reconnect. The pick-up
-   * and the put-down are kept, so the token ends where it was put.
+   * and send them all, ahead of the page's join, on reconnect.
    */
   emitTokenMove(data: TokenMoveEvent) {
     this.socket?.volatile.emit('token.move', data);
   }
 
-  emitTokenMoveEnd(data: TokenMoveEndEvent) {
-    this.socket?.emit('token.move.end', data);
+  /** A put-down; false where it was not sent, and the token goes back to where it was. */
+  emitTokenMoveEnd(data: TokenMoveEndEvent): boolean {
+    return this.sendChange('token.move.end', data);
   }
 
   onTokenMoved(callback: EventCallback<TokenMovedEvent>) {
@@ -537,10 +594,11 @@ class SocketClient {
   /**
    * Roll at the table and wait for the server's answer: the stored roll's id,
    * or why it was refused. With no connection, or no answer in
-   * ROLL_ANSWER_TIMEOUT_MS, it counts as not made.
+   * ROLL_ANSWER_TIMEOUT_MS, it counts as not made. `tells` 'caller' leaves one
+   * that was not sent for the caller to tell of.
    */
-  rollDice(data: DiceRollEvent): Promise<DiceRollAck> {
-    return this.askFor<DiceRollAck>('dice.roll', data, ROLL_ANSWER_TIMEOUT_MS, "That roll didn't come back. Check your connection and try again.");
+  rollDice(data: DiceRollEvent, tells: NotSentTold = 'here'): Promise<DiceRollAck> {
+    return this.askFor<DiceRollAck>('dice.roll', data, ROLL_ANSWER_TIMEOUT_MS, "That roll didn't come back. Check your connection and try again.", tells);
   }
 
   onDiceRolled(callback: EventCallback<DiceRolledEvent>) {
@@ -558,14 +616,23 @@ class SocketClient {
 
   /**
    * Send an event with an acknowledgement and resolve with the server's
-   * answer, or with a refusal saying `noAnswer` when none comes in time, or
-   * at once with no connection.
+   * answer, or with a refusal saying `noAnswer` when none comes in time. Where
+   * it is not sent, or the sign-in ends before it is answered, the person is
+   * told and it is refused at once, in words the caller knows as told
+   * (isNotSent).
    */
-  private askFor<T extends { ok: boolean }>(event: string, data: unknown, timeoutMs: number, noAnswer: string): Promise<T | { ok: false; error: string }> {
+  private askFor<T extends { ok: boolean }>(event: string, data: unknown, timeoutMs: number, noAnswer: string, tells: NotSentTold = 'here'): Promise<T | { ok: false; error: string }> {
     const socket = this.socket;
-    if (!socket?.connected) return Promise.resolve({ ok: false, error: 'Not connected to server' });
+    const notSent = () => {
+      if (tells === 'here') this.sayNotSent();
+      return { ok: false as const, error: notSentWords() };
+    };
+    if (!socket || !this.isAtTable()) return Promise.resolve(notSent());
     return new Promise((resolve) => {
-      const answered = (err: Error | null, answer?: T) => resolve(err || !answer ? { ok: false, error: noAnswer } : answer);
+      const answered = (err: Error | null, answer?: T) => {
+        if (!err && answer) resolve(answer);
+        else resolve(isSignedOut() ? notSent() : { ok: false, error: noAnswer });
+      };
       if (data === undefined) socket.timeout(timeoutMs).emit(event, answered);
       else socket.timeout(timeoutMs).emit(event, data, answered);
     });
@@ -655,8 +722,8 @@ class SocketClient {
   // Vibe Tracker Events
   // ============================================
 
-  emitVibeUpdate(data: VibeUpdateEvent) {
-    this.socket?.emit('vibe.update', data);
+  emitVibeUpdate(data: VibeUpdateEvent): boolean {
+    return this.sendChange('vibe.update', data);
   }
 
   onVibeUpdated(callback: EventCallback<VibeUpdatedBroadcast>) {
@@ -667,12 +734,12 @@ class SocketClient {
   // Spirit Layer Events
   // ============================================
 
-  emitSpiritLayerToggle(data: SpiritLayerToggleEvent) {
-    this.socket?.emit('spirit_layer.toggle', data);
+  emitSpiritLayerToggle(data: SpiritLayerToggleEvent): boolean {
+    return this.sendChange('spirit_layer.toggle', data);
   }
 
-  emitSpiritLayerTokenToggle(mapId: string, tokenId: string, visible: boolean) {
-    this.socket?.emit('spirit_layer.token.toggle', { mapId, tokenId, visible });
+  emitSpiritLayerTokenToggle(mapId: string, tokenId: string, visible: boolean): boolean {
+    return this.sendChange('spirit_layer.token.toggle', { mapId, tokenId, visible });
   }
 
   onSpiritLayerToggled(callback: EventCallback<SpiritLayerToggledBroadcast>) {
@@ -683,8 +750,8 @@ class SocketClient {
     this.addListener('spirit_layer.token.toggled', callback);
   }
 
-  emitSpiritLayerStyleChange(style: string) {
-    this.socket?.emit('spirit_layer.style_change', { style });
+  emitSpiritLayerStyleChange(style: string): boolean {
+    return this.sendChange('spirit_layer.style_change', { style });
   }
 
   onSpiritLayerStyleChanged(callback: EventCallback<{ style: string }>) {
@@ -695,16 +762,16 @@ class SocketClient {
   // Atmosphere Events
   // ============================================
 
-  emitAtmosphereEffectSet(data: AtmosphereEffectSetEvent) {
-    this.socket?.emit('atmosphere.effect.set', data);
+  emitAtmosphereEffectSet(data: AtmosphereEffectSetEvent): boolean {
+    return this.sendChange('atmosphere.effect.set', data);
   }
 
   onAtmosphereEffectUpdated(callback: EventCallback<AtmosphereEffectUpdatedBroadcast>) {
     this.addListener('atmosphere.effect.updated', callback);
   }
 
-  emitAtmosphereAudioSet(data: AtmosphereAudioSetEvent) {
-    this.socket?.emit('atmosphere.audio.set', data);
+  emitAtmosphereAudioSet(data: AtmosphereAudioSetEvent): boolean {
+    return this.sendChange('atmosphere.audio.set', data);
   }
 
   /** Change how the playing track sounds, which the page has done already, and wait for the answer. */
@@ -720,13 +787,13 @@ class SocketClient {
   // Character HP
   // ============================================
 
-  emitCharacterHpUpdate(data: CharacterHpUpdateEvent) {
-    this.socket?.emit('character.hp.update', data);
+  emitCharacterHpUpdate(data: CharacterHpUpdateEvent): boolean {
+    return this.sendChange('character.hp.update', data);
   }
 
   /** The character takes these temporary hit points in place of any it has. */
-  emitCharacterTemporaryHp(data: CharacterTemporaryHpEvent) {
-    this.socket?.emit('character.hp.temporary', data);
+  emitCharacterTemporaryHp(data: CharacterTemporaryHpEvent): boolean {
+    return this.sendChange('character.hp.temporary', data);
   }
 
   onCharacterHpUpdated(callback: EventCallback<CharacterHpUpdatedBroadcast>) {
@@ -754,28 +821,28 @@ class SocketClient {
    * is only the decrement, which the server applies so the count cannot be
    * kept up by a client that declines to send it.
    */
-  emitHitDiceSpend(data: HitDiceSpendEvent) {
-    this.socket?.emit('character.hitdice.spend', data);
+  emitHitDiceSpend(data: HitDiceSpendEvent): boolean {
+    return this.sendChange('character.hitdice.spend', data);
   }
 
   // ============================================
   // Initiative Tracker Events
   // ============================================
 
-  emitInitiativeAdd(data: InitiativeAddEvent) {
-    this.socket?.emit('initiative.add', data);
+  emitInitiativeAdd(data: InitiativeAddEvent): boolean {
+    return this.sendChange('initiative.add', data);
   }
 
-  emitInitiativeRemove(data: InitiativeRemoveEvent) {
-    this.socket?.emit('initiative.remove', data);
+  emitInitiativeRemove(data: InitiativeRemoveEvent): boolean {
+    return this.sendChange('initiative.remove', data);
   }
 
-  emitInitiativeSet(data: InitiativeSetEvent) {
-    this.socket?.emit('initiative.set', data);
+  emitInitiativeSet(data: InitiativeSetEvent): boolean {
+    return this.sendChange('initiative.set', data);
   }
 
-  emitInitiativeRoll(data: InitiativeRollEvent) {
-    this.socket?.emit('initiative.roll', data);
+  emitInitiativeRoll(data: InitiativeRollEvent): boolean {
+    return this.sendChange('initiative.roll', data);
   }
 
   /** Send the order the page shows already, and wait for the answer. */
@@ -783,16 +850,16 @@ class SocketClient {
     return this.askFor<DoneAck>('initiative.reorder', data, CHANGE_ANSWER_TIMEOUT_MS, 'No answer from the server');
   }
 
-  emitInitiativeStart() {
-    this.socket?.emit('initiative.start');
+  emitInitiativeStart(): boolean {
+    return this.sendChange('initiative.start');
   }
 
-  emitInitiativeNext() {
-    this.socket?.emit('initiative.next');
+  emitInitiativeNext(): boolean {
+    return this.sendChange('initiative.next');
   }
 
-  emitInitiativeEnd() {
-    this.socket?.emit('initiative.end');
+  emitInitiativeEnd(): boolean {
+    return this.sendChange('initiative.end');
   }
 
   emitInitiativeRequestState() {
@@ -807,8 +874,13 @@ class SocketClient {
   // Map Pings
   // ============================================
 
-  emitMapPing(data: MapPingEvent) {
-    this.socket?.emit('map.ping', data);
+  emitMapPing(data: MapPingEvent): boolean {
+    return this.sendChange('map.ping', data);
+  }
+
+  /** Have every player forget what they have seen of a map (the GM's). */
+  emitExplorationReset(mapId: string): boolean {
+    return this.sendChange('exploration:reset', { mapId });
   }
 
   onMapPinged(callback: EventCallback<MapPingedBroadcast>) {
@@ -823,10 +895,11 @@ class SocketClient {
    * Draw on a map and wait for the answer: the stored drawing's id, or why
    * it was refused. The page's own `drawing:added` comes first, carrying the
    * `opId` sent. With no connection, or no answer in
-   * DRAWING_ANSWER_TIMEOUT_MS, it counts as not drawn.
+   * DRAWING_ANSWER_TIMEOUT_MS, it counts as not drawn. `tells` 'caller' leaves
+   * one that was not sent for the caller to tell of, or to keep.
    */
-  addDrawing(data: DrawingAddEvent): Promise<DrawingAddAck> {
-    return this.askFor<DrawingAddAck>('drawing:add', data, DRAWING_ANSWER_TIMEOUT_MS, "That drawing didn't reach the table. Check your connection and try again.");
+  addDrawing(data: DrawingAddEvent, tells: NotSentTold = 'here'): Promise<DrawingAddAck> {
+    return this.askFor<DrawingAddAck>('drawing:add', data, DRAWING_ANSWER_TIMEOUT_MS, "That drawing didn't reach the table. Check your connection and try again.", tells);
   }
 
   /** Erase one drawing, and wait for the answer. */
@@ -844,9 +917,9 @@ class SocketClient {
     return this.askFor<DoneAck>('drawing:clear', data, DRAWING_ANSWER_TIMEOUT_MS, 'No answer from the server');
   }
 
-  /** One frame of a stroke on its way; nothing is answered. */
+  /** One frame of a stroke on its way; nothing is answered, and none is kept for later. */
   sendDrawingPreview(data: DrawingPreviewEvent) {
-    this.socket?.emit('drawing:preview', data);
+    if (this.isAtTable()) this.socket?.emit('drawing:preview', data);
   }
 
   /** Ask for a map's drawings; `drawings:state` answers. */

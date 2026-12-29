@@ -83,4 +83,6 @@ export interface ToolSocket {
 
 export interface ToolSocketSource {
   getSocket(): ToolSocket | null | undefined;
+  /** Whether what is sent now reaches the table: connected, and joined since (services/socket.ts). */
+  isAtTable?(): boolean;
 }

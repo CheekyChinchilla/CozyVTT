@@ -11,6 +11,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import InitiativeTracker from '../InitiativeTracker';
 import { expectFolds } from '@/test/foldingHeading';
 import { useGameStore } from '@/stores/gameStore';
+import { notSentWords } from '@/utils/offTable';
 import type { CombatantEntry, Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 
@@ -146,6 +147,23 @@ describe('the tracker from the keyboard', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Hero moved to 2 of 3');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Hero' }));
     expect(useGameStore.getState().combat.combatants.map((c) => c.tokenId)).toEqual(['g', 'h', 'o']);
+  });
+
+  it('puts the order back at once when a move is refused, and says why once', async () => {
+    seat.role = 'GM';
+    threeReady();
+    showToast.mockClear();
+    render(<InitiativeTracker />);
+    const order = () => useGameStore.getState().combat.combatants.map((c) => c.tokenId);
+    for (const [error, said] of [['Try again', 1], [notSentWords(), 0]] as const) {
+      showToast.mockClear();
+      reorderInitiative.mockResolvedValueOnce({ ok: false, error });
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Move Hero' }), { key: 'ArrowDown' });
+      expect(order()).toEqual(['g', 'h', 'o']);
+      await waitFor(() => expect(order()).toEqual(['h', 'g', 'o']));
+      // One that was not sent is told of in one place (TableRefusals).
+      expect(showToast).toHaveBeenCalledTimes(said);
+    }
   });
 
   // The map listens for the arrow keys on the window to nudge selected walls,

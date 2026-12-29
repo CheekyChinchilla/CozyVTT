@@ -7,6 +7,7 @@ import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { getDiceRolls } from '@/services/dice.service';
+import { isSignedOut } from '@/services/unsavedWork';
 import api from '@/services/api';
 import { mayDisplayRoll, visibleRolls } from '@/utils/secretRolls';
 import type { DiceRolledEvent, DiceRolledSecretEvent, DiceMacro } from '@/types';
@@ -21,7 +22,7 @@ import Modal from '@/components/ui/Modal';
 import DiceMacroManager from './DiceMacroManager';
 import JumpToNewest from './JumpToNewest';
 import { errorSummary } from '@/utils/errors';
-import { offTableReason } from '@/utils/offTable';
+import { isNotSent, notSentWords } from '@/utils/offTable';
 import { whyNotRoll } from '@/utils/whyNot';
 import { rollLabels, savedRollDetail } from '@/utils/savedRolls';
 import { MAX_ROLL_CHARACTER_NAME_LENGTH, MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
@@ -399,6 +400,11 @@ export default function DiceRoller() {
   // Roll Handlers
   // ============================================
 
+  /** Say here why a roll was not made, unless the notice kept with the words typed says already that nobody is signed in. */
+  const refuseRoll = (why: string) => {
+    if (!(typed && isSignedOut() && isNotSent(why))) setError(why);
+  };
+
   /** `saved` is the saved roll whose button was pressed; see rollLabels for what it changes. */
   const rollDice = (expr: string, saved?: DiceMacro) => {
     const { characterName: rollCharacter, purpose: rollPurpose } = rollLabels({ characterName, purpose }, saved);
@@ -427,7 +433,7 @@ export default function DiceRoller() {
     }
 
     if (!socket?.isConnected()) {
-      setError(offTableReason());
+      refuseRoll(notSentWords());
       return;
     }
 
@@ -451,14 +457,14 @@ export default function DiceRoller() {
         characterName: rollCharacter || undefined,
         purpose: rollPurpose || undefined,
         secret: isSecret,
-      })
+      }, 'caller')
       .then((answer) => {
         clearPendingRoll();
         if (answer.ok) {
           setTyped(false);
           return;
         }
-        setError(answer.error);
+        refuseRoll(answer.error);
         // Pressed again, a secret roll is still one.
         if (isSecret) setIsSecret(true);
         // The server's flood ceiling: wait it out before rolling again.
@@ -588,7 +594,7 @@ export default function DiceRoller() {
   const handleConfirmClear = () => {
     setConfirmClear(false);
     void socket?.clearDiceHistory().then((answer) => {
-      if (!answer.ok) setError(answer.error);
+      if (!answer.ok && !isNotSent(answer.error)) setError(answer.error);
     });
   };
 

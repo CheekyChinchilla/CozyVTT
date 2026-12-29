@@ -109,6 +109,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token goes back where it was when its move could not be saved.** While the server was too busy, or after many quick moves, your screen could keep it where you dropped it until you reloaded the page. It now returns to its place on every screen, and a message says so.
 
+- **What you do at the table while you are not connected is put back.** A token you moved stayed where you dropped it on your own screen, though nobody else saw it move. It now goes back at once, and one message says why it was not sent.
+
 - **A token's details say why you cannot move it.** While the session was paused or had ended, your own token's details said that it was not yours. They now give the true reason, and the **Ruler** no longer asks a spectator to place a token.
 
 - **Adding a token again adds it once.** When the server did not answer in time, the token could come onto the map all the same, and trying again put a second one beside it. You now get the one there is.

@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { EditsUnderWay } from './editsUnderWay';
 import type { OwnEdits } from './ownEdits';
 import type { ToolSocketSource } from './tools/types';
+import { notSentWords } from '@/utils/offTable';
 import { answeredWithin, NO_ANSWER_MESSAGE, refusalIn, WALL_LIGHT_ANSWER_TIMEOUT_MS } from './wallLightCaps';
 
 /** What of a map is edited, and the event that asks for it as it is stored. */
@@ -25,6 +26,14 @@ export interface MapEdits {
    * the page has heard.
    */
   send<T extends { mapId: string }>(of: EditedOfMap, event: string, edit: T, answered?: (refusal: string | null) => boolean | 'told'): void;
+  /**
+   * Whether an edit would reach the table now. Where it would not, whoever
+   * makes it is told, so that one that cannot be taken back by itself is not
+   * drawn.
+   */
+  canSend(): boolean;
+  /** The sign-in has ended, and the table with it: every edit with no answer yet was not made. */
+  signInEnded(): void;
   /** The page has taken all the walls, lights or fog there is, from the server and not from its own edit. */
   tookWhole(of: EditedOfMap): void;
 }
@@ -37,6 +46,12 @@ interface MapEditsOf {
   /** Tell whoever made it why an edit was not made. */
   refuse: (message: string) => void;
 }
+
+/** Whether an edit sent now reaches the table: the client's word for it, else whether there is a connection. */
+const reachesTable = (source: ToolSocketSource | null | undefined): boolean => {
+  const connection = source?.getSocket();
+  return !!connection && (source?.isAtTable?.() ?? connection.connected !== false);
+};
 
 export function useMapEdits({ socket, mapId, fogEnabled, ownEdits, refuse }: MapEditsOf): MapEdits {
   const latest = useRef({ socket, mapId, fogEnabled, refuse });
@@ -53,21 +68,39 @@ export function useMapEdits({ socket, mapId, fogEnabled, ownEdits, refuse }: Map
       return true;
     }, of === 'fog');
     const each = { walls: underWayOf('walls'), lights: underWayOf('lights'), fog: underWayOf('fog') };
+    const unanswered = new Set<(reply: unknown) => void>();
     const made: MapEdits = {
+      canSend() {
+        if (reachesTable(latest.current.socket)) return true;
+        latest.current.refuse(notSentWords());
+        return false;
+      },
+      signInEnded() {
+        for (const answer of [...unanswered]) answer({ ok: false, error: notSentWords() });
+      },
       send(of, event, edit, answered) {
         const connection = latest.current.socket?.getSocket();
         if (!connection) return;
+        // Never kept by the connection for later: it would be sent ahead of the page's join, and refused.
+        if (!reachesTable(latest.current.socket)) {
+          const why = notSentWords();
+          if (!answered?.(why)) latest.current.refuse(why);
+          return;
+        }
         // The server's news of the fog is taken whoever changed it, so an edit of it needs no name.
         const tagged = of === 'fog' ? null : ownEdits.tag(edit);
         const over = each[of].sent();
-        connection.emit(event, tagged ?? edit, answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
+        const answer = answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
+          unanswered.delete(answer);
           const why = refusalIn(reply);
           // Made after all, it is news to this page like anybody else's.
           if (why !== null && tagged) ownEdits.forget(tagged);
           const seenTo = answered?.(why) ?? false;
           over(why === null || (seenTo === true && why !== NO_ANSWER_MESSAGE));
           if (why !== null && seenTo === false) latest.current.refuse(why);
-        }));
+        });
+        unanswered.add(answer);
+        connection.emit(event, tagged ?? edit, answer);
       },
       tookWhole: (of) => { each[of].tookWhole(); },
     };

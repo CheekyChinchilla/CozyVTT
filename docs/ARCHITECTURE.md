@@ -1144,6 +1144,15 @@ refused stroke, erase or clear and shows the reason, and the wall, light, fog an
 and the campaign page shows each one as a message (`TableRefusals.tsx`), once
 the page has joined the campaign. No panel listens to `error` for itself.
 
+A change made while nothing reaches the table is not sent, and is not kept to be
+sent later. Every one goes through `services/socket.ts` (`sendChange`, or
+`askFor` for one that is answered) or `map/useMapEdits.ts`, which first ask
+whether this connection has joined the campaign. If it has not, the caller is
+told at once and puts back what it drew, and `TableRefusals.tsx` says why in one
+message, however much was tried; chat, the Dice panel and a label for the map say
+it where it was typed. A change on its way as the sign-in is found to have ended
+is put back in the same way.
+
 Why something at the table cannot be done now is
 worded and ordered in one place, `utils/whyNot.ts`, for every control that
 shares its act with another: they only watch, the session is paused or has

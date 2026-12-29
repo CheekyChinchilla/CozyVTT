@@ -37,6 +37,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { formatFileSize } from '@/utils/format';
+import { isNotSent } from '@/utils/offTable';
 import { settableAudioAssets } from '@/utils/audioAssets';
 import { listEveryAsset } from '@/services/assetPages';
 import { currentVibeTrack, stopTarget } from '@/utils/ambientFallback';
@@ -139,7 +140,7 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
     if (!activeAtmosphereAudio || !socket) return;
     void socket.changeAtmosphereAudio({ assetId: activeAtmosphereAudio.assetId, ...to }).then((answer) => {
       if (answer.ok) return;
-      showToast(answer.error, 'error');
+      if (!isNotSent(answer.error)) showToast(answer.error, 'error');
       const now = playing.current;
       if (!now) return;
       setVolume(now.volume);

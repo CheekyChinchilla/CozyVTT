@@ -156,8 +156,8 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
   const handleToggleLayer = useCallback(() => {
     if (!socket || !campaign) return;
     setErrorMsg(null);
-    setIsTogglingLayer(true);
-    socket.emitSpiritLayerToggle({ visible: !enabled });
+    // Not sent, which the person is told: nothing to wait for.
+    if (socket.emitSpiritLayerToggle({ visible: !enabled }) !== false) setIsTogglingLayer(true);
   }, [socket, campaign, enabled]);
 
   useEffect(() => {

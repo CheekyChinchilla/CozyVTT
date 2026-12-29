@@ -39,7 +39,7 @@ import { watchLabelFonts } from './drawingGeometry';
 
 /** The slice of the socket client the drawings need; the real one is services/socket.ts. */
 export interface MapDrawingsSocket {
-  addDrawing(data: DrawingAddEvent): Promise<DrawingAddAck>;
+  addDrawing(data: DrawingAddEvent, tells?: 'here' | 'caller'): Promise<DrawingAddAck>;
   removeDrawing(data: DrawingRemoveEvent): Promise<DoneAck>;
   clearMyDrawings(data: DrawingClearMineEvent): Promise<DoneAck>;
   clearDrawings(data: DrawingClearEvent): Promise<DoneAck>;
@@ -210,7 +210,7 @@ export function useMapDrawings({ socket, mapId, joinedEpoch, role, userId, markD
     };
     pending.current.set(opId, tempId);
     if (latest.current.mapId === forMap) useGameStore.getState().putDrawing(shown);
-    const answer = await socket.addDrawing({ mapId: forMap, drawing, opId, ...(previewId ? { previewId } : {}) });
+    const answer = await socket.addDrawing({ mapId: forMap, drawing, opId, ...(previewId ? { previewId } : {}) }, refused ? 'caller' : 'here');
     const stillOnItsWay = pending.current.get(opId) === tempId;
     pending.current.delete(opId);
     if (answer.ok) {
@@ -245,39 +245,44 @@ export function useMapDrawings({ socket, mapId, joinedEpoch, role, userId, markD
     });
   }, [socket, askAgain]);
 
-  const clearMine = useCallback(() => {
-    const { mapId: forMap, role: viewer, userId: me } = latest.current;
-    if (!socket || !forMap || !me) return;
-    useGameStore.getState().removeDrawings((d) => d.layer === 'MARKUP' && d.authorId === me && canEraseDrawing(viewer ?? undefined, me, d));
-    void socket.clearMyDrawings({ mapId: forMap }).then((answer) => {
+  /**
+   * Take drawings off the screen as their clear is on its way. Refused, they
+   * are put back at once, and the server's list asked for, which drops any
+   * that someone else erased meanwhile.
+   */
+  const clear = useCallback((forMap: string, match: (drawing: Drawing) => boolean, answered: Promise<DoneAck>) => {
+    const taken = useGameStore.getState().drawings.filter(match);
+    useGameStore.getState().removeDrawings(match);
+    void answered.then((answer) => {
       if (answer.ok) return;
+      if (latest.current.mapId === forMap) {
+        const now = useGameStore.getState().drawings;
+        const kept = new Set(now.map((d) => d.id));
+        useGameStore.getState().setDrawings(forMap, [...now, ...taken.filter((d) => !kept.has(d.id))]);
+      }
       askAgain(forMap);
       latest.current.onRefused(answer.error);
     });
-  }, [socket, askAgain]);
+  }, [askAgain]);
+
+  const clearMine = useCallback(() => {
+    const { mapId: forMap, role: viewer, userId: me } = latest.current;
+    if (!socket || !forMap || !me) return;
+    clear(forMap, (d) => d.layer === 'MARKUP' && d.authorId === me && canEraseDrawing(viewer ?? undefined, me, d), socket.clearMyDrawings({ mapId: forMap }));
+  }, [socket, clear]);
 
   const clearAll = useCallback(() => {
     const forMap = latest.current.mapId;
     if (!socket || !forMap) return;
-    useGameStore.getState().removeDrawings((d) => d.layer === 'MARKUP');
-    void socket.clearDrawings({ mapId: forMap, layer: 'MARKUP' }).then((answer) => {
-      if (answer.ok) return;
-      askAgain(forMap);
-      latest.current.onRefused(answer.error);
-    });
-  }, [socket, askAgain]);
+    clear(forMap, (d) => d.layer === 'MARKUP', socket.clearDrawings({ mapId: forMap, layer: 'MARKUP' }));
+  }, [socket, clear]);
 
   const clearMember = useCallback((authorId: string) => {
     const { mapId: forMap, role: viewer, userId: me } = latest.current;
     if (!socket || !forMap) return;
     const event = { mapId: forMap, layer: 'MARKUP', authorId } as const;
-    useGameStore.getState().removeDrawings(clearedBy(event, { role: viewer, userId: me }));
-    void socket.clearDrawings(event).then((answer) => {
-      if (answer.ok) return;
-      askAgain(forMap);
-      latest.current.onRefused(answer.error);
-    });
-  }, [socket, askAgain]);
+    clear(forMap, clearedBy(event, { role: viewer, userId: me }), socket.clearDrawings(event));
+  }, [socket, clear]);
 
   const sendPreview = useCallback((forMap: string, preview: DrawingPreview) => {
     socket?.sendDrawingPreview({ mapId: forMap, preview });

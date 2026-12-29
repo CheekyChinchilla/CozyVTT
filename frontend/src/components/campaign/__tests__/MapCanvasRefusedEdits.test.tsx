@@ -28,6 +28,7 @@ const h = vi.hoisted(() => {
   const handlers = new Map<string, Set<(data: never) => void>>();
   const sent: Array<{ event: string; payload: unknown; answer?: (reply: unknown) => void }> = [];
   const raw = {
+    connected: true,
     on(event: string, fn: (data: never) => void) {
       if (!handlers.has(event)) handlers.set(event, new Set());
       handlers.get(event)!.add(fn);
@@ -47,6 +48,8 @@ const h = vi.hoisted(() => {
     handlers,
     sent,
     raw,
+    notSent: vi.fn(),
+    table: { joined: true },
     drawn: { fog: null as FogState | null },
     subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; },
     snapshot: () => version,
@@ -92,7 +95,7 @@ vi.mock('@/contexts/CampaignContext', async () => {
 
 vi.mock('@/contexts/WebSocketContext', async () => {
   const { useSyncExternalStore } = await import('react');
-  const client = new Proxy({ getSocket: () => h.raw } as Record<string, unknown>, {
+  const client = new Proxy({ getSocket: () => h.raw, on: h.raw.on, off: h.raw.off, sayNotSent: h.notSent, isAtTable: () => h.raw.connected && h.table.joined } as Record<string, unknown>, {
     get(target, prop: string) {
       if (prop in target) return target[prop];
       return () => () => undefined;
@@ -179,6 +182,9 @@ beforeEach(() => {
   h.sent.length = 0;
   h.handlers.clear();
   h.drawn.fog = null;
+  h.raw.connected = true;
+  h.table.joined = true;
+  h.notSent.mockClear();
   useGameStore.getState().setTokens([]);
   h.set({ userRole: 'GM', currentMap: MAP });
 });
@@ -257,6 +263,33 @@ describe.each(EDITS)('%s', (_what, of, event, make) => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    ['the connection is down', () => { h.raw.connected = false; }],
+    ['the page has not joined again', () => { h.table.joined = false; }],
+  ])('is not sent, then or later, where %s, and is told of', async (_why, leave) => {
+    opened();
+    // How many, without the arrow that says whether the panel is open.
+    const count = () => screen.getByText('Lights').parentElement?.textContent?.match(/\(\d+\)/)?.[0];
+    await nextFrame();
+    const before = { fog: h.drawn.fog?.revealed, lights: count() };
+    leave();
+    make();
+    await nextFrame();
+    expect(h.sent).toEqual([]);
+    expect(h.notSent).toHaveBeenCalled();
+    expect({ fog: h.drawn.fog?.revealed, lights: count() }).toEqual(before);
+  });
+
+  it('is put back and told of at once where the sign-in is found to have ended as it comes', () => {
+    opened();
+    make();
+    expect(sentOf(event)).not.toEqual([]);
+    h.raw.connected = false;
+    fire('campaign.access.revoked', { campaignId: 'campaign-1', reason: 'signed-out', message: 'Your sign-in has ended.' });
+    expect(h.notSent).toHaveBeenCalled();
+    expect(screen.queryByText(NO_ANSWER_MESSAGE)).toBeNull();
   });
 
   it('asks for nothing where it is made', () => {

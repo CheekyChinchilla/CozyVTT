@@ -65,9 +65,10 @@ export function useFogTool({ isGM, map, fogMode, fogState, setFogState, edits, m
 
   /** Reveal or hide every square of the map. */
   const fogWholeMap = useCallback((reveal: boolean) => {
+    if (!edits.canSend()) return;
     sendFog([{ op: reveal ? 'reveal_all' : 'hide_all' }]);
     setFogState((prev) => (prev ? { ...prev, revealed: new Array<boolean>(prev.revealed.length).fill(reveal) } : prev));
-  }, [sendFog, setFogState]);
+  }, [edits, sendFog, setFogState]);
 
   /**
    * Apply a fog box: optimistic local update, then its operations: one for
@@ -79,7 +80,7 @@ export function useFogTool({ isGM, map, fogMode, fogState, setFogState, edits, m
    * only to batch the continuous stream a brush stroke produced.
    */
   const applyFogBox = useCallback((fog: FogState, rect: FogRect) => {
-    if (!map || !fogMode) return;
+    if (!map || !fogMode || !edits.canSend()) return;
 
     const reveal = fogMode === 'fog-reveal';
     const cells = fogCellsInRect(fog, rect);
@@ -94,7 +95,7 @@ export function useFogTool({ isGM, map, fogMode, fogState, setFogState, edits, m
     });
 
     sendFog(fogOperationsForBox(fog, rect, reveal), { width: fog.fogCols, height: fog.fogRows });
-  }, [map, fogMode, sendFog, setFogState]);
+  }, [map, fogMode, edits, sendFog, setFogState]);
 
   /** Finish a fog drag: compute the snapped rectangle once and apply it. */
   const commitFogDrag = useCallback((endX: number, endY: number) => {

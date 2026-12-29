@@ -69,10 +69,12 @@ vi.mock('@/contexts/CampaignContext', () => ({
 }));
 
 const emitAtmosphereAudioSet = vi.fn();
+const isAtTable = vi.fn<() => boolean>();
 vi.mock('@/contexts/WebSocketContext', () => ({
   useWebSocket: () => ({
     socket: {
       emitAtmosphereAudioSet,
+      isAtTable,
       onAtmosphereAudioUpdated: vi.fn(),
       onAtmosphereEffectUpdated: vi.fn(),
       off: vi.fn(),
@@ -95,6 +97,7 @@ describe('AtmospherePlayer after a track ends', () => {
     };
     mockState.userRole = 'GM' as CampaignRole;
     mockState.currentVibe = 'battle';
+    isAtTable.mockReturnValue(true);
   });
 
   it("the GM's client re-asserts the vibe's track", () => {
@@ -108,6 +111,13 @@ describe('AtmospherePlayer after a track ends', () => {
     render(<AtmospherePlayer />);
     lastAudio().dispatch('ended');
     expect(emitAtmosphereAudioSet).toHaveBeenCalledWith({ assetId: null, volume: 0.7, loop: true });
+  });
+
+  it('sends nothing while nothing reaches the table, as nobody asked for it', () => {
+    isAtTable.mockReturnValue(false);
+    render(<AtmospherePlayer />);
+    lastAudio().dispatch('ended');
+    expect(emitAtmosphereAudioSet).not.toHaveBeenCalled();
   });
 
   it("a player's client answers nothing", () => {

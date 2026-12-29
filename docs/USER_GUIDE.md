@@ -1261,6 +1261,8 @@ This covers a character sheet, a new or imported character, a character template
 2. Sign in there, then come back to the first tab. The box goes, and a campaign page connects again.
 3. Press **Save**, **Send** or **Retry** as you would have. A note saves itself, and so do your colours and font, and what you typed in **Edit Token**.
 
+What you do at the table while you are signed out, or while its connection is down, is not sent, then or later. A token goes back to where it stood, a line you drew or a wall you placed goes, and a message says why. Do it again once you are back.
+
 If you go to another page of CozyVTT while a note could not be saved, **Leave without your note?** asks first: **Stay** keeps the page and the note, **Leave** loses what was not saved. Nothing is asked where the note could be saved on the way.
 
 A page with nothing unsaved goes to the sign-in page instead, and signing in brings you back to it. An invitation you were answering is on your dashboard as before.
