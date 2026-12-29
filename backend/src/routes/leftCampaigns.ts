@@ -29,6 +29,7 @@ import type { AuthenticatedRequest } from '../middleware/rbac';
 import { prisma } from '../config/database';
 import { writeChunk } from '../utils/answerInPieces';
 import logger from '../utils/logger';
+import { failedTo } from '../utils/failedTo';
 
 /** A campaign the user has no membership in. */
 const notAMemberOf = (userId: string) => ({ memberships: { none: { userId } } });
@@ -82,7 +83,7 @@ export async function listLeftCampaigns(req: AuthenticatedRequest, res: Response
     return res.status(200).json({ campaigns });
   } catch (error) {
     logger.error('Error listing notes from campaigns left', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch your notes' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch your notes') });
   }
 }
 
@@ -120,7 +121,7 @@ export async function getLeftCampaign(req: AuthenticatedRequest, res: Response):
     return res.status(200).json({ campaign, notes, macros });
   } catch (error) {
     logger.error('Error fetching notes from a campaign left', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch your notes' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch your notes') });
   }
 }
 
@@ -141,7 +142,7 @@ export async function getLeftCampaignNote(req: AuthenticatedRequest, res: Respon
     return res.status(200).json({ note });
   } catch (error) {
     logger.error('Error fetching a note from a campaign left', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch note' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch note') });
   }
 }
 
@@ -230,6 +231,6 @@ export async function getLeftCampaignNotes(req: AuthenticatedRequest, res: Respo
       res.destroy();
       return res;
     }
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch your notes' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch your notes') });
   }
 }

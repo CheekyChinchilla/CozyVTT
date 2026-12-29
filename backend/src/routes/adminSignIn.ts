@@ -28,6 +28,7 @@ import {
 import { writeAdminLog } from '../services/systemLog';
 import { DiscoverSchema, UpdateSignInSettingsSchema } from '../validators/signInSettings';
 import logger from '../utils/logger';
+import { failedTo } from '../utils/failedTo';
 
 const router = Router();
 router.use('/sign-in', requireAuth, requireAdmin);
@@ -107,7 +108,7 @@ router.get('/sign-in', async (req: Request, res: Response) => {
     return res.json(forAdmin(req, await getSignInConfig()));
   } catch (error) {
     logger.error('Error reading the sign-in settings', { err: error });
-    return refuse(res, 500, 'Internal Server Error', 'Failed to read the sign-in settings');
+    return refuse(res, 500, 'Internal Server Error', failedTo('read the sign-in settings'));
   }
 });
 
@@ -155,7 +156,7 @@ router.put('/sign-in', hashingPerAddressWhen(asksForPassword), passwordCheckLimi
     if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error updating the sign-in settings', { err: error });
-    return refuse(res, 500, 'Internal Server Error', 'Failed to update the sign-in settings');
+    return refuse(res, 500, 'Internal Server Error', failedTo('update the sign-in settings'));
   }
 });
 

@@ -171,7 +171,7 @@ it('one member’s event that hangs keeps their others waiting for so long and n
   await soon(() => asked.mock.calls.length > 0);
   say('player', 'token.move.start', { tokenId: BAT });
   await table.player.came(2, 'error');
-  expect(table.player.events('error').map(({ data }) => data)).toEqual([{ message: 'Failed to start token movement' }, { message: 'Token not found' }]);
+  expect(table.player.events('error').map(({ data }) => data)).toEqual([{ message: 'Failed to start token movement. Try again in a moment.' }, { message: 'Token not found' }]);
 });
 
 it('past so many that wait, a member’s event is refused, and a door is put back on their page', async () => {

@@ -47,6 +47,7 @@ import { refuseOncePerNotice, stateRequestAllowed, toldNotMade, withinCeiling, t
 import { ackFrom, refuseRequest } from '../ack';
 import { MayNotRollNow, playersToldOfRoll, storedForTold, storeRoll } from '../tokenRolls';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
+import { failedTo } from '../../utils/failedTo';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
 type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
@@ -418,7 +419,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       logger.debug('initiative.add', { name: token.name, campaignId });
     } catch (error) {
       logger.error('initiative.add failed', { err: error });
-      socket.emit('error', { message: 'Failed to add to initiative' });
+      socket.emit('error', { message: failedTo('add to initiative') });
     }
   });
 
@@ -446,7 +447,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (next) await clearStoredInitiative(before.combatants.filter((c) => c.tokenId === tokenId), userId);
     } catch (error) {
       logger.error('initiative.remove failed', { err: error });
-      socket.emit('error', { message: 'Failed to remove from initiative' });
+      socket.emit('error', { message: failedTo('remove from initiative') });
     }
   });
 
@@ -490,7 +491,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     } catch (error) {
       if (toldNotMade(socket, null, 'initiative.set', error)) return;
       logger.error('initiative.set failed', { err: error });
-      socket.emit('error', { message: 'Failed to set initiative value' });
+      socket.emit('error', { message: failedTo('set initiative value') });
     }
   });
 
@@ -540,7 +541,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       unstored.takeBack?.();
       if (toldNotMade(socket, null, 'initiative.roll', error)) return;
       logger.error('initiative.roll failed', { err: error });
-      socket.emit('error', { message: 'Failed to roll initiative' });
+      socket.emit('error', { message: failedTo('roll initiative') });
     }
   });
 
@@ -854,7 +855,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       await broadcastInitiativeState(socket.campaignId);
     } catch (error) {
       logger.error('initiative.reorder failed', { err: error });
-      refuse('Failed to reorder initiative');
+      refuse(failedTo('reorder initiative'));
     }
   });
 
@@ -879,7 +880,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       logger.info('initiative.start', { campaignId, first: state.combatants[0].name });
     } catch (error) {
       logger.error('initiative.start failed', { err: error });
-      socket.emit('error', { message: 'Failed to start combat' });
+      socket.emit('error', { message: failedTo('start combat') });
     }
   });
 
@@ -912,7 +913,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       logger.debug('initiative.next', { round: state.round, current: state.currentTokenId, campaignId });
     } catch (error) {
       logger.error('initiative.next failed', { err: error });
-      socket.emit('error', { message: 'Failed to advance initiative' });
+      socket.emit('error', { message: failedTo('advance initiative') });
     }
   });
 
@@ -934,7 +935,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       logger.info('initiative.end', { campaignId });
     } catch (error) {
       logger.error('initiative.end failed', { err: error });
-      socket.emit('error', { message: 'Failed to end combat' });
+      socket.emit('error', { message: failedTo('end combat') });
     }
   });
 

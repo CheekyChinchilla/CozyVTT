@@ -142,7 +142,7 @@ describe('before setup', () => {
     try {
       const res = await init({ email: 'admin@example.com', password: PASSWORD, displayName: 'Admin' });
       expect(res.status).toBe(500);
-      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'An unexpected error occurred during setup' });
+      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'Failed to finish the setup. The administrator may have been made all the same, so try to sign in before you start again.' });
     } finally {
       spy.mockRestore();
     }

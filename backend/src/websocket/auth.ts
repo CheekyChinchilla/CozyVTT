@@ -8,6 +8,7 @@ import { within } from '../utils/within';
 import { sessionIsSignedIn, sessionHasAgedOut, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
 import { pastAdminMfaDeadline } from '../services/adminMfaPolicy';
 import { NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
+import { failedTo } from '../utils/failedTo';
 
 /**
  * WebSocket Authentication Middleware
@@ -221,6 +222,9 @@ export async function authenticateSocket(socket: AuthenticatedSocket): Promise<b
   return true;
 }
 
+/** What a join is answered that failed for a reason of the server's own. */
+export const JOIN_FAILED = failedTo('join the campaign', 'Reload the page to try again.');
+
 /**
  * Why `authenticateCampaign` turned a socket away: no such campaign, not a
  * member of it, a socket that never signed in, or a failure inside the
@@ -280,6 +284,6 @@ export async function authenticateCampaign(
     };
   } catch (error) {
     logger.error('WebSocket campaign authentication error', { err: error });
-    return { success: false, refusal: 'failed', error: 'Internal server error' };
+    return { success: false, refusal: 'failed', error: JOIN_FAILED };
   }
 }

@@ -497,7 +497,7 @@ describe('one whose sender has signed out while it waited', () => {
   ])('or may have, as their session %s, is not made', async (_what, lose) => {
     const before = await everything();
     const answer = await answerWhile(sender, ['wall:add', { segment: { ...WALL, id: randomUUID() } }, true], async () => { lose(); });
-    expect(answer).toEqual({ ok: false, error: 'Failed to add wall segment' });
+    expect(answer).toEqual({ ok: false, error: 'Failed to add wall segment. Try again in a moment.' });
     expect(await everything()).toEqual(before);
   });
 
@@ -548,9 +548,9 @@ it('is held to the role it was sent with where its sender may do more by then', 
 });
 
 it.each<[...Event, string]>([
-  ['wall:add', { segment: { ...WALL, id: randomUUID() } }, true, 'Failed to add wall segment'],
-  ['token.move.end', { tokenId: TOKEN.id, x: 5, y: 5 }, false, 'Failed to finalize token movement'],
-  ['spirit_layer.toggle', { visible: true }, false, 'Failed to toggle spirit layer'],
+  ['wall:add', { segment: { ...WALL, id: randomUUID() } }, true, 'Failed to add wall segment. Try again in a moment.'],
+  ['token.move.end', { tokenId: TOKEN.id, x: 5, y: 5 }, false, 'Failed to finalize token movement. Try again in a moment.'],
+  ['spirit_layer.toggle', { visible: true }, false, 'Failed to toggle spirit layer. Try again in a moment.'],
 ])('%s %j changes nothing where the role cannot be read again', async (...[event, data, acknowledged, message]) => {
   const before = await everything();
   const real = appPrisma.$transaction.bind(appPrisma) as (work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => Promise<unknown>;
@@ -636,7 +636,7 @@ describe('a player’s initiative roll', () => {
 
   it('that could not be stored may be made again', async () => {
     const spy = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(new Error('the database went away'));
-    expect(await answerOf(player, ['initiative.roll', { tokenId: TOKEN.id }, false])).toEqual({ message: 'Failed to roll initiative' });
+    expect(await answerOf(player, ['initiative.roll', { tokenId: TOKEN.id }, false])).toEqual({ message: 'Failed to roll initiative. Try again in a moment.' });
     spy.mockRestore();
     const rolled = waitForEvent(player, 'dice.rolled');
     player.emit('initiative.roll', { mapId, tokenId: TOKEN.id });
@@ -656,7 +656,7 @@ describe('a player’s initiative roll', () => {
       return Promise.reject(new Error('the database went away'));
     }) as never);
     try {
-      expect(await answerWhile(player, ['initiative.roll', { tokenId: TOKEN.id }, false], () => holds(gmId))).toEqual({ message: 'Failed to roll initiative' });
+      expect(await answerWhile(player, ['initiative.roll', { tokenId: TOKEN.id }, false], () => holds(gmId))).toEqual({ message: 'Failed to roll initiative. Try again in a moment.' });
     } finally {
       spy.mockRestore();
     }
@@ -677,7 +677,7 @@ describe('a player’s initiative roll', () => {
       }
     }) as never);
     try {
-      expect(await answerOf(player, ['initiative.roll', { tokenId: TOKEN.id }, false])).toEqual({ message: 'Failed to roll initiative' });
+      expect(await answerOf(player, ['initiative.roll', { tokenId: TOKEN.id }, false])).toEqual({ message: 'Failed to roll initiative. Try again in a moment.' });
     } finally {
       spy.mockRestore();
     }

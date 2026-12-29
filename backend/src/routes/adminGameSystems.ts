@@ -48,6 +48,7 @@ import { GAME_SYSTEM_BUSY } from '../services/gameSystemAccess';
 import { broadcastToCampaign } from '../websocket/utils';
 import type { CampaignSettingsUpdatedBroadcast } from './campaigns';
 import logger from '../utils/logger';
+import { failedTo } from '../utils/failedTo';
 
 const router = Router();
 
@@ -310,7 +311,7 @@ router.get('/game-systems', async (_req, res) => {
   try {
     return res.status(200).json({ systems: await listGameSystems() });
   } catch (error) {
-    return failed(res, 'Error listing game systems', 'Failed to list the game systems', error);
+    return failed(res, 'Error listing game systems', failedTo('list the game systems'), error);
   }
 });
 
@@ -333,7 +334,7 @@ router.post('/game-systems/preview', ...takesPackage, async (req, res) => {
     if (installed === 'timedOut') return await timedOut(req, res, file.accepted.definition.id, PREVIEW_TIMED_OUT);
     return res.status(200).json({ ok: true, summary: { ...summaryOf(file.accepted), installed } });
   } catch (error) {
-    return failed(res, 'Error previewing a game system package', 'Failed to read the package', error);
+    return failed(res, 'Error previewing a game system package', failedTo('read the package'), error);
   }
 });
 
@@ -356,7 +357,7 @@ router.post('/game-systems', ...takesPackage, async (req, res) => {
     await writeAdminLog(req.session.userId!, `Imported the game system package ${id}, version ${version}`, 'INFO', logContext(id, { version, checksum }));
     return res.status(201).json({ message: 'Game system imported', system: outcome.row });
   } catch (error) {
-    return failed(res, 'Error importing a game system package', 'Failed to import the game system', error);
+    return failed(res, 'Error importing a game system package', failedTo('import the game system'), error);
   }
 });
 
@@ -392,7 +393,7 @@ router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, r
 
     return await answerReplacement(req, res, id, await updateGameSystem(id, file.accepted, whoSent(req)), false);
   } catch (error) {
-    return failed(res, 'Error updating a game system package', 'Failed to update the game system', error);
+    return failed(res, 'Error updating a game system package', failedTo('update the game system'), error);
   }
 });
 
@@ -414,7 +415,7 @@ router.get('/game-systems/:id/restore', installedPackage, async (req, res) => {
     if (installed === 'timedOut') return await timedOut(req, res, id, PREVIEW_TIMED_OUT);
     return res.status(200).json({ summary: { ...summaryOf(previous), installed } });
   } catch (error) {
-    return failed(res, 'Error previewing a game system restore', 'Failed to read the earlier version', error);
+    return failed(res, 'Error previewing a game system restore', failedTo('read the earlier version'), error);
   }
 });
 
@@ -430,7 +431,7 @@ router.post('/game-systems/:id/restore', installedPackage, async (req, res) => {
     if (id === null) return res.status(404).json(NOT_FOUND);
     return await answerReplacement(req, res, id, await restoreGameSystem(id, whoSent(req)), true);
   } catch (error) {
-    return failed(res, 'Error restoring a game system package', 'Failed to restore the game system', error);
+    return failed(res, 'Error restoring a game system package', failedTo('restore the game system'), error);
   }
 });
 
@@ -465,7 +466,7 @@ router.patch('/game-systems/:id', installedPackage, async (req, res) => {
     }
     return res.status(200).json({ message: `Game system ${done}`, system: outcome.row });
   } catch (error) {
-    return failed(res, 'Error enabling or disabling a game system', 'Failed to change the game system', error);
+    return failed(res, 'Error enabling or disabling a game system', failedTo('change the game system'), error);
   }
 });
 
@@ -559,7 +560,7 @@ router.get('/game-systems/:id/removal', installedPackage, async (req, res) => {
     if (preview === 'timedOut') return await timedOut(req, res, id, REMOVAL_PREVIEW_TIMED_OUT);
     return res.status(200).json(preview);
   } catch (error) {
-    return failed(res, 'Error counting what is on a game system', 'Failed to count what is on the game system', error);
+    return failed(res, 'Error counting what is on a game system', failedTo('count what is on the game system'), error);
   }
 });
 

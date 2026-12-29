@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { setupState } from '../services/systemSettings';
 import logger from '../utils/logger';
+import { failedTo } from '../utils/failedTo';
 
 /**
  * The setup gate: until the one-time setup wizard has run, every route is
@@ -58,7 +59,7 @@ export async function requireSetupComplete(
     logger.error('Error checking setup status', { err: error });
     res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to verify setup status',
+      message: failedTo('verify setup status'),
     });
   }
 }

@@ -29,6 +29,7 @@ import { CharacterTemporaryHpSchema, TEMPORARY_HP_PAYLOAD_REFUSAL } from '../../
 import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage } from '../../services/gameSystemAccess';
 import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 /** The largest change of hit points one event may make, either way. */
 const MAX_HP_DELTA = 100_000;
@@ -285,7 +286,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       }
       if (toldNotMade(socket, null, 'character.hp.update', error)) return;
       logger.error('character.hp.update failed', { err: error });
-      socket.emit('error', { message: 'Failed to update character HP' });
+      socket.emit('error', { message: failedTo('update character HP') });
     }
   });
 
@@ -342,7 +343,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       }
       if (toldNotMade(socket, null, 'character.hp.temporary', error)) return;
       logger.error('character.hp.temporary failed', { err: error });
-      socket.emit('error', { message: 'Failed to update character HP' });
+      socket.emit('error', { message: failedTo('update character HP') });
     }
   });
 
@@ -410,7 +411,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       }
       if (toldNotMade(socket, null, 'character.hitdice.spend', error)) return;
       logger.error('character.hitdice.spend failed', { err: error });
-      socket.emit('error', { message: 'Failed to spend hit die' });
+      socket.emit('error', { message: failedTo('spend hit die') });
     }
   });
 }

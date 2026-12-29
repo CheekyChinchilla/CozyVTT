@@ -15,6 +15,7 @@ import { refusalOf, senderOf, writeAsGm } from '../services/gmNow';
 import { LinkDocumentSchema } from '../validators/campaignDocuments';
 import logger from '../utils/logger';
 import { firstIssueMessage } from '../validators/issueMessages';
+import { failedTo } from '../utils/failedTo';
 
 const router = Router();
 
@@ -97,7 +98,7 @@ router.get('/:campaignId/documents', campaignMember, async (req: AuthenticatedRe
     return res.status(200).json({ documents });
   } catch (error) {
     logger.error('Error listing campaign documents', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to list documents' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('list documents') });
   }
 });
 
@@ -163,7 +164,7 @@ router.post('/:campaignId/documents', campaignGM, async (req: AuthenticatedReque
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error linking document to campaign', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to share document' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('share document') });
   }
 });
 
@@ -188,7 +189,7 @@ router.delete('/:campaignId/documents/:assetId', campaignGM, async (req: Authent
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error unlinking document from campaign', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to unshare document' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('unshare document') });
   }
 });
 

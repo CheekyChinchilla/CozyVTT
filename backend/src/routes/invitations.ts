@@ -17,6 +17,7 @@ import { clearGmNotes, sheetUnavailable } from '../utils/gmNotes';
 import { GAME_SYSTEM_NOT_AVAILABLE } from '../game-systems';
 import { standingInvitation } from '../utils/invitationState';
 import { firstIssueMessage } from '../validators/issueMessages';
+import { failedTo } from '../utils/failedTo';
 
 const router = Router();
 
@@ -81,7 +82,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
     }));
   } catch (error) {
     logger.error('Error fetching invitations', { err: error });
-    return res.status(500).json({ message: 'Failed to fetch invitations' });
+    return res.status(500).json({ message: failedTo('fetch invitations') });
   }
 });
 
@@ -235,7 +236,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error accepting invitation', { err: error });
-    return res.status(500).json({ message: 'Failed to accept invitation' });
+    return res.status(500).json({ message: failedTo('accept invitation') });
   }
 });
 
@@ -280,7 +281,7 @@ router.post('/:id/decline', authenticated, async (req: AuthenticatedRequest, res
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error declining invitation', { err: error });
-    return res.status(500).json({ message: 'Failed to decline invitation' });
+    return res.status(500).json({ message: failedTo('decline invitation') });
   }
 });
 

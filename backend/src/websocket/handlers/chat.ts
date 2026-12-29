@@ -17,6 +17,7 @@ import { ChatMessageSchema, CHAT_CONTENT_REFUSAL, WHISPER_RECIPIENT_REFUSAL, WHI
 import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { whisperRecipient } from '../../services/permissions';
 import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 /**
  * The `chat.message` the server sends each member who may read the message.
@@ -233,7 +234,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
       if (rememberedKey) sentByClientId.delete(rememberedKey);
       if (toldNotMade(socket, ack, 'chat.message', error)) return;
       logger.error('chat.message failed', { err: error });
-      refuse('Failed to send chat message');
+      refuse(failedTo('send chat message'));
     }
   });
 }

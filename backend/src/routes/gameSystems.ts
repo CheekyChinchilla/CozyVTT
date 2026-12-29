@@ -31,6 +31,7 @@ import { heldPackage, heldPackages, type PackageSystemEntry } from '../game-syst
 import { readsAsDisabled } from '../services/gameSystemAccess';
 import { BUILT_IN_SYSTEM_IDS } from '../utils/rules/systemRules';
 import logger from '../utils/logger';
+import { failedTo } from '../utils/failedTo';
 
 const router = Router();
 
@@ -116,7 +117,7 @@ router.get('/:id/definition', authenticated, async (req: Request, res: Response)
     return res.status(200).json({ id: entry.id, checksum: entry.checksum, definition: entry.definition });
   } catch (error) {
     logger.error('Error sending a game system definition', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to load the game system' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('load the game system') });
   }
 });
 

@@ -18,6 +18,7 @@ import { ackFrom, refuseRequest } from '../ack';
 import { MayNotRollNow, playersToldOfRoll, storedForTold, storeRoll } from '../tokenRolls';
 import { isRefused, NOT_IN_CAMPAIGN, oneForMember, refusalFor, roleIn, sentOn } from '../mapAccess';
 import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 const CLEAR_GM_ONLY = 'Only the GM can clear roll history';
 const SPECTATORS_CANNOT_ROLL = 'Spectators cannot roll dice';
@@ -192,7 +193,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         return;
       }
       logger.error('dice.roll failed', { err: error });
-      refuse(error instanceof DiceParserError ? `Dice roll failed: ${error.message}` : 'Failed to roll dice');
+      refuse(error instanceof DiceParserError ? `Dice roll failed: ${error.message}` : failedTo('roll dice'));
     }
   });
 
@@ -243,7 +244,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         return;
       }
       logger.error('dice.clearHistory failed', { err: error });
-      refuse('Failed to clear dice history');
+      refuse(failedTo('clear dice history'));
     }
   });
 }

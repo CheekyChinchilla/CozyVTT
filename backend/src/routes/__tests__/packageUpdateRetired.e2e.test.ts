@@ -348,7 +348,7 @@ describe('an update that takes away or changes parts a sheet holds values in', (
     try {
       const res = await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2));
       expect(res.status).toBe(500);
-      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'Failed to update the game system' });
+      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'Failed to update the game system. Try again in a moment.' });
     } finally {
       error.mockRestore();
       await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS retirement_test_refuses ON "Character"');

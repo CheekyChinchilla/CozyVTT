@@ -17,6 +17,7 @@ import { sendMapToGm } from '../mapNews';
 import { roleIn, sentOn, withMapLockedFor } from '../mapAccess';
 import { ackFrom, refuseRequest } from '../ack';
 import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 /** What anyone but the GM is answered. */
 const GM_ONLY = 'Only GMs can modify fog of war';
@@ -140,7 +141,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         return;
       }
       logger.error('fog:operation failed', { err: error });
-      refuse('Failed to apply fog operation');
+      refuse(failedTo('apply fog operation'));
     }
   });
 

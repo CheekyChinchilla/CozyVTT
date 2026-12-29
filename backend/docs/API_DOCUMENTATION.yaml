@@ -360,8 +360,10 @@ info:
       refused with `You have too many requests waiting already. Try again in a
       moment.`
     - **500** `{ error, message }` on an unexpected error, whatever a route
-      throws. In production the message does not describe the failure. A
-      route that fails after its answer has started, such as a download part
+      throws. The message says what was asked for and what to do next: to try
+      again, or, where a second try would make a second one, to look for it
+      first, as a change that failed may have been made all the same. In
+      production it does not describe the failure. A route that fails after its answer has started, such as a download part
       way through, cannot send one: the connection is ended instead. It is
       also the answer where a query has waited five seconds for a connection
       to the database. One person's requests and live events use at most half
@@ -1033,7 +1035,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: An unexpected error occurred
+                message: Failed to create the account. It may have been made all the same, so try to sign in before you register again.
         '503':
           $ref: '#/components/responses/ServerBusy'
 
@@ -1166,7 +1168,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: An unexpected error occurred
+                message: Failed to sign you in. Try again in a moment.
         '503':
           $ref: '#/components/responses/ServerBusy'
 
@@ -1200,7 +1202,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Logout Failed
-                message: Failed to destroy session
+                message: Failed to sign you out. You may still be signed in here, so try again in a moment.
 
   /api/auth/me:
     get:
@@ -1320,7 +1322,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: An unexpected error occurred
+                message: Failed to ask for a password reset. Try again in a moment.
 
   /api/auth/reset-password:
     post:
@@ -1403,7 +1405,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: An unexpected error occurred
+                message: Failed to reset your password. It may have been changed all the same, so try to sign in with the new one before you ask for another link.
         '503':
           $ref: '#/components/responses/ServerBusy'
 
@@ -2674,7 +2676,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to update user
+                message: Failed to update user. Try again in a moment.
         '503':
           $ref: '#/components/responses/ServerBusy'
 
@@ -4916,7 +4918,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                message: Failed to fetch invitations
+                message: Failed to fetch invitations. Try again in a moment.
 
   /api/invitations/{id}/accept:
     post:
@@ -5018,7 +5020,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                message: Failed to accept invitation
+                message: Failed to accept invitation. Try again in a moment.
         '503':
           $ref: '#/components/responses/GameSystemNotAvailable'
 
@@ -5081,7 +5083,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                message: Failed to decline invitation
+                message: Failed to decline invitation. Try again in a moment.
 
   # ============================================
   # MESSAGES
@@ -5641,7 +5643,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to fetch your notes
+                message: Failed to fetch your notes. Try again in a moment.
 
   /api/campaigns/left/{campaignId}:
     get:
@@ -5710,7 +5712,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to fetch your notes
+                message: Failed to fetch your notes. Try again in a moment.
 
   /api/campaigns/left/{campaignId}/notes:
     get:
@@ -5777,7 +5779,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to fetch your notes
+                message: Failed to fetch your notes. Try again in a moment.
 
   /api/campaigns/left/{campaignId}/notes/{noteId}:
     get:
@@ -5832,7 +5834,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to fetch note
+                message: Failed to fetch note. Try again in a moment.
 
   /api/campaigns/{campaignId}/notes:
     get:
@@ -7147,7 +7149,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to discard the value
+                message: Failed to discard the value. Try again in a moment.
         '503':
           $ref: '#/components/responses/SheetNotAvailable'
 
@@ -14217,7 +14219,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
-          description: The settings could not be read ("Failed to read the sign-in settings").
+          description: The settings could not be read ("Failed to read the sign-in settings. Try again in a moment.").
     put:
       tags: [Admin]
       summary: Change how people sign in
@@ -14287,7 +14289,7 @@ paths:
         '429':
           description: Over 10 wrong passwords in 15 minutes, counted with the other routes that check the current password.
         '500':
-          description: The settings could not be read or saved ("Failed to update the sign-in settings").
+          description: The settings could not be read or saved ("Failed to update the sign-in settings. Try again in a moment.").
         '503':
           $ref: '#/components/responses/ServerBusy'
 
@@ -14584,7 +14586,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to check the uploads folder
+                message: Failed to check the uploads folder. Try again in a moment.
     delete:
       tags: [Admin]
       summary: Delete leftover files
@@ -14694,7 +14696,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to delete the files
+                message: Failed to delete the files. Try again in a moment.
         '503':
           description: >-
             Something else has had the administrator's own account for 18
@@ -14847,7 +14849,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to load the game system
+                message: Failed to load the game system. Try again in a moment.
 
   # ---------------------------------------------------------------------------
   # Game systems and game system packages
@@ -14895,7 +14897,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to list the game systems
+                message: Failed to list the game systems. Try again in a moment.
     post:
       tags: [Admin]
       summary: Import a game system package
@@ -14984,7 +14986,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to import the game system
+                message: Failed to import the game system. Try again in a moment.
 
   /api/admin/game-systems/preview:
     post:
@@ -15178,7 +15180,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to read the package
+                message: Failed to read the package. Try again in a moment.
 
   /api/admin/game-systems/{id}:
     parameters:
@@ -15327,7 +15329,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to update the game system
+                message: Failed to update the game system. Try again in a moment.
     patch:
       tags: [Admin]
       summary: Enable or disable a game system package
@@ -15413,7 +15415,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to change the game system
+                message: Failed to change the game system. Try again in a moment.
     delete:
       tags: [Admin]
       summary: Remove a game system package
@@ -15657,7 +15659,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to count what is on the game system
+                message: Failed to count what is on the game system. Try again in a moment.
 
   /api/admin/game-systems/{id}/restore:
     parameters:
@@ -15738,7 +15740,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to read the earlier version
+                message: Failed to read the earlier version. Try again in a moment.
     post:
       tags: [Admin]
       summary: Restore the version a package's last update replaced
@@ -15789,7 +15791,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to restore the game system
+                message: Failed to restore the game system. Try again in a moment.
 
   # ---------------------------------------------------------------------------
   # Shared character sheets ("character templates")
@@ -16886,7 +16888,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to import UVTT file
+                message: Failed to import UVTT file. It may have been made all the same, so look for it before you try again.
 
   /api/campaigns/{campaignId}/maps/{id}/export-uvtt:
     get:
@@ -20475,7 +20477,7 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error: Internal Server Error
-            message: An unexpected error occurred
+            message: An unexpected error occurred. Try again in a moment.
 
   examples:
     ConfirmWithProvider:

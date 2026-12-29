@@ -3,6 +3,7 @@ import { CampaignRole } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { notSignedIn, sendRefusal } from './auth';
+import { failedTo } from '../utils/failedTo';
 
 /**
  * Campaign-Level RBAC Middleware
@@ -96,9 +97,15 @@ export async function loadCampaignMembership(
     logger.error('Error loading campaign membership', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to verify campaign membership',
+      message: failedTo('verify campaign membership'),
     });
   }
+}
+
+/** The route has one of the guards below without loadCampaignMembership before it, which is a mistake in the route. */
+function membershipNotLoaded(req: Request, res: Response): Response {
+  logger.error('Campaign membership not loaded: loadCampaignMembership has to come before this guard', { method: req.method, route: `${req.baseUrl}${req.path}` });
+  return res.status(500).json({ error: 'Internal Server Error', message: failedTo('verify campaign membership') });
 }
 
 /**
@@ -107,10 +114,7 @@ export async function loadCampaignMembership(
  */
 export function requireGM(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (!req.campaignMembership) {
-    return res.status(500).json({
-      error: 'Internal Server Error',
-      message: 'Campaign membership not loaded. Use loadCampaignMembership middleware first.',
-    });
+    return membershipNotLoaded(req, res);
   }
 
   if (req.campaignMembership.role !== 'GM') {
@@ -128,10 +132,7 @@ export function requireGM(req: AuthenticatedRequest, res: Response, next: NextFu
  */
 export function requireGMOrPlayer(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (!req.campaignMembership) {
-    return res.status(500).json({
-      error: 'Internal Server Error',
-      message: 'Campaign membership not loaded. Use loadCampaignMembership middleware first.',
-    });
+    return membershipNotLoaded(req, res);
   }
 
   if (req.campaignMembership.role === 'SPECTATOR') {
@@ -150,10 +151,7 @@ export function requireGMOrPlayer(req: AuthenticatedRequest, res: Response, next
  */
 export function requireCampaignMember(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (!req.campaignMembership) {
-    return res.status(500).json({
-      error: 'Internal Server Error',
-      message: 'Campaign membership not loaded. Use loadCampaignMembership middleware first.',
-    });
+    return membershipNotLoaded(req, res);
   }
 
   // If we got here, membership exists and is valid

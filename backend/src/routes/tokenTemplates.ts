@@ -29,6 +29,7 @@ import { answerWithLibrary } from '../services/libraryAnswer';
 import { roleNow } from '../websocket/mapAccess';
 import logger from '../utils/logger';
 import { escapeLikePattern } from '../utils/likePattern';
+import { failedTo, MAY_BE_MADE } from '../utils/failedTo';
 
 const router = Router({ mergeParams: true });
 
@@ -83,7 +84,7 @@ router.get('/', campaignGM, oneAfterAnother('gm', async (req, res, mayStill) => 
     return res;
   } catch (error) {
     logger.error('Error listing token templates:', error);
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to list token templates' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('list token templates') });
   }
 }, 'libraries'));
 
@@ -105,7 +106,7 @@ router.get('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     return res.json(template);
   } catch (error) {
     logger.error('Error getting token template:', error);
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to get token template' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('get token template') });
   }
 });
 
@@ -163,7 +164,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error creating token template:', error);
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create token template' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('create token template', MAY_BE_MADE) });
   }
 });
 
@@ -241,7 +242,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error updating token template:', error);
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update token template' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('update token template') });
   }
 });
 
@@ -266,7 +267,7 @@ router.delete('/:id', campaignGM, async (req: AuthenticatedRequest, res: Respons
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting token template:', error);
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete token template' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('delete token template') });
   }
 });
 
@@ -323,7 +324,7 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error saving token as template:', error);
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save token as template' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('save token as template', MAY_BE_MADE) });
   }
 });
 
@@ -426,7 +427,7 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error copying token template:', error);
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to copy token template' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('copy token template', MAY_BE_MADE) });
   }
 });
 

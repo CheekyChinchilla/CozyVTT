@@ -51,6 +51,7 @@ import {
   storedPermissions,
 } from '../services/apiKeys';
 import { PERMISSIONS, grantedLevel, hasLevel, routeAccess, type KeyPermissions, type PermissionSpec } from '../services/apiKeyPermissions';
+import { failedTo } from '../utils/failedTo';
 
 /** The 403 for a route keys may not use. */
 export const KEY_ROUTE_REFUSED = 'API keys cannot be used for this endpoint';
@@ -213,7 +214,7 @@ export async function authenticateApiKey(req: Request, res: Response, next: Next
     next();
   } catch (error) {
     logger.error('Error checking an API key', { err: error });
-    res.status(500).json({ error: 'Internal Server Error', message: 'Failed to check the API key' });
+    res.status(500).json({ error: 'Internal Server Error', message: failedTo('check the API key') });
   }
 }
 

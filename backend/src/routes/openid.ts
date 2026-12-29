@@ -33,6 +33,7 @@ import { saveSession } from '../utils/session';
 import { isSameOriginPath } from '../utils/validation';
 import { ConnectProviderSchema } from '../validators/signInSettings';
 import logger from '../utils/logger';
+import { failedTo } from '../utils/failedTo';
 
 const router = Router();
 
@@ -132,7 +133,7 @@ router.get('/', async (_req: Request, res: Response) => {
     });
   } catch (error) {
     logger.error('Error reading the sign-in settings', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to read the sign-in settings' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('read the sign-in settings') });
   }
 });
 

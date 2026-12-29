@@ -9,6 +9,7 @@ import { systemConfigFromSetupBody } from '../utils/setupConfig';
 import { parseBody, RegisterBodySchema } from '../validators/auth';
 import logger from '../utils/logger';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
+import { failedTo } from '../utils/failedTo';
 
 const router = Router();
 
@@ -36,7 +37,7 @@ router.get('/status', async (_req: Request, res: Response) => {
     logger.error('Error checking setup status', { err: error });
     res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to check setup status',
+      message: failedTo('check setup status'),
     });
   }
 });
@@ -111,7 +112,7 @@ router.post('/init', hashingPerAddress, async (req: Request, res: Response) => {
     logger.error('Error during setup', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'An unexpected error occurred during setup',
+      message: failedTo('finish the setup', 'The administrator may have been made all the same, so try to sign in before you start again.'),
     });
   }
 });

@@ -2299,7 +2299,7 @@ refused acknowledgements say it the same way.
 | `409` | Conflict — e.g., email already in use |
 | `413` | Too large: JSON over 1 MB, or an upload over its own limit on most upload routes |
 | `429` | Rate limit exceeded, or too much of what you sent is not answered yet |
-| `500` | Server error — check server logs |
+| `500` | Server error. `message` says what failed and what to do next: to try again, or to look first where a second try would make a second one, as a change that failed may have been made all the same. The server log has the reason |
 | `502` | Upstream failure — e.g., an invitation email could not be delivered |
 | `503` | Feature unavailable — e.g., an email-dependent endpoint with no SMTP configured, or an answer that could not be made just then, as of a map. Every endpoint also answers `503` with `Retry-After: 60` while a backup restore replaces the database |
 

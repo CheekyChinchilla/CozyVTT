@@ -71,6 +71,7 @@ import {
 import { escapeLikePattern } from '../utils/likePattern';
 import { writeAdminLog } from '../services/systemLog';
 import { firstIssueMessage } from '../validators/issueMessages';
+import { failedTo, MAY_BE_MADE } from '../utils/failedTo';
 
 const router = Router();
 
@@ -440,7 +441,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
     logger.error('Error listing assets', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to list assets',
+      message: failedTo('list assets'),
     });
   }
 });
@@ -576,7 +577,7 @@ router.post(
       }
       return res.status(500).json({
         error: 'Internal Server Error',
-        message: 'Failed to process upload request',
+        message: failedTo('process upload request'),
       });
     }
   },
@@ -682,7 +683,7 @@ router.post(
       if (refused) return sendRefusal(res, refused);
       return res.status(500).json({
         error: 'Internal Server Error',
-        message: 'Failed to save asset',
+        message: failedTo('save asset', MAY_BE_MADE),
       });
     }
   }
@@ -732,7 +733,7 @@ router.get('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     logger.error('Error fetching asset', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch asset',
+      message: failedTo('fetch asset'),
     });
   }
 });
@@ -876,7 +877,7 @@ router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => 
     logger.error('Error deleting asset', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to delete asset',
+      message: failedTo('delete asset'),
     });
   }
 }, assetChanged));
@@ -926,7 +927,7 @@ router.get('/:id/download', authenticated, async (req: AuthenticatedRequest, res
     logger.error('Error downloading asset', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to download asset',
+      message: failedTo('download asset'),
     });
   }
 });
@@ -1009,7 +1010,7 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
     const refused = placingRefusal(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error creating document', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create document' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('create document', MAY_BE_MADE) });
   }
 });
 
@@ -1095,7 +1096,7 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error updating document content', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save document' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('save document') });
   }
 }, assetChanged, FILE_SAVE_LIMITS));
 
@@ -1161,7 +1162,7 @@ router.put(
       return next();
     } catch (error) {
       logger.error('Error checking a drawn picture to save over', { err: error });
-      return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save the picture' });
+      return res.status(500).json({ error: 'Internal Server Error', message: failedTo('save the picture') });
     }
   },
   (req: UploadRequest, res: Response, next: NextFunction) => {
@@ -1254,7 +1255,7 @@ router.put(
         answer = [status, body];
       } else {
         logger.error('Error saving over a drawn picture', { err: error });
-        answer = [500, { error: 'Internal Server Error', message: 'Failed to save the picture' }];
+        answer = [500, { error: 'Internal Server Error', message: failedTo('save the picture') }];
       }
     }
     // The upload and its thumbnail were copied into place, or are not wanted.
@@ -1422,7 +1423,7 @@ router.get('/documents/:id', authenticated, async (req: AuthenticatedRequest, re
     logger.error('Error serving document', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to serve document',
+      message: failedTo('serve document'),
     });
   }
 });
@@ -1470,7 +1471,7 @@ router.get('/maps/:id', authenticated, async (req: AuthenticatedRequest, res: Re
     logger.error('Error serving map', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to serve map',
+      message: failedTo('serve map'),
     });
   }
 });
@@ -1518,7 +1519,7 @@ router.get('/tokens/:id', authenticated, async (req: AuthenticatedRequest, res: 
     logger.error('Error serving token', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to serve token',
+      message: failedTo('serve token'),
     });
   }
 });
@@ -1554,7 +1555,7 @@ function serveThumbnail(type: 'MAP' | 'TOKEN', notFound: string, label: string) 
       const refused = refusalOf(error);
       if (refused) return sendRefusal(res, refused);
       logger.error(`Error serving ${label} thumbnail`, { err: error });
-      return res.status(500).json({ error: 'Internal Server Error', message: `Failed to serve ${label} thumbnail` });
+      return res.status(500).json({ error: 'Internal Server Error', message: failedTo(`serve ${label} thumbnail`) });
     }
   };
 }
@@ -1655,7 +1656,7 @@ router.get('/audio/:id', authenticated, async (req: AuthenticatedRequest, res: R
     }
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to stream audio',
+      message: failedTo('stream audio'),
     });
   }
 });
@@ -1715,7 +1716,7 @@ router.get('/avatars/:userId', authenticated, async (req: AuthenticatedRequest, 
     logger.error('Error serving avatar', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to serve avatar',
+      message: failedTo('serve avatar'),
     });
   }
 });
@@ -1894,7 +1895,7 @@ router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res, until
     logger.error('Error updating asset scope', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to update asset scope',
+      message: failedTo('update asset scope'),
     });
   }
 }, assetChanged));

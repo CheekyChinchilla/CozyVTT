@@ -130,7 +130,7 @@ describe('chat.message with an acknowledgement', () => {
       [new WaitedTooLong(), NOT_MADE.tooLong],
       [new TooManyWaiting('yours'), NOT_MADE.yours],
       [new TooManyWaiting('tooLarge'), NOT_MADE.tooLarge],
-      [new Error('the database went away'), 'Failed to send chat message'],
+      [new Error('the database went away'), 'Failed to send chat message. Try again in a moment.'],
     ] as const) {
       const failing = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(failure);
       try {
@@ -199,7 +199,7 @@ describe('chat.message with an acknowledgement', () => {
     process.on('unhandledRejection', unhandled);
     const failing = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('the database went away'));
     try {
-      expect(await send()).toEqual({ ok: false, error: 'Failed to send chat message' });
+      expect(await send()).toEqual({ ok: false, error: 'Failed to send chat message. Try again in a moment.' });
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(unhandled).not.toHaveBeenCalled();
     } finally {

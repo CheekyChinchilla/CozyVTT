@@ -39,6 +39,7 @@ import {
   type DrawingsStateBroadcast,
 } from '../../services/mapDrawings';
 import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 /** What a drawing write reads of the map under its lock: whose it is, its extent, and its campaign's state. */
 const LOCKED_MAP = {
@@ -176,7 +177,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
     } catch (error) {
       if (toldNotMade(socket, ack, 'drawing:add', error)) return;
       logger.error('drawing:add failed', { err: error, userId: socket.userId });
-      refuse('Failed to add the drawing');
+      refuse(failedTo('add the drawing'));
     }
   });
 
@@ -224,7 +225,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
     } catch (error) {
       if (toldNotMade(socket, ack, 'drawing:remove', error)) return;
       logger.error('drawing:remove failed', { err: error, userId: socket.userId });
-      refuse('Failed to erase the drawing');
+      refuse(failedTo('erase the drawing'));
     }
   });
 
@@ -281,7 +282,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
     } catch (error) {
       if (toldNotMade(socket, ack, 'drawing:clear_mine', error)) return;
       logger.error('drawing:clear_mine failed', { err: error, userId: socket.userId });
-      refuse('Failed to clear your drawings');
+      refuse(failedTo('clear your drawings'));
     }
   });
 
@@ -340,7 +341,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
     } catch (error) {
       if (toldNotMade(socket, ack, 'drawing:clear', error)) return;
       logger.error('drawing:clear failed', { err: error, userId: socket.userId });
-      refuse('Failed to clear the drawings');
+      refuse(failedTo('clear the drawings'));
     }
   });
 

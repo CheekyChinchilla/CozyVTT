@@ -73,6 +73,7 @@ import {
 import { randomUUID } from 'crypto';
 import path from 'path';
 import fsp from 'fs/promises';
+import { failedTo, MAY_BE_MADE } from '../utils/failedTo';
 const router = Router();
 
 /** The account fields a chat message carries for its author. */
@@ -181,7 +182,7 @@ router.get('/', authenticated, oneAfterAnother('signedIn', async (req, res, mayS
     logger.error('Error fetching campaigns', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch campaigns',
+      message: failedTo('fetch campaigns'),
     });
   }
 }, 'campaigns'));
@@ -245,7 +246,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     logger.error('Error creating campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to create campaign',
+      message: failedTo('create campaign', MAY_BE_MADE),
     });
   }
 });
@@ -348,7 +349,7 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
     logger.error('Error fetching campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch campaign',
+      message: failedTo('fetch campaign'),
     });
   }
 });
@@ -411,7 +412,7 @@ router.get('/:campaignId/characters', campaignMember, withSheetInHand('member', 
     logger.error('Error fetching campaign characters', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch campaign characters',
+      message: failedTo('fetch campaign characters'),
     });
   }
 }));
@@ -571,7 +572,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     logger.error('Error updating campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to update campaign',
+      message: failedTo('update campaign'),
     });
   }
 });
@@ -606,7 +607,7 @@ router.put('/:campaignId/vibe', campaignGM, async (req: AuthenticatedRequest, re
     logger.error('Error updating vibe settings', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to update vibe settings',
+      message: failedTo('update vibe settings'),
     });
   }
 });
@@ -644,7 +645,7 @@ router.get('/:campaignId/deletion-files', authenticated, async (req: Authenticat
     logger.error('Error listing the files a campaign deletion could take', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to list the campaign\'s files',
+      message: failedTo('list the campaign\'s files'),
     });
   }
 });
@@ -713,7 +714,7 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
     logger.error('Error deleting campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to delete campaign',
+      message: failedTo('delete campaign'),
     });
   }
 });
@@ -800,7 +801,7 @@ router.get('/:campaignId/invitable-users', campaignGM, async (req: Authenticated
     logger.error('Error fetching invitable users', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch invitable users',
+      message: failedTo('fetch invitable users'),
     });
   }
 });
@@ -979,7 +980,7 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
     logger.error('Error inviting user to campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to invite user',
+      message: failedTo('invite user'),
     });
   }
 });
@@ -1001,7 +1002,7 @@ router.get('/:campaignId/invitations', campaignGM, async (req: AuthenticatedRequ
     return res.json({ invitations });
   } catch (error) {
     logger.error('Error listing campaign invitations', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to list invitations' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('list invitations') });
   }
 });
 
@@ -1026,7 +1027,7 @@ router.delete('/:campaignId/invitations/:invitationId', campaignGM, async (req: 
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error withdrawing invitation', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to withdraw invitation' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('withdraw invitation') });
   }
 });
 
@@ -1063,7 +1064,7 @@ router.delete('/:campaignId/members/:userId', campaignGM, async (req: Authentica
     logger.error('Error removing member from campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to remove member',
+      message: failedTo('remove member'),
     });
   }
 });
@@ -1115,7 +1116,7 @@ router.post('/:campaignId/leave', campaignMember, async (req: AuthenticatedReque
     logger.error('Error leaving campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to leave the campaign',
+      message: failedTo('leave the campaign'),
     });
   }
 });
@@ -1231,7 +1232,7 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
     logger.error('Error updating member role', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to update member role',
+      message: failedTo('update member role'),
     });
   }
 });
@@ -1385,7 +1386,7 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
     logger.error('Error transferring GM role', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to transfer the GM role',
+      message: failedTo('transfer the GM role', 'Reload the page to see who the GM is before you try again.'),
     });
   }
 }
@@ -1406,7 +1407,7 @@ router.get('/admin/all', adminOnly, oneAfterAnother('admin', async (req, res, ma
     logger.error('Error fetching all campaigns', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch campaigns',
+      message: failedTo('fetch campaigns'),
     });
   }
 }, 'campaigns'));
@@ -1533,7 +1534,7 @@ router.get('/:campaignId/messages', campaignMember, async (req: AuthenticatedReq
     logger.error('Error fetching messages', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch messages',
+      message: failedTo('fetch messages'),
     });
   }
 });
@@ -1583,7 +1584,7 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
     logger.error('Error clearing join/leave messages', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to clear join and leave messages',
+      message: failedTo('clear join and leave messages'),
     });
   }
 });
@@ -1704,7 +1705,7 @@ router.get('/:campaignId/dice-rolls', campaignMember, async (req: AuthenticatedR
     logger.error('Error fetching dice rolls', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch dice rolls',
+      message: failedTo('fetch dice rolls'),
     });
   }
 });
@@ -1740,7 +1741,7 @@ router.get('/:campaignId/notes', campaignMember, async (req: AuthenticatedReques
     return res.status(200).json({ notes });
   } catch (error) {
     logger.error('Error fetching personal notes', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch notes' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch notes') });
   }
 });
 
@@ -1784,7 +1785,7 @@ router.post('/:campaignId/notes', campaignMember, async (req: AuthenticatedReque
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error creating personal note', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create note' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('create note', MAY_BE_MADE) });
   }
 });
 
@@ -1809,7 +1810,7 @@ router.get('/:campaignId/notes/:noteId', campaignMember, async (req: Authenticat
     return res.status(200).json({ note });
   } catch (error) {
     logger.error('Error fetching personal note', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch note' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch note') });
   }
 });
 
@@ -1856,7 +1857,7 @@ router.put('/:campaignId/notes/:noteId', campaignMember, async (req: Authenticat
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error updating personal note', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update note' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('update note') });
   }
 });
 
@@ -1885,7 +1886,7 @@ router.delete('/:campaignId/notes/:noteId', campaignMember, async (req: Authenti
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting personal note', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete note' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('delete note') });
   }
 });
 
@@ -1939,7 +1940,7 @@ router.get('/:campaignId/sessions', campaignMember, async (req: AuthenticatedReq
     logger.error('Error fetching sessions', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch sessions',
+      message: failedTo('fetch sessions'),
     });
   }
 });
@@ -1990,7 +1991,7 @@ router.put('/:campaignId/sessions/:sessionId/notes', campaignGM, async (req: Aut
     logger.error('Error updating session notes', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to update session notes',
+      message: failedTo('update session notes'),
     });
   }
 });
@@ -2055,7 +2056,7 @@ router.post('/:campaignId/sessions', campaignGM, async (req: AuthenticatedReques
     logger.error('Error starting session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to start session',
+      message: failedTo('start session'),
     });
   }
 });
@@ -2110,7 +2111,7 @@ router.put('/:campaignId/sessions/:sessionId/pause', campaignGM, async (req: Aut
     logger.error('Error pausing session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to pause session',
+      message: failedTo('pause session'),
     });
   }
 });
@@ -2185,7 +2186,7 @@ router.put('/:campaignId/sessions/:sessionId/end', campaignGM, async (req: Authe
     logger.error('Error ending session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to end session',
+      message: failedTo('end session'),
     });
   }
 });
@@ -2251,7 +2252,7 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
     logger.error('Error resuming session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to resume session',
+      message: failedTo('resume session'),
     });
   }
 });

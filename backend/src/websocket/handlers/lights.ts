@@ -18,6 +18,7 @@ import { roleIn, sentOn, withMapLockedFor } from '../mapAccess';
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
 import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 /** What a light edit reads of the map to check it: whose it is, and its extent. */
 const EXTENT = { campaignId: true, width: true, height: true, gridSize: true } as const;
@@ -100,7 +101,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
     } catch (error) {
       if (toldNotMade(socket, ack, 'light:add', error)) return;
       logger.error('light:add failed', { err: error });
-      refuse('Failed to add light source');
+      refuse(failedTo('add light source'));
     }
   });
 
@@ -147,7 +148,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
     } catch (error) {
       if (toldNotMade(socket, ack, 'light:remove', error)) return;
       logger.error('light:remove failed', { err: error });
-      refuse('Failed to remove light source');
+      refuse(failedTo('remove light source'));
     }
   });
 
@@ -206,7 +207,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
     } catch (error) {
       if (toldNotMade(socket, ack, 'light:update', error)) return;
       logger.error('light:update failed', { err: error });
-      refuse('Failed to update light source');
+      refuse(failedTo('update light source'));
     }
   });
 
@@ -259,7 +260,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
     } catch (error) {
       if (toldNotMade(socket, ack, 'lights:replace', error)) return;
       logger.error('lights:replace failed', { err: error });
-      refuse('Failed to replace light sources');
+      refuse(failedTo('replace light sources'));
     }
   });
 

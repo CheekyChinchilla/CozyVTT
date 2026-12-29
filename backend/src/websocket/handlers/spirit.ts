@@ -24,6 +24,7 @@ import { asPage, bestEffort } from '../utils';
 import { MAP_TURN_LIMITS } from '../../utils/mapTokens';
 import { createTurnQueue } from '../../utils/turnQueue';
 import { within } from '../../utils/within';
+import { failedTo } from '../../utils/failedTo';
 
 const LAYER_GM_ONLY = 'Only the GM can toggle the spirit layer';
 const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';
@@ -119,7 +120,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return;
       }
       logger.error('spirit_layer.toggle failed', { err: error });
-      socket.emit('error', { message: 'Failed to toggle spirit layer' });
+      socket.emit('error', { message: failedTo('toggle spirit layer') });
     }
   });
 
@@ -218,7 +219,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
     } catch (error) {
       if (toldNotMade(socket, null, 'spirit_layer.token.toggle', error)) return;
       logger.error('spirit_layer.token.toggle failed', { err: error });
-      socket.emit('error', { message: 'Failed to toggle token visibility' });
+      socket.emit('error', { message: failedTo('toggle token visibility') });
     }
   });
 }

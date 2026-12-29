@@ -195,7 +195,7 @@ it('a save of a picture is answered where the disk removes nothing either', asyn
   const unlink = jest.spyOn(fs.promises, 'unlink').mockImplementation(async (target) => { await freed; return remove(target); });
   try {
     const { status, body } = await agent.put(`/api/assets/${its.id}/picture`).attach('file', PNG, 'cellar.png').timeout(8_000);
-    expect({ status, body: body as unknown }).toEqual({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save the picture' } });
+    expect({ status, body: body as unknown }).toEqual({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save the picture. Try again in a moment.' } });
     expect(unlink).toHaveBeenCalled();
   } finally {
     free();

@@ -256,7 +256,7 @@ describe('a whisper that is refused, and not stored', () => {
     const answer = await whisper(ash, ids.mara, 'Last words');
     read.mockRestore();
 
-    expect(answer).toEqual({ ok: false, error: 'Failed to send chat message' });
+    expect(answer).toEqual({ ok: false, error: 'Failed to send chat message. Try again in a moment.' });
     expect(await prisma.message.count({ where: { campaignId: doomedId } })).toBe(0);
   });
 

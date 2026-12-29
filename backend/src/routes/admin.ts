@@ -70,6 +70,7 @@ import { uploadsDiskUsage } from '../services/uploadsDisk';
 import logger from '../utils/logger';
 import { waitAMomentFor } from '../utils/backgroundWork';
 import { noteDone } from '../utils/whoseWork';
+import { failedTo } from '../utils/failedTo';
 
 const execFileAsync = promisify(execFile);
 const UPLOADS_DIR = getUploadsDirectory();
@@ -223,7 +224,7 @@ router.get('/stats', async (_req, res) => {
     });
   } catch (error) {
     logger.error('Error fetching admin stats', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch stats' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch stats') });
   }
 });
 
@@ -265,7 +266,7 @@ router.get('/settings', async (_req, res) => {
     return res.json({ settings });
   } catch (error) {
     logger.error('Error fetching system settings', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch settings' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch settings') });
   }
 });
 
@@ -374,7 +375,7 @@ router.put('/settings', async (req, res) => {
   } catch (error) {
     if (answeredBusy(res, error)) return;
     logger.error('Error updating system settings', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update settings' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('update settings') });
   }
 });
 
@@ -447,7 +448,7 @@ router.post('/users', hashingPerAddress, async (req, res) => {
   } catch (error) {
     if (answeredBusy(res, error)) return;
     logger.error('Error creating user', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create user' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('create user') });
   }
 });
 
@@ -557,7 +558,7 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
   } catch (error) {
     if (answeredBusy(res, error)) return;
     logger.error('Error inviting user', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to invite user' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('invite user') });
   }
 });
 
@@ -639,7 +640,7 @@ router.post('/users/:id/resend-invite', async (req, res) => {
   } catch (error) {
     if (answeredBusy(res, error)) return;
     logger.error('Error resending invitation', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to resend invitation' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('resend invitation') });
   }
 });
 
@@ -679,7 +680,7 @@ router.post('/users/:id/approve', async (req, res) => {
   } catch (error) {
     if (answeredBusy(res, error)) return;
     logger.error('Error approving user', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to approve user' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('approve user') });
   }
 });
 
@@ -705,7 +706,7 @@ router.delete('/users/:id/sign-in-lock', async (req, res) => {
   } catch (error) {
     if (answeredBusy(res, error)) return;
     logger.error('Error clearing a sign-in lock', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to clear the sign-in lock' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('clear the sign-in lock') });
   }
 });
 
@@ -760,7 +761,7 @@ router.post('/users/:id/reset-mfa', async (req, res) => {
   } catch (error) {
     if (answeredBusy(res, error)) return;
     logger.error('Error resetting MFA', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to reset MFA' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('reset MFA') });
   }
 });
 
@@ -862,7 +863,7 @@ router.get('/activity', async (_req, res) => {
     return res.json({ recentUsers, recentSessions, onlineUsers, recentLogs: logs });
   } catch (error) {
     logger.error('Error fetching admin activity', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch activity' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch activity') });
   }
 });
 
@@ -910,7 +911,7 @@ router.post('/smtp/test', async (req, res) => {
     return res.json({ message: `Test email sent to ${admin.email}` });
   } catch (error: unknown) {
     logger.error('SMTP test error', { err: error });
-    return res.status(500).json({ error: 'SMTP Error', message: errorMessage(error) || 'Failed to send test email' });
+    return res.status(500).json({ error: 'SMTP Error', message: errorMessage(error) || failedTo('send test email') });
   }
 });
 
@@ -945,6 +946,8 @@ class TempFolderUnusable extends Error {
     super('temporary folder unusable');
   }
 }
+
+const DATABASE_URL_NOT_SET = 'DATABASE_URL is not set. Set it in the backend\'s environment, then restart the backend.';
 
 const TOOL_MISSING_REPLY = {
   error: 'Tool Not Available',
@@ -1140,7 +1143,7 @@ async function writeBackupZip(dbUrl: string, withUploads: boolean): Promise<{ fi
 router.post('/backups', async (req, res) => {
   const dbUrl = process.env.DATABASE_URL;
   if (!dbUrl) {
-    return res.status(500).json({ error: 'Configuration Error', message: 'DATABASE_URL is not set' });
+    return res.status(500).json({ error: 'Configuration Error', message: DATABASE_URL_NOT_SET });
   }
   // A backup taken while a restore replaces the database would hold neither.
   if (restoreRunning()) {
@@ -1187,7 +1190,7 @@ router.post('/backups', async (req, res) => {
       return res.status(500).json({ error: 'Backup Failed', message: 'Database dump failed. Check server logs for details.' });
     }
     logger.error('Backup error', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create backup' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('create backup', 'It may have been made all the same, so look in the list before you make another.') });
   }
 });
 
@@ -1468,7 +1471,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
 
     const dbUrl = process.env.DATABASE_URL;
     if (!dbUrl) {
-      return res.status(500).json({ error: 'Configuration Error', message: 'DATABASE_URL is not set' });
+      return res.status(500).json({ error: 'Configuration Error', message: DATABASE_URL_NOT_SET });
     }
 
     // 3. Check the dump is a complete CozyVTT backup that runs nothing but

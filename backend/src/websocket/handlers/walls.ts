@@ -26,6 +26,7 @@ import { isRefused, JUDGED_AGAIN_AT_MOST, oneForMember, roleIn, sentOn, withMapL
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
 import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 /** What a wall edit reads of the map to check it: whose it is, and its extent. */
 const EXTENT = { campaignId: true, width: true, height: true, gridSize: true } as const;
@@ -174,7 +175,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
     } catch (error) {
       if (toldNotMade(socket, ack, 'wall:add', error)) return;
       logger.error('wall:add failed', { err: error });
-      refuse('Failed to add wall segment');
+      refuse(failedTo('add wall segment'));
     }
   });
 
@@ -227,7 +228,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
     } catch (error) {
       if (toldNotMade(socket, ack, 'wall:remove', error)) return;
       logger.error('wall:remove failed', { err: error });
-      refuse('Failed to remove wall segment');
+      refuse(failedTo('remove wall segment'));
     }
   });
 
@@ -292,7 +293,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
     } catch (error) {
       if (toldNotMade(socket, ack, 'wall:split', error)) return;
       logger.error('wall:split failed', { err: error });
-      refuse('Failed to split wall segment');
+      refuse(failedTo('split wall segment'));
     }
   });
 
@@ -433,7 +434,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
     } catch (error) {
       if (toldNotMade(socket, ack, 'wall:update', error)) return;
       logger.error('wall:update failed', { err: error });
-      refuse('Failed to update wall segment');
+      refuse(failedTo('update wall segment'));
     }
   });
 
@@ -490,7 +491,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
     } catch (error) {
       if (toldNotMade(socket, ack, 'walls:replace', error)) return;
       logger.error('walls:replace failed', { err: error });
-      refuse('Failed to replace wall segments');
+      refuse(failedTo('replace wall segments'));
     }
   });
 

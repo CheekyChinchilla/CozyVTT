@@ -2,7 +2,7 @@ import { types } from 'util';
 import { Server } from 'socket.io';
 import type { CampaignRole } from '@prisma/client';
 import { prisma } from '../config/database';
-import { AuthenticatedSocket, authenticateSocket, authenticateCampaign, socketSessionIsLive } from './auth';
+import { AuthenticatedSocket, authenticateSocket, authenticateCampaign, socketSessionIsLive, JOIN_FAILED } from './auth';
 import { databaseBeingReplaced, RESTORING_MESSAGE } from '../services/restoreState';
 import { broadcastPresence, getOnlineUserIds, clearCampaignFromLiveSockets, applyRoleToLiveSockets, tellJoinRefused } from './utils';
 import { whyNotAMember } from './memberDepartures';
@@ -258,7 +258,7 @@ export function registerEventHandlers(io: Server): void {
         }
       } catch (error) {
         logger.error('authenticate failed', { err: error });
-        socket.emit('error', { message: 'Authentication failed' });
+        socket.emit('error', { message: JOIN_FAILED });
       }
     }
 

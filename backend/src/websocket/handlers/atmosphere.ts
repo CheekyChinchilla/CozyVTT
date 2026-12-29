@@ -11,6 +11,7 @@ import { sentOn } from '../mapAccess';
 import { toldNotMade, withinCeiling } from '../shared';
 import { gmEventRefusal } from '../../services/gmNow';
 import { ackFrom, refuseRequest } from '../ack';
+import { failedTo } from '../../utils/failedTo';
 
 const EFFECT_GM_ONLY = 'Only the GM can set atmosphere effects';
 const AUDIO_GM_ONLY = 'Only the GM can control ambient audio';
@@ -50,7 +51,7 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
         return;
       }
       logger.error('atmosphere.effect.set failed', { err: error });
-      socket.emit('error', { message: 'Failed to set atmosphere effect' });
+      socket.emit('error', { message: failedTo('set atmosphere effect') });
     }
   });
 
@@ -86,7 +87,7 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
         loop: data.loop,
       });
       if (result.ok) ack?.({ ok: true });
-      else refuse(result.message ?? 'Failed to set atmosphere audio');
+      else refuse(result.message ?? failedTo('set atmosphere audio'));
     } catch (error) {
       if (toldNotMade(socket, ack, 'atmosphere.audio.set', error)) return;
       const refused = gmEventRefusal(error, AUDIO_GM_ONLY);
@@ -95,7 +96,7 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
         return;
       }
       logger.error('atmosphere.audio.set failed', { err: error });
-      refuse('Failed to set atmosphere audio');
+      refuse(failedTo('set atmosphere audio'));
     }
   });
 }

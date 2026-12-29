@@ -14,6 +14,7 @@ import { toldNotMade, withinCeiling } from '../shared';
 import { LIVE_CHANGE } from '../../services/changeThatWaits';
 import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import logger from '../../utils/logger';
+import { failedTo } from '../../utils/failedTo';
 
 const VIBE_GM_ONLY = 'Only the GM can change the vibe';
 
@@ -126,7 +127,7 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
         return;
       }
       logger.error('vibe.update failed', { err: error });
-      socket.emit('error', { message: changed ? 'The vibe changed, but its audio track may not have. Choose the vibe again to set it.' : 'Failed to update vibe' });
+      socket.emit('error', { message: changed ? 'The vibe changed, but its audio track may not have. Choose the vibe again to set it.' : failedTo('update vibe') });
     }
   });
 }

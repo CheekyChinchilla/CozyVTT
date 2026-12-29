@@ -7,6 +7,7 @@ import { UploadRequest } from './upload';
 import logger from '../utils/logger';
 import { isPlainTextFile } from '../utils/textFile';
 import { isPictureAssetType, pictureLimitProblem } from '../utils/pictureLimits';
+import { failedTo } from '../utils/failedTo';
 
 /** The first bytes of a file, or an empty buffer if it cannot be read. */
 async function leadingBytes(filePath: string, count: number): Promise<Buffer> {
@@ -90,7 +91,7 @@ export async function validateFileType(
     } catch {
       res.status(500).json({
         error: 'Internal Server Error',
-        message: 'Uploaded file not found',
+        message: failedTo('read the uploaded file', 'Upload it again in a moment.'),
       });
       return;
     }
@@ -183,7 +184,7 @@ export async function validateFileType(
 
     res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to validate file type',
+      message: failedTo('validate file type', 'Upload the file again in a moment.'),
     });
   }
 }
@@ -250,7 +251,7 @@ export async function validateFileSize(
 
     res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to validate file size',
+      message: failedTo('validate file size', 'Upload the file again in a moment.'),
     });
   }
 }

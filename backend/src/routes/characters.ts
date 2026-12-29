@@ -53,6 +53,7 @@ import { TOO_MUCH_WITHOUT_PLACE, sheetToCreate } from '../game-systems/createdSh
 import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 import { firstIssueMessage } from '../validators/issueMessages';
+import { failedTo, MAY_BE_MADE } from '../utils/failedTo';
 
 const router = Router();
 
@@ -446,7 +447,7 @@ router.post('/', authenticated, withSheetInHand('signedIn', judgedAsItIsNow(asyn
     logger.error('Error creating character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to create character',
+      message: failedTo('create character', MAY_BE_MADE),
     });
   }
 }, placeChanged)));
@@ -472,7 +473,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
     logger.error('Error fetching characters', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch characters',
+      message: failedTo('fetch characters'),
     });
   }
 });
@@ -553,7 +554,7 @@ router.get(
       logger.error('Error fetching character template', { err: error });
       return res.status(500).json({
         error: 'Internal Server Error',
-        message: 'Failed to fetch character template',
+        message: failedTo('fetch character template'),
       });
     }
   }
@@ -635,7 +636,7 @@ router.get('/:id', authenticated, withSheetInHand('signedIn', async (req, res) =
     logger.error('Error fetching character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch character',
+      message: failedTo('fetch character'),
     });
   }
 }));
@@ -713,7 +714,7 @@ router.get('/:id/validate', authenticated, withSheetInHand('signedIn', async (re
     logger.error('Error validating character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to validate character',
+      message: failedTo('validate character'),
     });
   }
 }));
@@ -1012,7 +1013,7 @@ router.put('/:id', authenticated, withSheetInHand('signedIn', judgedAsItIsNow(as
     logger.error('Error updating character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to update character',
+      message: failedTo('update character'),
     });
   }
 }, characterChanged)));
@@ -1084,7 +1085,7 @@ router.delete('/:id/retired/:partId', authenticated, withSheetInHand('signedIn',
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error discarding a value no longer on the sheet', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('discard the value') });
   }
 }, characterChanged)));
 
@@ -1144,7 +1145,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
     logger.error('Error deleting character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to delete character',
+      message: failedTo('delete character'),
     });
   }
 });
@@ -1343,7 +1344,7 @@ router.post('/:id/assign', authenticated, withSheetInHand('signedIn', judgedAsIt
     logger.error('Error assigning character to campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to assign character to campaign',
+      message: failedTo('assign character to campaign'),
     });
   }
 }, characterChanged)));
@@ -1437,7 +1438,7 @@ router.post('/:id/copy', authenticated, withSheetInHand('signedIn', async (req, 
     logger.error('Error copying character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to copy character',
+      message: failedTo('copy character', MAY_BE_MADE),
     });
   }
 }));

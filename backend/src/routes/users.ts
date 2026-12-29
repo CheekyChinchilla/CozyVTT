@@ -27,6 +27,7 @@ import { waitAMomentFor } from '../utils/backgroundWork';
 import { writeSystemLog, writeAdminLog } from '../services/systemLog';
 import { assertSignedInSession } from '../middleware/apiKeys';
 import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
+import { failedTo } from '../utils/failedTo';
 
 /**
  * User Management Routes
@@ -59,7 +60,7 @@ router.get('/', requireAuth, requireAdmin, async (_req: Request, res: Response) 
     logger.error('Error fetching users', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch users',
+      message: failedTo('fetch users'),
     });
   }
 });
@@ -99,7 +100,7 @@ router.get('/:id', requireAuth, async (req: Request<{ id: string }>, res: Respon
     logger.error('Error fetching user', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch user',
+      message: failedTo('fetch user'),
     });
   }
 });
@@ -470,7 +471,7 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
     logger.error('Error updating user', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to update user',
+      message: failedTo('update user'),
     });
   }
 });
@@ -515,7 +516,7 @@ router.get('/:id/preferences', requireAuth, async (req: Request<{ id: string }>,
     logger.error('Error fetching user preferences', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to fetch user preferences',
+      message: failedTo('fetch user preferences'),
     });
   }
 });
@@ -578,7 +579,7 @@ router.put('/:id/preferences', requireAuth, async (req: Request<{ id: string }>,
     logger.error('Error updating user preferences', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to update user preferences',
+      message: failedTo('update user preferences'),
     });
   }
 });
@@ -658,7 +659,7 @@ router.delete('/:id', requireAuth, requireAdmin, async (req: Request<{ id: strin
     logger.error('Error deleting user', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to delete user',
+      message: failedTo('delete user'),
     });
   }
 });
@@ -730,7 +731,7 @@ router.post('/:id/reset-password', requireAuth, requireAdmin, hashingPerAddress,
     logger.error('Error resetting password', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to reset password',
+      message: failedTo('reset password', 'The old password may not work any more, so try again to be shown a new one.'),
     });
   }
 });
@@ -782,7 +783,7 @@ router.post('/:id/send-reset-link', requireAuth, requireAdmin, async (req: Reque
     logger.error('Error sending password reset link', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'Failed to send password reset link',
+      message: failedTo('send password reset link'),
     });
   }
 });

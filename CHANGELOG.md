@@ -119,6 +119,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A server that is too busy says so.** While the database was busy for several seconds, a change you saved failed as if something were broken. The message now says that the server is busy and that nothing was done, so you can try again in a moment.
 
+- **What the server says about something that failed tells you what to do next.** It said only what had failed. It now says to try again, or to look first where the thing may have been made all the same, so that you do not end up with two campaigns or two maps.
+
 - **A page says plainly when the server did not answer in time.** A slow save showed a technical message with a count of milliseconds. It now tells you to check your connection and try again, and what you typed stays in the form.
 
 - **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).

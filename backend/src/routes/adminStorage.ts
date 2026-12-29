@@ -15,6 +15,7 @@ import { answeredBusy } from '../services/auth';
 import { writeAdminLog } from '../services/systemLog';
 import logger from '../utils/logger';
 import { firstIssueMessage } from '../validators/issueMessages';
+import { failedTo } from '../utils/failedTo';
 
 const router = Router();
 
@@ -33,7 +34,7 @@ router.get('/orphaned-files', async (_req, res) => {
     return res.status(200).json({ ...report, minimumAgeMinutes: MINIMUM_AGE_MINUTES });
   } catch (error) {
     logger.error('Error listing leftover uploads', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to check the uploads folder' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('check the uploads folder') });
   }
 });
 
@@ -68,7 +69,7 @@ router.delete('/orphaned-files', async (req, res) => {
       return res.status(409).json({ error: 'Conflict', message: 'A restore is running, so nothing was deleted. Check again once it has finished.' });
     }
     logger.error('Error deleting leftover uploads', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete the files' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('delete the files') });
   }
 });
 

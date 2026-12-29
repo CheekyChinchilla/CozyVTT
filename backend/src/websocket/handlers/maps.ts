@@ -9,6 +9,7 @@ import { broadcastMapData, withinCeiling } from '../shared';
 import logger from '../../utils/logger';
 import { getState as getCombatState } from '../initiativeState';
 import { resendInitiativeState } from './initiative';
+import { failedTo } from '../../utils/failedTo';
 
 export function registerMapHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -62,7 +63,7 @@ export function registerMapHandlers(io: Server, socket: AuthenticatedSocket): vo
       logger.info('map.change', { mapId, userId, campaignId });
     } catch (error) {
       logger.error('map.change failed', { err: error });
-      socket.emit('error', { message: 'Failed to broadcast map change' });
+      socket.emit('error', { message: failedTo('broadcast map change') });
     }
   });
 }

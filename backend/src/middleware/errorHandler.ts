@@ -94,6 +94,6 @@ export function errorHandler(
 
   res.status(500).json({
     error: 'Internal Server Error',
-    message: process.env.NODE_ENV === 'development' ? message : 'An unexpected error occurred',
+    message: process.env.NODE_ENV === 'development' ? message : 'An unexpected error occurred. Try again in a moment.',
   });
 }

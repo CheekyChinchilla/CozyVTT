@@ -66,6 +66,7 @@ If you become a collaborator, here's what the codebase expects:
 
 - Never log sensitive data (passwords, session tokens, full `DATABASE_URL`)
 - Log a caught error as `logger.error('What failed', { err: error })`. The logger writes the error's message, code and stack, masks email addresses and shortens very long values; it removes nothing else, so never log a request body or a socket payload as it arrived
+- Answer it with `failedTo` (`backend/src/utils/failedTo.ts`): what failed and what to do next, `Failed to fetch stats. Try again in a moment.`, and nothing of the reason, which is for the log. Where a second try would make a second one, it says to look first (`MAY_BE_MADE`). `failureWords.test.ts` finds a message that stops at what failed
 - All authorization checks happen server-side — never trust the client. An id, a role or an ownership claim the client sends is only a claim: look the resource up and check the caller against it. Socket handlers read the role and the campaign from the session, never from the payload
 - Validation is the boundary: a request body, a query or a socket payload is checked by a Zod schema in `backend/src/validators/` before it is used or stored. Types protect nothing at runtime
 - Filter before sending: a secret roll and a sheet's GM-only values are decided for each recipient on the server. Never send data the client is expected to hide

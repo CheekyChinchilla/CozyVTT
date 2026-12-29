@@ -15,6 +15,7 @@ import { CreateDiceMacroSchema, UpdateDiceMacroSchema, MAX_MACROS_PER_CAMPAIGN }
 import logger from '../utils/logger';
 import { roomForOneMore, TooManyOwned } from '../utils/ownerLimit';
 import { firstIssueMessage } from '../validators/issueMessages';
+import { failedTo, MAY_BE_MADE } from '../utils/failedTo';
 
 const router = Router();
 
@@ -36,7 +37,7 @@ router.get('/:campaignId/macros', campaignMember, async (req: AuthenticatedReque
     return res.status(200).json({ macros });
   } catch (error) {
     logger.error('Error fetching dice macros', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch macros' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch macros') });
   }
 });
 
@@ -82,7 +83,7 @@ router.post('/:campaignId/macros', campaignMember, async (req: AuthenticatedRequ
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error creating dice macro', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create macro' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('create macro', MAY_BE_MADE) });
   }
 });
 
@@ -107,7 +108,7 @@ router.get('/:campaignId/macros/:macroId', campaignMember, async (req: Authentic
     return res.status(200).json({ macro });
   } catch (error) {
     logger.error('Error fetching dice macro', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch macro' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch macro') });
   }
 });
 
@@ -156,7 +157,7 @@ router.put('/:campaignId/macros/:macroId', campaignMember, async (req: Authentic
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error updating dice macro', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update macro' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('update macro') });
   }
 });
 
@@ -185,7 +186,7 @@ router.delete('/:campaignId/macros/:macroId', campaignMember, async (req: Authen
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting dice macro', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete macro' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('delete macro') });
   }
 });
 

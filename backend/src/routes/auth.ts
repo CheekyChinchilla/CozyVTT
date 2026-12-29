@@ -45,6 +45,7 @@ import {
   MfaDisableBodySchema,
   MfaVerifyLoginBodySchema,
 } from '../validators/auth';
+import { failedTo } from '../utils/failedTo';
 
 /** 400 for a body `parseBody` refused. */
 const invalid = (res: Response, message: string) => res.status(400).json({ error: 'Validation Error', message });
@@ -455,7 +456,7 @@ router.post('/register', hashingPerAddress, accountCreationLimiter, async (req: 
     logger.error('Error in register', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'An unexpected error occurred',
+      message: failedTo('create the account', 'It may have been made all the same, so try to sign in before you register again.'),
     });
   }
 });
@@ -522,7 +523,7 @@ router.post('/login', hashingPerAddress, credentialLimiter, accountLoginLimiter,
     logger.error('Error in login', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'An unexpected error occurred',
+      message: failedTo('sign you in'),
     });
   }
 });
@@ -540,7 +541,7 @@ router.post('/logout', (req: Request, res: Response) => {
     if (err) {
       return res.status(500).json({
         error: 'Logout Failed',
-        message: 'Failed to destroy session',
+        message: failedTo('sign you out', 'You may still be signed in here, so try again in a moment.'),
       });
     }
     if (userId) void endLiveSockets(userId, 'You signed out.', { onlySessionId: sessionId });
@@ -606,7 +607,7 @@ router.get('/me', async (req: Request, res: Response) => {
     logger.error('Error in GET /me', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'An unexpected error occurred',
+      message: failedTo('check who is signed in'),
     });
   }
 });
@@ -710,7 +711,7 @@ router.post('/forgot-password', emailDispatchLimiter, async (req: Request, res: 
     logger.error('Error in forgot-password', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'An unexpected error occurred',
+      message: failedTo('ask for a password reset'),
     });
   }
 });
@@ -802,7 +803,7 @@ router.post('/reset-password', hashingPerAddress, credentialLimiter, async (req:
     logger.error('Error in reset-password', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'An unexpected error occurred',
+      message: failedTo('reset your password', 'It may have been changed all the same, so try to sign in with the new one before you ask for another link.'),
     });
   }
 });
@@ -886,7 +887,7 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
     logger.error('Error in change-password', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
-      message: 'An unexpected error occurred',
+      message: failedTo('change your password', 'It may have been changed all the same, with your other devices still signed in. Change it again, giving the new one as the current password if the old one is refused.'),
     });
   }
 });
@@ -944,7 +945,7 @@ router.delete('/account', requireAuth, hashingPerAddress, passwordCheckLimiter, 
     if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Incorrect password')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error deleting account', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete account' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('delete account') });
   }
 });
 
@@ -1019,7 +1020,7 @@ router.post('/mfa/setup', requireAuth, hashingPerAddress, credentialLimiter, asy
     if (answeredReplaced(req, res, error, credentialLimiter, 'Incorrect password')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error in MFA setup', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to setup MFA' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('setup MFA') });
   }
 });
 
@@ -1087,7 +1088,7 @@ router.post('/mfa/verify', requireAuth, hashingPerAddress, mfaSetupLimiter, asyn
   } catch (error) {
     if (answeredBusy(res, error)) return;
     logger.error('Error in MFA verify', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to verify MFA token' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('verify MFA token', 'MFA may have been turned on all the same: reload the page, and if it is on, make new backup codes.') });
   }
 });
 
@@ -1241,7 +1242,7 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
   } catch (error) {
     if (answeredBusy(res, error)) return;
     logger.error('Error in MFA verify-login', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to verify MFA' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('verify MFA', 'Try again in a moment, with a new code.') });
   }
 });
 
@@ -1314,7 +1315,7 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, a
     if (answeredReplaced(req, res, error, credentialLimiter, 'Incorrect password')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error disabling MFA', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to disable MFA' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('disable MFA', 'It may be off all the same, so reload the page to see before you try again.') });
   }
 });
 
@@ -1364,7 +1365,7 @@ router.post('/mfa/backup-codes', requireAuth, hashingPerAddress, credentialLimit
     if (answeredReplaced(req, res, error, credentialLimiter, 'Incorrect password')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error regenerating backup codes', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to regenerate backup codes' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('regenerate backup codes', 'The codes you had may not work any more, so try again to be shown new ones.') });
   }
 });
 

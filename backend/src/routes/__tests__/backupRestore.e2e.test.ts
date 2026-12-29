@@ -1959,7 +1959,7 @@ describe('POST /api/admin/backups', () => {
 
       expect(res.status).toBe(500);
       // The uploads folder's problem, not the backups folder's.
-      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'Failed to create backup' });
+      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'Failed to create backup. It may have been made all the same, so look in the list before you make another.' });
       expect(await partialsIn()).toEqual([]);
       expect(await fs.readdir(BACKUP_DIR)).toEqual(before);
     } finally {

@@ -14,6 +14,7 @@ import {
 } from '../utils/fileUtils';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
 import type { UploadMetadata } from '../validators/assets';
+import { failedTo } from '../utils/failedTo';
 
 /**
  * Extended request interface to include asset metadata
@@ -132,7 +133,7 @@ export function handleUploadError(err: unknown, req: Request, res: Response, nex
   if (err) {
     return res.status(400).json({
       error: 'Upload Error',
-      message: errorMessage(err) || 'File upload failed',
+      message: errorMessage(err) || failedTo('upload the file'),
     });
   }
 

@@ -217,7 +217,7 @@ describe('what a document showed before a save that is held up between its chang
       await held.taken();
       const open = fs.promises.open.bind(fs.promises);
       jest.spyOn(fs.promises, 'open').mockImplementation((...asked) => (String(asked[0]) === doc.filePath ? new Promise(() => undefined) : open(...asked)));
-      expect(await answeredInTime(gm.delete(`/api/assets/${shown}`).then((res) => res))).toMatchObject({ status: 500, body: { message: 'Failed to delete asset' } });
+      expect(await answeredInTime(gm.delete(`/api/assets/${shown}`).then((res) => res))).toMatchObject({ status: 500, body: { message: 'Failed to delete asset. Try again in a moment.' } });
       expect(await prisma.asset.count({ where: { id: shown } })).toBe(1);
     } finally {
       await held.letGo();
@@ -342,7 +342,7 @@ describe('a save of a document', () => {
     const saving = save(doc.id, words);
     try {
       const answer = await answeredInTime(saving);
-      expect(answer).toMatchObject({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save document' } });
+      expect(answer).toMatchObject({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save document. Try again in a moment.' } });
       expect(await waitingFor(prisma, await hold!.taken())).toEqual([]);
       expect(await readAt(doc.id)).toBeNull();
       expect([await seenByPlayer(goes), await seenByPlayer(stays), await seenByPlayer(comes)]).toEqual([false, true, false]);
@@ -406,7 +406,7 @@ it('a save of a picture whose change was lost gives up on a row that is taken', 
   const saving = gm.put(`/api/assets/${picture.id}/picture`).attach('file', PNG, 'cellar.png').then((res) => res);
   try {
     const answer = await answeredInTime(saving);
-    expect(answer).toMatchObject({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save the picture' } });
+    expect(answer).toMatchObject({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save the picture. Try again in a moment.' } });
     expect(await waitingFor(prisma, await hold!.taken())).toEqual([]);
   } finally {
     await hold?.letGo();

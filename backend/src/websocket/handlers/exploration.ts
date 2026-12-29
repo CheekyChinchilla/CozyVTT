@@ -32,6 +32,7 @@ import { gmEventRefusal, holdToGm } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
 import { isOfADatabaseReplaced } from '../../utils/keptMeanwhile';
 import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 const MAP_SELECT = {
   campaignId: true, explorationEnabled: true, width: true, height: true, gridSize: true,
@@ -450,7 +451,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         return;
       }
       logger.error('exploration:reset failed', { err: error });
-      socket.emit('error', { message: 'Failed to reset explored areas' });
+      socket.emit('error', { message: failedTo('reset explored areas') });
     }
   });
 }

@@ -34,6 +34,7 @@ import { tellAsRead } from '../readAgain';
 import { campaignLine, placeIn } from '../../utils/campaignLine';
 import { createTurnQueue } from '../../utils/turnQueue';
 import { within } from '../../utils/within';
+import { failedTo } from '../../utils/failedTo';
 
 /**
  * A drop that is saved, as much of it as says what to tell. It waits to be told,
@@ -942,7 +943,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     } catch (error) {
       if (toldNotMade(socket, null, 'token.move.start', error)) return;
       logger.error('token.move.start failed', { err: error });
-      socket.emit('error', { message: 'Failed to start token movement' });
+      socket.emit('error', { message: failedTo('start token movement') });
     } finally {
       forgetUnlessFound?.();
       done?.();
@@ -1274,7 +1275,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     } catch (error) {
       if (!toldNotMade(socket, null, 'token.move.end', error)) {
         logger.error('token.move.end failed', { err: error });
-        socket.emit('error', { message: 'Failed to finalize token movement' });
+        socket.emit('error', { message: failedTo('finalize token movement') });
       }
       // Where it is stored by now: a save that was given up on may have been made.
       if (putBack) await bestEffort('token put back after a drop that failed', putBack);

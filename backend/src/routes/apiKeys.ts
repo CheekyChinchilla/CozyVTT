@@ -64,6 +64,7 @@ import { changeAsAdmin, NotAnAdminNow } from '../services/platformAdmins';
 import { writeAdminLog, writeSystemLog } from '../services/systemLog';
 import { createApiKeySchema, regenerateApiKeySchema, updateApiKeySchema, MAX_API_KEYS_PER_ACCOUNT } from '../validators/apiKeys';
 import { firstIssueMessage } from '../validators/issueMessages';
+import { failedTo } from '../utils/failedTo';
 
 const router = Router();
 
@@ -97,7 +98,7 @@ async function keysOnInstance(req: Request, res: Response, next: NextFunction): 
     next();
   } catch (error) {
     logger.error('Error reading whether API keys are on', { err: error });
-    res.status(500).json({ error: 'Internal Server Error', message: 'Failed to read the API key setting' });
+    res.status(500).json({ error: 'Internal Server Error', message: failedTo('read the API key setting') });
   }
 }
 
@@ -253,7 +254,7 @@ router.get('/', async (req: Request, res: Response) => {
     return res.json({ apiKeys: rows.map((row) => serializeApiKey(row)) });
   } catch (error) {
     logger.error('Error listing API keys', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to list API keys' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('list API keys') });
   }
 });
 
@@ -277,7 +278,7 @@ router.get('/permissions', async (req: Request, res: Response) => {
     return res.json({ permissions });
   } catch (error) {
     logger.error('Error listing API key permissions', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to list API key permissions' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('list API key permissions') });
   }
 });
 
@@ -318,7 +319,7 @@ router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
     if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error creating an API key', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create the API key' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('create the API key', 'It may have been made all the same, and a key is shown only once: revoke it if it is in the list, then create another.') });
   }
 });
 
@@ -363,7 +364,7 @@ router.patch('/:id', ...passwordChecked, async (req: Request<{ id: string }>, re
     if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error updating an API key', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update the API key' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('update the API key') });
   }
 });
 
@@ -397,7 +398,7 @@ router.post('/:id/regenerate', ...passwordChecked, async (req: Request<{ id: str
     if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error regenerating an API key', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to regenerate the API key' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('regenerate the API key', 'The old key may not work any more, so try again to be shown a new one.') });
   }
 });
 
@@ -428,7 +429,7 @@ router.delete('/:id', async (req: Request<{ id: string }>, res: Response) => {
     if (error instanceof NotAnAdminNow) return res.status(404).json(NOT_FOUND);
     if (answeredBusy(res, error)) return;
     logger.error('Error revoking an API key', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to revoke the API key' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('revoke the API key') });
   }
 });
 

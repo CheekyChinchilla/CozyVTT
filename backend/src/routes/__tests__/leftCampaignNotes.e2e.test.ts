@@ -211,7 +211,7 @@ describe('notes and macros from a campaign the person was removed from', () => {
       fails.mockRejectedValueOnce(new Error('database went away'));
       const early = await leaver.agent.get(`/api/campaigns/left/${campaignId}/notes`);
       expect(early.status).toBe(500);
-      expect(early.body).toEqual({ error: 'Internal Server Error', message: 'Failed to fetch your notes' });
+      expect(early.body).toEqual({ error: 'Internal Server Error', message: 'Failed to fetch your notes. Try again in a moment.' });
       fails.mockRestore();
 
       // The second batch cannot be read: the first is out, so the answer is cut off.

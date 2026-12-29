@@ -54,6 +54,7 @@ import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { escapeLikePattern } from '../utils/likePattern';
 import { firstIssueMessage } from '../validators/issueMessages';
+import { failedTo, MAY_BE_MADE } from '../utils/failedTo';
 
 const router = Router();
 
@@ -337,7 +338,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
     logger.error('Error listing character templates', { err: error });
     return res
       .status(500)
-      .json({ error: 'Internal Server Error', message: 'Failed to list character templates' });
+      .json({ error: 'Internal Server Error', message: failedTo('list character templates') });
   }
 });
 
@@ -361,7 +362,7 @@ router.get('/:id', authenticated, withSheetInHand('signedIn', async (req, res) =
     logger.error('Error getting character template', { err: error });
     return res
       .status(500)
-      .json({ error: 'Internal Server Error', message: 'Failed to get character template' });
+      .json({ error: 'Internal Server Error', message: failedTo('get character template') });
   }
 }));
 
@@ -443,7 +444,7 @@ router.post('/', authenticated, withSheetInHand('signedIn', async (req, res) => 
     logger.error('Error creating character template', { err: error });
     return res
       .status(500)
-      .json({ error: 'Internal Server Error', message: 'Failed to create character template' });
+      .json({ error: 'Internal Server Error', message: failedTo('create character template', MAY_BE_MADE) });
   }
 }));
 
@@ -587,7 +588,7 @@ router.put('/:id', authenticated, withSheetInHand('signedIn', async (req, res) =
     logger.error('Error updating character template', { err: error });
     return res
       .status(500)
-      .json({ error: 'Internal Server Error', message: 'Failed to update character template' });
+      .json({ error: 'Internal Server Error', message: failedTo('update character template') });
   }
 }));
 
@@ -629,7 +630,7 @@ router.delete('/:id/retired/:partId', authenticated, withSheetInHand('signedIn',
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error discarding a value no longer on a template', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
+    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('discard the value') });
   }
 }));
 
@@ -660,7 +661,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
     logger.error('Error deleting character template', { err: error });
     return res
       .status(500)
-      .json({ error: 'Internal Server Error', message: 'Failed to delete character template' });
+      .json({ error: 'Internal Server Error', message: failedTo('delete character template') });
   }
 });
 
