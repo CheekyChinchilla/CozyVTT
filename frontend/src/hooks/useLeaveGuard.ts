@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
-import { registerLeaveGuard, leavePageWith } from '@/services/pageLeave';
+import { isLoadingAway, registerLeaveGuard, leavePageWith } from '@/services/pageLeave';
 import { BENEATH_EVERY_SHEET, dialogOpened, onSheetEntry, type SheetEntry } from '@/components/campaign/compact/sheetHistory';
 
 export function useLeaveGuard(active: boolean, ask: () => Promise<boolean>, { holdBack }: { holdBack: boolean }): void {
@@ -96,6 +96,7 @@ export function useLeaveGuard(active: boolean, ask: () => Promise<boolean>, { ho
   useEffect(() => {
     if (!active) return undefined;
     const warn = (event: BeforeUnloadEvent) => {
+      if (isLoadingAway()) return;
       event.preventDefault();
       event.returnValue = '';
     };

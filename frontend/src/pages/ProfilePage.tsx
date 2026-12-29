@@ -37,6 +37,7 @@ import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import { AboutButton } from '@/components/common/AboutDialog';
+import SignInAgain from '@/components/common/SignInAgain';
 import { cn } from '@/utils/cn';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { SIDEWAYS_QUERY } from '@/constants/layout';
@@ -317,7 +318,7 @@ function SaveBar({
 }) {
   return (
     <div className="flex items-center gap-3 pt-4 border-t border-moss-green/10 mt-4">
-      {error && <p role="alert" className="text-xs text-danger-ink flex-1">{error}</p>}
+      {error && <p role="alert" className="text-xs text-danger-ink flex-1">{error}<SignInAgain /></p>}
       {/* It stays in the page, so that a screen reader reads what comes into it.
           With nothing to say it holds the buttons to the right. */}
       <p
@@ -798,7 +799,7 @@ export default function ProfilePage() {
                   Remove Avatar
                 </button>
               )}
-              {avatarError && <p role="alert" className="mt-1 text-xs text-danger-ink max-w-20">{avatarError}</p>}
+              {avatarError && <p role="alert" className="mt-1 text-xs text-danger-ink max-w-20">{avatarError}<SignInAgain /></p>}
               <p aria-live="polite" aria-atomic="true" className={avatarSuccess ? 'mt-1 text-xs text-brand-ink flex items-center gap-1' : 'empty:no-room'}>
                 {avatarSuccess ? (
                   <>
@@ -917,7 +918,7 @@ export default function ProfilePage() {
             <h3 className="text-sm font-semibold text-brand-ink mb-4">Change Password</h3>
             <form onSubmit={handleChangePassword} className="space-y-3 max-w-sm">
               {pwError && (
-                <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}</div>
+                <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}<SignInAgain /></div>
               )}
               <div
                 aria-live="polite"
@@ -1030,7 +1031,7 @@ export default function ProfilePage() {
 
           {prefsError && (
             <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
-              {prefsError}
+              {prefsError}<SignInAgain />
             </div>
           )}
 
@@ -1124,7 +1125,7 @@ export default function ProfilePage() {
                 </div>
 
                 {deleteError && (
-                  <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-2">{deleteError}</p>
+                  <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-2">{deleteError}<SignInAgain /></p>
                 )}
 
                 <div>

@@ -17,6 +17,7 @@ import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import ShownOnceGuard from '@/components/common/ShownOnceGuard';
+import SignInAgain from '@/components/common/SignInAgain';
 import { focusOnReturnTo, useFocusNext } from '@/hooks/useFocusNext';
 import { apiErrorMessage } from '@/utils/errors';
 import { useOnceSeen } from '@/hooks/useOnceSeen';
@@ -198,7 +199,7 @@ export default function MFASetupPage() {
                 autoFocus
               />
               {passwordError && (
-                <p id="mfa-setup-password-error" role="alert" className="mt-1 text-xs text-danger-ink">{passwordError}</p>
+                <p id="mfa-setup-password-error" role="alert" className="mt-1 text-xs text-danger-ink">{passwordError}<SignInAgain /></p>
               )}
             </div>
 
@@ -301,7 +302,7 @@ export default function MFASetupPage() {
                   aria-describedby={tokenError ? `${codeBoxId}-error` : undefined}
                 />
                 {tokenError && (
-                  <p id={`${codeBoxId}-error`} role="alert" className="mt-1 text-xs text-danger-ink">{tokenError}</p>
+                  <p id={`${codeBoxId}-error`} role="alert" className="mt-1 text-xs text-danger-ink">{tokenError}<SignInAgain /></p>
                 )}
               </div>
 

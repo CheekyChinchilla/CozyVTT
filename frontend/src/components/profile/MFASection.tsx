@@ -25,6 +25,7 @@ import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import { useFocusNext, useFocusOnReturn } from '@/hooks/useFocusNext';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
+import SignInAgain from '@/components/common/SignInAgain';
 import { apiErrorMessage } from '@/utils/errors';
 import { holdWhile } from '@/services/unsavedWork';
 import { useOnceSeen } from '@/hooks/useOnceSeen';
@@ -85,7 +86,7 @@ function DisableForm({ submitting, error, success, onSubmit, onClose }: DisableF
     <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-moss-green/10 pt-4">
       {error && (
         <div role="alert" className={REFUSED}>
-          {error}
+          {error}<SignInAgain />
         </div>
       )}
       <div>
@@ -156,7 +157,7 @@ function RegenerateForm({ submitting, error, onSubmit, onClose }: RegenerateForm
   return (
     <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-moss-green/10 pt-4">
       {error && (
-        <div role="alert" className={REFUSED}>{error}</div>
+        <div role="alert" className={REFUSED}>{error}<SignInAgain /></div>
       )}
       <div>
         <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
@@ -430,10 +431,10 @@ export default function MFASection() {
       {/* A refusal that came once its form was folded away, or another opened.
           The form opened again shows it too, and folding that away ends it. */}
       {disableError && activeForm !== 'disable' && (
-        <p role="alert" className={REFUSED}>Could not turn off two-factor authentication. {disableError}</p>
+        <p role="alert" className={REFUSED}>Could not turn off two-factor authentication. {disableError}<SignInAgain /></p>
       )}
       {regenerateError && !regenerateOpen && (
-        <p role="alert" className={REFUSED}>Could not make new backup codes. {regenerateError}</p>
+        <p role="alert" className={REFUSED}>Could not make new backup codes. {regenerateError}<SignInAgain /></p>
       )}
 
       {/* Expanded forms */}

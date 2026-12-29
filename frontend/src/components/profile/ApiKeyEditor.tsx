@@ -20,6 +20,7 @@ import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import { radioKeys, radioTabIndex } from '@/components/common/radioKeys';
+import SignInAgain from '@/components/common/SignInAgain';
 import { cn } from '@/utils/cn';
 import { formatDate } from '@/utils/format';
 import type { ApiKey, ApiKeyLevel, ApiKeyPermission } from '@/types';
@@ -167,7 +168,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
       <form id={`${nameId}-form`} onSubmit={submit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain -m-1 p-1 space-y-5">
         {error && (
           <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
-            {error}
+            {error}<SignInAgain />
           </div>
         )}
 

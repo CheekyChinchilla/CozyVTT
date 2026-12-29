@@ -15,6 +15,7 @@ import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignInAgain from '@/components/common/SignInAgain';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { cn } from '@/utils/cn';
@@ -190,7 +191,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
 
       {actionError && (
         <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
-          {actionError}
+          {actionError}<SignInAgain />
         </div>
       )}
 
@@ -200,7 +201,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
         </div>
       ) : loadError ? (
         <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink flex items-center justify-between gap-3">
-          <span role="alert">{loadError}</span>
+          <span role="alert">{loadError}<SignInAgain /></span>
           <Button variant="secondary" onClick={() => void load()} className="text-xs py-1 px-2.5">
             Try again
           </Button>
@@ -305,7 +306,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
           <div className="space-y-2">
             {confirmError && (
               <p role="alert" className="text-sm text-danger-ink">
-                {confirmError}
+                {confirmError}<SignInAgain />
               </p>
             )}
             <div>

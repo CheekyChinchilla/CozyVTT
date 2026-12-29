@@ -99,7 +99,9 @@ vi.mock('axios', async (importOriginal) => {
       : !server.state.signedIn && request !== 'post /api/auth/logout' && !request.startsWith('get /api/auth/openid') ? 401 : data === undefined ? 404 : 200;
     if (request === server.state.held) await new Promise<void>((resolve) => { server.state.answer = resolve; });
     if (request === server.state.endsAfter) server.state.signedIn = false;
-    const response = { data: status === 200 ? data : { error: 'Refused', message: request === refused.request ? 'Refused by the server' : 'Not here', code: refused.code }, status, statusText: '', headers: {}, config };
+    const why = request === refused.request ? { error: 'Refused', message: 'Refused by the server', code: refused.code }
+      : status === 401 ? { error: 'Unauthorized', message: 'You must be logged in to access this resource' } : { error: 'Not Found', message: 'Not here' };
+    const response = { data: status === 200 ? data : why, status, statusText: '', headers: {}, config };
     if (status !== 200) throw new original.AxiosError('refused', 'ERR', config, undefined, response);
     return response;
   };
@@ -437,6 +439,83 @@ describe('a secret shown once, with the sign-in over', () => {
     await refusedRequest();
     expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
     expect(loaded).toEqual([]);
+  });
+});
+
+describe('a page that stays with the sign-in over', () => {
+  const REFUSED = /You must be logged in to access this resource/;
+  const signIn = () => screen.getAllByRole('button', { name: 'Sign in' })[0];
+  const BACK_TO_PROFILE = '/auth/login?next=%2Fprofile';
+  const FORMS: [string, string, string, () => Promise<void>, boolean, string][] = [
+    ['a new API key', '/profile', 'Profile & Settings', SECRETS['an API key'].ask, false, BACK_TO_PROFILE],
+    ['new backup codes', '/profile', 'Profile & Settings', SECRETS['backup codes'].ask, true, BACK_TO_PROFILE],
+    // Open to anyone, so the sign-in has no page to come back to.
+    ["a set-up's password", '/auth/mfa-setup', 'Set Up Two-Factor Authentication', async () => {
+      typePassword(screen.getByLabelText('Current password'));
+      press('Continue');
+    }, false, '/auth/login'],
+  ];
+
+  it.each(FORMS)('offers the way to sign in beside the refusal of %s', async (_what, path, landmark, ask, mfaEnabled, to) => {
+    server.state.user = { ...server.root, apiKeysAllowed: true, mfaEnabled };
+    await open(path, landmark);
+    if (path === '/profile') await waitFor(() => expect(screen.getByRole('button', { name: 'New key' })).toBeEnabled());
+    server.state.signedIn = false;
+    await ask();
+    const refusal = await screen.findByText(REFUSED);
+    expect(loaded).toEqual([]);
+
+    fireEvent.click(within(refusal).getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(loaded).toEqual([to]));
+    expect(inTheWay).toEqual([]);
+  });
+
+  it('offers no way to sign in for a wrong password, and takes it away once signed in again', async () => {
+    server.state.user = { ...server.root, mfaEnabled: true };
+    server.state.refused = { request: 'post /api/auth/mfa/backup-codes', status: 401, code: '' };
+    await open('/profile', 'Profile & Settings');
+    await SECRETS['backup codes'].ask();
+    await screen.findByText(/Refused by the server/);
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+
+    server.state.refused.request = '';
+    server.state.signedIn = false;
+    press('Regenerate');
+    await screen.findByText(REFUSED);
+    expect(signIn()).toBeInTheDocument();
+
+    // Signed in again in another tab.
+    server.state.signedIn = true;
+    await act(async () => { await api.listCampaigns(); });
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+  });
+
+  it('says so over a temporary password, in the words of the server, and asks before the way to sign in', async () => {
+    server.state.endsAfter = 'post /api/users/u-2/reset-password';
+    await open('/admin', 'Admin Panel');
+    await SECRETS['a temporary password'].ask();
+    await screen.findByText('SHOWN-ONCE');
+    expect(screen.queryByText(/You've been signed out/)).toBeNull();
+
+    // The switch that said nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'API Keys, Kim' }));
+    expect(await screen.findByText(REFUSED)).toBeInTheDocument();
+    expect(screen.getByText(/You've been signed out/)).toContainElement(signIn());
+
+    const question = () => screen.queryByRole('dialog', { name: 'Leave without the temporary password?' });
+    fireEvent.click(signIn());
+    await waitFor(() => expect(question()).not.toBeNull());
+    fireEvent.click(within(question()!).getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(question()).toBeNull());
+    expect(loaded).toEqual([]);
+    expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
+
+    fireEvent.click(signIn());
+    await waitFor(() => expect(question()).not.toBeNull());
+    fireEvent.click(within(question()!).getByRole('button', { name: 'Leave' }));
+    await waitFor(() => expect(loaded).toEqual(['/auth/login?next=%2Fadmin']));
+    // Asked once: the browser has no question of its own.
+    expect(inTheWay).toEqual([]);
   });
 });
 

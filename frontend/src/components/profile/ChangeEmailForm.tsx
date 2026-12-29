@@ -11,6 +11,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { CheckCircle } from 'lucide-react';
+import SignInAgain from '@/components/common/SignInAgain';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
@@ -124,7 +125,7 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
   const formElement = (
     <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="mt-2 space-y-3 max-w-sm" noValidate>
       {error && (
-        <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}</div>
+        <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}<SignInAgain /></div>
       )}
       <div>
         <label htmlFor={emailId} className="block text-xs font-medium text-stone-gray mb-1">New Email Address</label>

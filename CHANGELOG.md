@@ -263,6 +263,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A button that has nothing left to do passes the keyboard on.** **Next** at the last page and **Previous** at the first turn off, and the keyboard was then on nothing; the page buttons of the **Asset Library** and **Documents** left it so at every page. It goes to the other button. The same goes for the last **Undo**, **Zoom In** at its nearest and moving an entry to the top, and any other goes to the heading above it.
 
+- **A page that stays after you were signed out offers the way back in.** **Profile**, the two-factor set-up and the sign-in settings said only that you must be logged in, and the Admin Panel, with a temporary password on it, did not say why nothing worked. Each now has **Sign in**, which asks first if something on the page would be lost.
+
 - **A page that could not load something says so in plain words.** The Admin Panel, the chat, a character's page, **Create Character**, **Import Character** and the connection to a campaign could show a technical line with a status code instead. They show what the server answered, or what failed.
 
 - **Load more keeps the keyboard in its list.** As the last of a list came the button went, and **Tab** started from the top of the page. It goes on from the first of what came.

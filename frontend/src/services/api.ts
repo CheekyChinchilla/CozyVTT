@@ -2,6 +2,7 @@ import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'ax
 import { goOnceAnswered, handleUnauthorized } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
 import { requestAnswered, requestOpened } from '@/services/requestsOpen';
+import { heardAnswer, heardRefusal } from '@/services/signInEnded';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { signInPath } from '@/utils/returnTo';
 import type { WallSegment, WallsAdded } from '@/types/walls';
@@ -149,6 +150,7 @@ class ApiClient {
     this.client.interceptors.response.use(
       (response) => {
         requestAnswered();
+        heardAnswer(response.config.url);
         return response;
       },
       (error: AxiosError<ApiError>) => {
@@ -156,6 +158,7 @@ class ApiClient {
         // Handle common errors
         if (error.response) {
           const { status, data } = error.response;
+          if (status === 401) heardRefusal((data as { error?: unknown } | undefined)?.error);
 
           // Unauthorized - redirect to login, but only from protected pages,
           // and not while an editor holds unsaved changes (see unsavedWork).

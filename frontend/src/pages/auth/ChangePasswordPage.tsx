@@ -10,6 +10,7 @@ import { useState, FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { KeyRound, AlertCircle, LogOut } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import SignInAgain from '@/components/common/SignInAgain';
 import Button from '@/components/ui/Button';
 import { PASSWORD_REQUIREMENTS } from '@/utils/validation';
 
@@ -91,7 +92,7 @@ export default function ChangePasswordPage() {
         {error && (
           <div role="alert" className="flex items-start gap-2 bg-danger/10 border border-danger/30 rounded-lg p-3">
             <AlertCircle className="w-4 h-4 text-danger-ink mt-0.5 shrink-0" />
-            <p className="text-sm text-danger-ink">{error}</p>
+            <p className="text-sm text-danger-ink">{error}<SignInAgain /></p>
           </div>
         )}
 

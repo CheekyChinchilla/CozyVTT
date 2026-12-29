@@ -86,6 +86,7 @@ import ClearSearch from '@/components/common/ClearSearch';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Pager from '@/components/common/Pager';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
+import SignInAgain from '@/components/common/SignInAgain';
 import { useOnceSeen } from '@/hooks/useOnceSeen';
 import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
@@ -1205,6 +1206,8 @@ export default function AdminPage() {
 
       {/* ---- Main ---- */}
       <main id="main-content" className="max-w-7xl mx-auto px-4 py-8">
+        <SignInAgain notice />
+
         {/* ===== DASHBOARD TAB ===== */}
         {activeTab === 'dashboard' && (
           <div role="tabpanel" id="tabpanel-dashboard" aria-labelledby="tab-dashboard">
