@@ -1282,7 +1282,11 @@ and the sign-in, once more. A handler with a wait of its own asks through
 list (`services/libraryAnswer.ts`) and a campaign export, which can be on its way
 for many minutes. `readsThatWaited.e2e.test.ts` finds the routes that wait in the
 source, by what their handlers call, so one that begins to wait fails there until
-it asks.
+it asks. An answer that says what others have, found by going through every map
+or every sheet, takes as long as the server is large and is judged again too:
+`stillAsJudged` (`services/assetGrounds.ts`) before a delete or a move is refused
+with what uses the file, `readAsAdmin` (`services/platformAdmins.ts`) before a
+game system's preview is sent. `answeredAfterALook.e2e.test.ts` finds those routes.
 
 An import has one data file in hand at a time, and `services/importsAtOnce.ts`
 lets one archive be read at a time in the whole process, a preview included.

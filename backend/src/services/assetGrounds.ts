@@ -62,8 +62,9 @@ async function readGrounds(db: Prisma.TransactionClient, { assetId, userId, isAd
   const asset = await db.asset.findUnique({ where: { id: assetId }, select: { scope: true, campaignId: true, uploadedById: true, tags: true } });
   if (!asset) return 'gone';
   const user = await db.user.findUnique({ where: { id: userId }, select: { globalAssetManager: true } });
+  // Every campaign of theirs where a use of the file can stop it: what uses it is told to them by the names in those they run (assetUsageFor).
   const roles = await db.campaignMembership.findMany({
-    where: { userId, campaignId: { in: [asset.campaignId, into].flatMap((id) => id ?? []) } }, select: { campaignId: true, role: true }, orderBy: { campaignId: 'asc' },
+    where: { userId, ...(removes ? {} : { campaignId: { in: [asset.campaignId, into].flatMap((id) => id ?? []) } }) }, select: { campaignId: true, role: true }, orderBy: { campaignId: 'asc' },
   });
   const admin = await isAdminNow(db, userId, isAdmin);
   return JSON.stringify([asset, admin, user, roles, removes ? await usedByATemplate(assetId, db) : null]);
@@ -77,6 +78,16 @@ export async function groundsFor(change: AssetChange): Promise<AssetGrounds> {
 /** Judge the change by what others use the file for too. Awaited before that is asked (mayRemoveAsset). */
 export async function noteOthersUses(judged: AssetGrounds): Promise<void> {
   judged.uses = await usesOf(prisma, judged.change.assetId);
+}
+
+/**
+ * Ask that the change still is to be answered as it was judged, before it is
+ * refused with what uses the file: finding that out goes through every map and
+ * can take many seconds. Throws what `stillSentBy` does, or JudgedByWhatWas.
+ */
+export async function stillAsJudged({ change, read }: AssetGrounds): Promise<void> {
+  await change.stillSentBy(prisma);
+  if ((await readGrounds(prisma, change)) !== read) throw new JudgedByWhatWas();
 }
 
 /**

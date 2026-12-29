@@ -109,29 +109,25 @@ function readFile(file: string, units: Map<Named, Unit>, routes: Map<string, Han
 }
 
 export interface WaitingRead { file: string; path: string }
+export interface FoundRoute extends WaitingRead { method: string }
 
-/** Every GET route whose handler waits, by the file it is written in and its path there. */
-export function waitingReads(): WaitingRead[] {
+/** Every route whose handler does what `does` says of a function, itself or in anything it calls. */
+function routesThat(does: (unit: Unit, name?: Named) => boolean): FoundRoute[] {
   const [units, routes, reExports] = [new Map<Named, Unit>(), new Map<string, Handled[]>(), new Map<Named, Named>()];
   for (const file of sourcesIn(SRC)) if (!NOT_FOLLOWED.has(relative(SRC, file))) readFile(file, units, routes, reExports);
   const unitNamed = (name: Named): Unit | undefined => units.get(name) ?? (reExports.has(name) ? unitNamed(reExports.get(name)!) : undefined);
-  const known = new Map<Unit, boolean>();
-  const waits = (unit: Unit): boolean => {
-    const answer = known.get(unit);
-    if (answer !== undefined) return answer;
-    known.set(unit, unit.waits);
-    // One found to wait through one still being looked at is looked at again below.
-    const isWaiting = unit.waits || [...unit.calls].some((name) => { const called = unitNamed(name); return called !== undefined && waits(called); });
-    known.set(unit, isWaiting);
-    return isWaiting;
-  };
-  // Until nothing more is found to wait: functions may call each other in a ring.
-  for (let count = -1; ;) {
-    const waiting = [...units.values()].filter(waits).length;
-    if (waiting === count) break;
-    count = waiting;
-    for (const [unit, isWaiting] of known) if (!isWaiting) known.delete(unit);
-    for (const unit of units.values()) if (known.get(unit)) unit.waits = true;
+  const found = new Set([...units].filter(([name, unit]) => does(unit, name)).map(([, unit]) => unit));
+  const reaches = (unit: Unit): boolean => found.has(unit) || [...unit.calls].some((name) => { const called = unitNamed(name); return called !== undefined && found.has(called); });
+  // Until no more are found: functions may call each other in a ring.
+  for (let count = -1; found.size !== count;) {
+    count = found.size;
+    for (const unit of units.values()) if (reaches(unit)) found.add(unit);
   }
-  return [...routes].flatMap(([file, handled]) => handled.filter(({ method, unit }) => method === 'GET' && waits(unit)).map(({ path }) => ({ file, path })));
+  return [...routes].flatMap(([file, handled]) => handled.filter(({ unit }) => does(unit) || reaches(unit)).map(({ method, path }) => ({ method, file, path })));
 }
+
+/** Every GET route whose handler waits, by the file it is written in and its path there. */
+export const waitingReads = (): WaitingRead[] => routesThat(({ waits }) => waits).filter(({ method }) => method === 'GET').map(({ file, path }) => ({ file, path }));
+
+/** Every route whose handler calls one of `functions`, each named by its file and its name there. */
+export const routesCalling = (functions: readonly Named[]): FoundRoute[] => routesThat((_unit, name) => name !== undefined && functions.includes(name));

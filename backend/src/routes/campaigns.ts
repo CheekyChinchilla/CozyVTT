@@ -33,7 +33,7 @@ import { ArchiveRefusedError } from '../utils/archive';
 import { packageUnavailableMessage } from '../services/archiveSystemPackage';
 import { ImportSystemCheckSchema } from '../validators/gameSystem';
 import { CreateCampaignSchema, UpdateCampaignSchema, TransferGMSchema, CampaignInviteSchema, VibeSettingsSchema, DeleteCampaignSchema } from '../validators/campaigns';
-import { campaignFilesOnDeletion, deleteCampaignAndFiles, NotDeleted } from '../services/campaignDeletion';
+import { campaignFilesOnDeletion, deleteCampaignAndFiles, NotDeleted, standingOf } from '../services/campaignDeletion';
 import { CreatePersonalNoteSchema, UpdatePersonalNoteSchema, MAX_NOTES_PER_CAMPAIGN } from '../validators/personalNotes';
 import { UpdateSessionNotesSchema, EndSessionSchema } from '../validators/sessionNotes';
 import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaignNotes } from './leftCampaigns';
@@ -628,14 +628,16 @@ router.get('/:campaignId/deletion-files', authenticated, async (req: Authenticat
       return res.status(403).json(NOT_THEIRS_TO_DELETE);
     }
     const mayStill = mayStillOf(req, res, 'signedIn');
-    const listAs = async (isAdmin: boolean): Promise<Response | undefined> => {
-      const listed = await campaignFilesOnDeletion(campaignId, { userId, isAdmin });
+    const listAs = async (asAdmin: boolean): Promise<Response | undefined> => {
+      const judged = await standingOf(prisma, campaignId, { userId, isAdmin: asAdmin });
+      const listed = await campaignFilesOnDeletion(campaignId, { userId, isAdmin: judged.isAdmin });
       // It reads documents for the pictures they show, which can take many seconds.
       if (!(await mayStill())) return undefined;
-      const isAdminStill = await isAdminNow(prisma, userId, isAdmin);
-      if (!(await canDeleteCampaign(userId, campaignId, isAdminStill ? 'ADMIN' : 'USER'))) return res.status(403).json(NOT_THEIRS_TO_DELETE);
-      // The owner's own, where it was judged as an administrator's.
-      return isAdminStill === isAdmin ? res.json(listed) : listAs(isAdminStill);
+      const now = await standingOf(prisma, campaignId, { userId, isAdmin: judged.isAdmin });
+      if (!(await canDeleteCampaign(userId, campaignId, now.isAdmin ? 'ADMIN' : 'USER'))) return res.status(403).json(NOT_THEIRS_TO_DELETE);
+      // Its owner who was an administrator or its GM as the files were judged, and is not, is listed fewer.
+      const mayHaveFewer = (judged.isAdmin && !now.isAdmin) || (judged.role === 'GM' && now.role !== 'GM');
+      return mayHaveFewer ? listAs(now.isAdmin) : res.json(listed);
     };
     return await listAs(platformRole === 'ADMIN');
   } catch (error) {

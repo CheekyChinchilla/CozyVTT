@@ -42,7 +42,7 @@ import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import type { CreatureValueCounts } from '../services/storedCreatureValues';
 import { notMadeAnswer } from '../services/changeThatWaits';
 import { whoSent } from '../services/gmNow';
-import { NOT_AN_ADMIN_MESSAGE, NotAnAdminNow } from '../services/platformAdmins';
+import { NOT_AN_ADMIN_MESSAGE, NotAnAdminNow, readAsAdmin } from '../services/platformAdmins';
 import { writeAdminLog } from '../services/systemLog';
 import { GAME_SYSTEM_BUSY } from '../services/gameSystemAccess';
 import { broadcastToCampaign } from '../websocket/utils';
@@ -327,7 +327,7 @@ router.post('/game-systems/preview', ...takesPackage, async (req, res) => {
       logRefusal(req, 'preview', file.issues);
       return res.status(200).json({ ok: false, issues: file.issues });
     }
-    const installed = await compareWithInstalled(file.accepted);
+    const installed = await readAsAdmin(whoSent(req), () => compareWithInstalled(file.accepted));
     // The reader lets no file name a system CozyVTT ships; a row that says otherwise is not offered for update.
     if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
     if (installed === 'timedOut') return await timedOut(req, res, file.accepted.definition.id, PREVIEW_TIMED_OUT);
@@ -408,7 +408,7 @@ router.get('/game-systems/:id/restore', installedPackage, async (req, res) => {
     const previous = await previousOf(id);
     if (previous === null) return res.status(404).json(NOT_FOUND);
     if ('kind' in previous) return res.status(409).json(previous.kind === 'builtIn' ? BUILT_IN : RESTORE_REFUSED[previous.kind]);
-    const installed = await compareWithInstalled(previous);
+    const installed = await readAsAdmin(whoSent(req), () => compareWithInstalled(previous));
     if (installed === null) return res.status(404).json(NOT_FOUND);
     if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
     if (installed === 'timedOut') return await timedOut(req, res, id, PREVIEW_TIMED_OUT);
@@ -554,7 +554,7 @@ router.get('/game-systems/:id/removal', installedPackage, async (req, res) => {
   try {
     const id = systemIdOf(req);
     if (id === null) return res.status(404).json(NOT_FOUND);
-    const preview = await previewRemoval(id);
+    const preview = await readAsAdmin(whoSent(req), () => previewRemoval(id));
     if (preview === null) return res.status(404).json(NOT_FOUND);
     if (preview === 'timedOut') return await timedOut(req, res, id, REMOVAL_PREVIEW_TIMED_OUT);
     return res.status(200).json(preview);

@@ -39,7 +39,7 @@ import { FILE_SAVE_LIMITS, saveInTurn, thumbnailMayWait } from '../services/file
 import { changeThatWaits } from '../services/changeThatWaits';
 import { refusalOf } from '../services/gmNow';
 import { deleteFilesOf } from '../services/filesOfDeletedRows';
-import { changeAsJudged, groundsFor, keepWhatIsThere, noteOthersUses, saveAsJudged } from '../services/assetGrounds';
+import { changeAsJudged, groundsFor, keepWhatIsThere, noteOthersUses, saveAsJudged, stillAsJudged } from '../services/assetGrounds';
 import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
 import { JUDGED_AGAIN_AT_MOST } from '../websocket/mapAccess';
 import { assetUsageFor, isUsedAnywhere, USED_OUT_OF_SIGHT, type AssetUsageView } from '../services/assetUsage';
@@ -800,6 +800,10 @@ router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => 
     const userId = req.session.userId!;
     const isAdmin = await isAdminNow(prisma, userId, req.session.platformRole === 'ADMIN');
     const judged = await groundsFor({ assetId: id, userId, isAdmin, removes: true, stillSentBy: (tx) => holdToSignIn(req, tx) });
+    const refuse = async (status: number, body: object): Promise<Response> => {
+      await stillAsJudged(judged);
+      return res.status(status).json(body);
+    };
 
     const asset = await prisma.asset.findUnique({
       where: { id },
@@ -820,28 +824,28 @@ router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => 
     // anyway. The list goes only to someone who may change the asset.
     const force = req.query.force === 'true';
     const seen = !force && await mayChangeAsset(asset, userId, isAdmin) ? await assetUsageFor(asset.id, { userId, isAdmin }) : null;
-    if (seen?.theirs) return res.status(409).json(assetInUse(seen));
+    if (seen?.theirs) return await refuse(409, assetInUse(seen));
 
     const removal = await mayRemoveAsset(asset, userId, isAdmin, () => noteOthersUses(judged));
     if (!removal.allowed) {
       if (removal.reason === 'used-by-others') {
-        return res.status(403).json({ error: 'Forbidden', message: USED_BY_OTHERS.delete });
+        return await refuse(403, { error: 'Forbidden', message: USED_BY_OTHERS.delete });
       }
       if (removal.reason === 'used-by-a-template') {
-        return res.status(403).json({ error: 'Forbidden', message: USED_BY_A_TEMPLATE.delete });
+        return await refuse(403, { error: 'Forbidden', message: USED_BY_A_TEMPLATE.delete });
       }
       if (removal.reason === 'documents-unread') {
-        return res.status(403).json({ error: 'Forbidden', message: DOCUMENTS_UNREAD.delete });
+        return await refuse(403, { error: 'Forbidden', message: DOCUMENTS_UNREAD.delete });
       }
       // One the caller may not even read is answered as if it were not there.
       if (!(await canReadAsset(asset, userId, isAdmin))) {
-        return res.status(404).json({ error: 'Not Found', message: 'Asset not found' });
+        return await refuse(404, { error: 'Not Found', message: 'Asset not found' });
       }
-      return res.status(403).json({ error: 'Forbidden', message: DELETE_REFUSALS[asset.scope] });
+      return await refuse(403, { error: 'Forbidden', message: DELETE_REFUSALS[asset.scope] });
     }
 
-    if (seen && seen.usage.length > 0) return res.status(409).json(assetInUse(seen));
-    if (seen && await isUsedAnywhere(asset.id, seen)) return res.status(409).json(assetInUse({ usage: [USED_OUT_OF_SIGHT], omitted: 0 }));
+    if (seen && seen.usage.length > 0) return await refuse(409, assetInUse(seen));
+    if (seen && await isUsedAnywhere(asset.id, seen)) return await refuse(409, assetInUse({ usage: [USED_OUT_OF_SIGHT], omitted: 0 }));
 
     // The record first: a delete that fails leaves the file for the record
     // that still names it.
@@ -1825,6 +1829,7 @@ router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res, until
           : removal.reason === 'used-by-a-template' ? USED_BY_A_TEMPLATE.move
           : removal.reason === 'documents-unread' ? DOCUMENTS_UNREAD.move
           : MOVE_REFUSALS[asset.scope];
+        await stillAsJudged(judged);
         return res.status(403).json({ error: 'Forbidden', message });
       }
 

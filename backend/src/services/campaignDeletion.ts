@@ -122,7 +122,7 @@ export class NotDeleted extends Error {
 }
 
 /** What decides which of the campaign's files the caller may delete, beside the files themselves (mayRemoveAsset). */
-async function standingOf(db: Prisma.TransactionClient, campaignId: string, viewer: { userId: string; isAdmin: boolean }) {
+export async function standingOf(db: Prisma.TransactionClient, campaignId: string, viewer: { userId: string; isAdmin: boolean }) {
   const membership = await db.campaignMembership.findUnique({ where: { userId_campaignId: { userId: viewer.userId, campaignId } }, select: { role: true } });
   return { isAdmin: await isAdminNow(db, viewer.userId, viewer.isAdmin), role: membership?.role };
 }

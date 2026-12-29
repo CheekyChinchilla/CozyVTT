@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import type { AskedIn } from '../middleware/oneAfterAnother';
 import { changeThatWaits, type TimeToWait } from './changeThatWaits';
+import { isAdminNow } from './permissions';
 
 /**
  * Keeping an instance administrable.
@@ -49,6 +50,18 @@ async function holdToRole(tx: Prisma.TransactionClient, adminId: string): Promis
 export async function holdToAdmin(tx: Prisma.TransactionClient, admin: Asker, asked?: AskedIn): Promise<void> {
   await holdToRole(tx, admin.id);
   await admin.stillSentBy(tx, asked);
+}
+
+/**
+ * Read what an administrator asked for and can take many seconds to find, such
+ * as what is on a game system, and ask that `admin` still is one and signed in
+ * before it is sent. Throws as holdToAdmin does otherwise.
+ */
+export async function readAsAdmin<T>(admin: Asker, read: () => Promise<T>): Promise<T> {
+  const found = await read();
+  if (!(await isAdminNow(prisma, admin.id, true))) throw new NotAnAdminNow();
+  await admin.stillSentBy(prisma);
+  return found;
 }
 
 /**
