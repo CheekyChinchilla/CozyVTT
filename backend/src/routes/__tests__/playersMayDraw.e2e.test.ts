@@ -15,6 +15,7 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 import { DRAW_SETTING_REFUSAL } from '../../utils/drawingRules';
 
 jest.setTimeout(30000);
@@ -96,20 +97,20 @@ it('is sent with the other settings when only they change', async () => {
 });
 
 it('refuses a player\'s next drawing once it is off, and a preview within a second', async () => {
-  const before = await player.timeout(5000).emitWithAck('drawing:add', { mapId, drawing: line });
+  const before = await player.timeout(ON_ITS_WAY_MS).emitWithAck('drawing:add', { mapId, drawing: line });
   expect(before).toMatchObject({ ok: true });
   player.emit('drawing:preview', frame('before'));
   await waitForEvent(gm, 'drawing:previewed');
 
   expect((await gmRest.put(`/api/campaigns/${campaignId}`).send({ playersMayDraw: false })).status).toBe(200);
-  expect(await player.timeout(5000).emitWithAck('drawing:add', { mapId, drawing: line })).toEqual({ ok: false, error: DRAW_SETTING_REFUSAL });
+  expect(await player.timeout(ON_ITS_WAY_MS).emitWithAck('drawing:add', { mapId, drawing: line })).toEqual({ ok: false, error: DRAW_SETTING_REFUSAL });
   await sleep(1100);
   const quiet = expectNoEvent(gm, 'drawing:previewed', 600);
   player.emit('drawing:preview', frame('before'));
   await quiet;
 
   // The GM still draws.
-  expect(await gm.timeout(5000).emitWithAck('drawing:add', { mapId, drawing: line })).toMatchObject({ ok: true });
+  expect(await gm.timeout(ON_ITS_WAY_MS).emitWithAck('drawing:add', { mapId, drawing: line })).toMatchObject({ ok: true });
 });
 
 it('is not a player\'s to change', async () => {

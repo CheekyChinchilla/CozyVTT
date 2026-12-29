@@ -26,6 +26,7 @@ import { prisma } from '../../config/database';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
 import { getState, setState, clearState } from '../initiativeState';
 
 jest.setTimeout(30000);
@@ -209,11 +210,11 @@ describe('a token deleted while its roll is worked out', () => {
   it('is not added to the order', async () => {
     await placeTokens([token('Ghost')]);
     const gm = await connect('gm');
-    const refused = waitForEvent<{ message: string }>(gm, 'error', 5000);
+    const refused = waitForEvent<{ message: string }>(gm, 'error');
 
     await withMapsLocked([mapId], async (tx) => {
       gm.emit('initiative.roll', { tokenId: 'Ghost', mapId });
-      for (let tries = 0; tries < 100 && writersWaitingFor(mapId) === 0; tries++) await pause(50);
+      await soon(() => writersWaitingFor(mapId) > 0);
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
       await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(readTokens(fresh.tokens).filter((t) => t.id !== 'Ghost')) } });
     });

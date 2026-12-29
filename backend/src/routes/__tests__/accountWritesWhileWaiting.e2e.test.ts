@@ -39,6 +39,7 @@ import { packageOf } from '../../__tests__/helpers/installedPackage';
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { restored } from '../../__tests__/helpers/restored';
 import { askedBy } from '../../__tests__/helpers/signedIn';
+import { soon } from '../../__tests__/helpers/soon';
 import { passwordCheckLimiter } from '../../middleware/authLimiters';
 import { registerUser, REGISTRATION_LOCK_KEY } from '../../services/auth';
 import { changesWaiting, LIVE_CHANGE, NOT_MADE, WaitedTooLong, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
@@ -220,7 +221,7 @@ it('counts an account\'s API keys as each new one is made, so that two sent toge
   const statuses = await askedWhileHeld(prisma, {
     lock: person,
     ask: () => Promise.all(['Second', 'Third'].map((name) => agents.person.post('/api/api-keys').send({ name, permissions: { '*': 'read' }, currentPassword: TEST_PASSWORD, expiresAt: null }).then(({ status }) => status))),
-    meanwhile: async () => { for (let tries = 0; changesWaiting() < 2 && tries < 100; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 20); }); },
+    meanwhile: () => soon(() => changesWaiting() >= 2),
   });
   expect(statuses.sort()).toEqual([201, 409]);
   expect((await stored()).keys).toHaveLength(MAX_API_KEYS_PER_ACCOUNT);
@@ -332,7 +333,7 @@ it('makes one of two changes of one\'s password that were confirmed with the sam
     ask: () => Promise.all(wanted.map((newPassword) => agents.person.post('/api/auth/change-password').send({ currentPassword: TEST_PASSWORD, newPassword }).then(({ status }) => status))),
     // Both have been let through with the password the account has by now.
     meanwhile: async () => {
-      for (let tries = 0; changesWaiting() < 2 && tries < 200; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 20); });
+      await soon(() => changesWaiting() >= 2);
       expect(changesWaiting()).toBe(2);
     },
   });

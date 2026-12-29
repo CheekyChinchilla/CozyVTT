@@ -158,7 +158,7 @@ describe('initiative.roll', () => {
     // A second's worth of dice rolls spends the budget; the initiative roll
     // after them is refused from the same one.
     for (let i = 0; i < 50; i += 1) player.emit('dice.roll', { expression: '1d20' });
-    const refused = waitForEvent<{ message: string }>(player, 'error', 3000);
+    const refused = waitForEvent<{ message: string }>(player, 'error');
     player.emit('initiative.roll', { tokenId: HERO, mapId });
     expect((await refused).message).toMatch(/rate limit/i);
     expect(refusals.every((m) => /rate limit/i.test(m))).toBe(true);

@@ -17,6 +17,7 @@ import type { Socket } from 'socket.io-client';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { LIVE_CHANGE, NOT_MADE } from '../../services/changeThatWaits';
 import { MAP_TURN_LIMITS, tellInMapTurn, writersWaitingFor } from '../../utils/mapTokens';
@@ -128,8 +129,8 @@ type Event = [event: string, data: object, acknowledged: boolean];
 
 /** What an event is answered: through its acknowledgement, or as `error` where it takes none. */
 async function answerOf(socket: Socket, [event, data, acknowledged]: Event): Promise<unknown> {
-  if (acknowledged) return socket.timeout(4000).emitWithAck(event, { mapId, ...data });
-  const refused = waitForEvent<{ message: string }>(socket, 'error', 4000);
+  if (acknowledged) return socket.timeout(ON_ITS_WAY_MS).emitWithAck(event, { mapId, ...data });
+  const refused = waitForEvent<{ message: string }>(socket, 'error');
   socket.emit(event, { mapId, ...data });
   return refused;
 }
@@ -288,7 +289,7 @@ it.each<[...Event, (tx: Prisma.TransactionClient) => Promise<unknown>]>([
 });
 
 it('dice.clearHistory, which waits for the campaign, ends the same ways', async () => {
-  const clear = (socket: Socket): Promise<unknown> => socket.timeout(4000).emitWithAck('dice.clearHistory');
+  const clear = (socket: Socket): Promise<unknown> => socket.timeout(ON_ITS_WAY_MS).emitWithAck('dice.clearHistory');
   const cleared = () => prisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, select: { rollHistoryClearedAt: true } });
   const before = await cleared();
   expect(await answerWhenDemotedAtLock(() => clear(sender), theCampaign)).toEqual(await clear(player));
@@ -318,7 +319,7 @@ describe('what is said and rolled while the campaign is held', () => {
   });
 
   it('a GM’s message is a player’s once they are one', async () => {
-    const heard = waitForEvent<{ type: string }>(player, 'chat.message', 4000);
+    const heard = waitForEvent<{ type: string }>(player, 'chat.message');
     expect(await once(sender, say, () => become('PLAYER'))).toMatchObject({ ok: true });
     expect((await heard).type).toBe('PLAYER');
     expect(await said()).toEqual([{ type: 'PLAYER', content: 'The mill is empty.' }]);
@@ -345,7 +346,7 @@ describe('what is said and rolled while the campaign is held', () => {
   it.each(['SPECTATOR', null] as const)('an initiative roll is not put in the dice log of a table its roller is %s at by then', async (role) => {
     const heard: string[] = [];
     player.onAny((name: string) => { heard.push(name); });
-    const order = waitForEvent(player, 'initiative.state', 6000);
+    const order = waitForEvent(player, 'initiative.state');
     await askedWhileHeld(prisma, {
       lock: theCampaign,
       ask: async () => { sender.emit('initiative.roll', { mapId, tokenId: TOKEN.id }); await order; },
@@ -362,7 +363,7 @@ it('leaves a door its sender may open as a player to them, and shows them a lock
   sender.on('wall:updated', ({ segment }: { segment: { id: string; type: string } }) => { if (segment.id === LOCKED.id) shown.push(segment.type); });
   await answerWhenDemoted(['wall:update', { segment: { ...LOCKED, type: 'door-open' } }, false]);
   await become('GM');
-  const told = waitForEvent(player, 'wall:updated', 4000);
+  const told = waitForEvent(player, 'wall:updated');
   await Promise.race([told, answerWhenDemoted(['wall:update', { segment: { ...DOOR, x1: 0, type: 'door-open' } }, false]).catch(() => undefined)]);
   await told;
   expect(opened).toEqual(['door-open']);
@@ -439,7 +440,7 @@ describe('one whose sender has signed out while it waited', () => {
       await signOut();
       return row;
     }) as never);
-    expect(await sender.timeout(4000).emitWithAck(event, data)).toEqual({ ok: false, error: NOT_IN_CAMPAIGN });
+    expect(await sender.timeout(ON_ITS_WAY_MS).emitWithAck(event, data)).toEqual({ ok: false, error: NOT_IN_CAMPAIGN });
     expect(await prisma.message.count({ where: { campaignId, type: { not: 'SYSTEM' } } }) + await prisma.diceRoll.count({ where: { campaignId } })).toBe(0);
   });
 
@@ -515,7 +516,7 @@ it('is held to the role it was sent with where its sender may do more by then', 
     await applyRoleToLiveSockets(playerId, campaignId, 'GM');
   };
   try {
-    const opened = waitForEvent(player, 'wall:updated', 4000);
+    const opened = waitForEvent(player, 'wall:updated');
     // Answered with nothing where it is made, which the wait for an answer ends as a failure.
     const answer = answerWhile(player, ['wall:update', { segment: { ...DOOR, x1: 0, type: 'door-open' } }, false], promoted).catch(() => undefined);
     await opened;
@@ -618,7 +619,7 @@ describe('a player’s initiative roll', () => {
     const spy = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(new Error('the database went away'));
     expect(await answerOf(player, ['initiative.roll', { tokenId: TOKEN.id }, false])).toEqual({ message: 'Failed to roll initiative' });
     spy.mockRestore();
-    const rolled = waitForEvent(player, 'dice.rolled', 4000);
+    const rolled = waitForEvent(player, 'dice.rolled');
     player.emit('initiative.roll', { mapId, tokenId: TOKEN.id });
     await rolled;
     expect(getState(campaignId).combatants[0].initiative).toEqual(expect.any(Number));
@@ -679,7 +680,7 @@ describe('a chat message', () => {
       return row;
     }) as never);
     try {
-      return await sender.timeout(4000).emitWithAck('chat.message', { content: 'The bridge is out.', type: 'GM' });
+      return await sender.timeout(ON_ITS_WAY_MS).emitWithAck('chat.message', { content: 'The bridge is out.', type: 'GM' });
     } finally {
       spy.mockRestore();
     }

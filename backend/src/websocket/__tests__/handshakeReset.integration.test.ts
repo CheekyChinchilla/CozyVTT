@@ -14,6 +14,7 @@ import net, { type AddressInfo } from 'net';
 import type { Server as IOServer } from 'socket.io';
 import request from 'supertest';
 import { cleanupUsers, createTestUser, prisma } from '../../__tests__/helpers/db';
+import { soon } from '../../__tests__/helpers/soon';
 import { sessionConfig, sessionPool } from '../../config/session';
 import { initializeWebSocket } from '..';
 
@@ -73,7 +74,7 @@ it('ends with that connection, and the server goes on', async () => {
   expect(io.engine.clientsCount).toBe(0);
 
   const next = ask(cookie);
-  for (let waited = 0; waited < 3000 && !next.heard(); waited += 10) await after(10);
+  await soon(() => next.heard() !== '');
   next.client.destroy();
   expect(next.heard()).toMatch(/^HTTP\/1.1 101/);
 });

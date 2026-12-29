@@ -141,7 +141,7 @@ function holdMap(): Held {
 
 /** Until everything sent to a socket so far has arrived. */
 async function everythingArrived(socket: Socket): Promise<void> {
-  const pong = waitForEvent(socket, 'pong', 4000);
+  const pong = waitForEvent(socket, 'pong');
   socket.emit('ping');
   await pong;
 }
@@ -155,7 +155,7 @@ async function sendAndSwitch(sender: Socket, hold: () => Held, [event, data]: [s
   const held = hold();
   sender.emit(event, ...(data ? [data] : []));
   await held.reached;
-  const authenticated = waitForEvent(sender, 'authenticated', 4000);
+  const authenticated = waitForEvent(sender, 'authenticated');
   sender.emit('authenticate', { campaignId: there });
   await authenticated;
   // What a socket is sent as it joins has arrived by now.

@@ -18,6 +18,7 @@ import { LIVE_CHANGE, NOT_MADE } from '../../services/changeThatWaits';
 import { readFog, toJson } from '../../utils/prisma-json';
 import { takeRows, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
 
 jest.setTimeout(30000);
 
@@ -102,7 +103,7 @@ it('says so where a write keeps the memory for longer than the reset may wait, a
     await untilBlockedBy(prisma, pid, 'the report');
     // The reset's limit alone: the report goes on waiting.
     limited = jest.replaceProperty(LIVE_CHANGE, 'timeout', 700);
-    const refused = waitForEvent(gm, 'error', 5000);
+    const refused = waitForEvent(gm, 'error');
     gm.emit('exploration:reset', { mapId });
     expect(await refused).toEqual({ message: NOT_MADE.tooLong });
     // The report asks again now and then, for a moment each time.
@@ -117,7 +118,7 @@ it('says so where a write keeps the memory for longer than the reset may wait, a
     await hold.letGo();
   }
   const reported = async () => readFog((await prisma.mapExploration.findUniqueOrThrow({ where: { mapId_userId: { mapId, userId: playerId } } })).explored)?.revealed;
-  for (let tries = 0; tries < 100 && !(await reported())?.[5]; tries += 1) await pause(50);
+  await soon(async () => (await reported())?.[5] === true);
   expect(await reported()).toEqual(memory([0, 1, 5]).revealed);
 });
 
@@ -134,6 +135,6 @@ it('writes what was reported once the memory is free, also where that took longe
   limited.restore();
   await hold.letGo();
   const reported = async () => readFog((await prisma.mapExploration.findUniqueOrThrow({ where: { mapId_userId: { mapId, userId: playerId } } })).explored)?.revealed;
-  for (let tries = 0; tries < 60 && !(await reported())?.[5]; tries += 1) await pause(50);
+  await soon(async () => (await reported())?.[5] === true);
   expect(await reported()).toEqual(memory([0, 1, 5]).revealed);
 });

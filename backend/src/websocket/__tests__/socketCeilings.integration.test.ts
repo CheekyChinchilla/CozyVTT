@@ -34,6 +34,7 @@ import { randomUUID } from 'crypto';
 import { io as ioc, type Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 import { toJson, readTokens } from '../../utils/prisma-json';
 import logger from '../../utils/logger';
 
@@ -260,7 +261,7 @@ describe('drawing on the map', () => {
     const cookie = who === 'gm' ? gmCookie : (await newPlayer()).cookie;
     const client = await server.connectAndAuth(cookie, campaignId);
     const answers = await Promise.all(
-      Array.from({ length: 8 }, () => client.timeout(5000).emitWithAck(event, { mapId, layer: 'MARKUP' }) as Promise<{ ok: boolean; error?: string }>)
+      Array.from({ length: 8 }, () => client.timeout(ON_ITS_WAY_MS).emitWithAck(event, { mapId, layer: 'MARKUP' }) as Promise<{ ok: boolean; error?: string }>)
     );
     expect(answers.filter((a) => a.ok)).toHaveLength(5);
     expect(answers.filter((a) => !a.ok).every((a) => CEILING_REFUSAL.test(a.error ?? ''))).toBe(true);

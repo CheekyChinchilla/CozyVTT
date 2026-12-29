@@ -30,6 +30,7 @@ import { createTestApp } from './helpers/test-app';
 import { createWsTestServer, type WsTestServer } from './helpers/websocket-test-server';
 import { packageOf } from './helpers/installedPackage';
 import { zipBuffer } from './helpers/zipFixtures';
+import { soon } from './helpers/soon';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
 
 jest.setTimeout(20_000);
@@ -149,7 +150,7 @@ it.each(WRITES)('%s keeps nothing unread while it waits, and is counted by what 
   await hold.taken();
   const answered = asked();
   try {
-    for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await pause(10);
+    await soon(() => changesWaiting() > 0);
     expect(changesWaiting()).toBe(1);
     if (!what.startsWith('a copy')) expect(bytesWaiting()).toBeGreaterThan(UNREAD_BYTES);
     // Under way still, so what waits is no more than that (memoryLimits.test.ts).
@@ -176,7 +177,7 @@ it('an upload is counted by what the fields of its form hold', async () => {
     .field('type', 'TOKEN').field('scope', 'CAMPAIGN').field('campaignId', ids.campaign).field('unread', 'x'.repeat(5_000))
     .attach('file', picture, 'dog.png'));
   try {
-    for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await pause(10);
+    await soon(() => changesWaiting() > 0);
     expect(changesWaiting()).toBe(1);
     expect(bytesWaiting()).toBeGreaterThan(5_000);
   } finally {
@@ -196,7 +197,7 @@ it('an import is counted by the walls it is to store', async () => {
   await hold.taken();
   const answered = status(gm.post(at('/maps/import-uvtt')).field('name', 'The cellar').attach('file', file, 'cellar.uvtt'));
   try {
-    for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await pause(10);
+    await soon(() => changesWaiting() > 0);
     expect(changesWaiting()).toBe(1);
     // Each wall has a name of 36 letters and four numbers.
     expect(bytesWaiting()).toBeGreaterThan(300 * 150);
@@ -225,7 +226,7 @@ it('an import of a campaign is counted by what it read out of the archive, and k
     return code;
   });
   try {
-    for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await pause(10);
+    await soon(() => changesWaiting() > 0);
     expect(changesWaiting()).toBe(1);
     expect(unread).toHaveLength(2);
     for (let tries = 0; isKept() && tries < 6; tries += 1) {
@@ -252,7 +253,7 @@ it('an import of a game system is counted by what its file holds', async () => {
   await hold.taken();
   const answered = status(admin.post('/api/admin/game-systems').attach('file', file, 'waiting-room.json'));
   try {
-    for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await pause(10);
+    await soon(() => changesWaiting() > 0);
     expect(changesWaiting()).toBe(1);
     expect(bytesWaiting()).toBeGreaterThanOrEqual(bytesHeld(definition) + file.length);
   } finally {

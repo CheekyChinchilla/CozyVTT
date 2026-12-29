@@ -12,6 +12,7 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser, prisma } from '../../__tests__/helpers/db';
 import { NOT_SIGNED_IN, signedIn as signedInTo } from '../../__tests__/helpers/signedIn';
+import { soon } from '../../__tests__/helpers/soon';
 import { prisma as appPrisma } from '../../config/database';
 import { REQUEST_WAITS } from '../../middleware/oneAfterAnother';
 import { NOT_MADE } from '../../services/changeThatWaits';
@@ -161,7 +162,6 @@ async function turnHeld(): Promise<() => Promise<void>> {
   await taken;
   return async () => { letGo(); await turn; };
 }
-const soon = async (is: () => boolean) => { for (let tries = 0; tries < 200 && !is(); tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); }); };
 
 it.each(WAITING)('a change is not made whose sender signed out while it waited for the map: %s', async (_what, who, change) => {
   jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 100);

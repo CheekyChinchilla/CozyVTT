@@ -338,7 +338,7 @@ describe('a token carried when who sees it cannot be read once', () => {
     const failing = failReadsOfTellings(1);
     send('token.move', { x: 13, y: 6 });
     await pause(80);
-    for (let waited = 0; waited < 3000 && failing.calls === 0; waited += 10) await pause(10);
+    await soon(() => failing.calls > 0);
     expect(failing.calls).toBe(1);
     failing.mend();
     for (const member of table.members()) member.clear();
@@ -369,7 +369,7 @@ describe('a token carried when who sees it cannot be read once', () => {
     const failing = failReadsOfTellings(1);
     say('gm', 'token.move.start', { tokenId: GOBLIN });
     await pause(80);
-    for (let waited = 0; waited < 3000 && failing.calls === 0; waited += 10) await pause(10);
+    await soon(() => failing.calls > 0);
     expect(failing.calls).toBe(1);
     failing.mend();
     await drop('gm', GOBLIN, 14, 7);

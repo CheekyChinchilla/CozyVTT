@@ -8,6 +8,7 @@
 
 import { foggedTable, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
 import { prisma } from '../../__tests__/helpers/db';
+import { soon } from '../../__tests__/helpers/soon';
 import { prisma as appPrisma } from '../../config/database';
 import * as vibeSave from '../../services/vibeSave';
 import { MAP_TURN_LIMITS } from '../../utils/mapTokens';
@@ -122,7 +123,9 @@ describe('shown, and hidden again before the table was told', () => {
     expect(saved.status).toBe(200);
     // What waits for nobody is told by then.
     for (const listener of everyone()) expect(listener.events('campaign.settings.updated')).toHaveLength(1);
-    await switched(false);
+    // The news of the vibe goes on until it is let go, so only this is waited for.
+    table.gm.client.emit('spirit_layer.toggle', { visible: false });
+    for (const listener of everyone()) await listener.came(1, 'chat.system');
     await table.told(() => { letGo(); }, { gm: 1 });
     expect(await stored()).toBe(false);
     for (const listener of everyone()) expect(shown(listener).at(-1)).toBe(false);
@@ -147,7 +150,7 @@ describe('shown, and hidden again before the table was told', () => {
     table.gm.client.emit('spirit_layer.toggle', { visible: true });
     await read;
     table.gm.client.emit('spirit_layer.toggle', { visible: false });
-    for (let tries = 0; (await stored()) && tries < 200; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    await soon(async () => !(await stored()));
     await table.told(() => { letGo(); }, { gm: 2 });
     for (const listener of everyone()) expect(shown(listener)).toEqual([true, false]);
   });

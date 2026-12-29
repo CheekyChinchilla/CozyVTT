@@ -12,6 +12,7 @@ import type { Socket } from 'socket.io-client';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
 import { prisma as appPrisma } from '../../config/database';
 import { campaignChangesWaitingFor } from '../../services/gmNow';
 
@@ -84,7 +85,7 @@ it('holds one connection however many changes of a campaign are sent at once', a
 
   // And each is made once the row is free.
   const unanswered = () => EVENTS.filter(([, , answer]) => told.filter((event) => event === answer).length < TIMES).map(([event]) => event);
-  for (let tries = 0; unanswered().length > 0 && tries < 400; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  await soon(() => unanswered().length === 0);
   opened.mockRestore();
   expect(unanswered()).toEqual([]);
   expect(told).not.toContain('error');

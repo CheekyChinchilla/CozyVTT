@@ -22,6 +22,7 @@ import { installPackage, packageOf, uninstallPackage, type PackageFile } from '.
 import { takeRows } from '../../__tests__/helpers/lockWaits';
 import { restored } from '../../__tests__/helpers/restored';
 import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
+import { soon } from '../../__tests__/helpers/soon';
 import * as gameSystems from '../../services/installedGameSystems';
 import * as permissions from '../../services/permissions';
 import * as platformAdmins from '../../services/platformAdmins';
@@ -102,7 +103,7 @@ async function answeredAfter(change: (typeof CHANGES)[number][1], ask: (typeof C
   await hold.taken();
   try {
     const asked = ask().then(({ status, body }) => ({ status, body: body as unknown }));
-    for (let tries = 0; reached.mock.calls.length === 0 && tries < 200; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    await soon(() => reached.mock.calls.length > 0);
     expect(reached).toHaveBeenCalled();
     await meanwhile();
     await hold.letGo();

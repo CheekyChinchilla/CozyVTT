@@ -14,6 +14,7 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { soon } from '../../__tests__/helpers/soon';
 import { changesWaiting, NOT_MADE, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { NOT_A_MEMBER_MESSAGE } from '../../middleware/rbac';
 import { MAX_MACROS_PER_CAMPAIGN } from '../../validators/diceMacros';
@@ -161,7 +162,7 @@ it.each([
   const answers = await askedWhileHeld(prisma, {
     lock: its,
     ask: () => Promise.all([1, 2].map(() => player.post(at(`/${what}`)).send(body).then(({ status, body: { message } }) => ({ status, message: message as string | undefined })))),
-    meanwhile: async () => { for (let tries = 0; changesWaiting() < 2 && tries < 100; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 20); }); },
+    meanwhile: () => soon(() => changesWaiting() >= 2),
   });
   expect(answers.sort((a, b) => a.status - b.status)).toEqual([
     { status: 201, message: undefined },
@@ -212,10 +213,10 @@ describe('past what may wait at once', () => {
     const sent = [1, 2].map((n) => player.post(at('/notes')).send({ title: `Note ${n}` }).then(({ status }) => status));
     let theirs: Promise<number> | undefined;
     try {
-      for (let tries = 0; changesWaiting() < 2 && tries < 100; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 20); });
+      await soon(() => changesWaiting() >= 2);
       expect((await player.post(at('/notes')).send({ title: 'Note 3' })).status).toBe(429);
       theirs = gm.post(at('/notes')).send({ title: 'The ford' }).then(({ status }) => status);
-      for (let tries = 0; changesWaiting() < 3 && tries < 100; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 20); });
+      await soon(() => changesWaiting() >= 3);
       expect(changesWaiting()).toBe(3);
       jest.replaceProperty(WAITING_AT_ONCE, 'all', 0);
       expect((await gm.post(`/api/campaigns/${invitedTo}/notes`).send({ title: 'The mill' })).status).toBe(201);

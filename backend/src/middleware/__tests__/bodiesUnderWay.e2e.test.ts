@@ -26,6 +26,7 @@ import { createApp } from '../../app';
 import { sessionOptions } from '../../config/sessionOptions';
 import { createTestUser, prisma, testEmail } from '../../__tests__/helpers/db';
 import { collected } from '../../__tests__/helpers/heldInMemory';
+import { soon } from '../../__tests__/helpers/soon';
 import { bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
 import { ARRIVING, bytesArriving } from '../bodiesArriving';
 import { BODY_ARRIVES, MAX_REQUEST_BODY_BYTES } from '../bodyParsers';
@@ -74,10 +75,6 @@ afterAll(async () => {
   await new Promise<void>((resolve) => { server.close(() => resolve()); });
   await prisma.$disconnect();
 });
-
-async function soon(isSo: () => boolean): Promise<void> {
-  for (let i = 0; i < 400 && !isSo(); i += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
-}
 
 /** The cookie of a session with this id, as the server signs it. */
 const cookieOf = (sid: string) => {
@@ -402,16 +399,20 @@ describe('bodies that arrive', () => {
 
   it('past what there is room for, are given up for the newest: of the address with the most, the one that has been arriving longest', async () => {
     jest.replaceProperty(ARRIVING, 'atMostBytes', 380_000);
-    const begin = async (address: string, length: number): Promise<Unfinished> => {
+    const begin = (address: string, length: number): Unfinished => {
       const one = unfinishedRequest({ 'content-length': '900000', ...from(address) });
-      const before = bytesArriving();
       one.write('['.padEnd(length));
+      return one;
+    };
+    const arrives = async (address: string, length: number): Promise<Unfinished> => {
+      const before = bytesArriving();
+      const one = begin(address, length);
       await soon(() => bytesArriving() >= before + length);
       return one;
     };
-    const honest = await begin('203.0.113.1', 90_000);
-    const [first, second] = [await begin('203.0.113.2', 60_000), await begin('203.0.113.2', 80_000)];
-    const newest = await begin('203.0.113.3', 100_000);
+    const honest = await arrives('203.0.113.1', 90_000);
+    const [first, second] = [await arrives('203.0.113.2', 60_000), await arrives('203.0.113.2', 80_000)];
+    const newest = begin('203.0.113.3', 100_000);
     expect(await first.answer).toEqual(GIVEN_UP);
     expect(bytesArriving()).toBeLessThanOrEqual(380_000);
     const still = await Promise.all([honest, second, newest].map(({ answer }) => Promise.race([answer, new Promise((resolve) => { setTimeout(() => resolve('arriving'), 100); })])));

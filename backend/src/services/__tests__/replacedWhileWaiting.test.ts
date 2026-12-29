@@ -9,6 +9,7 @@ import { refuseWhileDatabaseIsReplaced } from '../../middleware/restoreGate';
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
 import { takeRows } from '../../__tests__/helpers/lockWaits';
 import { restored } from '../../__tests__/helpers/restored';
+import { soon } from '../../__tests__/helpers/soon';
 import { bodyKeptUntilAChange, eventCameWith } from '../../utils/keptMeanwhile';
 import { changesWaiting, changeThatWaits, notMadeAnswer, untilFree, WaitedTooLong } from '../changeThatWaits';
 import { beginAsAdmin } from '../platformAdmins';
@@ -47,7 +48,7 @@ it('a change that waited for a row as the load began is refused, and not made on
   await hold.taken();
   const answer = answerOf(rename('Changed'));
   try {
-    for (let tries = 0; tries < 100 && changesWaiting() === 0; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+    await soon(() => changesWaiting() > 0);
     expect(changesWaiting()).toBe(1);
     await restored();
   } finally {

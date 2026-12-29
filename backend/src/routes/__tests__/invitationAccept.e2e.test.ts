@@ -24,6 +24,7 @@ import type { GameSystem } from '../../game-systems';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { takeRows } from '../../__tests__/helpers/lockWaits';
+import { soon } from '../../__tests__/helpers/soon';
 import { changesWaiting } from '../../services/changeThatWaits';
 
 jest.setTimeout(30000);
@@ -164,7 +165,7 @@ describe('POST /api/invitations/:id/decline', () => {
     });
     await hold.taken();
     const sent = answer(invite.id).then((res) => res);
-    for (let tries = 0; changesWaiting() === 0 && tries < 100; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await soon(() => changesWaiting() > 0);
     await hold.letGo();
     const res = await sent;
     expect({ status: res.status, body: res.body as unknown }).toEqual({ status, body: { message } });

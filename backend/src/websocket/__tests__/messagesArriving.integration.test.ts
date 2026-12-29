@@ -9,6 +9,7 @@
 import net, { type AddressInfo } from 'net';
 import { cleanupUsers, createTestUser, prisma } from '../../__tests__/helpers/db';
 import { createWsTestServer, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
 import { HANDSHAKE } from '../handshake';
 import { MESSAGES_ARRIVING, messageBytesArriving } from '../messagesArriving';
 
@@ -34,10 +35,6 @@ afterAll(async () => {
   await cleanupUsers(users);
   await prisma.$disconnect();
 });
-
-async function soon(isSo: () => boolean): Promise<void> {
-  for (const until = Date.now() + 3000; !isSo() && Date.now() < until;) await new Promise((resolve) => { setTimeout(resolve, 5); });
-}
 
 /** The head of a frame from a client, masked with nothing: a text of `length`, `first` and `last` of its message or not. */
 function head(length: number, first = true, last = true): Buffer {

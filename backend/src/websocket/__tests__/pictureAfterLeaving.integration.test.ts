@@ -47,7 +47,7 @@ const clients: Client[] = [];
 /** Until every page here has all that it was sent. */
 async function arrived(): Promise<void> {
   await Promise.all(clients.map((client) => {
-    const pong = waitForEvent(client, 'pong', 4000);
+    const pong = waitForEvent(client, 'pong');
     client.emit('ping');
     return pong;
   }));

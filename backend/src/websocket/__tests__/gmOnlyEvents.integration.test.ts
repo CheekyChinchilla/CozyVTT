@@ -219,7 +219,7 @@ describe.each(['PLAYER', 'SPECTATOR'] as const)('a %s', (role) => {
 
     const notRefused: string[] = [];
     for (const [event, payload] of Object.entries(PAYLOADS)) {
-      const told = waitForEvent<{ message: string }>(sender, 'error', 2000).then(() => true, () => false);
+      const told = waitForEvent<{ message: string }>(sender, 'error').then(() => true, () => false);
       sender.emit(event, payload());
       if (!(await told)) notRefused.push(event);
     }

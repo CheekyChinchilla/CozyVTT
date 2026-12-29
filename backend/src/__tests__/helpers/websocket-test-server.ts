@@ -27,6 +27,7 @@ import { registerEventHandlers } from '../../websocket/events';
 import { setSocketInstance } from '../../websocket/utils';
 import { countConnections, HANDSHAKE, hearErrorsWhileOpening } from '../../websocket/handshake';
 import { startSignInSweep } from '../../websocket/signInSweep';
+import { ON_ITS_WAY_MS } from './soon';
 
 /** How a try to connect ended. */
 export interface Attempt {
@@ -140,10 +141,10 @@ export async function createWsTestServer(options: { sweep?: boolean } = {}): Pro
         extraHeaders: { cookie },
         forceNew: true,
         reconnection: false,
-        timeout: 5000,
+        timeout: ON_ITS_WAY_MS,
       });
       openClients.push(client);
-      const timer = setTimeout(() => reject(new Error('connectClient: no "connected" ack within 5s')), 5000);
+      const timer = setTimeout(() => reject(new Error(`connectClient: no "connected" ack within ${ON_ITS_WAY_MS}ms`)), ON_ITS_WAY_MS);
       client.on('connected', () => {
         clearTimeout(timer);
         resolve(client);
@@ -165,7 +166,7 @@ export async function createWsTestServer(options: { sweep?: boolean } = {}): Pro
       });
       openClients.push(client);
       let hasOpened = false;
-      const timer = setTimeout(() => reject(new Error('attempt: no answer within 5s')), 5000);
+      const timer = setTimeout(() => reject(new Error(`attempt: no answer within ${ON_ITS_WAY_MS}ms`)), ON_ITS_WAY_MS);
       const ended = (isIn: boolean, message?: string) => {
         clearTimeout(timer);
         resolve({ isIn, hasOpened, ...(message !== undefined && { message }) });
@@ -187,7 +188,7 @@ export async function createWsTestServer(options: { sweep?: boolean } = {}): Pro
   async function connectAndAuth(cookie: string, campaignId: string): Promise<ClientSocket> {
     const client = await connectClient(cookie);
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('connectAndAuth: no "authenticated" within 5s')), 5000);
+      const timer = setTimeout(() => reject(new Error(`connectAndAuth: no "authenticated" within ${ON_ITS_WAY_MS}ms`)), ON_ITS_WAY_MS);
       client.once('authenticated', () => {
         clearTimeout(timer);
         resolve();
@@ -212,8 +213,8 @@ export async function createWsTestServer(options: { sweep?: boolean } = {}): Pro
   return { httpServer, io, url, loginAs, sessionWith, attempt, logout, connectClient, connectAndAuth, close };
 }
 
-/** Wait for a single occurrence of an event, with timeout. */
-export function waitForEvent<T = unknown>(client: ClientSocket, event: string, timeoutMs = 3000): Promise<T> {
+/** Wait for a single occurrence of an event. A limit of its own is for a test of how soon it comes. */
+export function waitForEvent<T = unknown>(client: ClientSocket, event: string, timeoutMs = ON_ITS_WAY_MS): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new Error(`waitForEvent: "${event}" not received within ${timeoutMs}ms`)),

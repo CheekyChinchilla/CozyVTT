@@ -25,6 +25,7 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { takeFiles, takeRows, takeUnreadDocuments, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
+import { soon } from '../../__tests__/helpers/soon';
 import { prisma as appPrisma } from '../../config/database';
 import { changesWaiting, NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
@@ -438,7 +439,7 @@ describe.each<[how: string, send: (words: string) => Promise<request.Response>]>
     let answered = false;
     const sending = send(showing(free, taken)).then((res) => { answered = true; return res; });
     try {
-      for (let tries = 0; !answered && changesWaiting() === 0 && tries < 200; tries += 1) await pause(20);
+      await soon(() => answered || changesWaiting() > 0);
       expect(answered).toBe(false);
     } finally {
       await hold.letGo();

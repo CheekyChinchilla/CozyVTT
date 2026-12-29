@@ -732,7 +732,7 @@ describe('a live table on the campaign during the removal', () => {
     expect(heardElsewhere.filter((event) => event === 'gameSystem.changed' || event === 'campaign.settings.updated')).toEqual(['gameSystem.changed']);
 
     // The table goes on: the GM's request for the turn order is answered.
-    const state = waitForEvent(gmSocket, 'initiative.state', 5000);
+    const state = waitForEvent(gmSocket, 'initiative.state');
     gmSocket.emit('initiative.request_state');
     await state;
     for (const socket of [gmSocket, playerSocket, elsewhereSocket]) socket.disconnect();

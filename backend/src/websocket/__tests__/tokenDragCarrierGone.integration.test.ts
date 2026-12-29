@@ -102,7 +102,7 @@ it('sends the token back where it stands when its carrier disconnects', async ()
   // Started by the disconnect, after any answer: a shutdown, and the end
   // of a test file, let it finish.
   const started = jest.spyOn(backgroundWork, 'inBackground');
-  const back = waitForEvent<Moved>(gm, 'token.moved', 5000);
+  const back = waitForEvent<Moved>(gm, 'token.moved');
   player.disconnect();
 
   const moved = await back;
@@ -123,7 +123,7 @@ it('sends the token back where it stands when its carrier is taken out of the ca
   player.emit('token.move', { tokenId: 'hero', mapId, x: 9, y: 9 });
   expect(await frame).toMatchObject({ tokenId: 'hero', x: 9, y: 9, dragging: true });
 
-  const back = waitForEvent<Moved>(gm, 'token.moved', 5000);
+  const back = waitForEvent<Moved>(gm, 'token.moved');
   await tellTableMemberLeft(playerId, campaignId, 'removed');
 
   const moved = await back;
@@ -142,7 +142,7 @@ it('sends the token back where it stands when its carrier joins another campaign
   player.emit('token.move', { tokenId: 'hero', mapId, x: 9, y: 9 });
   await frame;
 
-  const back = waitForEvent<Moved>(gm, 'token.moved', 5000);
+  const back = waitForEvent<Moved>(gm, 'token.moved');
   const joined = waitForEvent(player, 'authenticated');
   player.emit('authenticate', { campaignId: otherCampaignId });
   await joined;
@@ -166,8 +166,8 @@ it('sends the token back, and tells the table, when its carrier asks to join a c
   player.emit('token.move', { tokenId: 'hero', mapId, x: 9, y: 9 });
   await frame;
 
-  const back = waitForEvent<Moved>(gm, 'token.moved', 5000);
-  const left = waitForEvent<{ userId: string }>(gm, 'user.left', 5000);
+  const back = waitForEvent<Moved>(gm, 'token.moved');
+  const left = waitForEvent<{ userId: string }>(gm, 'user.left');
   const offline = new Promise<string[]>((resolve) => {
     const onPresence = (data: { onlineUserIds: string[] }) => {
       if (data.onlineUserIds.includes(playerId)) return;
@@ -176,7 +176,7 @@ it('sends the token back, and tells the table, when its carrier asks to join a c
     };
     gm.on('presence.state', onPresence);
   });
-  const revoked = waitForEvent<AccessRevoked>(player, 'campaign.access.revoked', 5000);
+  const revoked = waitForEvent<AccessRevoked>(player, 'campaign.access.revoked');
   player.emit('authenticate', { campaignId: strangerCampaignId });
 
   await expect(revoked).resolves.toEqual({
@@ -213,7 +213,7 @@ it('sends a token the GM has since hidden to no player', async () => {
 
   const leaked: Moved[] = [];
   watcher.on('token.moved', (data: Moved) => leaked.push(data));
-  const toGm = waitForEvent<Moved>(gm, 'token.moved', 5000);
+  const toGm = waitForEvent<Moved>(gm, 'token.moved');
   player.disconnect();
 
   expect(await toGm).toMatchObject({ tokenId: 'hero', x: 15, y: 15 });
@@ -246,8 +246,8 @@ it('gives the token back to a player it was carried out of sight of', async () =
     player.emit('token.move', { tokenId: 'hero', mapId, x: 15, y: 3 });
     expect(await gone).toEqual({ tokenId: 'hero', mapId });
 
-    const appeared = waitForEvent<{ token: { id: string; position: { x: number; y: number } } }>(watcher, 'token:appeared', 5000);
-    const back = waitForEvent<Moved>(watcher, 'token.moved', 5000);
+    const appeared = waitForEvent<{ token: { id: string; position: { x: number; y: number } } }>(watcher, 'token:appeared');
+    const back = waitForEvent<Moved>(watcher, 'token.moved');
     player.disconnect();
 
     expect((await appeared).token).toMatchObject({ id: 'hero', position: { x: 3, y: 3 } });

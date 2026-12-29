@@ -134,7 +134,7 @@ describe('others are seen to while sight is worked out for', () => {
         expect(isTheirs).toEqual([true, false]);
       };
     }],
-    ['a door a player tries', async () => () => table.told(() => say('player', 'wall:update', { segment: { ...DOOR, type: 'door-open' } }), { player: 1, other: 1, spectator: 1 })],
+    ['a door a player tries', async () => () => table.told(() => say('player', 'wall:update', { segment: { ...DOOR, type: 'door-open' } }), { gm: 0, player: 2 })],
     ['a token a player who may not move it picks up', async () => () => table.told(() => say('player', 'token.move.start', { tokenId: RAT }), { gm: 0, player: 1 })],
     ['who sees a token being dragged', async () => async () => {
       say('gm', 'token.move.start', { tokenId: RAT });
@@ -207,17 +207,18 @@ describe('a token that is another’s by the time the map is locked for its play
   }
   const refusals = () => table.player.events('error').map(({ data }) => (data as { message: string }).message);
 
-  it.each<[string, ReturnType<typeof token>[], string, number]>([
-    ['is not theirs to move, where they see it', [GUIDE], 'You do not have permission to move this token', 403],
-    ['is no token to them, where they do not', [token('guide', 14, 5)], 'Token not found', 404],
-  ])('%s, and what they see is worked out with the lock given back', async (_what, left, refusal, status) => {
+  it.each<[string, ReturnType<typeof token>[], string, number, number]>([
+    // Put back on their page too, where they are sent it.
+    ['is not theirs to move, where they see it', [GUIDE], 'You do not have permission to move this token', 403, 2],
+    ['is no token to them, where they do not', [token('guide', 14, 5)], 'Token not found', 404, 1],
+  ])('%s, and what they see is worked out with the lock given back', async (_what, left, refusal, status, sent) => {
     await open();
     let seen = castsWatched();
     takenFirst(left);
     await table.told(() => {
       say('player', 'token.move.start', { tokenId: SCOUT });
       say('player', 'token.move.end', { tokenId: SCOUT, x: 7, y: 4 });
-    }, { gm: 0, player: 2 });
+    }, { gm: 0, player: sent });
     expect(refusals()).toEqual([refusal]);
     expectGaveWay(seen);
     expect((await table.stored(SCOUT))?.position).toEqual({ x: 6, y: 4 });
@@ -292,7 +293,7 @@ describe('who sees the tokens one carrier picks up', () => {
     await table.gm.came(WAITING_AT_MOST + 2, 'error');
     expect(table.player.storyOf(RAT)).toEqual([]);
     // It is put down where they carried it all the same.
-    await table.told(() => say('gm', 'token.move.end', { tokenId: RAT, x: 4, y: 5 }), 1);
+    await table.told(() => say('gm', 'token.move.end', { tokenId: RAT, x: 4, y: 5 }), { player: 2 });
     expect(table.player.storyOf(RAT)).toEqual(['moved 4,5', 'appeared 4,5']);
   });
 
@@ -389,7 +390,7 @@ describe('the frames of a drag', () => {
     expect(followed).toContainEqual(['start', 'moved 4,5']);
     expect(followed).toContainEqual([]);
     expect(late.storyOf(RAT)).toEqual(['start', 'moved 4,5']);
-    await table.told(() => say('gm', 'token.move.end', { tokenId: RAT, x: 7, y: 5 }), 1);
+    await table.told(() => say('gm', 'token.move.end', { tokenId: RAT, x: 7, y: 5 }), { player: 2, other: 2 });
     for (const member of [table.player, table.other, late]) expect(member.storyOf(RAT)).toContain('moved 7,5');
     late.client.disconnect();
   });

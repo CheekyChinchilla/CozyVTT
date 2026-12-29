@@ -17,6 +17,7 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
 import { mapHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
 import { prisma as appPrisma } from '../../config/database';
 import { writersWaitingFor } from '../../utils/mapTokens';
 import { setState, getState, clearState, type CombatantEntry } from '../initiativeState';
@@ -133,7 +134,7 @@ describe('a number the GM gives a token just before taking it out of the order',
     const { letGo } = await mapHeld(mapId);
     for (const [n, [event, data]] of sends.entries()) {
       gm.emit(event, data);
-      for (let tries = 0; writersWaitingFor(mapId) <= n && tries < 300; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+      await soon(() => writersWaitingFor(mapId) > n);
       expect(writersWaitingFor(mapId)).toBe(n + 1);
     }
     await letGo();

@@ -17,6 +17,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
+import { soon } from '../../__tests__/helpers/soon';
 import { prisma as appPrisma } from '../../config/database';
 import { fileSavesWaitingFor } from '../../services/fileSaves';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
@@ -176,7 +177,7 @@ it('writes nothing over a document taken to Personal while the save was in line 
   await started;
   const second = save('Second.');
   try {
-    for (let tries = 0; fileSavesWaitingFor(its.id) === 0 && tries < 200; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 25); });
+    await soon(() => fileSavesWaitingFor(its.id) > 0);
     expect(fileSavesWaitingFor(its.id)).toBe(1);
     expect((await player.agent.patch(`/api/assets/${its.id}/scope`).send({ scope: 'USER' })).status).toBe(200);
   } finally {

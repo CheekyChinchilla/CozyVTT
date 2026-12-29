@@ -21,6 +21,7 @@ import type { Socket as ServerSocket } from 'socket.io';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -514,10 +515,10 @@ describe('what a person has sent that is not done yet', () => {
     jest.replaceProperty(UNDER_WAY, 'ofOne', 200_000);
     jest.replaceProperty(UNDER_WAY, 'little', 20_000);
     client.emit('probe-large', 'x'.repeat(30_000));
-    const answer = await client.timeout(3000).emitWithAck('wall:add', { mapId, wall: { id: randomUUID(), x1: 0, y1: 0, x2: 50, y2: 50, type: 'wall' }, note: 'x'.repeat(30_000) }) as unknown;
+    const answer = await client.timeout(ON_ITS_WAY_MS).emitWithAck('wall:add', { mapId, wall: { id: randomUUID(), x1: 0, y1: 0, x2: 50, y2: 50, type: 'wall' }, note: 'x'.repeat(30_000) }) as unknown;
     expect(answer).toEqual({ ok: false, error: TOO_MANY_WAITING.refused });
     // One that there is never room for is told so.
-    const larger = await client.timeout(3000).emitWithAck('wall:add', { mapId, wall: { id: randomUUID(), x1: 0, y1: 0, x2: 50, y2: 50, type: 'wall' }, note: 'x'.repeat(60_000) }) as unknown;
+    const larger = await client.timeout(ON_ITS_WAY_MS).emitWithAck('wall:add', { mapId, wall: { id: randomUUID(), x1: 0, y1: 0, x2: 50, y2: 50, type: 'wall' }, note: 'x'.repeat(60_000) }) as unknown;
     expect(larger).toEqual({ ok: false, error: 'That is too large to send in one request.' });
     client.disconnect();
   });
@@ -588,7 +589,7 @@ describe('a page joining again after a flood', () => {
     const player = await newUser('PLAYER');
     const client = await server.connectClient(player.cookie);
     for (let i = 0; i < 2 * SOCKET_EVENTS_PER_SECOND; i += 1) client.emit('probe', i);
-    const joined = waitForEvent(client, 'authenticated', 5000);
+    const joined = waitForEvent(client, 'authenticated');
     client.emit('authenticate', { campaignId });
     await expect(joined).resolves.toBeDefined();
     client.disconnect();

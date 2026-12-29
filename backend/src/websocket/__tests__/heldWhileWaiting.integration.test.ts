@@ -137,7 +137,7 @@ describe.each<[string, () => Promise<() => Promise<void>>]>([['room to go on in'
     expect(done).toEqual([]);
     // One person's drops are looked up one after another, and the rest have the order of the fight sent besides.
     expect(waitingNow).toBeGreaterThan(0);
-    for (let tries = 0; tries < 5 && !many.tables.every(isDone); tries += 1) await soon(() => many.tables.every(isDone));
+    await soon(() => many.tables.every(isDone));
     expect(many.tables.filter(isDone)).toHaveLength(TABLES);
     expect(what(waiting)).toEqual(NOTHING);
     expect(waiting.heapMb - before.heapMb).toBeLessThan(4);

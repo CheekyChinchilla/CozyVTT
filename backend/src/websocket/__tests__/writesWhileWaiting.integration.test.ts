@@ -18,6 +18,7 @@ import { changesWaiting, LIVE_CHANGE, NOT_MADE, WAITING_AT_ONCE } from '../../se
 import { sendSystemMessage } from '../utils';
 import { takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
 
 jest.setTimeout(20_000);
 
@@ -137,7 +138,7 @@ describe('a member who sends more changes than may wait', () => {
       await hold.letGo();
       player.off('error');
     }
-    for (let tries = 0; changesWaiting() > 0 && tries < 100; tries += 1) await pause(25);
+    await soon(() => changesWaiting() === 0);
     expect(await hitPoints()).toBe(before - WAITING_AT_ONCE.each);
   });
 

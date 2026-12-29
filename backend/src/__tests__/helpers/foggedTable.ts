@@ -14,11 +14,14 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { createTestApp } from './test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from './db';
+import { ON_ITS_WAY_MS, soon } from './soon';
 import { createWsTestServer, type WsTestServer } from './websocket-test-server';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import * as background from '../../utils/backgroundWork';
 import { asPage, campaignSockets } from '../../websocket/utils';
 import { forgetLights } from '../../websocket/lightsHeld';
+
+export { soon };
 
 /** The map's size in cells, and a cell's in pixels. */
 export const COLS = 20;
@@ -100,7 +103,7 @@ export class Listener {
 
   /**
    * What the connection was told of one token besides the map, once that is
-   * `count` things or three seconds have passed: for a story read in the
+   * `count` things or no more is coming (soon): for a story read in the
    * middle of a drag, where a slow machine is still at the last frame.
    */
   async toldOf(tokenId: string, count: number): Promise<string[]> {
@@ -109,15 +112,10 @@ export class Listener {
     return told();
   }
 
-  /** Wait until there are `count` events, of these names or of any, or three seconds have passed. */
+  /** Wait until there are `count` events, of these names or of any, or no more is coming (soon). */
   async came(count: number, ...names: string[]): Promise<void> {
     await soon(() => this.events(...names).length >= count);
   }
-}
-
-/** Wait until this is so, or three seconds have passed: what a test then finds missing never came. */
-export async function soon(isSo: () => boolean): Promise<void> {
-  for (let waited = 0; waited < 3000 && !isSo(); waited += 10) await new Promise((resolve) => { setTimeout(resolve, 10); });
 }
 
 /** How long sightSentLater puts between a change of a map's walls, lights or tokens and the map being sent again for it. */
@@ -235,7 +233,7 @@ export async function foggedTable(label: string): Promise<FoggedTable> {
   };
   const received = async (who: Who) => {
     // Refused in its turn, and to nobody but the page that asks.
-    await listeners[who].client.timeout(3000).emitWithAck('dice.roll', {});
+    await listeners[who].client.timeout(ON_ITS_WAY_MS).emitWithAck('dice.roll', {});
     await settled();
   };
 

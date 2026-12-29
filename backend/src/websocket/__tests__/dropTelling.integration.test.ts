@@ -15,6 +15,7 @@ import type { Socket } from 'socket.io-client';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
+import { soon } from '../../__tests__/helpers/soon';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { MAP_CHANGES_WAITING, mapChangesWaiting, tellInMapTurn, withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { NOT_MADE } from '../../services/changeThatWaits';
@@ -212,7 +213,6 @@ describe('one player on several devices', () => {
 });
 
 describe('while something has the map', () => {
-  const until = async (is: () => boolean) => { for (let tries = 0; !is() && tries < 200; tries += 1) await new Promise((again) => { setTimeout(again, 10); }); };
   /** Has the map's turn until what it returns is called. */
   async function held(): Promise<() => Promise<void>> {
     let letGo!: () => void;
@@ -232,14 +232,14 @@ describe('while something has the map', () => {
     player.on('token.moved', ({ tokenId }: { tokenId: string }) => back.add(tokenId));
     const letGo = await held();
     for (const id of rooks) player.emit('token.move.end', { tokenId: id, mapId, x: 7, y: 2 });
-    await until(() => errors.length === rooks.length && mapsWithUntoldNews().includes(mapId));
+    await soon(() => errors.length === rooks.length && mapsWithUntoldNews().includes(mapId));
     expect(errors).toHaveLength(rooks.length);
     expect([writersWaitingFor(mapId), mapChangesWaiting.waiting(playerId)]).toEqual([3, 3]);
     expect(mapsWithUntoldNews()).toEqual([mapId]);
     const toldTheMap = waitForEvent(player, 'map.changed');
     await letGo();
     await toldTheMap;
-    await until(() => !mapsWithUntoldNews().includes(mapId) && writersWaitingFor(mapId) === 0);
+    await soon(() => !mapsWithUntoldNews().includes(mapId) && writersWaitingFor(mapId) === 0);
     expect([mapsWithUntoldNews(), mapChangesWaiting.waiting()]).toEqual([[], 0]);
   });
 
@@ -250,13 +250,13 @@ describe('while something has the map', () => {
     const refused = waitForEvent(player, 'error');
     drop(player);
     await refused;
-    await until(() => writersWaitingFor(mapId) === 1);
+    await soon(() => writersWaitingFor(mapId) === 1);
     const tooMany = waitForEvent<{ message: string }>(player, 'error');
     for (let n = 0; n < 6; n += 1) player.emit('token.move.start', { tokenId: ROOK, mapId });
     expect((await tooMany).message).toBe(NOT_MADE.yours);
     expect(mapChangesWaiting.waiting(playerId)).toBe(3);
     await letGo();
-    await until(() => mapChangesWaiting.waiting() === 0);
+    await soon(() => mapChangesWaiting.waiting() === 0);
     expect(mapChangesWaiting.waiting()).toBe(0);
   });
 });

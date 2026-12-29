@@ -14,6 +14,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { mapHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { TURNS_BEFORE_THE_GM } from '../../utils/turnQueue';
@@ -79,7 +80,7 @@ it.each<[what: string, send: () => unknown]>([
   // Five members, with as many each as one may have in the line.
   const others = Array.from({ length: 15 }, (_, n) => withMapsLocked([mapId], async () => { isMade.push((await stored()) !== before); }, { sender: `member ${n % 5}` }));
   const sent = send();
-  for (let tries = 0; writersWaitingFor(mapId) <= others.length && tries < 300; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  await soon(() => writersWaitingFor(mapId) > others.length);
   expect(writersWaitingFor(mapId)).toBe(others.length + 1);
   await letGo();
   await Promise.all([sent, ...others]);

@@ -16,6 +16,7 @@ import request from 'supertest';
 import { generateSecret, generateSync } from 'otplib';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { soon } from '../../__tests__/helpers/soon';
 import { changesWaiting } from '../../services/changeThatWaits';
 import * as systemSettings from '../../services/systemSettings';
 import * as session from '../../utils/session';
@@ -71,7 +72,7 @@ it('is refused where the deletion had the account as it was stamped', async () =
   await going;
   const agent = request.agent(app);
   const answer = agent.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD, rememberMe: true }).then((res) => res);
-  for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await new Promise((again) => { setTimeout(again, 10); });
+  await soon(() => changesWaiting() > 0);
   expect(changesWaiting()).toBe(1);
   letGo();
   await deletion;

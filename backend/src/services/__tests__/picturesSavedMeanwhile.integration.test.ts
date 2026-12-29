@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser } from '../../__tests__/helpers/db';
 import { takeRows } from '../../__tests__/helpers/lockWaits';
+import { soon } from '../../__tests__/helpers/soon';
 import { backgroundWork } from '../../utils/backgroundWork';
 import * as mapTokens from '../../utils/mapTokens';
 import { changesWaiting } from '../changeThatWaits';
@@ -40,7 +41,7 @@ const whileInUse = async (first: () => void, meanwhile: () => void) => {
   try {
     await hold.taken();
     first();
-    for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    await soon(() => changesWaiting() > 0);
     expect(changesWaiting()).toBe(1);
     meanwhile();
   } finally {
