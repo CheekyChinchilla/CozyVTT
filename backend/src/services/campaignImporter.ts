@@ -37,7 +37,6 @@ import path from 'path';
 import { shortenFileName, MAX_ORIGINAL_NAME_LENGTH } from '../validators/assets';
 import { ASSET_LIMITS } from '../validators/assetLimits';
 import { cutText } from '../utils/cutText';
-import { bytesHeld } from '../utils/bytesHeld';
 import { bytesOnceRead } from '../utils/bytesOnceRead';
 import { jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../utils/jsonDepth';
 import { removeNulCharacters } from '../validators/nulCharacter';
@@ -61,7 +60,6 @@ import {
   prepareTokenTemplate,
   importedGameSystem,
   label,
-  takenFrom,
   type PreparedMap,
   type SkippedItem,
   type SkippedKind,
@@ -69,6 +67,7 @@ import {
 import { preserveAtmosphereAudio, DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
 import { ATMOSPHERE_EFFECTS, MAX_OTHER_VIBE_SETTINGS_BYTES, otherVibeSettingsBytes } from './vibeSettingsColumn';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
+import { inBatches } from '../utils/writeBatches';
 import {
   isSafeArchivePath,
   openArchiveFile,
@@ -402,48 +401,6 @@ function displayName(originalName: string, type: ImportableAssetType, ext: strin
   if (isAllowedExtension(type, path.extname(originalName))) return shortenFileName(originalName, MAX_ORIGINAL_NAME_LENGTH);
   const base = originalName.replace(/\.[^.]*$/, '') || 'asset';
   return shortenFileName(`${base}.${ext}`, MAX_ORIGINAL_NAME_LENGTH);
-}
-
-/**
- * The most rows written to the database in one statement, and the most they
- * may come to in memory, unless there is one: the database client copies them
- * several times over on their way, and keeps how it wrote each row of its last
- * 25 or so statements, 6 to 8 KB a row.
- */
-export const WRITE_BATCH = { rows: 25, bytes: 1_000_000 };
-
-/**
- * Prepare each item and write the rows in batches, returning how many were
- * written. Each item is taken out of `items` as it comes, so a list goes as
- * its rows are written.
- */
-export async function inBatches<Item, Row>(
-  items: Item[],
-  prepare: (item: Item, index: number) => Row | null,
-  write: (rows: Row[]) => Promise<unknown>
-): Promise<number> {
-  let written = 0;
-  let index = 0;
-  let batch: Row[] = [];
-  let bytes = 0;
-  const writeBatch = async (): Promise<void> => {
-    const rows = batch;
-    batch = [];
-    bytes = 0;
-    await write(rows);
-    written += rows.length;
-  };
-  for (const item of takenFrom(items)) {
-    const row = prepare(item, index);
-    index += 1;
-    if (row === null) continue;
-    const more = bytesHeld(row);
-    if (batch.length === WRITE_BATCH.rows || (batch.length > 0 && bytes + more > WRITE_BATCH.bytes)) await writeBatch();
-    batch.push(row);
-    bytes += more;
-  }
-  if (batch.length > 0) await writeBatch();
-  return written;
 }
 
 // ── Preview ───────────────────────────────────────────────────────

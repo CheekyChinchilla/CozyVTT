@@ -44,6 +44,7 @@ import { lightEntriesAsRead, readFog, wallEntriesAsRead } from '../utils/prisma-
 import { roundPosition, scaleInStep } from '../utils/rules/mapGrid';
 import { cutText, ownCopy } from '../utils/cutText';
 import { tokensThatFit } from '../utils/tokensHeld';
+import { takenFrom } from '../utils/writeBatches';
 import { RETIRED_GAME_SYSTEM } from '../legacy/retiredGameSystem';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isSupportedGameSystem } from '../game-systems';
@@ -544,20 +545,6 @@ function tokenNotes({ tokens, inTraits, cut }: WrittenTokens): string {
   const one = tokens === 1;
   const whose = one ? 'its stat block\'s' : 'their stat blocks\'';
   return `${whose} notes${inTraits ? ' and traits' : ''}${cut ? `, as far as ${one ? 'the stat block holds' : 'the stat blocks hold'} them` : ''}`;
-}
-
-/**
- * The entries of a list of an archive's, each taken out of it as it comes, so
- * that what is made of them takes the place of what they were made from. Held
- * whole beside it, the largest map would take twice its room.
- */
-export function* takenFrom<Entry>(list: Entry[]): Generator<Entry> {
-  const entries: Array<Entry | undefined> = list.splice(0);
-  for (let i = 0; i < entries.length; i += 1) {
-    const entry = entries[i] as Entry;
-    entries[i] = undefined;
-    yield entry;
-  }
 }
 
 /** A map's tokens, each held to what the token routes store. */

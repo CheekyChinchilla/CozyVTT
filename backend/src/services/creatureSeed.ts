@@ -13,6 +13,7 @@ import { normalizeSkillKey } from '../utils/rules/fifthEdition';
 import { NpcStatBlockSchema } from '../validators/statBlock';
 import { toJson } from '../utils/prisma-json';
 import logger from '../utils/logger';
+import { inBatches } from '../utils/writeBatches';
 
 // ─── Open5e API Types ───────────────────────────────────────────
 
@@ -390,11 +391,11 @@ export async function seedSrdCreatures(prisma: PrismaClient, options: SeedOption
       });
     }
 
-    if (toCreate.length > 0) await tx.creatureTemplate.createMany({ data: toCreate });
+    const created = await inBatches(toCreate, (row) => row, (data) => tx.creatureTemplate.createMany({ data }));
 
     return {
       fetched: monsters.length,
-      created: toCreate.length,
+      created,
       updated,
       skipped,
       alreadyExisted: existingByName.size,

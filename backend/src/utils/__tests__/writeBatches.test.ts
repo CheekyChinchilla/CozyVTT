@@ -1,5 +1,5 @@
 /**
- * An import writes long lists in batches.
+ * A long list is written to the database in batches.
  *
  * The creatures and token templates of an archive were each written in one
  * statement, so a list as long as its 10 MB file allows (some 65,000 minimal
@@ -7,10 +7,8 @@
  * are written 25 rows at a time, and fewer where they are large.
  */
 
-jest.mock('../../config/database', () => ({ prisma: {} }));
-
-import { inBatches, WRITE_BATCH } from '../campaignImporter';
-import { bytesHeld } from '../../utils/bytesHeld';
+import { bytesHeld } from '../bytesHeld';
+import { inBatches, WRITE_BATCH } from '../writeBatches';
 
 it('writes 25 rows at a time, then the rest, and counts what it wrote', async () => {
   const written: number[] = [];

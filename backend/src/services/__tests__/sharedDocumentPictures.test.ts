@@ -13,6 +13,8 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+jest.mock('../../config/prismaClient', () => jest.requireActual<{ notedClients: () => object }>('../../__tests__/helpers/rowsWritten').notedClients());
+
 import fs from 'fs';
 import fsPromises from 'fs/promises';
 import os from 'os';
@@ -22,6 +24,7 @@ import { Client } from 'pg';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { prisma as appPrisma } from '../../config/database';
 import logger from '../../utils/logger';
+import { WRITE_BATCH } from '../../utils/writeBatches';
 import {
   assetIdsNamedIn,
   assetIdsNamedInBytes,
@@ -33,6 +36,7 @@ import {
   DOCUMENTS_READ_PER_REQUEST,
   DOCUMENT_READ_RETRY_MS,
 } from '../sharedDocumentPictures';
+import { noteAfresh, rowsWrittenTo } from '../../__tests__/helpers/rowsWritten';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 jest.setTimeout(60000);
@@ -169,6 +173,16 @@ describe('what a document names, kept', () => {
     await recordDocumentPictures(docId, new Set([first]));
     await recordDocumentPictures(docId, new Set([second]));
     expect(await named(docId)).toEqual(new Set([second]));
+  });
+
+  it('is written some at a time', async () => {
+    const [ids, documentId] = [await pictures(MAX_IDS_PER_DOCUMENT), await campaignDocument('')];
+    noteAfresh();
+    expect(await recordDocumentPictures(documentId, new Set(ids))).toBe(true);
+    expect(await named(documentId)).toEqual(new Set(ids));
+    const written = rowsWrittenTo('DocumentPicture');
+    expect(written.reduce((sum, rows) => sum + rows, 0)).toBe(ids.length);
+    expect(Math.max(...written)).toBe(WRITE_BATCH.rows);
   });
 
   it('goes with the document, and with each asset it names', async () => {

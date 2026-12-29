@@ -52,6 +52,7 @@ import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { storedFilePath } from '../utils/storedPath';
 import { errorCode } from '../utils/errors';
+import { inBatches } from '../utils/writeBatches';
 
 /** How much of a document is read for addresses: far more than any handout, so a picture's address past it does not count. */
 export const MAX_SCANNED_BYTES = 1024 * 1024;
@@ -154,10 +155,7 @@ export async function recordDocumentPictures(
         await tx.documentPicture.deleteMany({ where: { documentId } });
         if (ids.length > 0) {
           const existing = await tx.asset.findMany({ where: { id: { in: ids } }, select: { id: true } });
-          await tx.documentPicture.createMany({
-            data: existing.map((asset) => ({ documentId, pictureId: asset.id })),
-            skipDuplicates: true,
-          });
+          await inBatches(existing, (asset) => ({ documentId, pictureId: asset.id }), (data) => tx.documentPicture.createMany({ data, skipDuplicates: true }));
         }
         return true;
       });
