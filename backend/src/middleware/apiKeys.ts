@@ -346,6 +346,21 @@ export async function keyMayStillUseRoute(req: Request, res: Response): Promise<
   return isGood && keyMayUseRoute(req.route as ExpressRoute, req, res);
 }
 
+/**
+ * Have a transaction that reads the database as it was when it began
+ * (utils/serializable.ts) notice what was changed since of the key a request
+ * sends, of its owner and of whether the server takes keys. A row that is
+ * another by now refuses the lock, as PostgreSQL refuses any write to it, and
+ * the transaction is run again with what is stored now. Nothing waits here: a
+ * row somebody is changing just now is passed over.
+ */
+export async function noticeKeyChanges({ apiKey }: Request, tx: Prisma.TransactionClient): Promise<void> {
+  if (!apiKey) return;
+  await tx.$queryRaw`SELECT id FROM "ApiKey" WHERE id = ${apiKey.id} FOR SHARE SKIP LOCKED`;
+  await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${apiKey.userId} FOR SHARE SKIP LOCKED`;
+  await tx.$queryRaw`SELECT id FROM "SystemSettings" FOR SHARE SKIP LOCKED`;
+}
+
 /** The same question, asked on the connection of `db` without answering the request or changing it: why it may not go on, or null where it may. */
 export async function keyRefusalNow(req: Request, db: Prisma.TransactionClient): Promise<KeyRefusal | null> {
   const { row, refused } = await keySentWith(req, new Date(), db);

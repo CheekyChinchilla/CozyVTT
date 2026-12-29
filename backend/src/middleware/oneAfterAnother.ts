@@ -4,7 +4,7 @@ import { prisma } from '../config/database';
 import { agedOutMessage, notSignedInMessage, sessionHasAgedOut, sessionIsSignedIn, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
 import { createTurnQueue, TurnNotInTime, TURN_KEPT, WAITED_AT_MOST_MS, WAITING_AT_MOST } from '../utils/turnQueue';
 import { within } from '../utils/within';
-import { keyMayStillUseRoute, keyRefusalNow, type KeyRefusal } from './apiKeys';
+import { keyMayStillUseRoute, keyRefusalNow, noticeKeyChanges, type KeyRefusal } from './apiKeys';
 import { SIGN_IN_EXPIRED, withinSignInLimitOr401 } from './auth';
 import type { AuthenticatedRequest } from './rbac';
 
@@ -78,14 +78,21 @@ export function noteSignInRead(req: Request, _res: Response, next: NextFunction)
 /** What a request is answered whose sender may not send it any more. */
 export type SignInRefusal = KeyRefusal & { code?: string };
 
+/** Where a change's sender is asked for. */
+export interface AskedIn {
+  /** In a transaction that reads the database as it was when it began, once it has what it waited for: a key changed since is not seen there by itself. */
+  bySnapshot?: boolean;
+}
+
 /**
  * Why whoever sent a request that has waited may not send it any more, or null
  * where they may: what isStillSignedIn asks, with nothing answered, for a
  * change that is refused with its route's other refusals and for a request
  * whose change is made already. A key is read on the connection of `db`.
  */
-export async function signInRefusal(req: Request, db: Prisma.TransactionClient = prisma): Promise<SignInRefusal | null> {
+export async function signInRefusal(req: Request, db: Prisma.TransactionClient = prisma, { bySnapshot = false }: AskedIn = {}): Promise<SignInRefusal | null> {
   if (!isToBeAskedAgain(req)) return null;
+  if (bySnapshot) await noticeKeyChanges(req, db);
   const refused = req.apiKey ? await keyRefusalNow(req, db) : await sessionRefusalNow(req);
   if (refused === null) foundAt.set(req, performance.now());
   return refused;
@@ -103,8 +110,8 @@ export class SentByNobodyNow extends Error {
  * held one could wait for others like itself. What it waited for is held
  * meanwhile, so an answer that does not come in time fails the change.
  */
-export async function holdToSignIn(req: Request, db: Prisma.TransactionClient): Promise<void> {
-  const refusal = await within(SIGN_IN_ASKED.atMostMs, 'Asking whether the sender of a change is signed in', signInRefusal(req, db));
+export async function holdToSignIn(req: Request, db: Prisma.TransactionClient, asked: AskedIn = {}): Promise<void> {
+  const refusal = await within(SIGN_IN_ASKED.atMostMs, 'Asking whether the sender of a change is signed in', signInRefusal(req, db, asked));
   if (refusal) throw new SentByNobodyNow(refusal);
 }
 

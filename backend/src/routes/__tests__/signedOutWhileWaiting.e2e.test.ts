@@ -166,6 +166,9 @@ describe('with an API key', () => {
   const BY_KEY: [what: string, lock: Lock, asked: () => request.Test][] = [
     ['changing a creature', creature, () => request(app).put(at(`/creatures/${creatureId}`)).send({ name: 'Renamed' })],
     ['naming the campaign', campaign, () => request(app).put(at()).send({ name: 'Renamed' })],
+    // These read the database as it was when they began (utils/serializable.ts), the key as well.
+    ['taking a member out', seatOf(() => player), () => request(app).delete(at(`/members/${player.id}`))],
+    ['changing a member’s role', seatOf(() => watcher), () => request(app).put(at(`/members/${watcher.id}/role`)).send({ role: 'PLAYER' })],
     ['uploading a picture', campaign, () => request(app).post('/api/assets/upload').field({ type: 'MAP', scope: 'CAMPAIGN', campaignId, name: 'Cellar' }).attach('file', PNG, 'cellar.png')],
   ];
   const all = async () => ({ ...(await stored()), creature: (await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: creatureId } })).name, pictures: pictures() });
@@ -175,6 +178,36 @@ describe('with an API key', () => {
     const { status, body } = await askedWhileHeld(prisma, { lock, ask: () => asked().set('X-API-Key', key).timeout(12_000), meanwhile: () => prisma.apiKey.delete({ where: { id: keyId } }) });
     expect({ status, body: body as unknown }).toEqual({ status: 401, body: { error: 'Unauthorized', message: 'Invalid API key' } });
     expect(await all()).toEqual(before);
+  });
+
+  const UNAUTHORISED = (message: string) => ({ status: 401, body: { error: 'Unauthorized', message } });
+  const FORBIDDEN = (message: string) => ({ status: 403, body: { error: 'Forbidden', message } });
+  it.each<[what: string, meanwhile: () => Promise<unknown>, refused: ReturnType<typeof UNAUTHORISED | typeof FORBIDDEN>]>([
+    ['the key may only read by then', () => prisma.apiKey.update({ where: { id: keyId }, data: { permissions: { campaigns: 'read' } } }), FORBIDDEN('This API key needs write access to campaigns (it has read)')],
+    ['the key has expired', () => prisma.apiKey.update({ where: { id: keyId }, data: { expiresAt: new Date(0) } }), UNAUTHORISED('API key has expired')],
+    ['its owner may have no keys by then', () => prisma.user.update({ where: { id: gm.id }, data: { apiKeysEnabled: false } }), FORBIDDEN('API keys are not enabled for your account')],
+    ['the server takes no keys by then', () => prisma.systemSettings.updateMany({ data: { apiKeysEnabled: false } }), FORBIDDEN('API keys are turned off on this server')],
+  ])('changes nobody’s role where %s', async (_what, meanwhile, refused) => {
+    const before = await all();
+    try {
+      const { status, body } = await askedWhileHeld(prisma, {
+        lock: seatOf(() => watcher), ask: () => request(app).put(at(`/members/${watcher.id}/role`)).send({ role: 'PLAYER' }).set('X-API-Key', key).timeout(12_000), meanwhile,
+      });
+      expect({ status, body: body as unknown }).toEqual(refused);
+    } finally {
+      await prisma.user.update({ where: { id: gm.id }, data: { apiKeysEnabled: true } });
+      await prisma.systemSettings.updateMany({ data: { apiKeysEnabled: true } });
+    }
+    expect(await all()).toEqual(before);
+  });
+
+  it('changes a role once with a key that was used elsewhere meanwhile', async () => {
+    const used = () => prisma.apiKey.update({ where: { id: keyId }, data: { lastUsedAt: new Date() } });
+    const { status } = await askedWhileHeld(prisma, {
+      lock: seatOf(() => watcher), ask: () => request(app).put(at(`/members/${watcher.id}/role`)).send({ role: 'PLAYER' }).set('X-API-Key', key).timeout(12_000), meanwhile: used,
+    });
+    expect(status).toBe(200);
+    expect((await stored()).members.find(({ userId }) => userId === watcher.id)?.role).toBe('PLAYER');
   });
 
   it.each(BY_KEY)('%s is done with a key that is good still', async (what, lock, asked) => {

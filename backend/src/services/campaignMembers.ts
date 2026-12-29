@@ -77,7 +77,7 @@ export async function takeMemberOut(
     rememberDeparture(userId, campaignId, reason);
     await tx.campaignMembership.delete({ where: { userId_campaignId: { userId, campaignId } } });
     // Their characters may have been held by a save of one for a while.
-    if (sender) await holdToSender(tx, sender);
+    if (sender) await holdToSender(tx, sender, { bySnapshot: true });
     return null;
   });
 }

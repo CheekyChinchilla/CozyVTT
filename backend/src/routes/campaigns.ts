@@ -1231,7 +1231,7 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
         },
       });
       // The update waits for whoever holds the membership.
-      await holdToSender(tx, senderOf(req));
+      await holdToSender(tx, senderOf(req), { bySnapshot: true });
       return { ok: true, updated } as const;
     });
     if (!outcome.ok) {

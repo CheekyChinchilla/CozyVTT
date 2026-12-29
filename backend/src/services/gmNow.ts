@@ -12,7 +12,7 @@
 import type { Request } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { holdToSignIn, signInRefusalOf, type SignInRefusal } from '../middleware/oneAfterAnother';
+import { holdToSignIn, signInRefusalOf, type AskedIn, type SignInRefusal } from '../middleware/oneAfterAnother';
 import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
 import { within } from '../utils/within';
 import { createTurnQueue } from '../utils/turnQueue';
@@ -26,8 +26,8 @@ import { CAMPAIGN_DELETION_TIMEOUT_MS } from './campaignDeletion';
  */
 export const senderOf = (req: AuthenticatedRequest): MapMember => ({
   campaignId: req.params.campaignId, userId: req.session.userId, role: req.campaignMembership?.role,
-  isSignedIn: async (db) => {
-    await holdToSignIn(req, db);
+  isSignedIn: async (db, asked) => {
+    await holdToSignIn(req, db, asked);
     return true;
   },
 });
@@ -60,8 +60,8 @@ export async function holdToGm(tx: Prisma.TransactionClient, sender: MapMember):
 }
 
 /** Ask the same only of whether `sender` is signed in, where the change may have waited since it was asked of them, or is not the GM's alone. */
-export async function holdToSender(tx: Prisma.TransactionClient, { isSignedIn }: MapMember): Promise<void> {
-  if (isSignedIn !== null && !(await isSignedIn(tx))) throw new NotTheGmNow(undefined);
+export async function holdToSender(tx: Prisma.TransactionClient, { isSignedIn }: MapMember, asked: AskedIn = {}): Promise<void> {
+  if (isSignedIn !== null && !(await isSignedIn(tx, asked))) throw new NotTheGmNow(undefined);
 }
 
 /**
