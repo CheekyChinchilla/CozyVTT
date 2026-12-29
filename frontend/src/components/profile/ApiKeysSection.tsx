@@ -293,7 +293,8 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
         onCancel={closeConfirm}
       >
         {confirming?.action === 'regenerate' && (
-          <div className="space-y-2">
+          // A form of one box, so Enter in it answers as the dialog's button does.
+          <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void confirm(); }}>
             <KeptWhileSignedOut typed={regeneratePassword !== ''} then="then come back and press Regenerate." />
             {confirmError && (
               <p role="alert" className="text-sm text-danger-ink">
@@ -313,7 +314,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                 disabled={working}
               />
             </div>
-          </div>
+          </form>
         )}
       </ConfirmDialog>
 

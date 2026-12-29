@@ -184,6 +184,13 @@ export default function SetupWizardPage() {
     }
   };
 
+  /** The form of the step shown, which Next submits, as Enter in one of its boxes does. */
+  const stepFormId = `setup-step-${currentStep}`;
+  const handleStep = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    handleNext();
+  };
+
   const handleBack = () => {
     setError(null);
     setFieldErrors({});
@@ -339,7 +346,11 @@ export default function SetupWizardPage() {
             exit={stepExit}
             transition={{ duration: 0.3 }}
           >
-            {renderStep()}
+            {/* Within what moves: a step on its way out keeps its own handler,
+                so a key held down cannot go on from the step after it. */}
+            <form id={stepFormId} onSubmit={handleStep} noValidate>
+              {renderStep()}
+            </form>
           </motion.div>
         </AnimatePresence>
 
@@ -359,8 +370,8 @@ export default function SetupWizardPage() {
 
           {currentStep < totalSteps ? (
             <Button
-              type="button"
-              onClick={handleNext}
+              type="submit"
+              form={stepFormId}
               disabled={loading}
               className="flex items-center gap-2"
             >
