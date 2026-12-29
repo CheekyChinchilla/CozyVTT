@@ -1321,7 +1321,8 @@ Leaving it blank is fine; the session still appears in the list, marked as havin
 
 Under **Session → Past Sessions**, each entry has a **pencil** button that only
 you can see. Click it to rewrite that session's notes, then the **tick** to save
-or the **cross** to cancel.
+or the **cross** to cancel. The notes of several sessions can be open at once, and
+each keeps what you typed until you save or cancel it.
 
 **To delete a recap entirely, clear the box and save.** The entry stays in the
 list — it is a record that the session happened — but it goes back to reading

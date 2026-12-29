@@ -68,6 +68,25 @@ describe('SessionHistory', () => {
     await waitFor(() => expect(editButton()).toBeInTheDocument());
   });
 
+  it('keeps the notes typed for one session while another\'s are opened, folded away with the panel too', async () => {
+    listSessions.mockResolvedValue({ sessions: [session({ id: 's2', sessionNumber: 2, notes: 'They rowed on.' }), session()] });
+    render(<SessionHistory />);
+    fireEvent.click(await screen.findByLabelText('Edit notes for session 1'));
+    fireEvent.change(screen.getByLabelText('Notes for session 1'), { target: { value: 'They met the tree.' } });
+    fireEvent.click(screen.getByLabelText('Edit notes for session 2'));
+    fireEvent.change(screen.getByLabelText('Notes for session 2'), { target: { value: 'They rowed home.' } });
+    const panel = screen.getByRole('button', { name: /^Past Sessions/ });
+    fireEvent.click(panel);
+    fireEvent.click(panel);
+    expect(screen.getByLabelText('Notes for session 1')).toHaveValue('They met the tree.');
+    expect(screen.getByLabelText('Notes for session 2')).toHaveValue('They rowed home.');
+    fireEvent.click(screen.getByLabelText('Cancel editing the notes for session 2'));
+    fireEvent.click(screen.getByLabelText('Save notes for session 1'));
+    await waitFor(() => expect(updateSessionNotes).toHaveBeenCalledWith('camp-1', 's1', 'They met the tree.'));
+    expect(updateSessionNotes).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('They rowed on.')).toBeInTheDocument();
+  });
+
   it.each(['PLAYER', 'SPECTATOR', null])('does not offer one to %s', async (role) => {
     campaignState.userRole = role;
     render(<SessionHistory />);

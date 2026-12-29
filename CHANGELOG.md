@@ -234,6 +234,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **Passing through a box no longer counts as a change.** Clicking into an empty number box of a sheet and out again put a default in it, and closing the editor then asked about changes nobody had made. The spirit realm's custom hue was saved again in the same way.
 
 - **Edit Template asks before it drops a name or description you typed.** Only changes to its sheet made it ask.
+- **Editing another session's notes, or another saved roll, keeps what you typed in the first.** The first closed at once and its words were gone. Both stay open now, each until you save or cancel it. See [Editing or clearing a past session's notes](docs/GM_GUIDE.md#editing-or-clearing-a-past-sessions-notes).
 
 - **The browser's Back and a reload ask before a document you are writing is lost.** Only closing its window did.
 

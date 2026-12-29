@@ -141,6 +141,8 @@ export const server = {
   /** Whether a request is refused, by its method and address. */
   fails: (() => false) as (request: string) => boolean,
   asked: [] as string[],
+  /** What each request that was answered, and each word on the live connection, held. */
+  sent: [] as string[],
   /** Until when every read is answered, after a press asked again for what was refused. */
   mendedUntil: 0,
   /** How many rows a list is read by, where it comes in parts. */
@@ -154,6 +156,7 @@ export const server = {
   restart(): void {
     this.held = held();
     this.asked = [];
+    this.sent = [];
     this.mendedUntil = 0;
   },
   mends(): void { this.mendedUntil = Date.now() + 100; },
@@ -254,6 +257,7 @@ export const answer = (AxiosError: typeof import('axios').AxiosError): AxiosAdap
   const status = refused ? 500 : data === undefined ? 404 : 200;
   // Copied, as what comes over a network is.
   const response = { data: status === 200 ? structuredClone(data) : { error: 'Refused', message: `Refused by the server: ${request}` }, status, statusText: '', headers: {}, config };
+  if (status === 200) server.sent.push(body instanceof FormData ? JSON.stringify([...body.values()].filter((value) => typeof value === 'string')) : JSON.stringify(body ?? null));
   if (status !== 200) throw new AxiosError('refused', 'ERR', config, undefined, response);
   return response;
 };
@@ -267,6 +271,8 @@ const hear = (event: string, callback: (sent: unknown) => void) => {
 export const tell = (event: string, sent?: unknown): void => { heard.get(event)?.forEach((callback) => callback(sent)); };
 /** What the page asks of the live connection, by the method's name, where a test needs another answer. */
 export const live: Record<string, (...sent: unknown[]) => unknown> = {};
+/** Functions are left out: what listens is no words. */
+const said = (sent: unknown[]) => { server.sent.push(JSON.stringify(sent.filter((one) => typeof one !== 'function'))); };
 const CHAT = { onChatMessage: 'chat.message', onChatSystem: 'chat.system', onInitiativeState: 'initiative.state', onDiceRolled: 'dice.rolled' };
 export const socket: Record<string, unknown> = new Proxy({}, {
   get: (_, name) => {
@@ -277,10 +283,10 @@ export const socket: Record<string, unknown> = new Proxy({}, {
     if (name === 'off') return (event: string, callback: (sent: unknown) => void) => { heard.get(event)?.delete(callback); };
     if (name === 'connect') return async () => { setTimeout(tell, 0, 'authenticated'); };
     if (name === 'rollDice') return async () => ({ ok: true });
-    if (name === 'sendChatMessage') return async () => ({ ok: true, id: 'sent' });
+    if (name === 'sendChatMessage') return async (...sent: unknown[]) => { said(sent); return { ok: true, id: 'sent' }; };
     const event = Object.entries(CHAT).find(([method]) => method === name)?.[1];
     if (event) return (callback: (sent: unknown) => void) => hear(event, callback);
     if (/^(?:is|has)/.test(name)) return () => name !== 'isConnectInProgress';
-    return () => () => undefined;
+    return (...sent: unknown[]) => { said(sent); return () => undefined; };
   },
 });

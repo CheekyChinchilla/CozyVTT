@@ -22,6 +22,8 @@ const FIELD = 'input:not([type="hidden"]):not([type="file"]):not([type="checkbox
 const PRESSED = 'button, a[href], [role="menuitem"], [role="tab"], [role="switch"], input[type="checkbox"], input[type="radio"]';
 /** What puts a window or a list in it away: pressed once nothing else of it is left. */
 const CLOSES = /^(?:button )?(?:close|cancel|done|back\b|stay|keep|discard|not now|leave|hide\b)/i;
+/** What says of itself that something goes. */
+const TAKES_AWAY = /^button (?:remove|delete|clear|reset|discard)\b/i;
 /** Off the page, which ends the walk of it. */
 const LEAVES = /log ?out|sign out|^skip to/i;
 
@@ -36,6 +38,8 @@ export interface Pressed {
   isThere: boolean;
   /** Whether the keyboard was left on nothing. */
   isLost: boolean;
+  /** The boxes that went with words in them that were neither sent nor kept. */
+  wordsGone: string[];
 }
 
 /** Draws the whole app at `path`, on a computer. */
@@ -76,6 +80,10 @@ export function reachable(): { element: HTMLElement; name: string }[] {
     .filter((element) => !element.matches(':disabled, [aria-disabled="true"], [target="_blank"]') && isDrawn(element))
     .map((element) => ({ element, name: `${within}${element.tagName.toLowerCase()} ${nameOf(element)}`.split(MORE).join('') }));
 }
+
+/** A box to write in: not one to search with, nor for a number or a colour, which takes no words. */
+const hasWords = (element: HTMLElement): element is HTMLInputElement | HTMLTextAreaElement =>
+  element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && element.type === 'text' && !/^(?:numeric|decimal)$/.test(element.inputMode) && !/search|filter|find|colou?r|hex code/i.test(nameOf(element)));
 
 function type(element: HTMLElement): void {
   if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)) return;
@@ -119,12 +127,19 @@ const OF_A_KIND = 3;
 /** Presses everything from the page that is open, and says what each press left. */
 export async function pressEverything(path: string, { look, share: [which, of, part = 0, parts = 1] = [0, 1], most = 400 }: Walk = {}): Promise<Pressed[]> {
   const done = new Set<string>();
+  /** The boxes with words of the walk's in them, and how much had been sent when they were typed. */
+  const typedIn = new Map<HTMLElement, { name: string; value: string; sent: number }>();
   /** What each control was first seen after, and how often a window has been opened again for it. */
   const cameAfter = new Map<string, string>();
   const again = new Map<string, number>();
   const kinds = new Map<string, number>();
   const pressed: Pressed[] = [];
   let last = '';
+  /** What the last boxes to write in came after, as `sortOf` has it: the same of another row is the same sort. */
+  let opener = '';
+  let lastSort = '';
+  const pressedNames = new Set<string>();
+  const sortOf = (name: string, element: Element) => `${name.replace(/^((?:.*?: )?\w+ \S+).*$/, '$1')} ${element.className}`;
   let escapes = 0;
   const words = (name: string) => name.replace(/^.*?: /, '');
   let inWindow = 0;
@@ -139,7 +154,29 @@ export async function pressEverything(path: string, { look, share: [which, of, p
   const next = () => {
     const open = reachable().filter(({ name }) => !done.has(name) && !LEAVES.test(name.replace(/^.*?(?:button|a) /, '')));
     // The rest of a list first: words typed in its search box leave none to load.
-    return open.find(({ name }) => /^button load more\b/i.test(words(name))) ?? open.find(({ element }) => element.matches(FIELD)) ?? open.find(({ name }) => !CLOSES.test(words(name))) ?? open[0];
+    const more = open.find(({ name }) => /^button load more\b/i.test(words(name))) ?? open.find(({ element }) => element.matches(FIELD));
+    if (more) return more;
+    // Then what could close a box with words in it, before its own Save: the same button of another row, a tab, what folds.
+    // The other row's is pressed once, whichever share of the page it is in.
+    const twin = typedIn.size === 0 || opener === '' ? undefined : reachable().find(({ element, name }) => !pressedNames.has(name) && sortOf(name, element) === opener);
+    opener = '';
+    const closing = twin ?? (typedIn.size === 0 ? undefined : open.find(({ element }) => element.matches('[role="tab"], [aria-expanded]')));
+    return closing ?? open.find(({ name }) => !CLOSES.test(words(name))) ?? open[0];
+  };
+  const forget = (): string[] => {
+    [...typedIn.keys()].filter((box) => !box.isConnected).forEach((box) => typedIn.delete(box));
+    return [];
+  };
+  const wordsGone = async (after: HTMLElement): Promise<string[]> => {
+    const gone = [...typedIn].filter(([box]) => !box.isConnected);
+    gone.forEach(([box]) => typedIn.delete(box));
+    const isKept = (value: string) => [...document.querySelectorAll('input, textarea')].some((box) => (box as HTMLInputElement).value === value);
+    const missing = gone.map(([, typed]) => typed).filter(({ value, sent }) => !server.sent.slice(sent).some((body) => body.includes(JSON.stringify(value).slice(1, -1))) && !isKept(value));
+    if (missing.length === 0 || !after.isConnected) return missing.map(({ name }) => name);
+    // Folded away, or under another tab, with its words kept: a press brings them back.
+    await pressWithKey(after);
+    await moment(10);
+    return missing.filter(({ value }) => !isKept(value)).map(({ name }) => name);
   };
   note();
   reachable().forEach(({ element, name }, index) => { if (index % of !== which && !element.matches(FIELD)) done.add(name); });
@@ -167,17 +204,26 @@ export async function pressEverything(path: string, { look, share: [which, of, p
     if (element.matches(FIELD)) {
       act(() => element.focus());
       act(() => type(element));
+      if (hasWords(element)) {
+        typedIn.set(element, { name, value: element.value, sent: server.sent.length });
+        opener = lastSort;
+      }
       note();
       continue;
     }
     const kind = `${name.replace(/^(.*?: \w+ \S+).*$/, '$1')} ${element.className}`;
+    const beside = element.closest('[role="tablist"]') ?? (element.hasAttribute('aria-pressed') ? element.parentElement : null);
+    const showing = beside?.querySelector<HTMLElement>('[aria-selected="true"], [aria-pressed="true"]') ?? element;
     kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
     if ((kinds.get(kind) ?? 0) > OF_A_KIND && !again.has(name) && !CLOSES.test(words(name))) continue;
     last = name;
+    pressedNames.add(name);
+    lastSort = sortOf(name, element);
     await pressWithKey(element);
     await moment(10);
     if (window.location.pathname !== path) {
       await closeApp();
+      typedIn.clear();
       server.restart();
       await openApp(path);
       continue;
@@ -185,7 +231,7 @@ export async function pressEverything(path: string, { look, share: [which, of, p
     // A control that is off while it works has the focus again once it is on.
     for (let tries = 0; tries < 20 && document.activeElement === document.body; tries += 1) await moment(20);
     look?.();
-    pressed.push({ name, isThere: element.isConnected, isLost: document.activeElement === document.body });
+    pressed.push({ name, isThere: element.isConnected, isLost: document.activeElement === document.body, wordsGone: CLOSES.test(words(name)) || TAKES_AWAY.test(words(name)) ? forget() : await wordsGone(showing) });
     note();
   }
   throw new Error(`More than ${most} to press on ${path}`);

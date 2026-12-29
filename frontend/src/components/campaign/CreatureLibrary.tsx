@@ -1155,7 +1155,7 @@ function NameDescriptionList({
             onClick={() => onChange(items.filter((_, idx) => idx !== i))}
             className="p-1 text-danger-ink hover:text-danger-ink shrink-0 mt-0.5"
             title="Remove"
-            aria-label={`Remove ${called[i]}`}
+            aria-label={`Remove ${called[i]} from ${label}`}
           >
             <Trash2 className="w-3 h-3" />
           </button>

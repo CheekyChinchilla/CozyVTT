@@ -49,21 +49,24 @@ function sessionLength(startedAt: string, endedAt: string | null): string | null
   return formatDuration(ms, 'hoursMinutes');
 }
 
+/** `ids` with `id` in it, or without it. */
+const withOrWithout = (ids: ReadonlySet<string>, id: string, isIn: boolean): ReadonlySet<string> => new Set(isIn ? [...ids, id] : [...ids].filter((one) => one !== id));
+
 /** The notes being typed, held here so that a letter draws this box and not the list. */
 function NotesEditor({ session, typed, saving, onCancel, onSave }: {
   session: SessionSummary;
-  /** What was typed, for the box to open on again once the panel was folded away. */
-  typed: RefObject<string | null>;
+  /** What was typed for each session, for its box to open on again once the panel was folded away. */
+  typed: RefObject<Map<string, string>>;
   saving: boolean;
   onCancel: () => void;
   onSave: (notes: string) => void;
 }) {
-  const [draft, setDraft] = useState(() => typed.current ?? session.notes ?? '');
+  const [draft, setDraft] = useState(() => typed.current.get(session.id) ?? session.notes ?? '');
   return (
     <div className="space-y-2">
       <textarea
         value={draft}
-        onChange={(e) => { typed.current = e.target.value; setDraft(e.target.value); }}
+        onChange={(e) => { typed.current.set(session.id, e.target.value); setDraft(e.target.value); }}
         maxLength={MAX_SESSION_NOTES}
         rows={5}
         aria-label={`Notes for session ${session.sessionNumber}`}
@@ -106,10 +109,10 @@ interface SessionEntryProps {
   isGM: boolean;
   /** Its notes are open to be edited. */
   editing: boolean;
-  typed: RefObject<string | null>;
+  typed: RefObject<Map<string, string>>;
   saving: boolean;
-  /** Called with the session whose notes to open, or null to close them. */
-  onEdit: (sessionId: string | null) => void;
+  /** Opens its notes, or closes them without saving. */
+  onEdit: (sessionId: string, open: boolean) => void;
   onSave: (sessionId: string, notes: string) => void;
 }
 
@@ -131,7 +134,7 @@ const SessionEntry = memo(function SessionEntry({ session, isGM, editing, typed,
           </span>
           {isGM && !editing && (
             <button
-              onClick={() => onEdit(session.id)}
+              onClick={() => onEdit(session.id, true)}
               className="p-1 rounded-sm hover:bg-moss-green/10 text-stone-gray hover:text-brand-ink"
               title="Edit these notes"
               aria-label={`Edit notes for session ${session.sessionNumber}`}
@@ -143,7 +146,7 @@ const SessionEntry = memo(function SessionEntry({ session, isGM, editing, typed,
       </header>
 
       {editing ? (
-        <NotesEditor session={session} typed={typed} saving={saving} onCancel={() => onEdit(null)} onSave={(notes) => onSave(session.id, notes)} />
+        <NotesEditor session={session} typed={typed} saving={saving} onCancel={() => onEdit(session.id, false)} onSave={(notes) => onSave(session.id, notes)} />
       ) : session.notes ? (
         // `whitespace-pre-wrap` so the GM's own line breaks survive —
         // these are usually written as a short list of what happened.
@@ -164,14 +167,14 @@ export default function SessionHistory() {
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(true);
 
-  /** The session whose notes are open for editing. */
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [savingNotes, setSavingNotes] = useState(false);
-  /** What was typed in the notes that are open, or null while they are as saved. */
-  const typedNotes = useRef<string | null>(null);
-  const editNotesOf = useCallback((sessionId: string | null) => {
-    typedNotes.current = null;
-    setEditingId(sessionId);
+  // The sessions whose notes are open for editing. Opening one leaves the
+  // others open, with what was typed in them.
+  const [editing, setEditing] = useState<ReadonlySet<string>>(new Set());
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+  const typedNotes = useRef(new Map<string, string>());
+  const editNotesOf = useCallback((sessionId: string, open: boolean) => {
+    typedNotes.current.delete(sessionId);
+    setEditing((prev) => withOrWithout(prev, sessionId, open));
   }, []);
 
   const campaignId = campaign?.id;
@@ -197,19 +200,19 @@ export default function SessionHistory() {
     void load();
   }, [load, activeSession?.id]);
 
-  /** Save the open draft, replacing the row in place rather than refetching. */
+  /** Save a session's draft, replacing the row in place rather than refetching. */
   const saveNotes = async (sessionId: string, draft: string) => {
     if (!campaignId) return;
-    setSavingNotes(true);
+    setSaving((prev) => withOrWithout(prev, sessionId, true));
     setError(null);
     try {
       const { session } = await api.updateSessionNotes(campaignId, sessionId, draft);
       setSessions((prev) => prev.map((s) => (s.id === sessionId ? session : s)));
-      editNotesOf(null);
+      editNotesOf(sessionId, false);
     } catch (err) {
       setError(apiErrorMessage(err) ?? 'Could not save those notes. Try again.');
     } finally {
-      setSavingNotes(false);
+      setSaving((prev) => withOrWithout(prev, sessionId, false));
     }
   };
 
@@ -268,8 +271,8 @@ export default function SessionHistory() {
               key={session.id}
               session={session}
               isGM={isGM}
-              editing={editingId === session.id}
-              saving={editingId === session.id && savingNotes}
+              editing={editing.has(session.id)}
+              saving={saving.has(session.id)}
               typed={typedNotes}
               onEdit={editNotesOf}
               onSave={saveEntry}

@@ -853,7 +853,7 @@ The **Dice Roller** has its own **Dice** tab beside Chat. Each roll in its list 
 named roll — a house rule, a homebrew subsystem, `4d6kh3` for rolling up a
 character. It becomes a one-click button in that row. Saved rolls are private
 to you and belong to the one campaign, and the same button is where you rename,
-edit or delete them.
+edit or delete them. Several can be open to edit at once, each with its own tick to save.
 
 A saved roll can also keep a **Character** and a **Purpose** of its own, both
 optional, up to 200 characters each. This is for a GM who saves a creature's

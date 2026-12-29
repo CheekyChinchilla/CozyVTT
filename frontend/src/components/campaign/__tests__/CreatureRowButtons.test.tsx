@@ -97,9 +97,9 @@ it("names the form's button that removes a trait", async () => {
   const traits = screen.getByRole('group', { name: 'Traits' });
   await userEvent.click(within(traits).getByRole('button', { name: /Add/ }));
 
-  expect(screen.getByTitle('Remove')).toHaveAccessibleName('Remove entry 1');
+  expect(screen.getByTitle('Remove')).toHaveAccessibleName('Remove entry 1 from Traits');
   await userEvent.type(within(traits).getByPlaceholderText('Name'), 'Echo');
-  expect(screen.getByTitle('Remove')).toHaveAccessibleName('Remove Echo');
+  expect(screen.getByTitle('Remove')).toHaveAccessibleName('Remove Echo from Traits');
 });
 
 // The library can hold hundreds of creatures, and every one listed was drawn again at each letter.

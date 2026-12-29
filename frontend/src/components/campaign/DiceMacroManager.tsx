@@ -26,6 +26,14 @@ import { MAX_MACRO_CHARACTER_NAME_LENGTH, MAX_MACRO_PURPOSE_LENGTH } from '@/con
 import type { DiceMacro } from '@/types';
 import { namesApart } from '@/utils/namesApart';
 
+/** What is typed in a saved roll's boxes. */
+interface MacroEdit {
+  name: string;
+  expression: string;
+  characterName: string;
+  purpose: string;
+}
+
 interface DiceMacroManagerProps {
   isOpen: boolean;
   onClose: () => void;
@@ -53,11 +61,9 @@ export default function DiceMacroManager({
   const [newPurpose, setNewPurpose] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editExpression, setEditExpression] = useState('');
-  const [editCharacter, setEditCharacter] = useState('');
-  const [editPurpose, setEditPurpose] = useState('');
+  // What is typed in each saved roll that is open to be edited. Opening one
+  // leaves the others open, with what was typed in them.
+  const [edits, setEdits] = useState<ReadonlyMap<string, MacroEdit>>(new Map());
 
   const [macroToDelete, setMacroToDelete] = useState<DiceMacro | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -95,7 +101,7 @@ export default function DiceMacroManager({
     setNewExpression(initialExpression.trim());
     setNewCharacter('');
     setNewPurpose('');
-    setEditingId(null);
+    setEdits(new Map());
     setError(null);
   }, [isOpen, load, initialExpression]);
 
@@ -125,31 +131,29 @@ export default function DiceMacroManager({
     }
   };
 
+  const typeEdit = (id: string, typed: MacroEdit) => setEdits((prev) => new Map(prev).set(id, typed));
+  const closeEdit = (id: string) => setEdits((prev) => new Map([...prev].filter(([one]) => one !== id)));
+
   const startEditing = (macro: DiceMacro) => {
-    setEditingId(macro.id);
-    setEditName(macro.name);
-    setEditExpression(macro.expression);
-    setEditCharacter(macro.characterName ?? '');
-    setEditPurpose(macro.purpose ?? '');
+    typeEdit(macro.id, { name: macro.name, expression: macro.expression, characterName: macro.characterName ?? '', purpose: macro.purpose ?? '' });
     setError(null);
   };
 
-  const handleSaveEdit = async () => {
-    if (!editingId) return;
+  const handleSaveEdit = async (id: string, typed: MacroEdit) => {
     setSaving(true);
     setError(null);
     try {
       // An empty character or purpose is sent as it is, which clears it.
-      const { macro } = await api.updateDiceMacro(campaignId, editingId, {
-        name: editName.trim(),
-        expression: editExpression.trim(),
-        characterName: editCharacter.trim(),
-        purpose: editPurpose.trim(),
+      const { macro } = await api.updateDiceMacro(campaignId, id, {
+        name: typed.name.trim(),
+        expression: typed.expression.trim(),
+        characterName: typed.characterName.trim(),
+        purpose: typed.purpose.trim(),
       });
       // Replaced in place: the order is the order of the buttons, and an edit
       // must not move one.
       publish(macros.map((m) => (m.id === macro.id ? macro : m)));
-      setEditingId(null);
+      closeEdit(id);
     } catch (err) {
       setError(apiErrorMessage(err) ?? 'Could not save that change. Try again.');
     } finally {
@@ -216,37 +220,39 @@ export default function DiceMacroManager({
           ) : (
             // Edit, Delete, Save and Cancel are a 16 px icon each: 44 by 44 on a touch screen.
             <ul className="space-y-1.5">
-              {macros.map((macro, index) => (
+              {macros.map((macro, index) => {
+                const edit = edits.get(macro.id);
+                return (
                 <li
                   key={macro.id}
                   className="flex items-center gap-2 p-2 rounded-lg border border-moss-green/20 bg-surface/40"
                 >
-                  {editingId === macro.id ? (
+                  {edit ? (
                     <>
                       <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <Input
-                          value={editName}
-                          onChange={(e) => setEditName(e.target.value)}
+                          value={edit.name}
+                          onChange={(e) => typeEdit(macro.id, { ...edit, name: e.target.value })}
                           aria-label={`Name for ${called[index]}`}
                           className="min-w-0"
                         />
                         <Input
-                          value={editExpression}
-                          onChange={(e) => setEditExpression(e.target.value)}
+                          value={edit.expression}
+                          onChange={(e) => typeEdit(macro.id, { ...edit, expression: e.target.value })}
                           aria-label={`Expression for ${called[index]}`}
                           className="min-w-0 font-mono"
                         />
                         <Input
-                          value={editCharacter}
-                          onChange={(e) => setEditCharacter(e.target.value)}
+                          value={edit.characterName}
+                          onChange={(e) => typeEdit(macro.id, { ...edit, characterName: e.target.value })}
                           placeholder="Character (optional)"
                           aria-label={`Character for ${called[index]}`}
                           maxLength={MAX_MACRO_CHARACTER_NAME_LENGTH}
                           className="min-w-0"
                         />
                         <Input
-                          value={editPurpose}
-                          onChange={(e) => setEditPurpose(e.target.value)}
+                          value={edit.purpose}
+                          onChange={(e) => typeEdit(macro.id, { ...edit, purpose: e.target.value })}
                           placeholder="Purpose (optional)"
                           aria-label={`Purpose for ${called[index]}`}
                           maxLength={MAX_MACRO_PURPOSE_LENGTH}
@@ -255,7 +261,7 @@ export default function DiceMacroManager({
                       </div>
                       <button
                         type="button"
-                        onClick={handleSaveEdit}
+                        onClick={() => void handleSaveEdit(macro.id, edit)}
                         disabled={saving}
                         aria-label={`Save changes to ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-success-ink hover:bg-success/10 disabled:opacity-40"
@@ -264,7 +270,7 @@ export default function DiceMacroManager({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setEditingId(null)}
+                        onClick={() => closeEdit(macro.id)}
                         aria-label={`Cancel editing ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-ink-secondary hover:bg-surface"
                       >
@@ -306,7 +312,8 @@ export default function DiceMacroManager({
                     </>
                   )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
 

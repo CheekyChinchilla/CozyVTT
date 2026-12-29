@@ -50,8 +50,9 @@ export async function wrongAfterEveryPress(path: string, share: Share, refused: 
     sharedNames(topWindow() ?? document).forEach((name) => wrong.add(`Two controls of one name: ${name}`));
   };
   look();
-  for (const { name, isLost } of await pressEverything(path, { look, share })) {
+  for (const { name, isLost, wordsGone } of await pressEverything(path, { look, share })) {
     pressedSoFar.push(name);
+    wordsGone.forEach((box) => wrong.add(`Words lost from ${box} after: ${name}`));
     if (isLost) wrong.add(`The keyboard is on nothing after: ${name}`);
   }
   return [...wrong];
