@@ -43,6 +43,7 @@ import { positionOnMap, type PositionedMap } from '../utils/mapTokens';
 import { lightEntriesAsRead, readFog, wallEntriesAsRead } from '../utils/prisma-json';
 import { roundPosition, scaleInStep } from '../utils/rules/mapGrid';
 import { cutText, ownCopy } from '../utils/cutText';
+import { tokensThatFit } from '../utils/tokensHeld';
 import { RETIRED_GAME_SYSTEM } from '../legacy/retiredGameSystem';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isSupportedGameSystem } from '../game-systems';
@@ -625,6 +626,17 @@ function prepareTokens(
       characterId: null,
       controlledBy: null,
     });
+  }
+
+  // And as much as its tokens may hold together.
+  const fit = tokensThatFit(tokens);
+  if (fit < tokens.length) {
+    report.skip(
+      'token',
+      `${count(tokens.length - fit, 'token')} on ${where}`,
+      'With their notes and stat blocks, these are more than the tokens of one map can hold together. They were the last in its list.'
+    );
+    tokens.length = fit;
   }
 
   if (tally.names) say(`shortened the names of ${count(tally.names, 'token')} to 200 characters.`);

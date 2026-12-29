@@ -9629,6 +9629,14 @@ paths:
         place. A map stored with more, before the limit, keeps its tokens,
         and they can still be moved, edited and removed.
 
+        A map's tokens also hold at most 4,000,000 bytes together, as the
+        server counts them: two for each character of their text, and about
+        1,400 for a token with nothing written on it. One that would take the
+        map past it answers 400 with `error: Limit Exceeded` too (`This is
+        more than the tokens of one map can hold together. Shorten the notes
+        or stat blocks of some, remove some, or put them on another map.`),
+        and nothing is added. A map stored with more keeps it.
+
         `imageUrl` takes an asset id or an asset's exact address
         (`/api/assets/<kind>/<id>`); a bare id is stored as
         `/api/assets/tokens/<id>`, and anything else, an outside URL included,
@@ -9765,6 +9773,13 @@ paths:
         `metadata` is merged into what the token already holds, and the
         merged object must stay within 8 KB. `characterId` cannot be changed
         here.
+
+        A change that takes what the map's tokens hold together past the
+        limit that adding a token gives, or further past it on a map stored
+        with more, answers 400 with `error: Limit Exceeded` and the same
+        message, and nothing is changed. One that makes them hold no more is
+        taken on any map, and a number, `true`, `false` or `null` in the
+        place of another counts as no more.
 
         A `position` is what the map takes, as on adding a token: whole
         squares on a `square` map, and on a map of any other type a fraction
@@ -10075,8 +10090,10 @@ paths:
         <ids>`) and nothing changes, as does a `targetMapId` that is not a map
         of this campaign (`Target map not found in this campaign`).
         `targetMapId` naming the source map itself answers 400, and so does a
-        move that would leave the target map with more than 1,000 tokens
-        (`error: Limit Exceeded`), with nothing moved. Whichever of
+        move that would leave the target map with more than 1,000 tokens, or
+        with tokens that hold more than those of one map may together (see
+        adding a token), both with `error: Limit Exceeded` and nothing
+        moved. Whichever of
         the two maps the campaign is showing is then sent again as
         `map.changed`, as each may see it, to the GM and to every other member
         one of the tokens moved was sent to there, or is. For a map it is not showing, the GM's
@@ -12721,7 +12738,10 @@ paths:
         `Invalid Archive`. An archive carries up to 2,000 creatures and 2,000
         token templates, each list one data file held to 10 MB; those past
         the first 2,000 are left out and listed in `skipped` as one entry
-        (`name` like `50 creatures`), and are never parsed.
+        (`name` like `50 creatures`), and are never parsed. So are the last
+        tokens of a map that has more than 1,000, or whose tokens hold more
+        than those of one map may together, as one entry each (`name` like
+        `3 tokens on "Cellar"`).
 
         Every file in the archive is unpacked through a counter and stopped
         as soon as it passes its limit. Each JSON file may unpack to 10 MB,

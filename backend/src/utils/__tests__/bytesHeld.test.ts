@@ -7,7 +7,7 @@
 import { setFlagsFromString } from 'v8';
 import { runInNewContext } from 'vm';
 import { WallSegmentsArraySchema } from '../../validators/walls';
-import { bytesHeld, bytesHeldByChange } from '../bytesHeld';
+import { bytesHeld, bytesHeldByChange, bytesOnceStored } from '../bytesHeld';
 import { bytesOnceRead } from '../bytesOnceRead';
 
 /** What is in memory once all that nothing holds has been collected. */
@@ -62,6 +62,8 @@ const inOwnOrder = (i: number): string => {
   return `{${keys.map((key) => `"${key}":1`).join()}}`;
 };
 
+const IN_ANOTHER_ORDER = 'objects of the same keys in another order each';
+
 /** Text a hostile sender may write, by what it is made of, and how many times what it takes it may be counted for. */
 const SHAPES: Array<[string, number, () => string]> = [
   ['one key as long as the text', 2.1, () => `{"${'k'.repeat(TEXT_BYTES)}":1}`],
@@ -81,7 +83,7 @@ const SHAPES: Array<[string, number, () => string]> = [
   ['objects of one shape', 2, () => many(() => '{"a":1}')],
   ['objects each with a key of its own', 2, () => many((i) => `{"${id(i)}":1}`)],
   ['objects each with two keys of its own', 2.5, () => many((i) => `{"${id(i)}":1,"${id(i)}x":1}`)],
-  ['objects of the same keys in another order each', 4, () => many(inOwnOrder)],
+  [IN_ANOTHER_ORDER, 4, () => many(inOwnOrder)],
   ['objects each with a number for a key', 2.5, () => many((i) => `{"${i * 7}":1}`)],
   ['objects of one number for a key', 2.5, () => many(() => '{"17":1}')],
   ['objects of one large number for a key', 2.5, () => many(() => '{"4000000000":1}')],
@@ -163,6 +165,25 @@ it('counts a megabyte of any shape within a second', () => {
     bytesHeld(value);
     expect(performance.now() - from).toBeLessThan(1_000);
   }
+});
+
+describe('what is stored, once it is read again', () => {
+  // The database gives the keys of an object back in one order, whichever they were sent in.
+  it.each(SHAPES.filter(([what]) => what !== IN_ANOTHER_ORDER))('counts %s for no less than it takes', (_what, _atMost, text) => {
+    const { bytes, value } = kept(() => JSON.parse(inOnePiece(text())) as unknown);
+    expect(bytesOnceStored(value)).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
+  });
+
+  it('counts one number, true, false or null as it does another', () => {
+    const holding = (value: unknown) => bytesOnceStored([{ position: { x: value, y: 3 } }, value]);
+    expect(new Set([0, 7, -1, 4.125, 3e9, 1e300, true, false, null].map(holding)).size).toBe(1);
+  });
+
+  it('counts the same whichever order its keys are in', () => {
+    const [a, b] = [{ name: 'Reed', hp: { current: 3, max: 7 } }, { hp: { max: 7, current: 3 }, name: 'Reed' }];
+    expect(bytesOnceStored([a, b])).toBe(bytesOnceStored([a, a]));
+    expect(bytesOnceStored(b)).toBe(bytesOnceStored(a));
+  });
 });
 
 describe('what a change keeps of what it was sent with', () => {

@@ -71,6 +71,7 @@ import {
   campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, drawnOnRefused, refuseDrawnEarlier, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
 } from '../services/statBlockInCampaign';
 import { numberedName, placeKeptClear, placeWithNoDrop } from '../utils/tokenPlacement';
+import { growsTokensPastLimit, TOKENS_TOO_LARGE_MESSAGE } from '../utils/tokensHeld';
 import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellingWallsReplaced, tellMap, tellNews, keepNews, type MapNews, type TokenNews, type Token, broadcastMapData, fogFits, FogTooLargeError } from '../websocket/shared';
 import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
@@ -1847,7 +1848,9 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
             name: numberedName(newToken.name, tokens.map((t) => t.name)),
           }
         : { ...newToken, id, position: keepClear ? placeKeptClear(position, size, layer, fresh, tokens) : position };
-      return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...readJsonArray(fresh.tokens), token]) } }), token } };
+      const next = [...readJsonArray(fresh.tokens), token];
+      if (growsTokensPastLimit(fresh.tokens, next)) return TOKENS_TOO_LARGE;
+      return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(next) } }), token } };
     }, { first: labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS }));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken, isThere } = appended.done;
@@ -2100,7 +2103,9 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
       }
 
       const token: Token = { ...current, ...changes, ...(position && { position }), ...(metadata && { metadata }) };
-      await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) }, select: { id: true } });
+      const next = replaceToken(fresh.tokens, token);
+      if (growsTokensPastLimit(fresh.tokens, next)) return TOKENS_TOO_LARGE;
+      await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(next) }, select: { id: true } });
       return { done: { was: asItStood(current), token, role, news: tokenNews(fresh, [current]), lightingEnabled: fresh.lightingEnabled } };
     }, {
       first: updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined,
@@ -2252,6 +2257,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       if (standing > MAP_LIMITS.maxTokens) {
         return { full: standing };
       }
+      if (growsTokensPastLimit(target.tokens, targetTokens)) return TOKENS_TOO_LARGE;
       await tx.map.update({
         where: { id: sourceId },
         data: { tokens: toJson(withoutTokens(source.tokens, wanted)) },
@@ -2471,6 +2477,8 @@ async function withMapsLockedForGm<T>(
 /** Said of a token that is not on the map, and of one the sender may not know is there. */
 const NO_SUCH_TOKEN = { status: 404, error: 'Not Found', message: 'Token not found on this map' } as const;
 const MAP_GONE = { status: 404, error: 'Not Found', message: 'Map not found' } as const;
+/** Said where the tokens of a map would hold more than they may together (utils/tokensHeld.ts). */
+const TOKENS_TOO_LARGE = { status: 400, error: 'Limit Exceeded', message: TOKENS_TOO_LARGE_MESSAGE } as const;
 /** What a read of a map answers where it could not be made (answerAsRead). */
 const MAP_NOT_READ = {
   status: 503,

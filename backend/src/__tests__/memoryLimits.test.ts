@@ -24,7 +24,9 @@
  *   picture sent, an export;
  * - what only an administrator can start: a package read or taken off the server,
  *   whose sheets, maps and creatures are gone through a few at a time;
- * - what a map holds past the largest ordinary one;
+ * - what a map's tokens hold past those of the largest ordinary one, whose 1,000
+ *   have nothing written on them: 4 MB at most in all (MAX_TOKENS_BYTES in
+ *   utils/tokensHeld.ts), or as much as a map stored before that limit has;
  * - what the system keeps of connections nobody reads.
  */
 
