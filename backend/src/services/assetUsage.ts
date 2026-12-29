@@ -22,9 +22,9 @@
 // an account still takes its personal files whatever documents name them
 // (findUses).
 
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { extractAssetId } from '../utils/asset-urls';
+import { ASSET_ADDRESS, extractAssetId } from '../utils/asset-urls';
 import { readJsonObject, readTokens } from '../utils/prisma-json';
 import { fewAtATime } from '../utils/rowsAtOnce';
 import { mapsWithTokensNaming, tokensControlledBy } from '../utils/tokensInBrief';
@@ -227,6 +227,55 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
   for (const use of sounds) found(use);
 
   return uses;
+}
+
+/** SQL for the id an address names, where it names an asset at all: what extractAssetId reads of it. */
+const idNamedBy = (address: Prisma.Sql) => Prisma.sql`COALESCE(substring(${address} FROM ${ASSET_ADDRESS}::text), ${address})`;
+
+/**
+ * Those of the assets that something uses which is not deleted with the
+ * campaign, read through `db`: of what findUses finds, a character, a
+ * character template and whatever is no part of this campaign; and a document
+ * that shows it, or a share into another campaign.
+ *
+ * One statement however many assets are asked about, since the deletion of a
+ * campaign asks it with the campaign's row held.
+ */
+export async function usedOutsideCampaign(campaignId: string, assetIds: readonly string[], db: Prisma.TransactionClient = prisma): Promise<Set<string>> {
+  // Only an address that names an asset counts, and an id of another form is in none.
+  const ids = assetIds.filter((id) => extractAssetId(id) === id);
+  if (ids.length === 0) return new Set();
+  const listIn = (value: Prisma.Sql) => Prisma.sql`CASE WHEN jsonb_typeof(${value}) = 'array' THEN ${value} ELSE '[]'::jsonb END`;
+  const used = await db.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT used.id FROM (
+      SELECT ${idNamedBy(Prisma.sql`picture.address`)} AS id
+      FROM "Map" m CROSS JOIN LATERAL (VALUES (m."imageUrl"), (m."baseLayerUrl"), (m."spiritLayerUrl")) AS picture(address)
+      WHERE m."campaignId" <> ${campaignId}
+      UNION ALL
+      SELECT ${idNamedBy(Prisma.sql`(t.entry->>'imageUrl')`)}
+      FROM "Map" m CROSS JOIN LATERAL jsonb_array_elements(${listIn(Prisma.sql`m.tokens`)}) AS t(entry)
+      WHERE m."campaignId" <> ${campaignId} AND jsonb_typeof(t.entry) = 'object'
+      UNION ALL
+      SELECT ${idNamedBy(Prisma.sql`c."tokenImageUrl"`)} FROM "Character" c
+      UNION ALL
+      SELECT ${idNamedBy(Prisma.sql`c."tokenImageUrl"`)} FROM "CharacterTemplate" c
+      UNION ALL
+      SELECT ${idNamedBy(Prisma.sql`c."imageUrl"`)} FROM "CreatureTemplate" c WHERE c."campaignId" IS DISTINCT FROM ${campaignId}
+      UNION ALL
+      SELECT ${idNamedBy(Prisma.sql`t."imageUrl"`)} FROM "TokenTemplate" t WHERE t."campaignId" <> ${campaignId}
+      UNION ALL
+      SELECT c."vibeSettings"->'atmosphereAudio'->>'assetId' FROM "Campaign" c WHERE c.id <> ${campaignId}
+      UNION ALL
+      SELECT p.entry->>'audio'
+      FROM "Campaign" c CROSS JOIN LATERAL jsonb_array_elements(${listIn(Prisma.sql`c."vibeSettings"->'periods'`)}) AS p(entry)
+      WHERE c.id <> ${campaignId}
+      UNION ALL
+      SELECT d."pictureId" FROM "DocumentPicture" d
+      UNION ALL
+      SELECT d."assetId" FROM "CampaignDocument" d WHERE d."campaignId" <> ${campaignId}
+    ) AS used
+    WHERE used.id = ANY(${ids}::text[])`;
+  return new Set(used.map(({ id }) => id));
 }
 
 /** What a caller is shown of the uses of an asset. */

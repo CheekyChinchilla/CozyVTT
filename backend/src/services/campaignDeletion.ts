@@ -21,13 +21,15 @@
  *
  * The uses are read again inside the deletion, under the lock on the
  * campaign's row, so a file that came to be used elsewhere after the list
- * was shown moves to its uploader as the others do. The rows go with the
- * campaign in one transaction and the files after it commits.
+ * was shown moves to its uploader as the others do. Whatever is written into
+ * the campaign waits for that lock, so they are read for all the files at
+ * once. The rows go with the campaign in one transaction and the files after
+ * it commits.
  */
 
 import type { Asset, AssetType, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { findUses, type AssetUseKind } from './assetUsage';
+import { usedOutsideCampaign } from './assetUsage';
 import { mayRemoveAsset } from './assetRemoval';
 import { isAdminNow } from './permissions';
 import { readSomeUnreadDocuments, readUnreadDocumentsBy } from './sharedDocumentPictures';
@@ -46,22 +48,6 @@ export interface CampaignFilesOnDeletion {
   files: DeletableCampaignFile[];
   /** How many other files of the campaign would move to their uploaders. */
   kept: number;
-}
-
-/** Uses that are deleted with the campaign they belong to. */
-const GOES_WITH_THE_CAMPAIGN: ReadonlySet<AssetUseKind> = new Set<AssetUseKind>([
-  'map', 'token', 'creature', 'tokenTemplate', 'campaignSetting', 'vibePeriod',
-]);
-
-/** Whether everything that uses the asset goes with the campaign, read through `db`. */
-async function usedOnlyBy(campaignId: string, assetId: string, db: Prisma.TransactionClient): Promise<boolean> {
-  const [uses, shownInDocuments, sharedElsewhere] = await Promise.all([
-    findUses(assetId, db),
-    db.documentPicture.count({ where: { pictureId: assetId } }),
-    db.campaignDocument.count({ where: { assetId, campaignId: { not: campaignId } } }),
-  ]);
-  if (shownInDocuments > 0 || sharedElsewhere > 0) return false;
-  return uses.every((use) => GOES_WITH_THE_CAMPAIGN.has(use.kind) && use.campaignId === campaignId);
 }
 
 /**
@@ -104,9 +90,9 @@ export async function campaignFilesOnDeletion(
   const files = await campaignFiles(campaignId);
   const deletable: DeletableCampaignFile[] = [];
   if (!(await documentsAllRead(campaignId, files, viewer.userId))) return { files: deletable, kept: files.length };
-  for (const file of await filesTheyMayRemove(files, viewer)) {
-    if (await usedOnlyBy(campaignId, file.id, prisma)) deletable.push({ id: file.id, name: file.name, type: file.type });
-  }
+  const theirs = await filesTheyMayRemove(files, viewer);
+  const usedElsewhere = await usedOutsideCampaign(campaignId, theirs.map((f) => f.id));
+  for (const { id, name, type } of theirs) if (!usedElsewhere.has(id)) deletable.push({ id, name, type });
   return { files: deletable, kept: files.length - deletable.length };
 }
 
@@ -168,9 +154,8 @@ export async function deleteCampaignAndFiles(
         where: { id: { in: [...mayGo] }, campaignId, scope: 'CAMPAIGN' },
         select: { id: true, filePath: true, thumbnailPath: true },
       });
-      for (const file of candidates) {
-        if (await usedOnlyBy(campaignId, file.id, tx)) doomed.push(file);
-      }
+      const usedElsewhere = await usedOutsideCampaign(campaignId, candidates.map((f) => f.id), tx);
+      doomed.push(...candidates.filter((f) => !usedElsewhere.has(f.id)));
       await tx.asset.deleteMany({ where: { id: { in: doomed.map((f) => f.id) } } });
     }
     await tx.asset.updateMany({ where: { campaignId, scope: 'CAMPAIGN' }, data: { scope: 'USER', campaignId: null } });

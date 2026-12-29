@@ -50,6 +50,10 @@ export function normalizeAssetUrl(url: string | null | undefined, assetType: 'ma
   return `/api/assets/${assetType}/${url}`;
 }
 
+/** What an asset's address holds: its folder, and the id after it. The database reads one by this too (services/assetUsage.ts). */
+export const ASSET_ADDRESS = '/api/assets/(?:maps|tokens|avatars|audio|documents)/([^/?#]+)';
+const ADDRESS_OF_ASSET = new RegExp(ASSET_ADDRESS);
+
 /**
  * Pull the asset id out of a stored URL.
  *
@@ -69,7 +73,7 @@ export function extractAssetId(url: unknown): string | null {
 
   if (isUUID(url)) return url;
 
-  const match = url.match(/\/api\/assets\/(?:maps|tokens|avatars|audio|documents)\/([^/?#]+)/);
+  const match = url.match(ADDRESS_OF_ASSET);
   if (match && isUUID(match[1])) return match[1];
 
   return null;
