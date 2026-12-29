@@ -996,6 +996,21 @@ pm2 startup  # Follow the printed instructions to enable autostart
 
 `pm2 status` should then list `cozyvtt-backend` as `online`. If it says `errored`, or the restart count under `↺` keeps rising, `pm2 logs cozyvtt-backend` shows why; a line containing `[FATAL]` names the setting in `backend/.env` to fix.
 
+#### Optional: use less memory under heavy work
+
+You can skip this. Ordinary use does not need it, and nothing works differently with it. It is for a server with little memory to spare: these three settings make the system take back sooner what the backend has finished with.
+
+```bash
+MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 pm2 restart cozyvtt-backend --update-env
+pm2 save
+```
+
+The first command restarts the backend with the settings, and `pm2 save` keeps them for when the server itself restarts. Type them as they are, with the `_` at the end of two of the names. They have no effect in `backend/.env`, because the system reads them before the backend starts.
+
+What they saved was measured under an extreme load only: every kind of large work at the same moment, with a dozen tables on maps full of lights. Without the settings the backend took 940 MB to 1 GB. With them, and held to 768 MB, it got through each of three runs with about 690 MB. A quieter server saves less.
+
+To go back, run `pm2 delete cozyvtt-backend`, then `pm2 start dist/server.js --name cozyvtt-backend` and `pm2 save` from the `backend` folder.
+
 ### 5. Serve with Nginx
 
 Create `/etc/nginx/sites-available/cozyvtt`:
@@ -1324,7 +1339,7 @@ The backend container may use up to 768 MB of memory, and Node gives about half 
 
 **On a server with 1 GB of memory, set it to 512M.** The database, nginx and the system need the rest. Ordinary play fits in 512 MB, and so does each kind of large work on its own. Several hostile accounts doing all of it at the same moment can bring the backend to its limit. Docker then ends it and starts it again: every table loses its connection, and the pages reconnect by themselves once the backend is back. What was saved is kept. An upload, an import or a change that was under way has to be made again.
 
-**Without Docker nothing limits the backend's memory,** and it takes more there than in the container: about 1 GB for that same large work, where the container took up to 680 MB.
+**Without Docker nothing limits the backend's memory,** and it takes more there than in the container: about 1 GB for that same large work, where the container took up to 680 MB. [An optional step](#optional-use-less-memory-under-heavy-work) brings it down.
 
 **On a server with memory to spare**, raise it if importing a large campaign fails or the backend restarts during one.
 

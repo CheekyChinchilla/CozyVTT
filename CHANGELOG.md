@@ -65,6 +65,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The backend may use up to 768 MB of memory, up from 512 MB.** Every kind of large work at the same moment fits in it. On a server with 1 GB, set `BACKEND_MEMORY_LIMIT=512M` in `.env`; a value already there is kept. See [Backend memory](docs/DEPLOYMENT.md#backend-memory).
 
+- **The guide has an optional step for a backend run without Docker on a server with little memory.** Three settings make it hold less under heavy work. See [Optional: use less memory under heavy work](docs/DEPLOYMENT.md#optional-use-less-memory-under-heavy-work).
+
 - **A Universal VTT map arrives with its grid lined up.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The import uses the square size the file gives, decimals included, where it fits the file's picture. The picture was always stretched to whole squares before, and still is where the size does not fit; the Map Library then says so. See [Importing a Universal VTT file](docs/GM_GUIDE.md#importing-a-universal-vtt-file).
 
 - **The spell area presets follow the map's scale.** At 10 ft a square they are 20 to 120 ft, where they were 10 to 60 ft, and the tool starts at 40 ft instead of 20 ft; at 5 ft a square nothing changes. A size can now hold a decimal, such as 7.5 ft. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
