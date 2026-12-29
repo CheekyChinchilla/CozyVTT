@@ -18,6 +18,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollText, ChevronDown, ChevronRight, RefreshCw, Pencil, Check, X } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { formatDuration } from '@/utils/format';
@@ -59,6 +61,9 @@ export default function SessionHistory() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
+
+  const written = sessions.find((session) => session.id === editingId)?.notes ?? '';
+  const signedOut = useUnsavedWorkGuard(editingId !== null && draft !== written, { ofCampaign: true });
 
   const campaignId = campaign?.id;
   const isGM = userRole === 'GM';
@@ -182,6 +187,7 @@ export default function SessionHistory() {
 
                 {editingId === session.id ? (
                   <div className="space-y-2">
+                    {signedOut && <SignedOutNotice className="mb-0" kept="Your notes are still here, but they can't be saved until you sign in again." />}
                     <textarea
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}

@@ -27,6 +27,8 @@ import api from '@/services/api';
 import campaignService from '@/services/campaign.service';
 import InvitePlayerModal from './InvitePlayerModal';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import CampaignDeletionFiles from './CampaignDeletionFiles';
 import { CampaignRole } from '@/types';
 import type { AccessRevoked, AssignableCampaignRole, CampaignMembership, CampaignInvitationSummary } from '@/types';
@@ -190,6 +192,12 @@ export default function CampaignSettingsModal({
     }
     inviteButtonRef.current?.focus();
   }, [removingMemberId]);
+
+  const isUnsaved = campaign !== null && (
+    name !== campaign.name || description !== (campaign.description ?? '')
+    || chatCooldownEnabled !== campaign.chatCooldownEnabled || chatCooldownSeconds !== campaign.chatCooldownSeconds
+  );
+  const signedOut = useUnsavedWorkGuard(isOpen && isGmViewer && isUnsaved, { ofCampaign: true });
 
   if (!campaign) return null;
 
@@ -433,6 +441,8 @@ export default function CampaignSettingsModal({
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
 
           {/* ════ GENERAL TAB ════ */}
+          {signedOut && <SignedOutNotice then="then come back and press Save Changes." />}
+
           {activeTab === 'general' && (
             <div className="space-y-5">
               <div>

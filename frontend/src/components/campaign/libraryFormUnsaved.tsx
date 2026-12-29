@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 
 export interface UnsavedForm {
   /** For the form's `useReportUnsaved`. */
@@ -63,9 +64,10 @@ export function useUnsavedForm(thing: string): UnsavedForm {
 /**
  * Tells the panel whether the form holds anything unsaved: a value in
  * `fields` that differs from the one it opened with, or `changedElsewhere`,
- * for work kept another way.
+ * for work kept another way. While it does, the page stays where it is for
+ * whoever is signed out; answers whether they are (useUnsavedWorkGuard).
  */
-export function useReportUnsaved(fields: readonly unknown[], changedElsewhere: boolean, onUnsavedChange: (unsaved: boolean) => void): void {
+export function useReportUnsaved(fields: readonly unknown[], changedElsewhere: boolean, onUnsavedChange: (unsaved: boolean) => void): boolean {
   const now = JSON.stringify(fields);
   const [opened] = useState(now);
   const unsaved = changedElsewhere || now !== opened;
@@ -73,6 +75,7 @@ export function useReportUnsaved(fields: readonly unknown[], changedElsewhere: b
     onUnsavedChange(unsaved);
     return () => onUnsavedChange(false);
   }, [unsaved, onUnsavedChange]);
+  return useUnsavedWorkGuard(unsaved, { ofCampaign: true });
 }
 
 /**

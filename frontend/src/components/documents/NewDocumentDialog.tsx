@@ -16,6 +16,8 @@ import { useEffect, useState } from 'react';
 import { FilePlus, Loader2 } from 'lucide-react';
 import { Modal, Button, Input, Textarea } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { useAuth } from '@/contexts/AuthContext';
@@ -65,6 +67,7 @@ export default function NewDocumentDialog({
   // Closing from Escape, the X or Cancel throws away what was typed, so once
   // there is any, ask first. Saving closes through onClose directly.
   const hasText = name.trim().length > 0 || content.trim().length > 0;
+  const signedOut = useUnsavedWorkGuard(isOpen && hasText, { ofCampaign: scope === AssetScope.CAMPAIGN });
   const requestClose = () => {
     if (hasText) setConfirmingDiscard(true);
     else onClose();
@@ -112,6 +115,7 @@ export default function NewDocumentDialog({
       }
     >
       <div className="space-y-4">
+        {signedOut && <SignedOutNotice kept="What you have written is still here, but it can't be saved until you sign in again." then="then come back and press Create." />}
         {error && (
           <p className="text-xs text-danger-ink" role="alert">
             {error}

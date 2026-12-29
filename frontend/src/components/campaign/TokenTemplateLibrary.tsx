@@ -45,6 +45,7 @@ import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { cn } from '@/utils/cn';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
 import { autoPlacement } from './map/viewCentre';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -723,7 +724,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
   const [showStatBlock, setShowStatBlock] = useState(false);
   // Opening Stat Block on a template with none starts a blank one, which is
   // nothing typed. The lines a refused save lists to copy back are unsaved too.
-  useReportUnsaved(
+  const signedOut = useReportUnsaved(
     [name, type, disposition, displayMode, width, height, notes, imageUrl, showHpBar, hpMaxText],
     reloadedLines !== null
       || (!sameData(statBlock, openedBlock) && !(openedBlock === null && sameData(statBlock, blankStatBlock(campaign?.gameSystem)))),
@@ -843,6 +844,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
         )}
       </div>
 
+      {signedOut && <SignedOutNotice className="mb-0" then="then come back and save it." />}
       {formError && (
         <div role="alert" className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
       )}

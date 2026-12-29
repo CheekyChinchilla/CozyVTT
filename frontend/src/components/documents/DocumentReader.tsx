@@ -25,6 +25,8 @@ import { ExternalLink, FileText, Loader2, Pencil, Save, X } from 'lucide-react';
 import Markdown from '@/components/common/Markdown';
 import { Modal, Button, Textarea } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { apiErrorMessage } from '@/utils/errors';
 import api from '@/services/api';
 import '@/styles/note-markdown.css';
@@ -163,6 +165,7 @@ export default function DocumentReader({
   // Closing, or cancelling the edit, drops the draft. Ask first once it differs
   // from what is saved.
   const hasChanges = editing && draft !== (text ?? '');
+  const signedOut = useUnsavedWorkGuard(isOpen && hasChanges);
   const requestClose = () => {
     if (hasChanges) setConfirmingDiscard('close');
     else onClose();
@@ -254,6 +257,7 @@ export default function DocumentReader({
              what makes it harmless is how it is rendered and served, not what
              is stripped here. A refused save keeps the text and shows why. */
           <>
+            {signedOut && <SignedOutNotice />}
             {saveError && (
               <p className="text-xs text-danger-ink mb-2" role="alert">
                 {saveError}
