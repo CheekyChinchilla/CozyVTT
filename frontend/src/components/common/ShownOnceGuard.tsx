@@ -40,17 +40,20 @@ export function useShownOnce({ showing, making = false, what }: ShownOnceGuardPr
   const leaving = useLeaveQuestion(showing || making);
   /** Ends the wait of a page that has to be left. */
   const answered = useRef<(() => void) | null>(null);
+  /** Calls off that end, where it was put off until the entry is off. */
+  const callOff = useRef<(() => void) | null>(null);
   // After the question's own effects, so they are down by the time a page
   // that waited goes. With the secret made, it holds the page before that.
   useEffect(() => {
     if (!making) return undefined;
     const release = holdWhileMaking();
     answered.current = release;
-    return () => { onceOffTheEntry(release); };
+    return () => { callOff.current = onceOffTheEntry(release); };
   }, [making]);
   useEffect(() => {
     if (!showing) return undefined;
     const release = holdUnsavedWork();
+    callOff.current?.();
     answered.current?.();
     return release;
   }, [showing]);
