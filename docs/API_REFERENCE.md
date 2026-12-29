@@ -80,7 +80,7 @@ A sign-in that is still waiting for its two-factor code gets the same body with 
 ```
 HTTP status: `403 Forbidden`. `message` says what was missing, for example `This action requires the GM role`.
 
-A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. Your role is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed. Where a change of a map, of a campaign, its sessions and what is kept in it, or of an asset comes to be made more than a second after your sign-in was read, that is asked again too, or what your key may do: one who has signed out, or whose key was taken away, is answered `401`, and nothing is changed. The time an upload takes to arrive counts.
+A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. Your role is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed. Where a change of a map, of a campaign, its sessions and what is kept in it, of an asset, or of a character, a character template, a note, a saved roll, a profile or an invitation you answer comes to be made more than a second after your sign-in was read, that is asked again too, or what your key may do: one who has signed out, or whose key was taken away, is answered `401`, and nothing is changed. The time an upload takes to arrive counts.
 
 ---
 

@@ -3,7 +3,9 @@ import { requireAuth, requireAdmin } from '../middleware/auth';
 import { passwordCheckLimiter, accountLoginLimiter, accountLoginKey, signInLockedUntil, asksForPassword } from '../middleware/authLimiters';
 import { hashingPerAddress, hashingPerAddressWhen } from '../middleware/hashingPerAddress';
 import { takeEmailChangeTurn, EMAIL_CHANGE_LIMIT_MESSAGE } from '../middleware/emailChangeLimiter';
+import { holdToSignIn, sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { prisma } from '../config/database';
+import { writeAsSender } from '../services/gmNow';
 import { Prisma, type User } from '@prisma/client';
 import { toJson } from '../utils/prisma-json';
 import { sanitizeUser, hashPassword, answeredBusy } from '../services/auth';
@@ -356,15 +358,14 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
         if (current.platformRole === 'ADMIN' && await isOnlyAdmin(id, tx)) return { kind: 'only-admin' };
         const row = await tx.user.update({ where: { id }, data: updateData });
         if (emailChangedFrom !== null) await voidOutstandingResetLinks(id, tx);
+        await holdToSignIn(req, tx);
         return { kind: 'written', before: current, row };
       })
-      : emailChangedFrom === null
-        ? { kind: 'written', before: existingUser, row: await prisma.user.update({ where: { id }, data: updateData }) }
-        : await prisma.$transaction(async (tx): Promise<Written> => {
-          const row = await tx.user.update({ where: { id }, data: updateData });
-          await voidOutstandingResetLinks(id, tx);
-          return { kind: 'written', before: existingUser, row };
-        });
+      : await writeAsSender(req, async (tx): Promise<Written> => {
+        const row = await tx.user.update({ where: { id }, data: updateData });
+        if (emailChangedFrom !== null) await voidOutstandingResetLinks(id, tx);
+        return { kind: 'written', before: existingUser, row };
+      });
     if (written.kind === 'gone') {
       return res.status(404).json({
         error: 'Not Found',
@@ -454,6 +455,8 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
     });
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     // Another account took the new address after the check above.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       return res.status(400).json({ error: 'Bad Request', message: 'Email already in use' });
@@ -556,17 +559,19 @@ router.put('/:id/preferences', requireAuth, async (req: Request<{ id: string }>,
     const current = (existing.preferences as UserPreferences | null) ?? {};
     const merged: UserPreferences = { ...current, ...parsed.data };
 
-    const updated = await prisma.user.update({
+    const updated = await writeAsSender(req, (tx) => tx.user.update({
       where: { id },
       data: { preferences: toJson(merged) },
       select: { id: true, preferences: true },
-    });
+    }));
 
     return res.status(200).json({
       message: 'Preferences updated successfully',
       preferences: (updated.preferences as UserPreferences | null) ?? {},
     });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating user preferences', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

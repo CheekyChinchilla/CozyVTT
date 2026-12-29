@@ -18,6 +18,8 @@ import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 import { Dices, Plus, Pencil, Trash2, Loader2, Check, X } from 'lucide-react';
 import { Button, Modal, Input } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { savedRollDetail } from '@/utils/savedRolls';
@@ -59,6 +61,16 @@ export default function DiceMacroManager({
 
   const [macroToDelete, setMacroToDelete] = useState<DiceMacro | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const edited = macros.find((macro) => macro.id === editingId);
+  // The expression box opens with what the dice panel's holds, which stays there.
+  const typed = isOpen && (
+    [newName, newCharacter, newPurpose].some((text) => text.trim() !== '')
+    || newExpression.trim() !== initialExpression.trim()
+    || (edited !== undefined && (editName !== edited.name || editExpression !== edited.expression
+      || editCharacter !== (edited.characterName ?? '') || editPurpose !== (edited.purpose ?? '')))
+  );
+  const signedOut = useUnsavedWorkGuard(typed, { ofCampaign: true });
 
   const publish = useCallback(
     (next: DiceMacro[]) => {
@@ -187,6 +199,10 @@ export default function DiceMacroManager({
             that character while the panel's Character box is empty, and a roll goes out
             with its purpose, or its name when it has none.
           </p>
+
+          {signedOut && typed && (
+            <SignedOutNotice kept="What you typed is still here, but it can't be saved until you sign in again." then="then come back and save the roll." />
+          )}
 
           {error && (
             <p className="text-xs text-danger-ink ligatures-none" role="alert">

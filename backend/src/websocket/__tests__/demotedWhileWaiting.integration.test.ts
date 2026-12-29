@@ -307,6 +307,13 @@ describe('one whose sender has signed out while it waited', () => {
     expect(await prisma.message.count({ where: { campaignId, type: { not: 'SYSTEM' } } }) + await prisma.diceRoll.count({ where: { campaignId } })).toBe(0);
   });
 
+  it('chat.message, which waits for its sender’s account, is not stored', async () => {
+    const lock = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${gmId} FOR UPDATE`;
+    const ask = () => sender.timeout(9000).emitWithAck('chat.message', { content: 'The bridge is out.' }) as Promise<unknown>;
+    expect(await askedWhileHeld(prisma, { lock, ask, meanwhile: signOut })).toEqual({ ok: false, error: NOT_IN_CAMPAIGN });
+    expect(await prisma.message.count({ where: { campaignId, type: { not: 'SYSTEM' } } })).toBe(0);
+  });
+
   it.each<[string, () => void]>([
     ['cannot be read', () => { jest.spyOn(MemoryStore.prototype, 'get').mockImplementation((_id, done) => { done(new Error('the store went away')); }); }],
     ['does not answer', () => {

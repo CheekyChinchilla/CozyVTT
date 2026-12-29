@@ -12,6 +12,7 @@ import { chatMessageLimiter, withinCeiling } from '../shared';
 import { campaignSockets } from '../utils';
 import { ackFrom, refuseRequest } from '../ack';
 import { NOT_IN_CAMPAIGN, roleSince, sentOn } from '../mapAccess';
+import { gmEventRefusal, holdToSender, WAITING_TRANSACTION } from '../../services/gmNow';
 import { ChatMessageSchema, CHAT_CONTENT_REFUSAL, WHISPER_RECIPIENT_REFUSAL, WHISPER_SELF_REFUSAL } from '../../validators/chat';
 import { whisperRecipient } from '../../services/permissions';
 
@@ -150,9 +151,14 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         const role = await roleSince(socket, sender);
         if (role === undefined) throw new LeftCampaignError();
         const type: 'PLAYER' | 'GM' | 'WHISPER' = whisperTo ? 'WHISPER' : role === 'GM' ? (askedType ?? 'GM') : 'PLAYER';
-        const message = await prisma.message.create({
-          data: { campaignId, userId: socket.userId!, type, content, recipientId: whisperTo?.id ?? null },
-        });
+        const message = await prisma.$transaction(async (tx) => {
+          const stored = await tx.message.create({
+            data: { campaignId, userId: socket.userId!, type, content, recipientId: whisperTo?.id ?? null },
+          });
+          // It waits for whoever holds the campaign or the sender's account.
+          await holdToSender(tx, sender);
+          return stored;
+        }, WAITING_TRANSACTION);
         return { user, message };
       })();
       if (rememberedKey) {
@@ -170,8 +176,9 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
           refuse('User not found');
           return;
         }
-        if (error instanceof LeftCampaignError) {
-          refuse(NOT_IN_CAMPAIGN);
+        const refusal = error instanceof LeftCampaignError ? NOT_IN_CAMPAIGN : gmEventRefusal(error, NOT_IN_CAMPAIGN);
+        if (refusal !== null) {
+          refuse(refusal);
           return;
         }
         // The recipient's account was deleted after they were looked up. Any

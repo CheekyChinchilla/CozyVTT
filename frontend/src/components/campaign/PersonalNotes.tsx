@@ -25,7 +25,10 @@ import { useCompactLayout } from '@/contexts/LayoutContext';
 import api from '@/services/api';
 import socketClient from '@/services/socket';
 import { apiErrorMessage } from '@/utils/errors';
+import { isSignedOutSave } from '@/utils/signedOut';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import type { GameSystemChangedBroadcast, PersonalNoteSummary } from '@/types';
 import '@/styles/note-markdown.css';
 
@@ -116,11 +119,12 @@ export default function PersonalNotes() {
    *
    * Takes what to save rather than reading it from state, because the flush
    * below saves the note being *left behind* — by the time it runs, `selectedId`
-   * may already point at a different note.
+   * may already point at a different note. Answers false where the browser
+   * was signed out: the text is then only here, and stays on screen.
    */
   const save = useCallback(
-    async (snapshot: NoteSnapshot) => {
-      if (!campaignId) return;
+    async (snapshot: NoteSnapshot): Promise<boolean> => {
+      if (!campaignId) return true;
       setSaving(true);
       setError(null);
       try {
@@ -145,8 +149,10 @@ export default function PersonalNotes() {
               : n
           )
         );
+        return true;
       } catch (err) {
         setError(apiErrorMessage(err) ?? 'Could not save. Your text is still here - try again.');
+        return !isSignedOutSave(err);
       } finally {
         setSaving(false);
       }
@@ -154,15 +160,15 @@ export default function PersonalNotes() {
     [campaignId]
   );
 
-  /** Save now, if there is anything the server has not been told about. */
-  const flush = useCallback(() => {
+  /** Save now, if there is anything the server has not been told about. Answers as `save` does. */
+  const flush = useCallback(async (): Promise<boolean> => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
     const draft = draftRef.current;
-    if (!isUnsaved(draft, savedRef.current) || !draft) return;
-    void save(draft);
+    if (!isUnsaved(draft, savedRef.current) || !draft) return true;
+    return save(draft);
   }, [save]);
 
   /** Open a note, fetching its body. */
@@ -173,12 +179,14 @@ export default function PersonalNotes() {
       // the unmount cleanup alone was not enough: the new note's text landed in
       // `draftRef` first, and the outgoing note's edits were gone by the time
       // the cleanup looked for them.
-      flush();
+      const leftSaved = flush();
       setLoading(true);
       setError(null);
       loadingBodyRef.current = true;
       try {
         const { note } = await api.getNote(campaignId, noteId);
+        // The note being left could not be saved for want of a sign-in: it stays.
+        if (!(await leftSaved)) return;
         setSelectedId(note.id);
         setTitle(note.title);
         setContent(note.content);
@@ -204,7 +212,7 @@ export default function PersonalNotes() {
     if (!selectedId || loadingBodyRef.current) return;
     draftRef.current = { noteId: selectedId, title, content };
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(flush, SAVE_DEBOUNCE_MS);
+    saveTimerRef.current = setTimeout(() => void flush(), SAVE_DEBOUNCE_MS);
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
@@ -219,7 +227,7 @@ export default function PersonalNotes() {
    * `selectedId` alone means this cleanup runs when the note changes and on
    * unmount, and not on every keystroke.
    */
-  useEffect(() => flush, [selectedId, flush]);
+  useEffect(() => () => void flush(), [selectedId, flush]);
 
   // The one case a flush cannot cover: the tab closing takes the request with
   // it. Warn instead of pretending, and let the browser word the prompt.
@@ -235,11 +243,12 @@ export default function PersonalNotes() {
   const handleCreate = async () => {
     if (!campaignId) return;
     // Same reason as openNote: this replaces the draft.
-    flush();
+    const leftSaved = flush();
     setError(null);
     try {
       const { note } = await api.createNote(campaignId, 'Untitled note', '');
       await loadList();
+      if (!(await leftSaved)) return;
       setSelectedId(note.id);
       setTitle(note.title);
       setContent('');
@@ -286,11 +295,20 @@ export default function PersonalNotes() {
     }
   };
 
-  if (!campaignId) return null;
-
   // Derived from state rather than the refs, so the label re-renders with it.
   const unsaved =
     selectedId !== null && isUnsaved({ noteId: selectedId, title, content }, savedSnapshot);
+  // Signed out, the page stays where it is with the text, and the note is
+  // saved as soon as the browser is signed in again.
+  const signedOut = useUnsavedWorkGuard(unsaved, { ofCampaign: true });
+  const wasSignedOut = useRef(signedOut);
+  useEffect(() => {
+    if (wasSignedOut.current && !signedOut) void flush();
+    wasSignedOut.current = signedOut;
+  }, [signedOut, flush]);
+
+  if (!campaignId) return null;
+
   const nearLimit = content.length > MAX_CONTENT * 0.9;
 
   return (
@@ -334,7 +352,15 @@ export default function PersonalNotes() {
           </button>
         </div>
 
-        {error && <p role="alert" className="text-xs text-danger-ink">{error}</p>}
+        {signedOut && unsaved ? (
+          <SignedOutNotice
+            className="mb-0"
+            kept="Your note is still here, but it can't be saved until you sign in again."
+            then="then come back: it is saved by itself."
+          />
+        ) : (
+          error && <p role="alert" className="text-xs text-danger-ink">{error}</p>
+        )}
 
         {!selectedId ? (
           <div className="flex-1 flex flex-col items-center justify-center text-center px-4">

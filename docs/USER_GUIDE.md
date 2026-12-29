@@ -909,7 +909,7 @@ Notes are written in **Markdown**, so headings, lists, bold, quotes and links
 all work, and the eye button switches to a laid-out preview. Pick between them
 from the dropdown, and **+** starts a new one. They save themselves a moment
 after you stop typing; the line underneath tells you whether everything is
-saved.
+saved. If you are signed out meanwhile, see [I was signed out while I was writing](#i-was-signed-out-while-i-was-writing).
 
 **These are private.** Nobody else can read them — your GM included. That is
 enforced by the server, not just hidden in the page. A single note can run to
@@ -1250,6 +1250,18 @@ CozyVTT reconnects by itself for as long as the connection is away, trying again
 If **The map could not be loaded in full, so tokens may be missing or out of place.** shows over the map, press **Try again** beside it. The page has asked the server for the map several times by then. The line goes once the map is loaded, or once the server sends it again by itself.
 
 If the page says "You were removed from this campaign." or "This campaign was deleted.", the GM has removed you or the campaign is gone, and the page takes you to your dashboard. It says "You left this campaign." when you have left it, from this tab or another. A page that reconnects more than a minute after you left or were removed says "You are not a member of this campaign." instead, and one that reconnects after the campaign was deleted says "This campaign does not exist. It may have been deleted." See [If you leave or are removed](PLAYER_GUIDE.md#if-you-leave-or-are-removed).
+
+### I was signed out while I was writing
+
+You can be signed out with a page open: your computer slept for over an hour, you signed out in another tab, or your password was changed on another device. What you were writing stays on the page, and a red box beside it says "You've been signed out."
+
+This covers a character sheet, a new character, a character template, a chat message, a note, a saved roll and your profile. A chat message sent just then is marked **Not sent**.
+
+1. Click **Sign in in a new tab** in the box, or **Sign in** beside **Signed out** at the top of a campaign page.
+2. Sign in there, then come back to the first tab. The box goes, and a campaign page connects again.
+3. Press **Save**, **Send** or **Retry** as you would have. A note saves itself.
+
+A page with nothing unsaved goes to the sign-in page instead, and signing in brings you back to it. An invitation you were answering is on your dashboard as before.
 
 ### Someone else is editing my character
 

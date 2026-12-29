@@ -101,6 +101,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Adding a token again adds it once.** When the server did not answer in time, the token could come onto the map all the same, and trying again put a second one beside it. You now get the one there is.
 
+- **Being signed out no longer loses what you are writing.** A chat message, a note, a saved roll, your profile, a new character or a character template went with the page when it turned to the sign-in page. It now stays, and you can sign in again in another tab and send or save it. See [I was signed out while I was writing](docs/USER_GUIDE.md#i-was-signed-out-while-i-was-writing).
+
 - **A page says plainly when the server did not answer in time.** A slow save showed a technical message with a count of milliseconds. It now tells you to check your connection and try again, and what you typed stays in the form.
 
 - **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).

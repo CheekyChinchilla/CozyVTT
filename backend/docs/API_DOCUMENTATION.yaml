@@ -359,6 +359,14 @@ info:
     whose role or key allows less 403, as at any other time, and nothing is
     changed or stored.
 
+    What a person keeps as their own is asked about in the same way, after the
+    same second: creating, changing, copying, assigning and deleting a
+    character, a character template, a personal note or a saved roll,
+    accepting or declining an invitation, and a change of a profile or its
+    preferences. One whose sender is signed out by then answers 401 with
+    nothing changed, so a client keeps what was typed and sends it again once
+    signed in.
+
     ## Forced password changes
     Accounts an admin created, or whose password an admin reset, are flagged
     `mustChangePassword`. Until a new password is set, every endpoint except

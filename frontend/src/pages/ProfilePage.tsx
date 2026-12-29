@@ -35,9 +35,11 @@ import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { AboutButton } from '@/components/common/AboutDialog';
 import { cn } from '@/utils/cn';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { SIDEWAYS_QUERY } from '@/constants/layout';
 import { apiErrorMessage } from '@/utils/errors';
 import { isStrongPassword } from '@/utils/validation';
@@ -370,6 +372,10 @@ export default function ProfilePage() {
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileSuccess, setProfileSuccess] = useState('');
   const [profileError, setProfileError] = useState('');
+
+  // Saved with the ends trimmed, so those alone are no change.
+  const profileUnsaved = editingProfile && user !== null && (displayName.trim() !== user.displayName || bio.trim() !== (user.bio ?? ''));
+  const signedOut = useUnsavedWorkGuard(profileUnsaved);
 
   // ── Avatar crop ──
   const [cropSrc, setCropSrc] = useState<string | null>(null);
@@ -749,6 +755,8 @@ export default function ProfilePage() {
               </Button>
             )}
           </div>
+
+          {signedOut && profileUnsaved && <SignedOutNotice then="then come back and press Save Changes." />}
 
           <div className="flex items-start gap-6">
             {/* Avatar */}

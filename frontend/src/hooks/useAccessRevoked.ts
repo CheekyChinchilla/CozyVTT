@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import socketClient from '@/services/socket';
 import { useToast } from '@/contexts/ToastContext';
-import { handleUnauthorized, hasUnsavedWork } from '@/services/unsavedWork';
+import { handleUnauthorized, hasWorkOutsideCampaign } from '@/services/unsavedWork';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { loadPage } from '@/services/pageLoad';
 import { signInPath } from '@/utils/returnTo';
@@ -51,7 +51,7 @@ export function useAccessRevoked(): (revoked: AccessRevoked) => void {
     // The dashboard's lists are kept for 30 seconds: without this one fetched
     // just before would still show the campaign's card.
     refreshAfterLeavingCampaign(queryClient);
-    if (hasUnsavedWork()) {
+    if (hasWorkOutsideCampaign()) {
       showToast(`${revoked.message} Your unsaved changes are still open: save them before you leave this page.`, 'warning', NOTICE_MS);
       return;
     }

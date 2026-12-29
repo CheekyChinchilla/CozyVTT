@@ -17,6 +17,7 @@ import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
+import { holdToSignIn, sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { withSheetInHand } from '../middleware/withSheetInHand';
 import { prisma } from '../config/database';
 import {
@@ -35,6 +36,7 @@ import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
 import { flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
 import { DRAWN_ON_AN_EARLIER_SYSTEM, GAME_SYSTEM_CHANGED, GameSystemChanged, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
+import { writeAsSender } from '../services/gmNow';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 import { RETIRED_NOT_KEPT, RETIRED_PART_REFUSED } from './characters';
@@ -404,11 +406,14 @@ router.post('/', authenticated, withSheetInHand(async (req, res) => {
       });
       // A package replaced while this was checked against it: nothing is created.
       await holdToLoadedPackage(tx, entry);
+      await holdToSignIn(req, tx);
       return created;
     });
 
     return res.status(201).json(fromFile ? { ...template, valuesMoved: retired === null ? 0 : Object.keys(retired).length } : template);
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     if (error instanceof TemplateLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: TEMPLATE_LIMIT_REACHED });
     }
@@ -525,6 +530,7 @@ router.put('/:id', authenticated, withSheetInHand(async (req, res) => {
           data: changes,
         });
         if (written.count > 0 && isPackageSheet) await holdToLoadedPackage(tx, entry);
+        await holdToSignIn(req, tx);
         return written.count;
       });
       if (count === 0) return res.status(409).json(TEMPLATE_CHANGED);
@@ -537,6 +543,7 @@ router.put('/:id', authenticated, withSheetInHand(async (req, res) => {
       // back, and a template converted meanwhile is not written over.
       const updated = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${req.params.id} FOR UPDATE`;
+        await holdToSignIn(req, tx);
         const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, select: { data: true, gameSystem: true } });
         if (fresh.gameSystem !== existing.gameSystem) return null;
         const written = await tx.characterTemplate.update({ where: { id: req.params.id }, data: { ...changes, data: toJson(sheetToStore(fresh.data)) }, include });
@@ -546,10 +553,12 @@ router.put('/:id', authenticated, withSheetInHand(async (req, res) => {
       return updated === null ? res.status(409).json(TEMPLATE_CHANGED) : res.json(servedTemplate(updated));
     }
 
-    const { count } = await prisma.characterTemplate.updateMany({ where: stillOnSystem, data: changes });
+    const { count } = await writeAsSender(req, (tx) => tx.characterTemplate.updateMany({ where: stillOnSystem, data: changes }));
     if (count === 0) return res.status(409).json(TEMPLATE_CHANGED);
     return res.json(servedTemplate(await prisma.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, include })));
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error updating character template', { err: error });
     return res
@@ -582,6 +591,7 @@ router.delete('/:id/retired/:partId', authenticated, withSheetInHand(async (req,
     const include = { createdBy: { select: AUTHOR_SELECT } } as const;
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${id} FOR UPDATE`;
+      await holdToSignIn(req, tx);
       const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
       if (fresh.gameSystem !== existing.gameSystem) return null;
       const discarded = sheetWithoutRetiredEntry(fresh.data, partId, true);
@@ -591,6 +601,8 @@ router.delete('/:id/retired/:partId', authenticated, withSheetInHand(async (req,
     if (updated === null) return res.status(404).json(RETIRED_NOT_KEPT);
     return res.json(servedTemplate(updated));
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error discarding a value no longer on a template', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
   }
@@ -615,9 +627,11 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
       });
     }
 
-    await prisma.characterTemplate.delete({ where: { id: req.params.id }, select: { id: true } });
+    await writeAsSender(req, (tx) => tx.characterTemplate.delete({ where: { id: req.params.id }, select: { id: true } }));
     return res.json({ message: 'Character template deleted' });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting character template', { err: error });
     return res
       .status(500)

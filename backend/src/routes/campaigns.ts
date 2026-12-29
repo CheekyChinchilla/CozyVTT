@@ -6,7 +6,7 @@ import { prisma } from '../config/database';
 import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permissions';
 import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
-import { changeCampaignAsGm, gmRefusal, holdToGm, holdToSender, senderOf, WAITING_TRANSACTION, writeAsGm } from '../services/gmNow';
+import { changeCampaignAsGm, gmRefusal, holdToGm, holdToSender, senderOf, WAITING_TRANSACTION, writeAsGm, writeAsSender } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiativeSoon } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
@@ -1817,17 +1817,19 @@ router.post('/:campaignId/notes', campaignMember, async (req: AuthenticatedReque
       });
     }
 
-    const note = await prisma.personalNote.create({
+    const note = await writeAsSender(req, (tx) => tx.personalNote.create({
       data: {
         campaignId,
         userId,
         title: parsed.data.title,
         content: parsed.data.content ?? '',
       },
-    });
+    }));
 
     return res.status(201).json({ note });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error creating personal note', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create note' });
   }
@@ -1888,16 +1890,18 @@ router.put('/:campaignId/notes/:noteId', campaignMember, async (req: Authenticat
       return res.status(404).json({ error: 'Not Found', message: 'Note not found' });
     }
 
-    const note = await prisma.personalNote.update({
+    const note = await writeAsSender(req, (tx) => tx.personalNote.update({
       where: { id: owned.id },
       data: {
         ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
         ...(parsed.data.content !== undefined ? { content: parsed.data.content } : {}),
       },
-    });
+    }));
 
     return res.status(200).json({ note });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating personal note', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update note' });
   }
@@ -1911,13 +1915,13 @@ router.delete('/:campaignId/notes/:noteId', campaignMember, async (req: Authenti
   try {
     // deleteMany rather than delete: the whole ownership scope goes into the
     // one statement, so there is no window between checking and deleting.
-    const { count } = await prisma.personalNote.deleteMany({
+    const { count } = await writeAsSender(req, (tx) => tx.personalNote.deleteMany({
       where: {
         id: req.params.noteId,
         campaignId: req.params.campaignId,
         userId: req.session.userId!,
       },
-    });
+    }));
 
     if (count === 0) {
       return res.status(404).json({ error: 'Not Found', message: 'Note not found' });
@@ -1925,6 +1929,8 @@ router.delete('/:campaignId/notes/:noteId', campaignMember, async (req: Authenti
 
     return res.status(200).json({ message: 'Note deleted' });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting personal note', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete note' });
   }

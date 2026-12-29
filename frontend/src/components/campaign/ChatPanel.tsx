@@ -13,11 +13,13 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useGrowingTextarea } from '@/hooks/useGrowingTextarea';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { getMessages } from '@/services/message.service';
 import { mergeMessages } from '@/utils/messageMerge';
 import { cursorBefore } from '@/utils/messageHistory';
 import { api } from '@/services/api';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import ChatMessage from './ChatMessage';
 import JumpToNewest from './JumpToNewest';
 import ChatMessageSkeleton from '@/components/skeletons/ChatMessageSkeleton';
@@ -198,6 +200,10 @@ export default function ChatPanel() {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const [messageInput, setMessageInput] = useState('');
+  // What was typed and is not at the server yet, in the box or in the log as
+  // sending or Not sent, keeps the page where it is when the sign-in is lost.
+  const holdsText = messageInput.trim() !== '' || messages.some(isPending);
+  const signedOut = useUnsavedWorkGuard(holdsText, { ofCampaign: true });
   // The box grows with what is typed: 4 lines in the compact layout's Chat
   // sheet, where the log gives up the rows, and 6 on a computer.
   useGrowingTextarea(textareaRef, messageInput, compact ? 4 : 6);
@@ -1005,6 +1011,13 @@ export default function ChatPanel() {
         data-whispering={goesTo ? 'true' : undefined}
         className={`${compact ? 'px-3 py-2' : 'p-4'} border-t ${goesTo ? 'border-accent bg-accent/15' : 'border-moss-green/20'}`}
       >
+        {signedOut && holdsText && (
+          <SignedOutNotice
+            className="mb-2"
+            kept="What you wrote is still here, but it can't be sent until you sign in again."
+            then="then come back and send it. Retry sends a message marked Not sent."
+          />
+        )}
         <form onSubmit={handleSubmit} className="space-y-2">
           {/* Who the message goes to (keyed by user id: display names are not
               unique), the box and Send. The compact layout's Chat sheet puts

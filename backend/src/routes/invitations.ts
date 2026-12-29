@@ -6,7 +6,9 @@
 import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
+import { holdToSignIn, sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { prisma } from '../config/database';
+import { writeAsSender } from '../services/gmNow';
 import { broadcastToCampaign } from '../websocket/utils';
 import logger from '../utils/logger';
 import { acceptInvitationSchema } from '../validators/invitations';
@@ -194,6 +196,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
           }
         }
 
+        await holdToSignIn(req, tx);
         return membership;
       })
       .catch((error: unknown) => {
@@ -220,6 +223,8 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
       membership: result,
     });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error accepting invitation', { err: error });
     return res.status(500).json({ message: 'Failed to accept invitation' });
   }
@@ -249,13 +254,15 @@ router.post('/:id/decline', authenticated, async (req: AuthenticatedRequest, res
     }
 
     // Update invitation status
-    await prisma.campaignInvitation.update({
+    await writeAsSender(req, (tx) => tx.campaignInvitation.update({
       where: { id: invitationId },
       data: { status: 'DECLINED' },
-    });
+    }));
 
     return res.json({ message: 'Invitation declined' });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error declining invitation', { err: error });
     return res.status(500).json({ message: 'Failed to decline invitation' });
   }

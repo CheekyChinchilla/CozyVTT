@@ -9,6 +9,7 @@
 // they are signed in still, of one that has waited for more than a moment.
 // ============================================
 
+import type { Request } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { holdToSignIn, signInRefusalOf, type SignInRefusal } from '../middleware/oneAfterAnother';
@@ -135,6 +136,20 @@ export function writeAsGm<T>(sender: MapMember, write: (tx: Prisma.TransactionCl
   return prisma.$transaction(async (tx) => {
     const written = await write(tx);
     await holdToGm(tx, sender);
+    return written;
+  }, WAITING_TRANSACTION);
+}
+
+/**
+ * Store, change or remove something of its sender's own: a note, a macro,
+ * their profile. The write waits by itself, as writeAsGm's does, and whether
+ * they are signed in still is asked once it is written. Throws
+ * SentByNobodyNow, having changed nothing.
+ */
+export function writeAsSender<T>(req: Request, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    const written = await write(tx);
+    await holdToSignIn(req, tx);
     return written;
   }, WAITING_TRANSACTION);
 }
