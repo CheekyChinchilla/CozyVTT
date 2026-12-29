@@ -302,7 +302,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A sheet that could not be saved says so once, and says when you may no longer edit it.** The 5E, Fantasy d20 and Horror d100 editors added a second message that asked you to try again. If your role changed while the sheet was open, such as to spectator, the message now says that saving will not work and to copy what you want to keep.
 
-- **What you can press in a notice is large enough to hit.** **Retry** and **Discard** under a chat message that was not sent, and **Dismiss** and the links in the lines at the top of a page, were as small as their words.
+- **What you can press in a notice is large enough to hit.** **Retry** and **Discard** under a chat message that was not sent, and **Dismiss** and the links in the lines at the top of a page, were as small as their words. The lines at the top are a little taller for it.
 
 - **Shift and a click adds a short wall to the selection when you are zoomed out.** With every part of the wall close to one of its ends, the click took the end and dropped the walls you had selected. Where several walls are that close, the nearest one is taken.
 

@@ -123,7 +123,7 @@ function AdminMfaBanner({ deadline }: { deadline: string }) {
   const when = new Date(deadline);
   const date = Number.isNaN(when.getTime()) ? deadline : when.toLocaleDateString();
   return (
-    <div role="status" className="bg-warning/15 border-b border-warning/40 text-warning-ink text-sm px-4 py-2 text-center">
+    <div role="status" className="bg-warning/15 border-b border-warning/40 text-warning-ink text-sm px-4 py-3 text-center">
       Administrator accounts must use two-factor authentication. Yours has none; set it up by {date} or you will be asked to before you can continue.{' '}
       <Link to="/auth/mfa-setup" state={{ from: pathname }} className="notice-target font-semibold underline">Set it up now</Link>
     </div>
@@ -150,7 +150,7 @@ function BackupCodesLeftBanner({ left, onDismiss }: { left: number; onDismiss: (
   return (
     <div
       role="status"
-      className={`${low ? 'bg-warning/15 border-warning/40 text-warning-ink' : 'bg-moss-green/10 border-moss-green/30 text-brand-ink'} border-b text-sm px-4 py-2 flex items-center justify-center gap-3`}
+      className={`${low ? 'bg-warning/15 border-warning/40 text-warning-ink' : 'bg-moss-green/10 border-moss-green/30 text-brand-ink'} border-b text-sm px-4 py-3 flex items-center justify-center gap-3`}
     >
       <span>{text}</span>
       <button type="button" onClick={onDismiss} className="notice-target underline text-xs">

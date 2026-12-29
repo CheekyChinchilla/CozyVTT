@@ -155,8 +155,13 @@ when it is on again, or, once no request is open, passes the focus to the button
 (**Undo** and **Redo**) or the heading above.
 
 Each page has an `h1`, which takes the focus as someone arrives there (`src/hooks/useFocusOnArrival.ts`),
-unless the page puts the focus somewhere itself. `src/__tests__/focusOnArrival.test.tsx` fails for a page
-without one.
+unless the page puts the focus somewhere itself. What a page shows in its place, a refusal or a thing that is
+gone, has one too. `src/__tests__/focusOnArrival.test.tsx` fails for a page, or one of these, without one.
+
+A word to press in a notice (`role="alert"`, `role="status"`) is 44 by 44 pixels with `notice-target`, which
+runs 12 pixels over its line above and below. Give the notice that much padding (`py-3`, or
+`has-[.notice-target]:py-3` where the word is not always there), or part of the place is off the screen or
+under what comes next. `src/__tests__/noticeTargets.test.ts` adds up the padding round each.
 
 A failure is told in the server's sentence (`apiErrorMessage` in `src/utils/errors.ts`) or in one of ours,
 never in an error's own message, which a library or the browser worded. An error of ours with a sentence for

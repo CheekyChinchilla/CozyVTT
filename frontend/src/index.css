@@ -483,7 +483,9 @@
 @utility notice-target {
   /* A word or two to press in a notice ("Sign in", "Dismiss"): 44 by 44 CSS px
      with any pointer. What it is taller than its line runs over the lines
-     around it, so the notice stays as tall as its words. Not for one under
+     around it, 12px each way, so the notice stays as tall as its words. The
+     notice has padding of 12px or more above and below, or the place would
+     run off it, under what comes next or off the screen. Not for one under
      another, whose places would run into each other. */
   display: inline-flex;
   align-items: center;

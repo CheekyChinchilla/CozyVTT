@@ -199,7 +199,7 @@ export default function MFASetupPage() {
                 autoFocus
               />
               {passwordError && (
-                <p id="mfa-setup-password-error" role="alert" className="mt-1 text-xs text-danger-ink">{passwordError}<SignInAgain /></p>
+                <p id="mfa-setup-password-error" role="alert" className="mt-1 text-xs text-danger-ink has-[.notice-target]:py-3">{passwordError}<SignInAgain /></p>
               )}
             </div>
 
@@ -302,7 +302,7 @@ export default function MFASetupPage() {
                   aria-describedby={tokenError ? `${codeBoxId}-error` : undefined}
                 />
                 {tokenError && (
-                  <p id={`${codeBoxId}-error`} role="alert" className="mt-1 text-xs text-danger-ink">{tokenError}<SignInAgain /></p>
+                  <p id={`${codeBoxId}-error`} role="alert" className="mt-1 text-xs text-danger-ink has-[.notice-target]:py-3">{tokenError}<SignInAgain /></p>
                 )}
               </div>
 

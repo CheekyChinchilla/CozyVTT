@@ -318,7 +318,7 @@ function SaveBar({
 }) {
   return (
     <div className="flex items-center gap-3 pt-4 border-t border-moss-green/10 mt-4">
-      {error && <p role="alert" className="text-xs text-danger-ink flex-1">{error}<SignInAgain /></p>}
+      {error && <p role="alert" className="text-xs text-danger-ink flex-1 has-[.notice-target]:py-3">{error}<SignInAgain /></p>}
       {/* It stays in the page, so that a screen reader reads what comes into it.
           With nothing to say it holds the buttons to the right. */}
       <p
@@ -800,7 +800,7 @@ export default function ProfilePage() {
                   Remove Avatar
                 </button>
               )}
-              {avatarError && <p role="alert" className="mt-1 text-xs text-danger-ink max-w-20">{avatarError}<SignInAgain /></p>}
+              {avatarError && <p role="alert" className="mt-1 text-xs text-danger-ink max-w-20 has-[.notice-target]:py-3">{avatarError}<SignInAgain /></p>}
               <p aria-live="polite" aria-atomic="true" className={avatarSuccess ? 'mt-1 text-xs text-brand-ink flex items-center gap-1' : 'empty:no-room'}>
                 {avatarSuccess ? (
                   <>
@@ -1126,7 +1126,7 @@ export default function ProfilePage() {
                 </div>
 
                 {deleteError && (
-                  <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-2">{deleteError}<SignInAgain /></p>
+                  <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-3">{deleteError}<SignInAgain /></p>
                 )}
 
                 <div>

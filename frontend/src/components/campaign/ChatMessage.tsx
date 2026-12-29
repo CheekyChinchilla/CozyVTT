@@ -109,7 +109,7 @@ function ChatMessageInner({ message, isCurrentUser = false, isPending = false, n
   const sentAt = message.createdAt ? new Date(message.createdAt).toLocaleString() : 'Unknown time';
 
   const notSentRow = notSentReason && (
-    <div className={`${compact ? 'mt-1' : 'mt-2'} flex flex-wrap items-center gap-2 text-xs`} role="status">
+    <div className={`${compact ? 'last:-mb-1' : 'last:-mb-3'} flex flex-wrap items-center gap-2 py-3 text-xs`} role="status">
       <span className="text-danger-ink">Not sent: {notSentReason}</span>
       <button type="button" onClick={() => onRetry?.(message)} className="notice-target font-medium text-brand-ink underline hover:no-underline">
         Retry

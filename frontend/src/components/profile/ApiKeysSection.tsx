@@ -203,7 +203,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
           <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Loading your API keys…
         </div>
       ) : loadError ? (
-        <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink flex items-center justify-between gap-3">
+        <div data-notice="" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink flex items-center justify-between gap-3">
           <span role="alert">{loadError}<SignInAgain /></span>
           <Button variant="secondary" onClick={() => void load()} className="text-xs py-1 px-2.5">
             Try again
@@ -308,7 +308,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
         {confirming?.action === 'regenerate' && (
           <div className="space-y-2">
             {confirmError && (
-              <p role="alert" className="text-sm text-danger-ink">
+              <p role="alert" className="text-sm text-danger-ink has-[.notice-target]:py-3">
                 {confirmError}<SignInAgain />
               </p>
             )}
