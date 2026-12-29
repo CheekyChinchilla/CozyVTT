@@ -26,6 +26,7 @@ import { io as ioc, Socket as ClientSocket } from 'socket.io-client';
 import { registerEventHandlers } from '../../websocket/events';
 import { setSocketInstance } from '../../websocket/utils';
 import { countConnections, HANDSHAKE, hearErrorsWhileOpening } from '../../websocket/handshake';
+import { SOCKET_CEILINGS } from '../../websocket/shared';
 import { startSignInSweep } from '../../websocket/signInSweep';
 import { ON_ITS_WAY_MS } from './soon';
 
@@ -64,8 +65,14 @@ export interface WsTestServer {
 /**
  * `sweep: false` leaves out the sweep that ends connections whose sign-in has
  * ended, for a test that runs its own (signInSweep.integration.test.ts).
+ *
+ * A file's tests join as the same few people, one after another, and pass
+ * the limit on one person's joins where they are quick. So no test meets it,
+ * except in a file that asks for it with `joinLimit: true`. It is set here
+ * and not by a mock, which jest.restoreAllMocks() in a test would undo.
  */
-export async function createWsTestServer(options: { sweep?: boolean } = {}): Promise<WsTestServer> {
+export async function createWsTestServer(options: { sweep?: boolean; joinLimit?: boolean } = {}): Promise<WsTestServer> {
+  if (!options.joinLimit) SOCKET_CEILINGS.authenticate.windows = [{ limit: 10_000, windowMs: 10_000 }];
   const app = express();
   app.use(express.json());
 

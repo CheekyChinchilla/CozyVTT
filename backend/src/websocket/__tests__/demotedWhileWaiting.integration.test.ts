@@ -27,14 +27,10 @@ import { prisma as appPrisma } from '../../config/database';
 import { WHISPER_RECIPIENT_REFUSAL } from '../../validators/chat';
 import { NOT_IN_CAMPAIGN } from '../mapAccess';
 import { getState, clearState, markPlayerRolled, playerHasRolled, setState } from '../initiativeState';
-import { SOCKET_CEILINGS } from '../shared';
 import { applyRoleToLiveSockets, clearCampaignFromLiveSockets, endLiveSockets } from '../utils';
 
 jest.setTimeout(20000);
 
-// The sender joins again after each time they were taken out or signed out,
-// which is more often here than one person may.
-beforeEach(() => { jest.replaceProperty(SOCKET_CEILINGS.authenticate, 'windows', [{ limit: 1000, windowMs: 1000 }]); });
 afterAll(() => { jest.restoreAllMocks(); });
 
 let server: WsTestServer;

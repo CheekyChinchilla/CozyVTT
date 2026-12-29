@@ -136,7 +136,7 @@ beforeAll(async () => {
   });
   mapId = map.id;
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
-  server = await createWsTestServer();
+  server = await createWsTestServer({ joinLimit: true });
   gmCookie = await server.loginAs(gmId);
 });
 
