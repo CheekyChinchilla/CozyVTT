@@ -12,11 +12,13 @@ import { FileText } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
 import { canNamePackage, gameSystemName } from '@/constants/game-systems';
 import { packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
 import { offeredSystems } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
@@ -51,6 +53,9 @@ export default function NewCharacterTemplateModal({
   const [gameSystem, setGameSystem] = useState(initial?.gameSystem ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const typed = name !== (initial?.name ?? '') || description !== '';
+  const signedOut = useUnsavedWorkGuard(typed);
 
   // When prefilled from an existing sheet the system is fixed — the data only
   // makes sense against the system it was written for.
@@ -130,6 +135,9 @@ export default function NewCharacterTemplateModal({
         </>
       }
     >
+      {signedOut && typed && (
+        <SignedOutNotice kept="What you typed is still here, but it can't be published until you sign in again." then="then come back and press Publish Template." />
+      )}
       <div className="space-y-4">
         <p className="text-sm text-ink-secondary">
           Templates are visible to everyone on this instance. Anyone can copy one into a character

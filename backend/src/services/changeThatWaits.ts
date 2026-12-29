@@ -18,7 +18,10 @@
 // that waits keeps all that its caller has a name for, so a caller has ids and
 // what is to be changed there, as its schema made it: no row it has read, and
 // nothing of the body or the message as it came. How much memory that takes is
-// counted (utils/keptMeanwhile.ts), and has limits of its own.
+// counted (utils/keptMeanwhile.ts), and has limits of its own. One that is made
+// in one of the places maps are read in (inPlaceToRead) gives that back while it
+// waits, and has one again each time it asks: there are three, and a few
+// changes that wait would keep every table from its maps.
 //
 // A change is given its limit here and nowhere else, so none can be without
 // one: the client gives up on a transaction that has run out of time, but the
@@ -38,6 +41,7 @@ import { errorMessage, lockWaitRanOut } from '../utils/errors';
 import { databaseCameTo, keptWhileItWaits } from '../utils/keptMeanwhile';
 import logger from '../utils/logger';
 import { inSerializableTransaction, isSerializationFailure } from '../utils/serializable';
+import { isForWantOfPlace, placeInHand } from '../utils/longWork';
 import type { TurnQueue } from '../utils/turnQueue';
 import { UNDER_WAY } from '../utils/underWay';
 import { by, createWaitingRoom, TooManyWaiting, type WaitingRoom } from '../utils/waitingRoom';
@@ -71,7 +75,7 @@ export const WAITING_TRANSACTION = { maxWait: 5_000, timeout: 18_000, workMs: 5_
  * `longestPauseMs`. `turnMs`: how long one that asks again may keep the others
  * that wait from asking, which is longer than it asks for its locks.
  */
-const ASKING = { askMs: 20, firstPauseMs: 25, longestPauseMs: 1_000, turnMs: 100 };
+export const ASKING = { askMs: 20, firstPauseMs: 25, longestPauseMs: 1_000, turnMs: 100 };
 
 /** Thrown in a change that found, without waiting, that someone has a row it needs. It is made again like one that waited for it. */
 export class RowHeld extends Error {
@@ -224,8 +228,8 @@ export const beforeALiveChange = (): typeof WAITING_TRANSACTION => ({ ...WAITING
 
 /**
  * Make a change of `sender`'s that may need a row someone else has for long.
- * It holds no connection while it waits, and is run again from its start, so
- * it does nothing but what its transaction undoes. Throws WaitedTooLong where
+ * It holds no connection while it waits, and no place to read in, and is run
+ * again from its start, so it does nothing but what its transaction undoes. Throws WaitedTooLong where
  * it is not made in the time it has, DatabaseReplaced where a restore overtook
  * it, and TooManyWaiting where too many wait already.
  */
@@ -250,15 +254,23 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
   const isHeld = (error: unknown) => error instanceof RowHeld || (lockWaitRanOut(error) && !(time.serializable && isSerializationFailure(error)));
 
   const place = waitingRoom.enter(sender ?? NOBODY, time.line, time.neverRefused, keptWhileItWaits());
+  const toRead = placeInHand();
+  const inPlace = async (work: () => Promise<T>): Promise<T> => {
+    await toRead.takeAgain(left()).catch((error: unknown) => {
+      throw isForWantOfPlace(error) ? gaveUp('There was no place to read in for it') : error;
+    });
+    return work();
+  };
   try {
+    if (time.line !== undefined) toRead.giveBack();
     if (!(await place.first(until))) throw gaveUp('Those before it had not been made');
     if (left() <= 0 && time.until !== undefined && !time.neverRefused) throw gaveUp('What came before it took all its time');
     for (let nth = 0; ; nth += 1) {
       try {
-        if (nth === 0) return await attempt();
+        if (nth === 0) return await inPlace(attempt);
         const release = await place.turn(until);
         if (release === null) throw gaveUp('It was not its turn in time');
-        return await inTurn(release, attempt);
+        return await inTurn(release, () => inPlace(attempt));
       } catch (error) {
         if (!isHeld(error)) throw error;
         if (begun) throw gaveUp(errorMessage(error) ?? 'Someone else has a row it came to');
@@ -266,6 +278,7 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
         const pause = Math.min(ASKING.longestPauseMs, ASKING.firstPauseMs * 2 ** nth) * (0.75 + Math.random() / 4);
         if (Date.now() + pause > until) throw gaveUp(errorMessage(error) ?? 'Someone else has a row it needs');
         place.waits();
+        toRead.giveBack();
         await place.pause(pause);
       }
     }

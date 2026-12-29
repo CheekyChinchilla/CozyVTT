@@ -21,15 +21,15 @@
  *
  * What uses the files is read again by the deletion, so a file that came to
  * be used elsewhere after the list was shown moves to its uploader as the
- * others do. That is a long look, taken before the deletion has any row; once
- * it has them it looks only at what has changed since (namedElsewhereSince).
- * The rows go with the campaign in one transaction and the files after it
- * commits.
+ * others do. That is a long look, taken for all the files at once before the
+ * deletion has any row; once it has them it looks only at what has changed
+ * since (namedElsewhereSince). The rows go with the campaign in one
+ * transaction and the files after it commits.
  */
 
 import { Prisma, type Asset, type AssetType } from '@prisma/client';
 import { prisma } from '../config/database';
-import { findUses, namedElsewhereSince, thisMoment, type AssetUseKind } from './assetUsage';
+import { namedElsewhereSince, thisMoment, usedOutsideCampaign } from './assetUsage';
 import { mayRemoveAsset } from './assetRemoval';
 import { changeThatWaits, gaveUp } from './changeThatWaits';
 import { deleteFilesOf } from './filesOfDeletedRows';
@@ -51,21 +51,10 @@ export interface CampaignFilesOnDeletion {
   kept: number;
 }
 
-/** Uses that are deleted with the campaign they belong to. */
-const GOES_WITH_THE_CAMPAIGN: ReadonlySet<AssetUseKind> = new Set<AssetUseKind>([
-  'map', 'token', 'creature', 'tokenTemplate', 'campaignSetting', 'vibePeriod',
-]);
-
-/** Whether everything that uses the asset goes with the campaign, and by what documentsRead read just before (`unkept`). */
-async function usedOnlyBy(campaignId: string, assetId: string, unkept: NamedUnkept): Promise<boolean> {
-  if ([...unkept.values()].some((named) => named.has(assetId))) return false;
-  const [uses, shownInDocuments, sharedElsewhere] = await Promise.all([
-    findUses(assetId),
-    prisma.documentPicture.count({ where: { pictureId: assetId } }),
-    prisma.campaignDocument.count({ where: { assetId, campaignId: { not: campaignId } } }),
-  ]);
-  if (shownInDocuments > 0 || sharedElsewhere > 0) return false;
-  return uses.every((use) => GOES_WITH_THE_CAMPAIGN.has(use.kind) && use.campaignId === campaignId);
+/** Of the campaign's `files`, those that nothing uses which stays when it goes, by what documentsRead read just before (`unkept`) too. */
+async function onlyItsOwn(campaignId: string, files: CampaignFile[], unkept: NamedUnkept): Promise<CampaignFile[]> {
+  const usedElsewhere = await usedOutsideCampaign(campaignId, files.map((f) => f.id));
+  return files.filter(({ id }) => !usedElsewhere.has(id) && ![...unkept.values()].some((named) => named.has(id)));
 }
 
 /**
@@ -109,9 +98,7 @@ export async function campaignFilesOnDeletion(
   const deletable: DeletableCampaignFile[] = [];
   const unkept = await documentsRead(campaignId, files, viewer.userId);
   if (unkept === null) return { files: deletable, kept: files.length };
-  for (const file of await filesTheyMayRemove(files, viewer)) {
-    if (await usedOnlyBy(campaignId, file.id, unkept)) deletable.push({ id: file.id, name: file.name, type: file.type });
-  }
+  for (const { id, name, type } of await onlyItsOwn(campaignId, await filesTheyMayRemove(files, viewer), unkept)) deletable.push({ id, name, type });
   return { files: deletable, kept: files.length - deletable.length };
 }
 
@@ -147,14 +134,17 @@ async function standingOf(db: Prisma.TransactionClient, campaignId: string, view
  *
  * It takes every row it changes or deletes at once, for that change alone, and
  * waits for them holding nothing (changeThatWaits). It gives up at
- * CAMPAIGN_DELETION's limit with nothing deleted. Throws NotDeleted where the caller is neither its owner nor
- * an administrator by then. One who still is, but has lost a role that let
- * them delete its files, deletes none.
+ * CAMPAIGN_DELETION's limit with nothing deleted. Throws NotDeleted where the
+ * caller is neither its owner nor an administrator by then. One who still is,
+ * but has lost a role that let them delete its files, deletes none.
+ * `stillSentBy` is asked then too, and throws where the caller may not send
+ * the request any more (holdToSignIn in middleware/oneAfterAnother.ts).
  */
 export async function deleteCampaignAndFiles(
   campaignId: string,
   viewer: { userId: string; isAdmin: boolean },
-  deleteFiles: readonly string[]
+  deleteFiles: readonly string[],
+  stillSentBy?: (tx: Prisma.TransactionClient) => Promise<void>,
 ): Promise<{ deletedFiles: number }> {
   const asked = new Set(deleteFiles);
   const until = Date.now() + CAMPAIGN_DELETION.timeout;
@@ -167,9 +157,10 @@ export async function deleteCampaignAndFiles(
   if (asked.size > 0) {
     const files = await campaignFiles(campaignId);
     const unkept = await documentsRead(campaignId, files, viewer.userId);
-    for (const file of unkept === null ? [] : await filesTheyMayRemove(files.filter((f) => asked.has(f.id)), { userId: viewer.userId, isAdmin: judged.isAdmin })) {
+    if (unkept !== null) {
+      const theirs = await filesTheyMayRemove(files.filter((f) => asked.has(f.id)), { userId: viewer.userId, isAdmin: judged.isAdmin });
+      mayGo.push(...(await onlyItsOwn(campaignId, theirs, unkept)).map(({ id }) => id));
       if (Date.now() > until) throw gaveUp('What uses the campaign\'s files took too long to read');
-      if (unkept !== null && await usedOnlyBy(campaignId, file.id, unkept)) mayGo.push(file.id);
     }
   }
 
@@ -177,6 +168,7 @@ export async function deleteCampaignAndFiles(
     // An asset written into the campaign holds a share lock on this row
     // until it commits, so none lands between the reads and the delete.
     const [campaign] = await tx.$queryRaw<{ ownerId: string }[]>`SELECT "ownerId" FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
+    await stillSentBy?.(tx);
     if (!campaign) throw new NotDeleted('gone');
     const now = await standingOf(tx, campaignId, viewer);
     if (campaign.ownerId !== viewer.userId && !now.isAdmin) throw new NotDeleted('not-theirs');

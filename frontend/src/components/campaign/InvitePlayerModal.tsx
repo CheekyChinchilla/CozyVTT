@@ -16,6 +16,7 @@ import { useServerConfigQuery } from '@/hooks/queries';
 import { useToast } from '@/contexts/ToastContext';
 import type { InvitableUser } from '@/types';
 import { Button, Modal, Field, Input } from '@/components/ui';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { INVITE_SEARCH_MIN_LENGTH, INVITE_SEARCH_MAX_RESULTS } from '@/constants/inviteSearchLimits';
 
@@ -159,6 +160,7 @@ export default function InvitePlayerModal({
       }
     >
       <div className="space-y-4">
+        <KeptWhileSignedOut typed={open && (term !== '' || selectedUserId !== '')} ofCampaign then="then come back and press Send Invitation." />
         {/* Error */}
         {error && (
           <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30">

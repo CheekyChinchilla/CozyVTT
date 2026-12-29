@@ -13,8 +13,9 @@ import { normalizeSkillKey } from '../utils/rules/fifthEdition';
 import { NpcStatBlockSchema } from '../validators/statBlock';
 import { toJson } from '../utils/prisma-json';
 import { refuseWhereARestoreOvertook, waitAtMost } from './changeThatWaits';
-import { holdToAdmin } from './platformAdmins';
+import { holdToAdmin, type Asker } from './platformAdmins';
 import logger from '../utils/logger';
+import { inBatches } from '../utils/writeBatches';
 import { firstIssueMessage } from '../validators/issueMessages';
 
 // ─── Open5e API Types ───────────────────────────────────────────
@@ -192,8 +193,8 @@ export class SeedSourceError extends Error {
 export interface SeedOptions {
   /** The pause between pages; tests set 0. */
   pageDelayMs?: number;
-  /** Who asked for it as an administrator: the seed is kept only if they still are one once it is written (NotAnAdminNow). The command-line script has none. */
-  adminId?: string;
+  /** Who asked for it as an administrator: the seed is kept only if they still are one once it is written, and signed in (holdToAdmin). The command-line script has none. */
+  admin?: Asker;
 }
 
 function isTimeout(error: unknown): boolean {
@@ -404,14 +405,14 @@ export async function seedSrdCreatures(prisma: PrismaClient, options: SeedOption
       });
     }
 
-    if (toCreate.length > 0) await tx.creatureTemplate.createMany({ data: toCreate });
+    const created = await inBatches(toCreate, (row) => row, (data) => tx.creatureTemplate.createMany({ data }));
     // Again, now that it has waited for all it waits for.
     refuseWhereARestoreOvertook();
-    if (options.adminId !== undefined) await holdToAdmin(tx, options.adminId);
+    if (options.admin !== undefined) await holdToAdmin(tx, options.admin);
 
     return {
       fetched: monsters.length,
-      created: toCreate.length,
+      created,
       updated,
       skipped,
       alreadyExisted: existingByName.size,

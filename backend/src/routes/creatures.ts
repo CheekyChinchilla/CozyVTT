@@ -8,9 +8,10 @@ import { Router, Response, NextFunction } from 'express';
 import { randomUUID } from 'crypto';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
+import { oneAfterAnother, sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { requireAuth } from '../middleware/auth';
 import { prisma } from '../config/database';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { seedSrdCreatures, getSrdSeedStatus, SeedSourceError, type SeedResult } from '../services/creatureSeed';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
@@ -26,7 +27,8 @@ import { NotAnAdminNow } from '../services/platformAdmins';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
-import { refusalOf, senderOf, writeAsGm } from '../services/gmNow';
+import { refusalOf, senderOf, whoSent, writeAsGm } from '../services/gmNow';
+import { answerWithLibrary } from '../services/libraryAnswer';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { heldPackage } from '../game-systems/registry';
@@ -114,7 +116,7 @@ router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest,
     return res.status(status).json({ error, message });
   };
   try {
-    const result = { message: 'SRD creatures imported', ...await seedSrdCreatures(prisma, { adminId: userId! }) };
+    const result = { message: 'SRD creatures imported', ...await seedSrdCreatures(prisma, { admin: whoSent(req) }) };
     ended({ ok: true, ...result });
     return res.json(result);
   } catch (error) {
@@ -123,6 +125,11 @@ router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest,
       return failed(502, 'Bad Gateway', error.message);
     }
     if (error instanceof NotAnAdminNow) return failed(403, 'Forbidden', SEED_ADMIN_ONLY);
+    const signedOut = signInRefusalOf(error);
+    if (signedOut) {
+      ended({ ok: false, message: signedOut.message });
+      return sendRefusal(res, signedOut);
+    }
     const overtaken = notMade(error);
     if (overtaken !== null) return failed(503, 'Service Unavailable', overtaken);
     logger.error('Error seeding SRD creatures:', error);
@@ -139,7 +146,11 @@ router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest,
 // GM only: a template carries the GM's notes, stat block and hit points.
 // ============================================
 
-router.get('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
+/** Creatures whole, as each list of them has them. */
+const readCreatures = (ids: string[]) => prisma.creatureTemplate.findMany({ where: { id: { in: ids } } });
+const CREATURES = Prisma.sql`"CreatureTemplate"`;
+
+router.get('/', campaignGM, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId } = req.params;
     const text = readStringQueries(req.query, ['search', 'source', 'cr', 'limit', 'offset'] as const);
@@ -187,27 +198,26 @@ router.get('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => 
       where.challengeRating = cr;
     }
 
-    const [templates, total] = await Promise.all([
+    const [listed, total] = await Promise.all([
       prisma.creatureTemplate.findMany({
         where,
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
         take,
         skip,
+        select: { id: true },
       }),
       prisma.creatureTemplate.count({ where }),
     ]);
 
-    return res.json({
-      creatures: templates,
-      total,
-      limit: take,
-      offset: skip,
+    await answerWithLibrary(req, res, {
+      table: CREATURES, ids: listed.map(({ id }) => id), read: readCreatures, name: 'creatures', after: { total, limit: take, offset: skip },
     });
+    return res;
   } catch (error) {
     logger.error('Error listing creature templates:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to list creature templates' });
   }
-});
+}, 'libraries'));
 
 /**
  * Whether a template may be used from this campaign.
@@ -314,7 +324,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     return res.status(201).json(template);
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
@@ -410,7 +420,7 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
     return res.json(updated);
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
@@ -451,7 +461,7 @@ router.delete('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res:
     return res.json({ message: 'Creature template deleted' });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting creature template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete creature template' });
   }
@@ -524,7 +534,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
     return res.status(201).json(duplicate);
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
@@ -539,7 +549,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
 // Returns creature IDs that the current user has favorited in this campaign.
 // ============================================
 
-router.get('/favorites/list', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/favorites/list', campaignGM, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId } = req.params;
     const userId = req.session.userId!;
@@ -548,19 +558,18 @@ router.get('/favorites/list', campaignGM, async (req: AuthenticatedRequest, res:
       // The creature filter covers rows stored before the campaign was checked
       // when they were favourited.
       where: { campaignId, userId, creature: { OR: [{ campaignId: null }, { campaignId }] } },
-      include: { creature: true },
+      select: { creatureId: true },
       orderBy: [{ creature: { name: 'asc' } }, { creatureId: 'asc' }],
     });
+    const ids = favorites.map(({ creatureId }) => creatureId);
 
-    return res.json({
-      favoriteIds: favorites.map((f) => f.creatureId),
-      creatures: favorites.map((f) => f.creature),
-    });
+    await answerWithLibrary(req, res, { table: CREATURES, ids, read: readCreatures, before: { favoriteIds: ids }, name: 'creatures' });
+    return res;
   } catch (error) {
     logger.error('Error listing creature favorites:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to list favorites' });
   }
-});
+}, 'libraries'));
 
 // ============================================
 // FAVORITE — POST /:creatureId/favorite
@@ -602,7 +611,7 @@ router.post('/:creatureId/favorite', campaignGM, async (req: AuthenticatedReques
     return res.json({ favorited: true });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error toggling creature favorite:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to toggle favorite' });
   }

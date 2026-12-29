@@ -69,7 +69,7 @@ import type {
   ServerUploadLimits,
   AdminBackup,
   Asset,
-  Campaign,
+  ListedCampaign,
   DeletionBlocker,
 } from '@/types';
 import { PlatformRole, AssetType, AssetScope } from '@/types';
@@ -84,6 +84,7 @@ import {
 import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
@@ -314,6 +315,7 @@ export default function AdminPage() {
   });
   const [appearanceSaving, setAppearanceSaving] = useState(false);
   const [appearanceError, setAppearanceError] = useState('');
+  const [appearanceUnsaved, setAppearanceUnsaved] = useState(false);
 
   // ---- Server Config (read-only) ----
   const [serverConfig, setServerConfig] = useState<AdminServerConfig | null>(null);
@@ -357,7 +359,7 @@ export default function AdminPage() {
   const [adminAssetsOwner, setAdminAssetsOwner] = useState('');
   const [adminAssetsSearch, setAdminAssetsSearch] = useState('');
   const debouncedAdminAssetsSearch = useDebounce(adminAssetsSearch, 300);
-  const [adminCampaigns, setAdminCampaigns] = useState<Campaign[]>([]);
+  const [adminCampaigns, setAdminCampaigns] = useState<ListedCampaign[]>([]);
   // Which asset list request is the newest: an older answer is ignored.
   const adminAssetsRequestRef = useRef(0);
   // Per-row scope change: if set, this asset's row shows the campaign picker
@@ -525,8 +527,15 @@ export default function AdminPage() {
           text: '#1F2937',
         },
       });
+      setAppearanceUnsaved(false);
     }
   }, [settings]);
+  const settingsUnsaved = settings !== null && (
+    settingsForm.instanceName !== settings.instanceName ||
+    settingsForm.allowRegistration !== settings.allowRegistration ||
+    settingsForm.requireAdminApproval !== settings.requireAdminApproval ||
+    settingsForm.apiKeysEnabled !== (settings.apiKeysEnabled ?? false)
+  );
 
   // Lazy-load per tab
   useEffect(() => {
@@ -1108,6 +1117,9 @@ export default function AdminPage() {
 
       {/* ---- Main ---- */}
       <main id="main-content" className="max-w-7xl mx-auto px-4 py-8">
+
+        {/* Either form keeps what is in it while another tab is open. */}
+        <KeptWhileSignedOut typed={settingsUnsaved || appearanceUnsaved} then="then come back and save them in Settings or Appearance." />
 
         {/* ===== DASHBOARD TAB ===== */}
         {activeTab === 'dashboard' && (
@@ -1751,6 +1763,7 @@ export default function AdminPage() {
                                           </span>
                                         </div>
                                       )}
+                                      <KeptWhileSignedOut typed={deleteEmail !== ''} then="then come back and press Delete." />
                                       {deleteError && (
                                         <p role="alert" className="text-xs text-danger-ink mb-2">{deleteError}</p>
                                       )}
@@ -2390,6 +2403,7 @@ export default function AdminPage() {
                   fontId={appearanceForm.fontId}
                   customColors={appearanceForm.customColors}
                   onChange={(next) => {
+                    setAppearanceUnsaved(true);
                     setAppearanceForm(f => ({
                       ...f,
                       themeId: next.themeId,
@@ -2416,6 +2430,7 @@ export default function AdminPage() {
                     updateData.customThemeColors = appearanceForm.customColors;
                     }
                     await adminService.updateSettings(updateData);
+                    setAppearanceUnsaved(false);
                     await refreshAppearance();
                     showToast('Appearance saved!', 'success');
                     } catch (err: unknown) {
@@ -2952,6 +2967,10 @@ export default function AdminPage() {
                   : 'A temporary password is generated for you to pass on. They must replace it before they can use the account.'}
             </p>
 
+            <KeptWhileSignedOut
+              typed={createUserForm.email !== '' || createUserForm.displayName !== ''}
+              then={`then come back and press ${createUserMode === 'invite' ? 'Send Invitation' : 'Create User'}.`}
+            />
             {createUserError && (
               <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
                 {createUserError}

@@ -27,6 +27,7 @@
 import type { Response } from 'express';
 import type { AuthenticatedRequest } from '../middleware/rbac';
 import { prisma } from '../config/database';
+import { writeChunk } from '../utils/answerInPieces';
 import logger from '../utils/logger';
 
 /** A campaign the user has no membership in. */
@@ -149,30 +150,6 @@ export async function getLeftCampaignNote(req: AuthenticatedRequest, res: Respon
  * million characters, a few megabytes, whatever the campaign holds.
  */
 const NOTES_PER_BATCH = 10;
-
-/** Write a piece of the answer, waiting for the connection to drain when it is full. */
-function writeChunk(res: Response, chunk: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (res.destroyed) {
-      reject(new Error('The client went away'));
-      return;
-    }
-    if (res.write(chunk)) {
-      resolve();
-      return;
-    }
-    const finish = (error?: Error) => {
-      res.off('drain', onDrain);
-      res.off('close', onClose);
-      if (error) reject(error);
-      else resolve();
-    };
-    const onDrain = () => finish();
-    const onClose = () => finish(new Error('The client went away'));
-    res.once('drain', onDrain);
-    res.once('close', onClose);
-  });
-}
 
 /**
  * GET /api/campaigns/left/:campaignId/notes

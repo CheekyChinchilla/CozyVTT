@@ -16,9 +16,8 @@
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { extractAssetId } from '../utils/asset-urls';
 import logger from '../utils/logger';
-import { tokenPictures } from '../utils/prisma-json';
+import { mapsWithTokensNaming } from '../utils/tokensInBrief';
 import { documentsThatMayShow, findUses, usedByATemplate } from './assetUsage';
 import { changeThatWaits, refuseWhereARestoreOvertook, type TimeToWait } from './changeThatWaits';
 import { JudgedByWhatWas } from './judgedAgain';
@@ -34,6 +33,8 @@ export interface AssetChange {
   into?: string;
   /** Whether it goes from where it is, which a use of it can stop (mayRemoveAsset). */
   removes: boolean;
+  /** Throws where whoever asked may not send the request any more (holdToSignIn in middleware/oneAfterAnother.ts). */
+  stillSentBy: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 
 /** What a change was judged by. */
@@ -49,11 +50,12 @@ async function usesOf(db: Prisma.TransactionClient, assetId: string): Promise<st
   const asset = await db.asset.findUnique({ where: { id: assetId } });
   if (!asset) return 'gone';
   const uses = (await findUses(assetId, db)).map(({ kind, campaignId, ownerId }) => `${kind} ${campaignId} ${ownerId}`);
-  const maps = !uses.some((use) => use.startsWith('token ')) ? [] : await db.$queryRaw<{ tokens: Prisma.JsonValue }[]>`
-    SELECT tokens FROM "Map" WHERE tokens::text LIKE ${`%${assetId}%`}`;
-  const holders = maps.flatMap(({ tokens }) => tokenPictures(tokens).filter((t) => extractAssetId(t.imageUrl) === assetId).map((t) => `${t.controlledBy}`));
+  const holders = new Set<string>();
+  if (uses.some((use) => use.startsWith('token '))) {
+    for await (const { naming } of mapsWithTokensNaming([assetId], db)) for (const { controlledBy } of naming) holders.add(`${controlledBy}`);
+  }
   const documents = await documentsThatMayShow(asset, db);
-  return JSON.stringify([uses.sort(), [...new Set(holders)].sort(), documents.map((d) => d.id).sort()]);
+  return JSON.stringify([uses.sort(), [...holders].sort(), documents.map((d) => d.id).sort()]);
 }
 
 async function readGrounds(db: Prisma.TransactionClient, { assetId, userId, isAdmin, into, removes }: AssetChange): Promise<string> {
@@ -90,6 +92,7 @@ export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (t
       if (campaign.length === 0) throw new JudgedByWhatWas();
     }
     await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${change.assetId} FOR UPDATE`;
+    await change.stillSentBy(tx);
     if ((await readGrounds(tx, change)) !== read) throw new JudgedByWhatWas();
     if (uses !== null && (await usesOf(tx, change.assetId)) !== uses) throw new JudgedByWhatWas();
     return make(tx);

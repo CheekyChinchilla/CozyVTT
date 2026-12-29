@@ -47,6 +47,8 @@ import { StatBlockReloaded, drawnFields, statBlockDrawnWith, unsavedStatBlockLin
 import { TokenType, TokenDisposition, AssetType, AssetScope } from '@/types';
 import { StatBlockViewer, StatBlockEditor } from './npc-stat-blocks';
 import { blankStatBlock } from './npc-stat-blocks/creatureModel';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import AssetGrid from '@/components/assets/AssetGrid';
@@ -634,6 +636,23 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setNotesDraft(null);
   }, [notesDraft, current.notes, saveUpdate]);
 
+  // ── Signed out while typing ──
+  // What is typed and not stored keeps the page where it is, and is saved
+  // once the browser is signed in again.
+  const signedOut = useUnsavedWorkGuard(
+    nameDraft !== null || initiativeDraft !== null || notesDraft !== null || statBlockDraft !== null, { ofCampaign: true },
+  );
+  const wasSignedOut = useRef(signedOut);
+  useEffect(() => {
+    if (wasSignedOut.current && !signedOut) {
+      void handleNameBlur();
+      void handleInitiativeBlur();
+      void handleNotesBlur();
+      if (statBlockDraft?.value && pendingStatBlock.current === null) handleStatBlockChange(statBlockDraft.value);
+    }
+    wasSignedOut.current = signedOut;
+  }, [signedOut, handleNameBlur, handleInitiativeBlur, handleNotesBlur, handleStatBlockChange, statBlockDraft]);
+
   // ── Visibility toggle ──
   // Shown from the store, so the button changes when the save is stored and
   // not before; it waits meanwhile.
@@ -758,6 +777,13 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
       {/* ── Body ── */}
       <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        {signedOut && (
+          <SignedOutNotice
+            className="mb-0"
+            kept="What you typed is still here, but it can't be saved until you sign in again."
+            then="then come back. It is saved by itself."
+          />
+        )}
 
         {/* ── Token Image Picker ── */}
         {showImagePicker && (

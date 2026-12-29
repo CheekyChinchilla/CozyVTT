@@ -24,8 +24,10 @@
 
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { extractAssetId } from '../utils/asset-urls';
-import { readJsonObject, readTokens, tokenPictures } from '../utils/prisma-json';
+import { ASSET_ADDRESS, extractAssetId } from '../utils/asset-urls';
+import { readJsonObject, readTokens } from '../utils/prisma-json';
+import { fewAtATime } from '../utils/rowsAtOnce';
+import { mapsWithTokensNaming, tokensControlledBy } from '../utils/tokensInBrief';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
 import { readSomeUnreadDocuments } from './sharedDocumentPictures';
 import { canReadAsset } from './permissions';
@@ -76,31 +78,6 @@ interface UsesOf {
   runs: readonly string[];
 }
 
-interface MapTokenRow {
-  id: string;
-  name: string;
-  campaignId: string;
-  campaignName: string;
-  tokens: Prisma.JsonValue;
-}
-
-/**
- * The maps whose tokens' pictures mention any of `assetIds`, with the tokens:
- * of every campaign, or of those in `runs`. Tokens are JSON on the map, so
- * the search is in every entry's picture there (tokenPictures reads the
- * same); an id is a UUID read from the asset row, and is bound as a parameter.
- */
-function mapsWithTokensMentioning(assetIds: readonly string[], db: Prisma.TransactionClient = prisma, runs?: readonly string[]): Promise<MapTokenRow[]> {
-  return db.$queryRaw<MapTokenRow[]>`
-    SELECT m.id, m.name, m."campaignId", c.name AS "campaignName", m.tokens
-    FROM "Map" m
-    JOIN "Campaign" c ON c.id = m."campaignId"
-    WHERE EXISTS (SELECT 1 FROM jsonb_path_query(m.tokens, '$[*].imageUrl') AS picture WHERE picture #>> '{}' LIKE ANY(${assetIds.map((id) => `%${id}%`)}))
-    ${runs ? Prisma.sql`AND m."campaignId" = ANY(${[...runs]})` : Prisma.empty}
-    ORDER BY m.name, m.id
-  `;
-}
-
 /**
  * The maps a player is at the table of, with their own tokens there that
  * have the picture and are shown. Every such map is read, whatever is on it,
@@ -111,11 +88,69 @@ async function theirTokensOnTables(assetId: string, userId: string): Promise<Fou
     where: { userId, role: 'PLAYER' }, select: { campaign: { select: { name: true, currentMapId: true } } },
   });
   const tables = new Map(plays.flatMap(({ campaign }) => (campaign.currentMapId ? [[campaign.currentMapId, campaign.name] as const] : [])));
-  const maps = await prisma.map.findMany({ where: { id: { in: [...tables.keys()] } }, ...BY_NAME, select: { id: true, name: true, campaignId: true, tokens: true } });
-  return maps.flatMap((m) => {
-    const count = readTokens(m.tokens).filter((t) => t.controlledBy === userId && t.visible && extractAssetId(t.imageUrl) === assetId).length;
-    return count === 0 ? [] : [{ kind: 'token' as const, name: m.name, campaignId: m.campaignId, campaignName: tables.get(m.id) ?? null, count, ownerId: userId, public: false }];
+  const uses: FoundUse[] = [];
+  const maps = await prisma.map.findMany({ where: { id: { in: [...tables.keys()] } }, ...BY_NAME, select: { id: true } });
+  for await (const m of tokensControlledBy([userId], maps.map(({ id }) => id))) {
+    const count = readTokens(m.tokens).filter((t) => t.visible && extractAssetId(t.imageUrl) === assetId).length;
+    if (count > 0) uses.push({ kind: 'token', name: m.name, campaignId: m.campaignId, campaignName: tables.get(m.id) ?? null, count, ownerId: userId, public: false });
+  }
+  return uses;
+}
+
+/** A use found for one of several assets. */
+interface UseOfOne {
+  assetId: string;
+  use: Pick<FoundUse, 'kind' | 'name' | 'campaignId' | 'campaignName'> & Partial<Pick<FoundUse, 'count'>>;
+}
+
+/**
+ * The track each campaign is playing, and the tracks its time-of-day periods
+ * play when the GM switches to them, inside its vibe settings. Those hold
+ * whatever else a program put there, so only these parts of them are read.
+ */
+async function soundUses(assetIds: readonly string[], db: Prisma.TransactionClient, of?: UsesOf): Promise<UseOfOne[]> {
+  const campaigns = await db.campaign.findMany({
+    where: {
+      ...(of ? { id: { in: [...of.runs] } } : {}),
+      OR: assetIds.flatMap((id) => [
+        { vibeSettings: { path: ['atmosphereAudio', 'assetId'], equals: id } },
+        { vibeSettings: { path: ['periods'], array_contains: [{ audio: id }] } },
+      ]),
+    },
+    ...BY_NAME,
+    select: { id: true },
   });
+  const uses: UseOfOne[] = [];
+  for await (const c of fewAtATime(campaigns.map(({ id }) => id), (batch) => db.$queryRaw<Array<{ id: string; name: string; track: Prisma.JsonValue; periods: Prisma.JsonValue }>>`
+    SELECT c.id, c.name, c."vibeSettings"->'atmosphereAudio'->'assetId' AS track, (
+      SELECT jsonb_agg(jsonb_build_object('name', p.entry->'name', 'audio', p.entry->'audio') ORDER BY p.at)
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c."vibeSettings"->'periods') = 'array' THEN c."vibeSettings"->'periods' ELSE '[]'::jsonb END)
+        WITH ORDINALITY AS p(entry, at)
+      WHERE p.entry->>'audio' = ANY(${[...assetIds]}::text[])
+    ) AS periods
+    FROM unnest(${batch}::text[]) WITH ORDINALITY AS asked(id, place) JOIN "Campaign" c ON c.id = asked.id
+    ORDER BY asked.place`)) {
+    const inCampaign = { campaignId: c.id, campaignName: c.name };
+    if (typeof c.track === 'string') uses.push({ assetId: c.track, use: { kind: 'campaignSetting', name: c.name, ...inCampaign } });
+    // A period's sound counts only as the vibe switch reads it.
+    for (const period of Array.isArray(c.periods) ? c.periods : []) {
+      const { name, audio } = readJsonObject(period) ?? {};
+      const sound = vibePeriodAudioAssetId(audio);
+      if (sound) uses.push({ assetId: sound, use: { kind: 'vibePeriod', name: typeof name === 'string' ? name : null, ...inCampaign } });
+    }
+  }
+  return uses;
+}
+
+/** The maps with a token that has one of the pictures, each with how many have which. */
+async function tokenUses(assetIds: readonly string[], db: Prisma.TransactionClient, of?: UsesOf): Promise<UseOfOne[]> {
+  const uses: UseOfOne[] = [];
+  for await (const { naming, ...onMap } of mapsWithTokensNaming(assetIds, db, of?.runs)) {
+    const counts = new Map<string, number>();
+    for (const { assetId } of naming) counts.set(assetId, (counts.get(assetId) ?? 0) + 1);
+    for (const [assetId, count] of counts) uses.push({ assetId, use: { kind: 'token', ...onMap, count } });
+  }
+  return uses;
 }
 
 /**
@@ -147,7 +182,7 @@ export async function findUsesOfEach(assetIds: readonly string[], db: Prisma.Tra
   const mentioned = assetIds.map((id) => ({ contains: id }));
   const inTheirs = of ? { campaignId: { in: [...of.runs] } } : {};
 
-  const [maps, mapsWithTokens, characters, characterTemplates, creatures, tokenTemplates, campaigns] =
+  const [maps, onTokens, characters, characterTemplates, creatures, tokenTemplates, sounds] =
     await Promise.all([
       db.map.findMany({
         where: { ...inTheirs, OR: mentioned.flatMap((id) => [{ imageUrl: id }, { baseLayerUrl: id }, { spiritLayerUrl: id }]) },
@@ -157,7 +192,7 @@ export async function findUsesOfEach(assetIds: readonly string[], db: Prisma.Tra
           campaign: { select: { name: true } },
         },
       }),
-      mapsWithTokensMentioning(assetIds, db, of?.runs),
+      tokenUses(assetIds, db, of),
       db.character.findMany({
         where: { OR: mentioned.map((tokenImageUrl) => ({ tokenImageUrl })), ...(of ? { AND: { OR: [{ userId: of.userId }, inTheirs] } } : {}) },
         ...BY_NAME,
@@ -178,19 +213,7 @@ export async function findUsesOfEach(assetIds: readonly string[], db: Prisma.Tra
         ...BY_NAME,
         select: { name: true, campaignId: true, imageUrl: true, campaign: { select: { name: true } } },
       }),
-      // The track a campaign is playing, and the tracks its time-of-day
-      // periods play when the GM switches to them, inside its vibe settings.
-      db.campaign.findMany({
-        where: {
-          ...(of ? { id: { in: [...of.runs] } } : {}),
-          OR: assetIds.flatMap((id) => [
-            { vibeSettings: { path: ['atmosphereAudio', 'assetId'], equals: id } },
-            { vibeSettings: { path: ['periods'], array_contains: [{ audio: id }] } },
-          ]),
-        },
-        ...BY_NAME,
-        select: { id: true, name: true, vibeSettings: true },
-      }),
+      soundUses(assetIds, db, of),
     ]);
 
   const found = (id: string, use: Omit<FoundUse, 'count' | 'ownerId' | 'public'> & Partial<Pick<FoundUse, 'count' | 'ownerId' | 'public'>>) =>
@@ -202,11 +225,7 @@ export async function findUsesOfEach(assetIds: readonly string[], db: Prisma.Tra
     }
   }
 
-  for (const m of mapsWithTokens) {
-    const counts = new Map<string, number>();
-    for (const { imageUrl } of tokenPictures(m.tokens)) for (const id of namedBy(imageUrl)) counts.set(id, (counts.get(id) ?? 0) + 1);
-    for (const [id, count] of counts) found(id, { kind: 'token', name: m.name, campaignId: m.campaignId, campaignName: m.campaignName, count });
-  }
+  for (const { assetId, use } of onTokens) found(assetId, use);
 
   for (const c of characters) {
     for (const id of namedBy(c.tokenImageUrl)) {
@@ -236,19 +255,7 @@ export async function findUsesOfEach(assetIds: readonly string[], db: Prisma.Tra
     }
   }
 
-  for (const c of campaigns) {
-    const vibe = readJsonObject(c.vibeSettings);
-    const track = vibe?.atmosphereAudio;
-    const trackId = track && typeof track === 'object' ? (track as Record<string, unknown>).assetId : undefined;
-    if (typeof trackId === 'string') found(trackId, { kind: 'campaignSetting', name: c.name, campaignId: c.id, campaignName: c.name });
-    // A period's sound counts only as the vibe switch reads it.
-    for (const period of Array.isArray(vibe?.periods) ? vibe.periods : []) {
-      if (!period || typeof period !== 'object' || Array.isArray(period)) continue;
-      const { name, audio } = period as Record<string, unknown>;
-      const sound = vibePeriodAudioAssetId(audio);
-      if (sound) found(sound, { kind: 'vibePeriod', name: typeof name === 'string' ? name : null, campaignId: c.id, campaignName: c.name });
-    }
-  }
+  for (const { assetId, use } of sounds) found(assetId, use);
 
   return uses;
 }
@@ -288,6 +295,54 @@ export async function namedElsewhereSince(moment: string, campaignId: string, as
   return new Set(named.map(({ id }) => id));
 }
 
+/** SQL for the id an address names, where it names an asset at all: what extractAssetId reads of it. */
+const idNamedBy = (address: Prisma.Sql) => Prisma.sql`COALESCE(substring(${address} FROM ${ASSET_ADDRESS}::text), ${address})`;
+
+/**
+ * Those of the assets that something uses which is not deleted with the
+ * campaign, read through `db`: of what findUses finds, a character, a
+ * character template and whatever is no part of this campaign; and a document
+ * that shows it, or a share into another campaign.
+ *
+ * One statement however many assets are asked about, since it reads the
+ * tokens of every map.
+ */
+export async function usedOutsideCampaign(campaignId: string, assetIds: readonly string[], db: Prisma.TransactionClient = prisma): Promise<Set<string>> {
+  // Only an address that names an asset counts, and an id of another form is in none.
+  const ids = assetIds.filter((id) => extractAssetId(id) === id);
+  if (ids.length === 0) return new Set();
+  const listIn = (value: Prisma.Sql) => Prisma.sql`CASE WHEN jsonb_typeof(${value}) = 'array' THEN ${value} ELSE '[]'::jsonb END`;
+  const used = await db.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT used.id FROM (
+      SELECT ${idNamedBy(Prisma.sql`picture.address`)} AS id
+      FROM "Map" m CROSS JOIN LATERAL (VALUES (m."imageUrl"), (m."baseLayerUrl"), (m."spiritLayerUrl")) AS picture(address)
+      WHERE m."campaignId" <> ${campaignId}
+      UNION ALL
+      SELECT ${idNamedBy(Prisma.sql`(t.entry->>'imageUrl')`)}
+      FROM "Map" m CROSS JOIN LATERAL jsonb_array_elements(${listIn(Prisma.sql`m.tokens`)}) AS t(entry)
+      WHERE m."campaignId" <> ${campaignId} AND jsonb_typeof(t.entry) = 'object'
+      UNION ALL
+      SELECT ${idNamedBy(Prisma.sql`c."tokenImageUrl"`)} FROM "Character" c
+      UNION ALL
+      SELECT ${idNamedBy(Prisma.sql`c."tokenImageUrl"`)} FROM "CharacterTemplate" c
+      UNION ALL
+      SELECT ${idNamedBy(Prisma.sql`c."imageUrl"`)} FROM "CreatureTemplate" c WHERE c."campaignId" IS DISTINCT FROM ${campaignId}
+      UNION ALL
+      SELECT ${idNamedBy(Prisma.sql`t."imageUrl"`)} FROM "TokenTemplate" t WHERE t."campaignId" <> ${campaignId}
+      UNION ALL
+      SELECT c."vibeSettings"->'atmosphereAudio'->>'assetId' FROM "Campaign" c WHERE c.id <> ${campaignId}
+      UNION ALL
+      SELECT p.entry->>'audio'
+      FROM "Campaign" c CROSS JOIN LATERAL jsonb_array_elements(${listIn(Prisma.sql`c."vibeSettings"->'periods'`)}) AS p(entry)
+      WHERE c.id <> ${campaignId}
+      UNION ALL
+      SELECT d."pictureId" FROM "DocumentPicture" d
+      UNION ALL
+      SELECT d."assetId" FROM "CampaignDocument" d WHERE d."campaignId" <> ${campaignId}
+    ) AS used
+    WHERE used.id = ANY(${ids}::text[])`;
+  return new Set(used.map(({ id }) => id));
+}
 /** What a caller is shown of the uses of an asset. */
 export interface AssetUsageView {
   usage: AssetUse[];
@@ -471,9 +526,7 @@ export async function usedByOthersThan(assetId: string, userId: string): Promise
   const uses = await findUses(assetId);
   if (uses.some((use) => use.kind !== 'token' && use.kind !== 'characterTemplate' && !(use.kind === 'character' && use.ownerId === userId))) return true;
   if (uses.some((use) => use.kind === 'token')) {
-    const names = (address: string | null | undefined): boolean => extractAssetId(address) === assetId;
-    const maps = await mapsWithTokensMentioning([assetId]);
-    if (maps.some((m) => tokenPictures(m.tokens).some((t) => names(t.imageUrl) && t.controlledBy !== userId))) return true;
+    for await (const { naming } of mapsWithTokensNaming([assetId])) if (naming.some(({ controlledBy }) => controlledBy !== userId)) return true;
   }
   return (await documentsShowing(assetId)).some((doc) => doc.uploadedById !== userId);
 }

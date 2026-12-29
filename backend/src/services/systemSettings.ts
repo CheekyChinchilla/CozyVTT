@@ -2,7 +2,7 @@ import { prisma } from '../config/database';
 import { Prisma } from '@prisma/client';
 import type { CustomThemeColors } from '../validators/appearance';
 import logger from '../utils/logger';
-import { changeAsAdmin } from './platformAdmins';
+import { changeAsAdmin, type Asker } from './platformAdmins';
 
 /**
  * System Settings Service
@@ -100,11 +100,11 @@ export async function getAppearanceSettings() {
 }
 
 /**
- * Update system settings, if `adminId` who asked for it still is an
- * administrator. It waits as any change does (changeAsAdmin), so that one a
+ * Update system settings, if `admin` who asked for it still is one, and
+ * signed in. It waits as any change does (changeAsAdmin), so that one a
  * restore overtook leaves the settings that were restored.
  */
-export async function updateSystemSettings(adminId: string, data: {
+export async function updateSystemSettings(admin: Asker, data: {
   instanceName?: string;
   allowRegistration?: boolean;
   requireAdminApproval?: boolean;
@@ -123,7 +123,7 @@ export async function updateSystemSettings(adminId: string, data: {
 }) {
   const { customThemeColors, ...rest } = data;
 
-  return changeAsAdmin(adminId, async (tx) => tx.systemSettings.update({
+  return changeAsAdmin(admin, async (tx) => tx.systemSettings.update({
     where: { id: (await getSystemSettings(tx)).id },
     data: {
       ...rest,

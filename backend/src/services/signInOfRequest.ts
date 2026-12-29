@@ -1,8 +1,7 @@
 import type { Request } from 'express';
-import type { SessionData } from 'express-session';
 import { sessionMaxAge } from '../config/sessionDurations';
 import logger from '../utils/logger';
-import { sessionHasAgedOut, sessionIsSignedIn } from './signedIn';
+import { sessionHasAgedOut, sessionIsSignedIn, storedSession } from './signedIn';
 
 /**
  * The sign-in a request came with, for one that takes long and ends in what
@@ -31,12 +30,9 @@ export class SignInUnread extends Error {
  * a request that arrives. Throws SignInEnded or SignInUnread otherwise.
  */
 export async function askForSignIn(req: Request): Promise<void> {
-  const stored = await new Promise<SessionData | null>((resolve, reject) => {
-    req.sessionStore.get(req.sessionID, (err: unknown, found) => {
-      if (!err) return resolve(found ?? null);
-      logger.error('Could not read the session store to ask for a sign-in again', { err });
-      return reject(new SignInUnread());
-    });
+  const stored = await storedSession(req.sessionStore, req.sessionID).catch((err: unknown) => {
+    logger.error('Could not read the session store to ask for a sign-in again', { err });
+    throw new SignInUnread();
   });
   if (!sessionIsSignedIn(stored) || stored.userId !== req.session.userId || sessionHasAgedOut(stored)) throw new SignInEnded();
 }

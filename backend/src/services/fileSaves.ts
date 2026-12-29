@@ -12,6 +12,7 @@
 
 import type { WrittenBeside } from '../utils/fileUtils';
 import logger from '../utils/logger';
+import { THUMBNAILS } from '../utils/thumbnails';
 import { within } from '../utils/within';
 import { createTurnQueue } from '../utils/turnQueue';
 import { longestChange, turnThatIsWaitedFor } from './changeThatWaits';
@@ -35,6 +36,9 @@ export const FILE_SAVE_LIMITS = { timeout: 38_000, maxWait: 2_500, workMs: 4_000
  * time is over is not begun.
  */
 const pastItsTime = (): number => 2 * longestChange({ ...FILE_SAVE_LIMITS, timeout: 0 });
+
+/** How long a save that has until `until` lets the thumbnail of its picture wait to be made: with none in time the picture is saved without one. */
+export const thumbnailMayWait = (until: number): number => until - Date.now() - THUMBNAILS.makeSeconds * 1000 - FILE_SAVE_LIMITS.workMs;
 
 /** The longest a save takes, with what was not wanted removed: what it wrote beside the file, and then a picture's upload. */
 export const longestSave = (): number => FILE_SAVE_LIMITS.timeout + pastItsTime() + 2 * FILE_SAVE_LIMITS.tidyMs;

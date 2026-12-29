@@ -14,10 +14,12 @@ import fs from 'fs';
 import type { AssetScope, AssetType, Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
+import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
 import { prisma as appPrisma } from '../../config/database';
 import { fileSavesWaitingFor } from '../../services/fileSaves';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { getFilePath } from '../../utils/fileUtils';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
 
@@ -25,7 +27,7 @@ jest.setTimeout(30_000);
 
 const app = createTestApp();
 type Agent = ReturnType<typeof request.agent>;
-type Person = { id: string; agent: Agent };
+type Person = { id: string; email: string; agent: Agent };
 let gm: Person;
 let player: Person;
 let campaignId: string;
@@ -35,13 +37,11 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const FOLDERS = (['MAP', 'TOKEN', 'DOCUMENT'] as const).flatMap((type) => (['CAMPAIGN', 'GLOBAL'] as const).map((scope) => [type, scope] as const));
 
 beforeAll(async () => {
-  const signedIn = async (displayName: string): Promise<Person> => {
-    const user = await createTestUser({ displayName });
-    const agent = request.agent(app);
-    expect((await agent.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD })).status).toBe(200);
-    return { id: user.id, agent };
+  const person = async (displayName: string): Promise<Person> => {
+    const { id, email } = await createTestUser({ displayName });
+    return { id, email, agent: (await signedIn(app, email)).agent };
   };
-  [gm, player] = [await signedIn('Keeper'), await signedIn('Player')];
+  [gm, player] = [await person('Keeper'), await person('Player')];
   [campaignId, otherId] = [(await createTestCampaign(gm.id, { name: 'Judged again' })).id, (await createTestCampaign(gm.id, { name: 'Judged again elsewhere' })).id];
 });
 
@@ -141,7 +141,18 @@ describe.each(CHANGES)('%s, by the GM, of a file a player brought to the campaig
     expect(fs.readFileSync(its.filePath, 'utf8')).toBe(TEXT);
   });
 
+  it('is not made for one who signed out while it waited', async () => {
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    const its = await file(type, player);
+    const [before, files] = [await row(its), onDisk()];
+    const { agent, signOut } = await signedIn(app, gm.email);
+    const asked = await askedWhileHeld(prisma, { lock: held(its), ask: () => ask(agent, its).timeout(12_000), meanwhile: signOut });
+    expect(answered(asked)).toEqual(NOT_SIGNED_IN);
+    expect([await row(its), fs.readFileSync(its.filePath, 'utf8'), onDisk()]).toEqual([before, TEXT, files]);
+  });
+
   it('is made, where nothing changed while it waited', async () => {
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
     const its = await file(type, player);
     const asked = await askedWhileHeld(prisma, { lock: held(its), ask: () => ask(gm.agent, its).timeout(12_000), meanwhile: nothing });
     expect({ what, status: asked.status }).toEqual({ what, status: 200 });
@@ -213,10 +224,8 @@ describe('who may place a file for everyone', () => {
     ['a document', (agent) => agent.post('/api/assets/documents').send({ name: 'Notice', format: 'md', content: 'The bridge is out.', scope: 'GLOBAL' })],
   ];
   const signedInAs = async (rights: Prisma.UserUpdateInput): Promise<Agent> => {
-    const user = await prisma.user.update({ where: { id: gm.id }, data: rights });
-    const agent = request.agent(app);
-    expect((await agent.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD })).status).toBe(200);
-    return agent;
+    await prisma.user.update({ where: { id: gm.id }, data: rights });
+    return (await signedIn(app, gm.email)).agent;
   };
   const lost = { platformRole: 'USER', globalAssetManager: false } as const;
   const RIGHTS: [string, Prisma.UserUpdateInput][] = [['an administrator', ADMIN], ['a manager of global assets', MANAGER]];
@@ -251,8 +260,7 @@ describe('who may place a file for everyone', () => {
   it('is answered as of no campaign, when an administrator moves a file into one being deleted', async () => {
     await prisma.user.update({ where: { id: gm.id }, data: ADMIN });
     const [its, gone] = [await file('MAP', player, 'USER'), await createTestCampaign(player.id, { name: 'Going' })];
-    const agent = request.agent(app);
-    await agent.post('/api/auth/login').send({ email: (await prisma.user.findUniqueOrThrow({ where: { id: gm.id } })).email, password: TEST_PASSWORD });
+    const { agent } = await signedIn(app, gm.email);
     const move = () => agent.patch(`/api/assets/${its.id}/scope`).send({ scope: 'CAMPAIGN', campaignId: gone.id });
     const asked = await askedWhileHeld(prisma, { lock: (tx) => tx.campaign.delete({ where: { id: gone.id } }), ask: () => move().timeout(12_000), meanwhile: nothing });
     expect(answered(asked)).toEqual(answered(await move()));

@@ -2,6 +2,7 @@ import argon2 from 'argon2';
 import crypto from 'crypto';
 import type { Response } from 'express';
 import { prisma } from '../config/database';
+import { sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { changeThatWaits, notMadeAnswer, theServerFor } from './changeThatWaits';
 import { NotAnAdminNow, NOT_AN_ADMIN_MESSAGE } from './platformAdmins';
 import { User, PlatformRole, type Prisma } from '@prisma/client';
@@ -191,8 +192,8 @@ export async function firstMatchingHash(hashes: string[], password: string): Pro
  * Answer a request whose change of an account was not made because of what
  * came first, and say whether `error` was such: more passwords are being
  * hashed than may wait (ServerBusyError), something else had the account's row
- * for too long (notMadeAnswer), or the administrator who asked is none any
- * more. Every route that hashes or checks a password, or changes an account,
+ * for too long (notMadeAnswer), or whoever asked is no administrator any more
+ * or not signed in (SentByNobodyNow). Every route that hashes or checks a password, or changes an account,
  * asks this first in its catch.
  */
 export function answeredBusy(res: Response, error: unknown): boolean {
@@ -200,9 +201,9 @@ export function answeredBusy(res: Response, error: unknown): boolean {
     res.status(403).json({ error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE });
     return true;
   }
-  const notMade = notMadeAnswer(error);
-  if (notMade !== null) {
-    res.status(notMade.status).json({ error: notMade.error, message: notMade.message });
+  const refused = signInRefusalOf(error) ?? notMadeAnswer(error);
+  if (refused !== null) {
+    sendRefusal(res, refused);
     return true;
   }
   if (!(error instanceof ServerBusyError)) return false;

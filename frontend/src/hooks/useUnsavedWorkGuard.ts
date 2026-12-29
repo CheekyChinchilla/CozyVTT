@@ -1,21 +1,21 @@
-import { useEffect, useState } from 'react';
-import { holdUnsavedWork, isSignedOut, subscribeSignedOut } from '@/services/unsavedWork';
-import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
+import { useEffect } from 'react';
+import { holdUnsavedWork, type WorkHeld } from '@/services/unsavedWork';
+import { askWhetherSignedInAgain, keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
+import { useSignedOut } from './useSignedOut';
 
 /**
  * While an editor has unsaved changes, keeps the session from running out
  * and keeps the page where it is if it is lost anyway, so the changes are not
  * taken with it (see services/unsavedWork). Answers whether the browser has
- * been signed out meanwhile.
+ * been signed out meanwhile. Whoever signs in again in another tab and comes
+ * back is found to be signed in as the page is shown.
  */
-export function useUnsavedWorkGuard(hasUnsavedChanges: boolean): boolean {
-  const [signedOut, setSignedOut] = useState(isSignedOut);
-
-  useEffect(() => subscribeSignedOut(setSignedOut), []);
+export function useUnsavedWorkGuard(hasUnsavedChanges: boolean, { ofCampaign = false }: WorkHeld = {}): boolean {
+  const signedOut = useSignedOut();
 
   useEffect(() => {
     if (!hasUnsavedChanges) return undefined;
-    const release = holdUnsavedWork();
+    const release = holdUnsavedWork({ ofCampaign });
     // At once as well: the sheet may have sat open for most of the hour.
     void keepSessionAlive();
     const intervalId = setInterval(() => void keepSessionAlive(), SESSION_KEEPALIVE_MS);
@@ -23,7 +23,20 @@ export function useUnsavedWorkGuard(hasUnsavedChanges: boolean): boolean {
       clearInterval(intervalId);
       release();
     };
-  }, [hasUnsavedChanges]);
+  }, [hasUnsavedChanges, ofCampaign]);
+
+  useEffect(() => {
+    if (!signedOut || !hasUnsavedChanges) return undefined;
+    const ask = () => {
+      if (document.visibilityState === 'visible') void askWhetherSignedInAgain();
+    };
+    window.addEventListener('focus', ask);
+    document.addEventListener('visibilitychange', ask);
+    return () => {
+      window.removeEventListener('focus', ask);
+      document.removeEventListener('visibilitychange', ask);
+    };
+  }, [signedOut, hasUnsavedChanges]);
 
   return signedOut;
 }

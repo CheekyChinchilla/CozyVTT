@@ -221,6 +221,17 @@ export function getFilePath(
   }
 }
 
+/** Move a file, copying it when it has to cross from one disk to another. */
+export async function moveFile(from: string, to: string): Promise<void> {
+  try {
+    await fs.rename(from, to);
+  } catch (error) {
+    if (errorCode(error) !== 'EXDEV') throw error;
+    await fs.copyFile(from, to);
+    await fs.rm(from, { force: true });
+  }
+}
+
 /**
  * Delete a file from the filesystem
  * @param filePath Relative or absolute file path

@@ -127,6 +127,39 @@ describe('tokens between maps', () => {
       expect((await tokensOf(sourceId)).map((t) => t.id)).toEqual(['stays']);
     });
 
+    it('gives a token another id where one on the target map has its own, and keeps both', async () => {
+      const theirs = { ...base, id: 'goblin', name: 'Goblin of the target', position: { x: 7, y: 7 }, controlledBy: null };
+      await prisma.map.update({ where: { id: targetId }, data: { tokens: [theirs] } });
+      const entry = (tokenId: string, mapId: string, name: string) => ({
+        tokenId, mapId, name, imageUrl: '', initiative: 10, hp: null, type: 'npc' as const, disposition: null, characterId: null,
+      });
+      setState(campaignId, { active: true, round: 2, currentTokenId: 'goblin', combatants: [entry('goblin', sourceId, 'Goblin'), entry('aldra', sourceId, 'Aldra')] });
+
+      const res = await move(['goblin', 'aldra']);
+      expect(res.status).toBe(200);
+      const came = (await tokensOf(targetId)).filter((t) => t.name !== theirs.name);
+      expect(await tokensOf(targetId)).toEqual(expect.arrayContaining([theirs]));
+      expect(came.map((t) => t.name)).toEqual(['Aldra', 'Goblin']);
+      const [aldra, goblin] = came;
+      expect([aldra.id, goblin.id === 'goblin']).toEqual(['aldra', false]);
+      expect(res.body.moved).toEqual(came);
+      expect((await tokensOf(sourceId)).map((t) => t.id)).toEqual(['stays']);
+      // The one in the order is the one that moved, whose turn it is still.
+      expect(getState(campaignId)).toMatchObject({
+        currentTokenId: goblin.id, combatants: [{ tokenId: goblin.id, mapId: targetId }, { tokenId: 'aldra', mapId: targetId }],
+      });
+    });
+
+    it('leaves the order as it is where it is the other map\'s token of that id that is in it', async () => {
+      const theirs = { ...base, id: 'goblin', name: 'Goblin of the target', position: { x: 7, y: 7 }, controlledBy: null };
+      await prisma.map.update({ where: { id: targetId }, data: { tokens: [theirs] } });
+      const inOrder = [{ tokenId: 'goblin', mapId: targetId, name: theirs.name, imageUrl: '', initiative: 10, hp: null, type: 'npc' as const, disposition: null, characterId: null }];
+      setState(campaignId, { active: true, round: 2, currentTokenId: 'goblin', combatants: inOrder });
+
+      expect((await move(['goblin'])).status).toBe(200);
+      expect(getState(campaignId)).toMatchObject({ currentTokenId: 'goblin', combatants: inOrder });
+    });
+
     it.each([
       ['a null side', { x: null, y: 1 }],
       ['sides that are text', { x: '3', y: '1' }],

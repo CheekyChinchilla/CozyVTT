@@ -28,6 +28,8 @@ process.env.UPLOAD_DIR = UPLOAD_DIR;
 
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { NOT_SIGNED_IN, signedIn as signedInAndOut } from '../../__tests__/helpers/signedIn';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 import * as fileUtils from '../../utils/fileUtils';
 import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
 import { endRestore, startRestore } from '../../services/restoreState';
@@ -137,6 +139,21 @@ describe('deleting leftover files', () => {
     expect(res.status).toBe(400);
     expect((await admin.agent.delete('/api/admin/orphaned-files').send({ paths: [] })).status).toBe(400);
     expect(exists(orphan)).toBe(true);
+  });
+
+  it('removes nothing for an administrator who signed out while the folders were read', async () => {
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    const { agent, signOut } = await signedInAndOut(app, admin.user.email);
+    const read = fsPromises.readdir;
+    const reading = jest.spyOn(fsPromises, 'readdir').mockImplementationOnce((async (...args: Parameters<typeof read>) => { await signOut(); return read(...args); }) as never);
+    try {
+      const { status, body } = await agent.delete('/api/admin/orphaned-files').send({ paths: [orphan] });
+      expect(reading).toHaveBeenCalled();
+      expect({ status, body: body as unknown }).toEqual(NOT_SIGNED_IN);
+      expect(exists(orphan)).toBe(true);
+    } finally {
+      jest.restoreAllMocks();
+    }
   });
 
   it('removes only the named files that still have no asset, and says which', async () => {

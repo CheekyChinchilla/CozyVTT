@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
+import type { AskedIn } from '../middleware/oneAfterAnother';
 import { changeThatWaits, type TimeToWait } from './changeThatWaits';
 
 /**
@@ -26,29 +27,51 @@ export class NotAnAdminNow extends Error {
   }
 }
 
-/** Ask, in a change that `adminId` asked for as an administrator, that they still are one. Nobody changes that until the change ends. Throws NotAnAdminNow otherwise. */
-export async function holdToAdmin(tx: Prisma.TransactionClient, adminId: string): Promise<void> {
+/** Who asked for a change (whoSent in services/gmNow.ts). */
+export interface Asker {
+  readonly id: string;
+  /** Throws where they may not send the request any more: their sign-in has ended since, or their key was taken away (holdToSignIn in middleware/oneAfterAnother.ts). */
+  stillSentBy(db: Prisma.TransactionClient, asked?: AskedIn): Promise<void>;
+}
+
+/** Ask, in a change, that `adminId` is an administrator. Nobody changes that until the change ends. Throws NotAnAdminNow otherwise. */
+async function holdToRole(tx: Prisma.TransactionClient, adminId: string): Promise<void> {
   const [held] = await tx.$queryRaw<{ platformRole: string }[]>`SELECT "platformRole" FROM "User" WHERE id = ${adminId} FOR SHARE`;
   if (held?.platformRole !== 'ADMIN') throw new NotAnAdminNow();
 }
 
-/** Make a change that `adminId` asked for as an administrator, which waits as any does (changeThatWaits), if they still are one by then. */
-export function changeAsAdmin<T>(adminId: string, change: (tx: Prisma.TransactionClient) => Promise<T>, time?: TimeToWait): Promise<T> {
-  return changeThatWaits(adminId, async (tx) => {
-    await holdToAdmin(tx, adminId);
-    return change(tx);
+/** Ask, in a change that `admin` asked for as an administrator, that they still are one and signed in. Throws NotAnAdminNow, or what `stillSentBy` does, otherwise. */
+export async function holdToAdmin(tx: Prisma.TransactionClient, admin: Asker, asked?: AskedIn): Promise<void> {
+  await holdToRole(tx, admin.id);
+  await admin.stillSentBy(tx, asked);
+}
+
+/**
+ * Make a change that `admin` asked for as an administrator, which waits as any
+ * does (changeThatWaits), if they still are one by then and are signed in once
+ * it is written.
+ */
+export function changeAsAdmin<T>(admin: Asker, change: (tx: Prisma.TransactionClient) => Promise<T>, time?: TimeToWait): Promise<T> {
+  return changeThatWaits(admin.id, async (tx) => {
+    await holdToRole(tx, admin.id);
+    const made = await change(tx);
+    await admin.stillSentBy(tx, { bySnapshot: time?.serializable });
+    return made;
   }, time);
 }
 
 /**
  * Begin what no transaction undoes, such as deleting files or replacing the
  * whole database, if `adminId` who asked for it still is an administrator.
- * `begin` runs while nobody can change that, and may ask for more before it
- * begins: what it throws is thrown on. Throws as changeAsAdmin does, with
- * nothing begun.
+ * `begin` runs while nobody can change that, and asks for the sign-in itself
+ * before it begins: what it throws is thrown on. Throws as changeThatWaits
+ * does too, with nothing begun.
  */
-export const beginAsAdmin = (adminId: string, begin: () => void | Promise<void> = () => undefined): Promise<void> =>
-  changeAsAdmin(adminId, async () => begin(), { notUndone: true });
+export const beginAsAdmin = (adminId: string, begin: (tx: Prisma.TransactionClient) => void | Promise<void>): Promise<void> =>
+  changeThatWaits(adminId, async (tx) => {
+    await holdToRole(tx, adminId);
+    await begin(tx);
+  }, { notUndone: true });
 
 /** Whether no other admin can sign in: one still waiting for approval cannot, and nobody would be left to approve them. */
 export async function isOnlyAdmin(userId: string, db: Prisma.TransactionClient = prisma): Promise<boolean> {

@@ -12,9 +12,27 @@
 
 import type { Prisma } from '@prisma/client';
 
+/** The weather the table's control sets, beside null for none. Any other value is none. */
+export const ATMOSPHERE_EFFECTS: readonly unknown[] = ['rain', 'mist', 'leaves', 'sparkles', 'snow', 'wind'];
+
 /** The parts the table's live controls own, which a period save leaves as stored. */
 const LIVE_KEYS = ['atmosphereAudio', 'atmosphereEffect'] as const;
 type LiveKey = (typeof LIVE_KEYS)[number];
+
+/**
+ * The most bytes of JSON the settings may hold beside the periods, which have
+ * their own limits, and the live keys, which the live controls write. No page
+ * of ours puts more there than whether the vibe is on; a program may keep a
+ * little of its own.
+ */
+export const MAX_OTHER_VIBE_SETTINGS_BYTES = 64 * 1024;
+
+/** How many bytes of JSON vibe settings hold beside their periods and the live keys. */
+export function otherVibeSettingsBytes(settings: Record<string, unknown>): number {
+  const others: Record<string, unknown> = { ...settings };
+  for (const key of ['periods', ...LIVE_KEYS]) delete others[key];
+  return Buffer.byteLength(JSON.stringify(others));
+}
 
 /** Set the ambient track or the weather, leaving the rest of the column as it stands. */
 export async function setVibeSettingsLiveKey(db: Prisma.TransactionClient, campaignId: string, key: LiveKey, value: unknown): Promise<void> {

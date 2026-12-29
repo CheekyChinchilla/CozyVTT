@@ -4,6 +4,7 @@ import { passwordCheckLimiter, accountLoginLimiter, accountLoginKey, signInLocke
 import { hashingPerAddress, hashingPerAddressWhen } from '../middleware/hashingPerAddress';
 import { takeEmailChangeTurn, EMAIL_CHANGE_LIMIT_MESSAGE } from '../middleware/emailChangeLimiter';
 import { prisma } from '../config/database';
+import { whoSent, writeAsSender } from '../services/gmNow';
 import { Prisma, type User } from '@prisma/client';
 import { toJson } from '../utils/prisma-json';
 import { sanitizeUser, hashPassword, answeredBusy } from '../services/auth';
@@ -21,7 +22,6 @@ import { parseDisplayName, parseAvatarUrl } from '../validators/users';
 import crypto from 'crypto';
 import logger from '../utils/logger';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
-import { changeThatWaits } from '../services/changeThatWaits';
 import { removeAvatars } from '../services/avatars';
 import { waitAMomentFor } from '../utils/backgroundWork';
 import { writeSystemLog, writeAdminLog } from '../services/systemLog';
@@ -370,8 +370,8 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
       return { kind: 'written', before, row };
     };
     const written = isAdmin
-      ? await changeAsAdmin(requestingUserId!, write, toUser ? { serializable: true } : {})
-      : await changeThatWaits(requestingUserId, write);
+      ? await changeAsAdmin(whoSent(req), write, toUser ? { serializable: true } : {})
+      : await writeAsSender(req, write);
     if (written.kind === 'gone') {
       return res.status(404).json({
         error: 'Not Found',
@@ -560,7 +560,7 @@ router.put('/:id/preferences', requireAuth, async (req: Request<{ id: string }>,
       const merged: UserPreferences = { ...current, ...parsed.data };
       return tx.user.update({ where: { id }, data: { preferences: toJson(merged) }, select: { preferences: true } });
     };
-    const updated = id === requestingUserId ? await changeThatWaits(id, merge) : await changeAsAdmin(requestingUserId!, merge);
+    const updated = id === requestingUserId ? await writeAsSender(req, merge) : await changeAsAdmin(whoSent(req), merge);
 
     if (!updated) {
       return res.status(404).json({
@@ -622,7 +622,7 @@ router.delete('/:id', requireAuth, requireAdmin, async (req: Request<{ id: strin
     });
 
     // See services/accountDeletion.ts for what stays and what goes.
-    const deletion = await deleteAccount(id, req.session.userId);
+    const deletion = await deleteAccount(id, whoSent(req));
     if (!deletion.deleted && deletion.refused === 'onlyAdmin') {
       return res.status(409).json({
         error: 'Conflict',
@@ -701,8 +701,7 @@ router.post('/:id/reset-password', requireAuth, requireAdmin, hashingPerAddress,
     // Hash the temporary password
     const passwordHash = await hashPassword(temporaryPassword);
 
-    await changeAsAdmin(req.session.userId!, (tx) => setPassword(tx, id, passwordHash, { mustChange: true }));
-
+    await changeAsAdmin(whoSent(req), (tx) => setPassword(tx, id, passwordHash, { mustChange: true }));
     // The wrong passwords counted against the account were guesses at the
     // old one; a locked account opens with the temporary password.
     accountLoginLimiter.forget(accountLoginKey(user.email));
@@ -759,7 +758,7 @@ router.post('/:id/send-reset-link', requireAuth, requireAdmin, async (req: Reque
       return res.status(404).json({ error: 'Not Found', message: 'User not found' });
     }
 
-    const token = await changeAsAdmin(req.session.userId!, async (tx) => {
+    const token = await changeAsAdmin(whoSent(req), async (tx) => {
       // Invalidate any existing unused tokens for this user
       await voidOutstandingResetLinks(id, tx);
       // Stored as its hash; the token itself goes only into the email.

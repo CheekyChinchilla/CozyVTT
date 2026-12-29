@@ -27,7 +27,8 @@
  * What someone who may not change their own email address is told: the
  * server refuses with it and Profile shows it in place of Change Email. And
  * the fields the server adds to the signed-in user, which the frontend's
- * User declares.
+ * User declares. And what a refusal for want of a sign-in is called, by which
+ * a form tells it from a wrong password.
  *
  * The combat state. The server sends it and the client reads it, and each
  * package declares it; the first field added to it after the split already
@@ -302,6 +303,7 @@ import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
 import { GUARDED_TRANSACTION_MS, PACKAGE_ROW_WAIT_MS } from '../services/statBlockInCampaign';
+import { notSignedIn, signInTooOld } from '../middleware/auth';
 import { REQUEST_WAITS } from '../middleware/oneAfterAnother';
 import { ANSWER_BY_MS } from '../utils/backgroundWork';
 import { LONG_WORK_LIMITS } from '../utils/longWork';
@@ -518,6 +520,21 @@ describe('what someone is told while a backup is restored', () => {
   it('is one sentence in the server\'s answers and after a sign-in through a provider', () => {
     const shown = /^ {2}restoring: '([^']*)',$/m.exec(read('frontend/src/services/openidErrors.ts'))?.[1];
     expect(shown).toBe(RESTORING_MESSAGE);
+  });
+});
+
+describe('a refusal for want of a sign-in', () => {
+  // A form that checks the password shows every 401 itself, and holds its page
+  // for this one alone: it goes by the code.
+  it('carries a code the frontend knows, which no wrong password has', () => {
+    const known = /export function signInHasEnded[\s\S]*?\[([^\]]*)\]/.exec(read('frontend/src/utils/errors.ts'))?.[1].split(',').map((code) => code.trim().slice(1, -1));
+    expect(known).toEqual([notSignedIn(null).code, signInTooOld().code]);
+    // The guards have it from there alone.
+    for (const file of ['oneAfterAnother.ts', 'rbac.ts', 'adminMfa.ts', 'auth.ts']) {
+      expect([file, read(`backend/src/middleware/${file}`).match(/status\(401\)/g)]).toEqual([file, null]);
+    }
+    const wrong = read('backend/src/services/confirmIdentity.ts');
+    for (const code of known ?? []) expect(wrong).not.toContain(code);
   });
 });
 
@@ -1920,10 +1937,10 @@ describe('a saved roll as the routes send it', () => {
 // email the server never sent.
 describe('the account fields a campaign membership and a chat message carry', () => {
   it.each([
-    ['MEMBER_USER_SELECT', 'MemberUser'],
-    ['MESSAGE_USER_SELECT', 'MessageUser'],
-  ])('%s in the routes and %s in the frontend name the same fields', (constant, type) => {
-    const select = new RegExp(`export const ${constant} = \\{([^}]*)\\}`).exec(read('backend/src/routes/campaigns.ts'))?.[1] ?? '';
+    ['MEMBER_USER_SELECT', 'MemberUser', 'services/campaignLists.ts'],
+    ['MESSAGE_USER_SELECT', 'MessageUser', 'routes/campaigns.ts'],
+  ])('%s in the backend and %s in the frontend name the same fields', (constant, type, file) => {
+    const select = new RegExp(`export const ${constant} = \\{([^}]*)\\}`).exec(read(`backend/src/${file}`))?.[1] ?? '';
     const selected = [...select.matchAll(/(\w+):\s*true/g)].map((m) => m[1]).sort();
     const pick = new RegExp(`export type ${type} = Pick<User, ([^>]*)>`).exec(read('frontend/src/types/index.ts'))?.[1] ?? '';
     const declared = [...pick.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort();
@@ -2632,5 +2649,22 @@ describe('where the page puts a token and where the server does', () => {
     }
     expect(counted).toMatchObject({ maps: 120, differ: 0, sharing: 0 });
     expect(counted.moved).toBeGreaterThan(20);
+  });
+});
+
+describe('the memory the backend has when BACKEND_MEMORY_LIMIT is not set', () => {
+  // docker-compose.yml sets it, and a comment or a guide cannot read it from there.
+  const unset = /\$\{BACKEND_MEMORY_LIMIT:-(\d+)M\}/.exec(read('docker-compose.yml'))?.[1] ?? 'not found';
+
+  it.each<[file: string, said: (mb: string) => string]>([
+    ['docker-compose.yml', (mb) => `BACKEND_MEMORY_LIMIT in .env, ${mb}M when unset`],
+    ['.env.example', (mb) => `\n# BACKEND_MEMORY_LIMIT=${mb}M\n`],
+    ['docker-compose.override.example.yml', (mb) => `than the default ${mb}M limit`],
+    ['docs/DEPLOYMENT.md', (mb) => `The backend container may use up to ${mb} MB of memory`],
+    ['docs/DEPLOYMENT.md', (mb) => `the default of ${mb}M applies`],
+    ['docs/ARCHITECTURE.md', (mb) => `for the backend, ${mb} MB when unset`],
+    ['docs/ARCHITECTURE.md', (mb) => `in a container of ${mb} MB, the default`],
+  ])('is said in %s as docker-compose.yml has it', (file, said) => {
+    expect(read(file)).toContain(said(unset));
   });
 });

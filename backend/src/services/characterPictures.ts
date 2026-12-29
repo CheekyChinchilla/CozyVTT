@@ -160,6 +160,12 @@ const boundMaps = ({ characterId, userId }: NewPicture): Promise<BoundMap[]> => 
  * Write the picture onto the character's tokens on one map: whether there was
  * one. The list is read as it is under the map's lock, like every other write
  * to a map's tokens. `roles` is what the sender is in each campaign.
+ *
+ * What a map's tokens may hold together (utils/tokensHeld.ts) is not asked: a
+ * character's new picture is an asset of this server's (canReferenceAsset),
+ * whose address has some sixty characters at most and is put in the place of
+ * another. On a map of a thousand tokens of one character that adds a
+ * thirtieth of the limit, once, however often it changes.
  */
 async function repaintMap(map: BoundMap, roles: Map<string, string | undefined>, change: NewPicture): Promise<boolean> {
   const { characterId, picture, userId } = change;

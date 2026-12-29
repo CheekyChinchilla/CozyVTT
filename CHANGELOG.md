@@ -31,7 +31,7 @@ docker compose logs backend | grep -i migrat
 
 You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
-There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all four.
+There is no new setting and no manual step, and `.env` needs no change. The backend may now use 768 MB of memory, where it had 512 MB. **On a server with 1 GB of memory,** put `BACKEND_MEMORY_LIMIT=512M` in `.env` to keep it as it was (see [Backend memory](docs/DEPLOYMENT.md#backend-memory)). If your `.env` sets `BACKEND_MEMORY_LIMIT`, your value stays. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all four.
 
 Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
@@ -62,6 +62,10 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+
+- **The backend may use up to 768 MB of memory, up from 512 MB.** Every kind of large work at the same moment fits in it. On a server with 1 GB, set `BACKEND_MEMORY_LIMIT=512M` in `.env`; a value already there is kept. See [Backend memory](docs/DEPLOYMENT.md#backend-memory).
+
+- **The guide has an optional step for a backend run without Docker on a server with little memory.** Three settings make it hold less under heavy work. See [Optional: use less memory under heavy work](docs/DEPLOYMENT.md#optional-use-less-memory-under-heavy-work).
 
 - **A Universal VTT map arrives with its grid lined up.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The import uses the square size the file gives, decimals included, where it fits the file's picture. The picture was always stretched to whole squares before, and still is where the size does not fit; the Map Library then says so. See [Importing a Universal VTT file](docs/GM_GUIDE.md#importing-a-universal-vtt-file).
 
@@ -102,6 +106,12 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **A token goes back where it was when its move could not be saved.** While the server was too busy, or after many quick moves, your screen could keep it where you dropped it until you reloaded the page. It now returns to its place on every screen, and a message says so.
 
 - **Adding a token again adds it once.** When the server did not answer in time, the token could come onto the map all the same, and trying again put a second one beside it. You now get the one there is.
+
+- **Being signed out no longer loses what you are writing.** A chat message, a note, a document, a roll, a label for the map, your profile, a setting or a form half filled in went with the page when it turned to the sign-in page. It now stays, and you can sign in again in another tab and send or save it. See [I was signed out while I was writing](docs/USER_GUIDE.md#i-was-signed-out-while-i-was-writing).
+
+- **A secret roll that could not be made is still secret when you try again.** The tick in **Secret Roll** was gone by then, so the second try went out for everyone to see.
+
+- **A roll you typed in the Roll... menu stays there when it cannot be made.** The menu closed as you pressed **Roll**, and took what you typed with it. It now closes once the roll is made.
 
 - **A page says plainly when the server did not answer in time.** A slow save showed a technical message with a count of milliseconds. It now tells you to check your connection and try again, and what you typed stays in the form.
 
@@ -301,13 +311,11 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Leaving just as a sign-in, a campaign import or export, or a map import begins no longer gets the next one refused.** The server went on counting it as under way until the backend was restarted. The next was told to wait for it, or that there were too many password checks from the address.
 
-- **Changes that wait for one another no longer stop the whole server.** While a large campaign was being deleted, ten changes to it were enough to leave every table without an answer until it was gone. One that waits too long, or while too many wait already, is now given up, and its sender is told that nothing was changed.
-
 - **A picture taken out of a handout is gone for players as soon as the handout is saved.** They could still open it for as long as the server waited for another change of the same files.
 
 - **A file an administrator moves to a campaign while its owner's account is being deleted is kept.** It could be deleted with the account's own files.
 
-- **A campaign being deleted keeps nobody waiting while the server looks at what uses its files.** With many files that can take a while, and its table could not chat or roll until it was over. A file another campaign starts to use in that time is now kept, and goes to its uploader.
+- **A campaign being deleted keeps nobody waiting while the server looks at what uses its files.** With many files that took a while, since every map on the server was searched for each in turn, and its table could not chat or roll until it was over. All of them are now searched for at once, and a file another campaign starts to use in that time is kept, and goes to its uploader.
 
 - **Deleting an account with hundreds of files of its own no longer takes so long that the page gives up on it.** The page could say that it had failed while the account was being deleted all the same.
 
@@ -361,7 +369,35 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Exporting a campaign with many large maps no longer fills the server's memory.** An export read all of them at once, which could stop the backend for everybody. It now reads one at a time, and an export may be asked to try again in a moment while others are under way.
 
+- **Importing a campaign with very large maps takes about half the memory.** What was read of a map is let go of before the map is written, and long lists of drawings, creatures and token templates are written a few at a time.
+
 - **A small damaged or hand-made campaign archive can no longer stop the server.** A few kilobytes could unpack to more than the server has memory for. Such a file is now left out or refused with the reason, and archives are read one after another, whoever sends them.
+
+- **One uploaded picture can no longer stop the server.** A small file can hold an enormous picture, and unpacking one to make its preview could take more memory than the server has. Previews are now made one at a time, and a very large picture of a kind that can only be unpacked whole is shown itself where its preview would be.
+
+- **Opening a list no longer reads every large record behind it at once.** A campaign with many characters on long sheets, or many maps full of detailed creatures, could take more memory than the server has when someone looked at its players or asked what uses a picture. These are now read a few at a time, and lists leave out what no page shows.
+
+- **Saving large maps and long sheets no longer uses up the server's memory.** The server kept what it had stored in the last hundred or so steps, a whole map's tokens or a whole sheet each time. It now lets go of each once it is stored.
+
+- **A list of very many campaigns no longer fills the server's memory.** The campaigns on your dashboard, and all of a server's in the **Admin Panel**, were read whole with their descriptions and members, however many there were. The server now sends such a list as it reads it.
+
+- **Opening one long character sheet many times at once no longer fills the server's memory.** Each request kept the whole sheet while it waited its turn at the database, and a page of the **Creature Library** was held whole. The server now has a few sheets in hand at a time, and sends a library as it reads it.
+
+- **Updating or removing a game system no longer reads many long sheets at once.** Characters were read twenty together whatever their length, which could stop the backend where their sheets were long. They are now read as many together as their length allows.
+
+- **Uploading many long text documents at once no longer fills the server's memory.** Each was read whole to check that it is text. It is now checked a piece at a time, to its end as before.
+
+- **Exporting a map as a Universal VTT file no longer holds its picture in memory.** The picture was read whole and written out as text beside itself, twice over, so a few large exports at once could stop the backend. It now goes from the disk into the download a piece at a time, and the file is the same.
+
+- **Importing a Universal VTT file no longer holds the file in memory.** The whole file was read at once with its picture beside it, and one made up of something other than walls could take all the memory the server has. It is now read a piece at a time, and a file with far more in it than any map uses is refused.
+
+- **Changes that wait for one another no longer stop the whole server.** A few that all waited for the same thing, such as notes for a campaign being deleted, used every connection the server has to its database, and nobody could load a page or sign in until they were done. One that waits now uses none, and is given up where that takes too long, with its sender told that nothing was changed; whatever one person has the server do uses half of the connections at most.
+
+- **What the tokens of one map may hold together is limited.** A map full of tokens that each had the longest notes and stat block came to more than the server has memory for, and it was read again with every move. The limit has room for about 500 creatures with detailed stat blocks, and a map that already holds more keeps it. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **Updating or removing a game system package no longer makes a map larger than the server can read.** The values it writes into creatures' notes stop a little past that limit, and the preview counts the creatures left without theirs.
+
+- **What a program may keep in a campaign's vibe settings is limited.** It could store as much there as one request can carry, and everyone who listed their campaigns was sent it. The limit is far above what the vibe periods take, and a campaign that already holds more keeps it.
 
 - **Only someone signed in can open a connection to the live table.** Anyone could open one before the server looked at their sign-in, and leave long messages half sent on it until the backend ran out of memory. The sign-in is now checked first, and what may wait half sent is limited.
 
@@ -369,7 +405,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The initiative order lists each combatant once.** A program signed in as the GM could put one creature in it thousands of times, and everyone at the table was sent every copy.
 
-- **A change, a message or a roll is made only if its sender may still make it.** One still waiting when its sender stopped being the GM, was removed from the campaign, lost the right to what it changed or deleted or, at the live table, signed out went through all the same. It is now refused, and nothing is changed.
+- **A change, a message or a roll is made only if its sender may still make it.** One still waiting when its sender stopped being the GM, was removed from the campaign, signed out or lost the right to what it changed or deleted went through all the same. It is now refused, and nothing is changed, at the table, in someone's own account and in the Admin Panel alike.
 
 - **An administrator who loses the role can no longer finish what they had started.** A restore from a backup, or a change to an account, a game system, the instance's settings, how people sign in or someone else's character template, is now refused if whoever asked for it loses the right to it before it is made. So is a restore whose sign-in has ended, such as by a new password set in another browser, and a refused restore says that nothing was restored.
 

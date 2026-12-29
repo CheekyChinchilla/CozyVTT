@@ -18,7 +18,7 @@ import {
   Check,
   Loader,
 } from 'lucide-react';
-import { Asset, AssetType, AssetScope, PlatformRole, Campaign } from '../../types';
+import { Asset, AssetType, AssetScope, PlatformRole, ListedCampaign } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../services/api';
 import campaignService from '../../services/campaign.service';
@@ -59,7 +59,7 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
   const [previewFailed, setPreviewFailed] = useState(false);
 
   // Campaigns the user belongs to
-  const [userCampaigns, setUserCampaigns] = useState<Campaign[]>([]);
+  const [userCampaigns, setUserCampaigns] = useState<ListedCampaign[]>([]);
 
   useEffect(() => {
     setCurrentAsset(asset);

@@ -7,14 +7,16 @@ import { useState, FormEvent, useEffect, useRef } from 'react';
 import { Loader2, User, Sparkles } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/ui';
-import type { Character, Campaign, SystemId } from '@/types';
+import type { Character, Campaign, ListedCampaign, SystemId } from '@/types';
 import { campaignCharacterSystem, canNamePackage, gameSystemName } from '@/constants/game-systems';
 import { offeredSystems, type StarterPreset } from '@/game-systems/registry';
 import { useInstalledSystem } from '@/hooks/useInstalledSystem';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import api from '@/services/api';
 import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
 import Button from '@/components/ui/Button';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
 
 /** Set when the character was made and publishing it as a template was not. */
@@ -55,10 +57,13 @@ export default function NewCharacterModal({
     preselectedGameSystem || campaignCharacterSystem(campaign?.gameSystem)
   );
   const [selectedTemplate, setSelectedTemplate] = useState<string>('blank');
-  const [availableCampaigns, setAvailableCampaigns] = useState<Campaign[]>([]);
+  const [availableCampaigns, setAvailableCampaigns] = useState<ListedCampaign[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingCampaigns, setLoadingCampaigns] = useState(false);
   const [error, setError] = useState('');
+
+  const typed = isOpen && name.trim() !== '';
+  const signedOut = useUnsavedWorkGuard(typed);
 
   // Fetch user's campaigns when modal opens
   useEffect(() => {
@@ -252,6 +257,10 @@ export default function NewCharacterModal({
 
   return (
     <Modal open={isOpen} onClose={handleClose} title="Create New Character" icon={User} size="lg" closeDisabled={loading}>
+      {signedOut && typed && (
+        <SignedOutNotice kept="What you typed is still here, but the character can't be created until you sign in again." then="then come back and press Create Character." />
+      )}
+
       {/* Error Alert */}
       {error && (
                 <div role="alert" className="mb-4 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 max-h-60 overflow-y-auto">

@@ -18,6 +18,7 @@ import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tes
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { GM_ONLY_KEYS, OPEN_VALUES, gmOnlySheet, withGmOnlyParts } from '../../__tests__/helpers/gmOnlyPackage';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { askedBy } from '../../__tests__/helpers/signedIn';
 import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { compareWithInstalled, readPackageFile, updateGameSystem } from '../../services/installedGameSystems';
@@ -132,7 +133,7 @@ it('an update that opens parts only the GM read goes through, and keeps what the
   expect(await compareWithInstalled(file.accepted)).toMatchObject({ updateRefused: false, refusal: null, retiredValues: { characters: { moved: 1, back: 0 } } });
   const keeper = await createTestUser({ displayName: 'Keeper', role: 'ADMIN' });
   userIds.push(keeper.id);
-  expect(await updateGameSystem(SYSTEM, file.accepted, keeper.id)).toMatchObject({ kind: 'updated', retiredValues: { characters: { moved: 1, back: 0 } } });
+  expect(await updateGameSystem(SYSTEM, file.accepted, askedBy(keeper.id))).toMatchObject({ kind: 'updated', retiredValues: { characters: { moved: 1, back: 0 } } });
 
   // Stored: the opened parts empty, their values in the record as the GM's.
   const stored = await storedSheet(character.id);

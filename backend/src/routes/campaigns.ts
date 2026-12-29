@@ -7,18 +7,20 @@ import { canDeleteCampaign, canTransferGM, canReadMap, isAdminNow } from '../ser
 import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
 import { changeThatWaits } from '../services/changeThatWaits';
-import { changeCampaignAsGm, refusalOf, holdToGm, senderOf, writeAsGm, writeAsMember } from '../services/gmNow';
+import { changeCampaignAsGm, refusalOf, holdToGm, holdToSender, senderOf, writeAsGm, writeAsMember, writeAsSender } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiativeSoon } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
+import { allCampaigns, campaignsOfMember, MEMBER_USER_SELECT, readAdminsCampaigns, readMembersCampaigns } from '../services/campaignLists';
 import { takeMemberOut, tellTableMemberLeft, type TakeOutRefusal } from '../services/campaignMembers';
 import { tellNews } from '../websocket/shared';
 import { clearState as clearCombatState } from '../websocket/initiativeState';
 import { beforeAnEmail, isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
+import { answerWithRows } from '../services/libraryAnswer';
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
 import { firstIssueMessage, issueMessages } from '../validators/issueMessages';
-import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal } from '../services/vibeSave';
+import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal, vibeSizeRefusal } from '../services/vibeSave';
 import { waitAMomentFor } from '../utils/backgroundWork';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
 import { inTurnToRead } from '../services/importsAtOnce';
@@ -36,13 +38,14 @@ import { CreatePersonalNoteSchema, UpdatePersonalNoteSchema, MAX_NOTES_PER_CAMPA
 import { UpdateSessionNotesSchema, EndSessionSchema } from '../validators/sessionNotes';
 import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaignNotes } from './leftCampaigns';
 import { leftNotesDownloadLimiter } from '../middleware/leftNotesDownloadLimiter';
-import { CampaignRole, type Prisma } from '@prisma/client';
+import { CampaignRole, Prisma } from '@prisma/client';
 import { normaliseRole } from '../legacy/gameSystemAliases';
 import { systemEntry, systemIsOffered } from '../game-systems/registry';
 import { GAME_SYSTEM_NOT_SUPPORTED, isSupportedGameSystem } from '../game-systems';
 import { errorMessage } from '../utils/errors';
 import { toJson, readJsonObject } from '../utils/prisma-json';
-import { extractCharacterHp } from '../utils/characterHp';
+import { extractCharacterHp, type CharacterHpInfo } from '../utils/characterHp';
+import { asSizesAllow, sizeOf, type SizedRow } from '../utils/rowsAtOnce';
 import logger from '../utils/logger';
 import { roomForOneMore, TooManyOwned } from '../utils/ownerLimit';
 import { encodeMessageCursor, decodeMessageCursor } from '../utils/messageCursor';
@@ -55,6 +58,8 @@ import { standingInvitation, isStanding } from '../utils/invitationState';
 import { CAMPAIGN_LIMITS } from '../validators/campaignLimits';
 import { MAX_CHAT_HISTORY_PAGE } from '../validators/chatLimits';
 import { downloadOnly } from '../middleware/downloadOnly';
+import { holdToSignIn, oneAfterAnother, sendRefusal } from '../middleware/oneAfterAnother';
+import { withSheetInHand } from '../middleware/withSheetInHand';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange } from '../utils/keptMeanwhile';
@@ -69,14 +74,6 @@ import { randomUUID } from 'crypto';
 import path from 'path';
 import fsp from 'fs/promises';
 const router = Router();
-
-/**
- * What a campaign member's account carries wherever a membership is sent:
- * the roster, the campaign fetch, the members list and a role change. Never
- * the email address: these go to every member, and a GM must not be able to
- * collect the addresses of the people at their table.
- */
-export const MEMBER_USER_SELECT = { id: true, displayName: true, avatarUrl: true } as const satisfies Prisma.UserSelect;
 
 /** The account fields a chat message carries for its author. */
 export const MESSAGE_USER_SELECT = { id: true, displayName: true } as const satisfies Prisma.UserSelect;
@@ -175,47 +172,11 @@ router.get('/left/:campaignId/notes/:noteId', authenticated, getLeftCampaignNote
  * Get all campaigns the user is a member of
  * Requires: Authentication
  */
-router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/', authenticated, oneAfterAnother(async (req, res) => {
   try {
     const userId = req.session.userId!;
-
-    // Find all campaigns where user is a member.
-    // SECURITY: Do NOT include `email` in any nested user select — these
-    // payloads are returned to non-admin users who can see their fellow
-    // members. Emails are PII and only the owner of an account (via
-    // /auth/me) or platform admins should ever receive them. Same rule
-    // applies to every other endpoint in this file that embeds users.
-    const memberships = await prisma.campaignMembership.findMany({
-      where: { userId },
-      orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
-      include: {
-        campaign: {
-          include: {
-            owner: {
-              select: {
-                id: true,
-                displayName: true,
-                avatarUrl: true,
-              },
-            },
-            memberships: {
-              orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
-              include: {
-                user: { select: MEMBER_USER_SELECT },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    const campaigns = memberships.map((m) => ({
-      ...m.campaign,
-      userRole: m.role,
-      characterIds: m.characterIds,
-    }));
-
-    return res.status(200).json({ campaigns });
+    await answerWithRows(req, res, { sized: campaignsOfMember(userId), read: (batch) => readMembersCampaigns(userId, batch), name: 'campaigns' });
+    return res;
   } catch (error) {
     logger.error('Error fetching campaigns', { err: error });
     return res.status(500).json({
@@ -223,7 +184,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
       message: 'Failed to fetch campaigns',
     });
   }
-});
+}, 'campaigns'));
 
 /**
  * POST /api/campaigns
@@ -253,7 +214,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
 
     // The campaign and its creator's membership as its GM together: without
     // the membership nobody could open it. What is answered is read with them.
-    const campaign = await changeThatWaits(userId, async (tx) => {
+    const campaign = await writeAsSender(req, async (tx) => {
       const { id } = await tx.campaign.create({
         data: {
           name,
@@ -280,7 +241,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error creating campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -399,7 +360,7 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
  * Requires: Campaign membership (any role)
  */
 
-router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:campaignId/characters', campaignMember, withSheetInHand(async (req, res) => {
   try {
     const { campaignId } = req.params;
 
@@ -415,36 +376,23 @@ router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedR
     // Get all character IDs from all memberships
     const allCharacterIds = memberships.flatMap((m) => m.characterIds);
 
-    // Fetch character details including data for HP extraction
-    // TODO(play): this loads the whole sheet of every character in the
-    // campaign at once, only to read its hit points. A sheet may be near the
-    // 1 MB body limit and a member may bring many characters, so a campaign
-    // of large sheets costs this request that much memory (suspected, not
-    // measured). Right: read the sheets a few at a time, or select the hit
-    // point fields alone in SQL for each system.
-    const characters = await prisma.character.findMany({
-      where: {
-        id: { in: allCharacterIds },
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: {
-        id: true,
-        name: true,
-        tokenImageUrl: true,
-        gameSystem: true,
-        userId: true,
-        data: true,
-      },
-    });
+    // Each sheet is read whole, since where its hit points are is for its
+    // system's rules to say, and only those are kept: a sheet may be as large
+    // as a request may be, and a campaign has any number of them.
+    const sheets = await prisma.$queryRaw<SizedRow[]>`
+      SELECT id, ${sizeOf(Prisma.sql`"data"`)} AS size FROM "Character" WHERE id = ANY(${allCharacterIds}::text[])
+      ORDER BY "createdAt", id`;
+    const characters: Array<{ id: string; name: string; tokenImageUrl: string | null; gameSystem: string | null; userId: string; hp: CharacterHpInfo | null }> = [];
+    for await (const { data, ...character } of asSizesAllow(sheets, (batch) => prisma.character.findMany({
+      where: { id: { in: batch } },
+      select: { id: true, name: true, tokenImageUrl: true, gameSystem: true, userId: true, data: true },
+    }))) {
+      const entry = systemEntry(character.gameSystem);
+      characters.push({ ...character, hp: extractCharacterHp(entry.rules, readJsonObject(entry.sheetConversion?.asRead(data) ?? data)) });
+    }
 
-    // Build response — extract HP from character data, never expose raw data
     const roster = memberships.map((membership) => {
-      const memberCharacters = characters
-        .filter((c) => membership.characterIds.includes(c.id))
-        .map(({ data, ...char }) => {
-          const entry = systemEntry(char.gameSystem);
-          return { ...char, hp: extractCharacterHp(entry.rules, readJsonObject(entry.sheetConversion?.asRead(data) ?? data)) };
-        });
+      const memberCharacters = characters.filter((c) => membership.characterIds.includes(c.id));
 
       return {
         userId: membership.userId,
@@ -464,7 +412,7 @@ router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedR
       message: 'Failed to fetch campaign characters',
     });
   }
-});
+}));
 
 /**
  * `campaign.settings.updated`: the Campaign Settings every member's page
@@ -511,7 +459,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     // a track the GM may not play to the table refuses the whole request
     // before anything is written.
     if (vibeSettings !== undefined) {
-      const refusal = await vibeAudioRefusal(campaignId, req.session.userId!, vibeSettings);
+      const refusal = (await vibeSizeRefusal(campaignId, vibeSettings)) ?? (await vibeAudioRefusal(campaignId, req.session.userId!, vibeSettings));
       if (refusal) return res.status(400).json({ error: 'Validation Error', message: refusal });
     }
     if (spiritLayerEnabled !== undefined) updateData.spiritLayerEnabled = spiritLayerEnabled;
@@ -617,7 +565,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -642,7 +590,7 @@ router.put('/:campaignId/vibe', campaignGM, async (req: AuthenticatedRequest, re
     if (!parsed.success) {
       return res.status(400).json({ error: 'Validation Error', message: issueMessages(parsed.error) });
     }
-    const refusal = await vibeAudioRefusal(campaignId, req.session.userId!, parsed.data);
+    const refusal = (await vibeSizeRefusal(campaignId, parsed.data)) ?? (await vibeAudioRefusal(campaignId, req.session.userId!, parsed.data));
     if (refusal) return res.status(400).json({ error: 'Validation Error', message: refusal });
 
     const stored = await changeCampaignAsGm(senderOf(req), (tx) => storeVibeSettings(tx, campaignId, parsed.data));
@@ -652,7 +600,7 @@ router.put('/:campaignId/vibe', campaignGM, async (req: AuthenticatedRequest, re
     return res.status(200).json({ message: 'Vibe settings updated successfully', ...saved });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating vibe settings', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -725,7 +673,8 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
     const { deletedFiles } = await deleteCampaignAndFiles(
       campaignId,
       { userId, isAdmin: platformRole === 'ADMIN' },
-      parsed.data.deleteFiles ?? []
+      parsed.data.deleteFiles ?? [],
+      (tx) => holdToSignIn(req, tx)
     );
 
     // The live half of the cascade: sockets still in the room would keep
@@ -749,7 +698,7 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
         : res.status(403).json(NOT_THEIRS_TO_DELETE);
     }
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1015,7 +964,7 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
     });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error inviting user to campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1064,7 +1013,7 @@ router.delete('/:campaignId/invitations/:invitationId', campaignGM, async (req: 
     return res.json({ message: 'Invitation withdrawn' });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error withdrawing invitation', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to withdraw invitation' });
   }
@@ -1099,7 +1048,7 @@ router.delete('/:campaignId/members/:userId', campaignGM, async (req: Authentica
     });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error removing member from campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1141,7 +1090,7 @@ router.post('/:campaignId/leave', campaignMember, async (req: AuthenticatedReque
     const { campaignId } = req.params;
     const userId = req.session.userId!;
 
-    const refusal = await takeMemberOut(campaignId, userId, 'left');
+    const refusal = await takeMemberOut(campaignId, userId, 'left', senderOf(req));
     if (refusal) {
       const refused = LEAVE_REFUSED[refusal];
       return res.status(refused.status).json({ error: refused.error, message: refused.message });
@@ -1151,7 +1100,7 @@ router.post('/:campaignId/leave', campaignMember, async (req: AuthenticatedReque
     return res.status(200).json({ message: LEFT_MESSAGE });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error leaving campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1239,6 +1188,8 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
           user: { select: MEMBER_USER_SELECT },
         },
       });
+      // The update waits for whoever holds the membership.
+      await holdToSender(tx, senderOf(req), { bySnapshot: true });
       return { ok: true, updated } as const;
     }, { serializable: true });
     if (!outcome.ok) {
@@ -1265,7 +1216,7 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
     });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating member role', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1363,6 +1314,8 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
         where: { userId_campaignId: { userId: incomingId, campaignId } },
         data: { role: 'GM' },
       });
+      // The updates wait for whoever holds a membership.
+      await holdToSignIn(req, tx);
       return { ok: true, steppedDown: sitting.map((m) => m.userId) } as const;
     }, { serializable: true });
     if (!transfer.ok) {
@@ -1417,7 +1370,7 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
     });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error transferring GM role', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1434,29 +1387,10 @@ router.put('/:campaignId/dm', authenticated, transferGMSeat);
  * Get all campaigns in the system (Admin only)
  * Requires: Admin role
  */
-router.get('/admin/all', adminOnly, async (_req: AuthenticatedRequest, res: Response) => {
+router.get('/admin/all', adminOnly, oneAfterAnother(async (req, res) => {
   try {
-    const campaigns = await prisma.campaign.findMany({
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      include: {
-        owner: {
-          select: {
-            id: true,
-            displayName: true,
-            email: true,
-          },
-        },
-        _count: {
-          select: {
-            memberships: true,
-            maps: true,
-            characters: true,
-          },
-        },
-      },
-    });
-
-    return res.status(200).json({ campaigns });
+    await answerWithRows(req, res, { sized: allCampaigns(), read: readAdminsCampaigns, name: 'campaigns' });
+    return res;
   } catch (error) {
     logger.error('Error fetching all campaigns', { err: error });
     return res.status(500).json({
@@ -1464,7 +1398,7 @@ router.get('/admin/all', adminOnly, async (_req: AuthenticatedRequest, res: Resp
       message: 'Failed to fetch campaigns',
     });
   }
-});
+}, 'campaigns'));
 
 /**
  * GET /api/campaigns/:campaignId/messages
@@ -1634,7 +1568,7 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
     });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error clearing join/leave messages', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1837,7 +1771,7 @@ router.post('/:campaignId/notes', campaignMember, async (req: AuthenticatedReque
       });
     }
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error creating personal note', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create note' });
   }
@@ -1909,7 +1843,7 @@ router.put('/:campaignId/notes/:noteId', campaignMember, async (req: Authenticat
     return res.status(200).json({ note });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating personal note', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update note' });
   }
@@ -1938,7 +1872,7 @@ router.delete('/:campaignId/notes/:noteId', campaignMember, async (req: Authenti
     return res.status(200).json({ message: 'Note deleted' });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting personal note', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete note' });
   }
@@ -2045,7 +1979,7 @@ router.put('/:campaignId/sessions/:sessionId/notes', campaignGM, async (req: Aut
     return res.status(200).json({ session });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating session notes', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2110,7 +2044,7 @@ router.post('/:campaignId/sessions', campaignGM, async (req: AuthenticatedReques
     });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error starting session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2165,7 +2099,7 @@ router.put('/:campaignId/sessions/:sessionId/pause', campaignGM, async (req: Aut
     });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error pausing session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2240,7 +2174,7 @@ router.put('/:campaignId/sessions/:sessionId/end', campaignGM, async (req: Authe
     });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error ending session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2306,7 +2240,7 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
     });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error resuming session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2545,6 +2479,7 @@ router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportL
       const result = await importCampaign(archivePath, userId, {
         importTokens,
         campaignName: campaignName || undefined,
+        stillSentBy: (db) => holdToSignIn(req, db),
       });
 
       return { status: 201, body: { message: 'Campaign imported successfully', ...result } };
@@ -2557,7 +2492,10 @@ router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportL
         return { status: 409, body: { error: 'Conflict', code: GAME_SYSTEM_CHANGED.code, message: error.message } };
       }
       const refused = refusalOf(error);
-      if (refused) return { status: refused.status, body: { error: refused.error, message: refused.message } };
+      if (refused) {
+        const { status, ...body } = refused;
+        return { status, body };
+      }
       // Nothing was kept (the importer undoes a failed import), or it says
       // what was, and the detail of the server's own failure is for the log.
       logger.error('Campaign import failed', { error: errorMessage(error), userId: req.session?.userId });

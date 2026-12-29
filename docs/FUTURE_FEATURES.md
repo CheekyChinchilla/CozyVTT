@@ -212,7 +212,7 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
   for 10,000 files, 18 for 40,000, a minute for 80,000 and two minutes for
   100,000, the most a restore takes, against about 9 seconds for 40,000 with
   archiver, which wrote them before. Memory stays small: 275 MB at 100,000
-  files, inside the backend's 512 MB. On a slower host, such as a Raspberry
+  files, inside the backend's memory limit. On a slower host, such as a Raspberry
   Pi, a large instance's backup could pass the 600 seconds nginx gives the
   request, and **Create Backup** would then report a failure while the
   backend finished the backup later. Remembering where the first unfinished

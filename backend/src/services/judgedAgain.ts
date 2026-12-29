@@ -8,6 +8,7 @@
 // ============================================
 
 import type { Response } from 'express';
+import { waitsUntil } from '../middleware/oneAfterAnother';
 import type { AuthenticatedRequest } from '../middleware/rbac';
 import { parseJsonExactly } from '../utils/jsonExact';
 import { JUDGED_AGAIN_AT_MOST } from '../websocket/mapAccess';
@@ -33,7 +34,7 @@ export function judgedAsItIsNow<R extends AuthenticatedRequest>(
   limits: { readonly timeout: number } = WAITING_TRANSACTION,
 ) {
   return async (req: R, res: Response): Promise<Response | void> => {
-    const until = Date.now() + limits.timeout;
+    const until = waitsUntil(req, limits.timeout);
     const sent = JSON.stringify(req.body);
     for (let attempt = 0; attempt === 0 || (attempt < JUDGED_AGAIN_AT_MOST && Date.now() < until); attempt += 1) {
       if (attempt > 0 && sent !== undefined) req.body = parseJsonExactly(sent);

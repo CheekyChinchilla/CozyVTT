@@ -19,7 +19,7 @@ import AssignCharacterModal from '@/components/character/AssignCharacterModal';
 import ImportCharacterModal from '@/components/character/ImportCharacterModal';
 import CharacterSheetViewerModal from '@/components/character/CharacterSheetViewerModal';
 import EmptyState from '@/components/common/EmptyState';
-import type { Character, CharacterSummary, Campaign } from '@/types';
+import type { Character, CharacterSummary, ListedCampaign } from '@/types';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
 import { canEditCharacterIn } from '@/services/permissions';
@@ -184,7 +184,7 @@ export default function CharactersPage() {
   };
 
   // Get campaign for a character
-  const getCharacterCampaign = (character: CharacterSummary): Campaign | null => {
+  const getCharacterCampaign = (character: CharacterSummary): ListedCampaign | null => {
     if (!character.campaignId) return null;
     return campaigns.find((c) => c.id === character.campaignId) || null;
   };

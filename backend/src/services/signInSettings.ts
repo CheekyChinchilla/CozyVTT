@@ -11,7 +11,7 @@ import { prisma } from '../config/database';
 import type { Prisma, SignInSettings as Row } from '@prisma/client';
 import { changeThatWaits } from './changeThatWaits';
 import { holdToPassword, type ConfirmedAccount } from './confirmIdentity';
-import { holdToAdmin } from './platformAdmins';
+import { holdToAdmin, type Asker } from './platformAdmins';
 import { signInFields } from '../validators/signInSettings';
 import { seal, unseal } from '../utils/sealed';
 import { publicUrl } from '../utils/publicUrl';
@@ -181,16 +181,17 @@ export async function previewSignInConfig(changes: SignInChanges): Promise<SignI
 }
 
 /**
- * Store a change of them, if `adminId` who asked for it still is an
- * administrator, and still has the password they confirmed it with
- * (holdToPassword). One that changes nothing is confirmed with none.
+ * Store a change of them, if `admin` who asked for it still is an
+ * administrator, and signed in, and still has the password they confirmed it
+ * with (holdToPassword). One that changes nothing is confirmed with none.
  */
-export async function saveSignInSettings(adminId: string, changes: SignInChanges, confirmed?: ConfirmedAccount): Promise<SignInConfig> {
+export async function saveSignInSettings(admin: Asker, changes: SignInChanges, confirmed?: ConfirmedAccount): Promise<SignInConfig> {
   await storedRow();
-  return configOf(await changeThatWaits(adminId, async (tx) => {
+  return configOf(await changeThatWaits(admin.id, async (tx) => {
     if (confirmed) await holdToPassword(tx, confirmed);
-    await holdToAdmin(tx, adminId);
-    return tx.signInSettings.update({ where: { id: 1 }, data: asStored(changes) });
+    const saved = await tx.signInSettings.update({ where: { id: 1 }, data: asStored(changes) });
+    await holdToAdmin(tx, admin);
+    return saved;
   }));
 }
 

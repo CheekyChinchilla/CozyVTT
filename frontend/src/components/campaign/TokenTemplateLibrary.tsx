@@ -26,7 +26,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
-import type { TokenTemplate, NpcStatBlock, Campaign } from '@/types';
+import type { TokenTemplate, NpcStatBlock, ListedCampaign } from '@/types';
 import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
 import StatBlockEditor from './npc-stat-blocks/StatBlockEditor';
@@ -45,6 +45,7 @@ import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { cn } from '@/utils/cn';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
 import { autoPlacement } from './map/viewCentre';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -92,7 +93,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   const [copyingId, setCopyingId] = useState<string | null>(null);
   // What the last copy did, named for the campaign it went to.
   const [notice, setNotice] = useState<string | null>(null);
-  const [gmCampaigns, setGmCampaigns] = useState<Campaign[]>([]);
+  const [gmCampaigns, setGmCampaigns] = useState<ListedCampaign[]>([]);
   // On a narrow or a low screen the form is a step of its own, in place of the list.
   const {
     asStep: formAsStep,
@@ -259,7 +260,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   }, [formClosed, editingTemplate]);
 
   // ── Copy to campaign ──
-  const handleCopyToCampaign = useCallback(async (template: TokenTemplate, target: Campaign) => {
+  const handleCopyToCampaign = useCallback(async (template: TokenTemplate, target: ListedCampaign) => {
     if (!campaign || copyingId) return;
     setCopyingId(template.id);
     setNotice(null);
@@ -441,14 +442,14 @@ interface TemplateRowProps {
   showCopyMenu: boolean;
   /** A copy of this template is on its way. */
   isCopying: boolean;
-  gmCampaigns: Campaign[];
+  gmCampaigns: ListedCampaign[];
   onToggle: () => void;
   onPlace: () => void;
   /** Called with the Edit button, which takes focus back when the form closes. */
   onEdit: (opener: HTMLElement) => void;
   onDelete: () => void;
   onToggleCopyMenu: () => void;
-  onCopyToCampaign: (target: Campaign) => void;
+  onCopyToCampaign: (target: ListedCampaign) => void;
 }
 
 function TemplateRow({
@@ -723,7 +724,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
   const [showStatBlock, setShowStatBlock] = useState(false);
   // Opening Stat Block on a template with none starts a blank one, which is
   // nothing typed. The lines a refused save lists to copy back are unsaved too.
-  useReportUnsaved(
+  const signedOut = useReportUnsaved(
     [name, type, disposition, displayMode, width, height, notes, imageUrl, showHpBar, hpMaxText],
     reloadedLines !== null
       || (!sameData(statBlock, openedBlock) && !(openedBlock === null && sameData(statBlock, blankStatBlock(campaign?.gameSystem)))),
@@ -843,6 +844,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
         )}
       </div>
 
+      {signedOut && <SignedOutNotice className="mb-0" then="then come back and save it." />}
       {formError && (
         <div role="alert" className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
       )}

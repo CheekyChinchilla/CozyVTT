@@ -12,12 +12,14 @@ import { useRef, useState } from 'react';
 import { FileText } from 'lucide-react';
 import api from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { apiErrorMessage, apiValidationIssues } from '@/utils/errors';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import type { Character, CharacterData, CharacterTemplate } from '@/types';
 import { TEMPLATE_PICTURE_NOT_USED } from '@/utils/templatePicture';
 import Modal from '@/components/ui/Modal';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import { Input, Textarea } from '@/components/ui/Input';
@@ -60,6 +62,8 @@ export default function CharacterTemplateEditorModal({
   // goes ahead over a newer version only when these are still what it holds.
   const detailsBaseRef = useRef({ name: opened.name, description: opened.description ?? null });
   const staleSave = useStaleSaveReapply();
+  const unsaved = sheetDirty || name.trim() !== template.name || (description.trim() || null) !== (template.description ?? null);
+  const signedOut = useUnsavedWorkGuard(unsaved);
 
   // Ask before closing only when sheet edits would be lost.
   const requestClose = () => {
@@ -228,6 +232,7 @@ export default function CharacterTemplateEditorModal({
       size="xl"
       closeDisabled={savingDetails}
     >
+      {signedOut && unsaved && <SignedOutNotice then="then come back and save again." />}
       <div className="space-y-6">
         <div className="space-y-4">
           <Field label="Template name" required error={error}>

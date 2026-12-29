@@ -17,6 +17,8 @@ import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
+import { sendRefusal } from '../middleware/oneAfterAnother';
+import { withSheetInHand } from '../middleware/withSheetInHand';
 import { prisma } from '../config/database';
 import {
   GAME_SYSTEM_NOT_AVAILABLE, GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS,
@@ -33,8 +35,8 @@ import {
 import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
 import { convertedFrom, flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
-import { changeThatWaits, notMadeAnswer } from '../services/changeThatWaits';
 import { DRAWN_ON_AN_EARLIER_SYSTEM, GAME_SYSTEM_CHANGED, GameSystemChanged, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
+import { refusalOf, writeAsSender } from '../services/gmNow';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 import { RETIRED_NOT_KEPT, RETIRED_PART_REFUSED } from './characters';
@@ -343,7 +345,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
 // GET ONE — GET /:id
 // ============================================
 
-router.get('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id', authenticated, withSheetInHand(async (req, res) => {
   try {
     const template = await prisma.characterTemplate.findUnique({
       where: { id: req.params.id },
@@ -361,14 +363,14 @@ router.get('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       .status(500)
       .json({ error: 'Internal Server Error', message: 'Failed to get character template' });
   }
-});
+}));
 
 // ============================================
 // CREATE — POST /
 // Any authenticated user may publish a template.
 // ============================================
 
-router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/', authenticated, withSheetInHand(async (req, res) => {
   try {
     const userId = req.session.userId!;
 
@@ -406,7 +408,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: 'Validation Error', message: image.error });
     }
 
-    const template = await changeThatWaits(userId, async (tx) => {
+    const template = await writeAsSender(req, async (tx) => {
       await holdOwnerCreates(tx, 'character-templates', userId);
       if ((await tx.characterTemplate.count({ where: { createdById: userId } })) >= MAX_TEMPLATES_PER_USER) {
         throw new TemplateLimitReached();
@@ -436,14 +438,14 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
-    const refused = notMadeAnswer(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error creating character template', { err: error });
     return res
       .status(500)
       .json({ error: 'Internal Server Error', message: 'Failed to create character template' });
   }
-});
+}));
 
 /**
  * What a change of a template writes, judged against the template as it is, or
@@ -534,7 +536,7 @@ async function templateEdit(req: AuthenticatedRequest) {
 // Author, admin, or template editor.
 // ============================================
 
-router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.put('/:id', authenticated, withSheetInHand(async (req, res) => {
   try {
     const asked = await templateEdit(req);
     if (asked.refused) return res.status(asked.refused.status).json(asked.refused.body);
@@ -568,7 +570,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       await tx.characterTemplate.update({ where: { id: stillOnSystem.id }, data: { ...changes, data: toJson(sheetToStore(fresh.data)) } });
       return true;
     };
-    const written = await changeThatWaits(req.session.userId, async (tx) => {
+    const written = await writeAsSender(req, async (tx) => {
       if (!(await write(tx))) return false;
       if (isPackageSheet) await holdToLoadedPackage(tx, entry);
       await holdToEditor(tx, req, createdById);
@@ -579,14 +581,14 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
   } catch (error) {
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     if (error instanceof NotItsEditorNow) return res.status(403).json(MAY_NOT_EDIT);
-    const refused = notMadeAnswer(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating character template', { err: error });
     return res
       .status(500)
       .json({ error: 'Internal Server Error', message: 'Failed to update character template' });
   }
-});
+}));
 
 // ============================================
 // DISCARD — DELETE /:id/retired/:partId
@@ -597,7 +599,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
 // as one that is not there.
 // ============================================
 
-router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.delete('/:id/retired/:partId', authenticated, withSheetInHand(async (req, res) => {
   try {
     const { id, partId } = req.params;
     if (typeof partId !== 'string' || !PACKAGE_FIELD_ID_PATTERN.test(partId)) return res.status(400).json(RETIRED_PART_REFUSED);
@@ -610,7 +612,7 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
     // Only a package's sheet keeps values no longer on it, as for a character.
     if (systemEntry(existing.gameSystem).kind !== 'package') return res.status(404).json(RETIRED_NOT_KEPT);
     const include = { createdBy: { select: AUTHOR_SELECT } } as const;
-    const updated = await changeThatWaits(req.session.userId, async (tx) => {
+    const updated = await writeAsSender(req, async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${id} FOR UPDATE`;
       const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
       if (fresh.gameSystem !== existing.gameSystem) return null;
@@ -623,12 +625,12 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
     return res.json(servedTemplate(updated));
   } catch (error) {
     if (error instanceof NotItsEditorNow) return res.status(404).json(RETIRED_NOT_KEPT);
-    const refused = notMadeAnswer(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error discarding a value no longer on a template', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
   }
-});
+}));
 
 // ============================================
 // DELETE — DELETE /:id
@@ -637,7 +639,7 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
 
 router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const existing = await prisma.characterTemplate.findUnique({ where: { id: req.params.id } });
+    const existing = await prisma.characterTemplate.findUnique({ where: { id: req.params.id }, select: { createdById: true } });
     if (!existing) {
       return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
     }
@@ -645,15 +647,15 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
     const { createdById } = existing;
     if (!(await canModifyTemplate(req, createdById))) return res.status(403).json(MAY_NOT_DELETE);
 
-    await changeThatWaits(req.session.userId, async (tx) => {
-      await tx.characterTemplate.delete({ where: { id: req.params.id } });
+    await writeAsSender(req, async (tx) => {
+      await tx.characterTemplate.delete({ where: { id: req.params.id }, select: { id: true } });
       await holdToEditor(tx, req, createdById);
     });
     return res.json({ message: 'Character template deleted' });
   } catch (error) {
     if (error instanceof NotItsEditorNow) return res.status(403).json(MAY_NOT_DELETE);
-    const refused = notMadeAnswer(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting character template', { err: error });
     return res
       .status(500)

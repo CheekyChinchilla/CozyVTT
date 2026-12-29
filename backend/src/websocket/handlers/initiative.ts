@@ -41,7 +41,7 @@ import {
 } from '../initiativeState';
 import { bestEffort, campaignSockets, getSocketInstance, hasSocketInstance, oncePerMemberInSteps, stillInCampaign } from '../utils';
 import { atOnce, unlessGone, type InSteps } from '../../utils/inSteps';
-import { inRoom, type WorkOut } from '../../utils/longWork';
+import { inPlaceToRead, inRoom, type WorkOut } from '../../utils/longWork';
 import { inBackground } from '../../utils/backgroundWork';
 import { refuseOncePerNotice, stateRequestAllowed, toldNotMade, withinCeiling, type Token } from '../shared';
 import { ackFrom, refuseRequest } from '../ack';
@@ -642,11 +642,11 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       // every member of any shared campaign, and anyone can be the GM of a
       // campaign they create, so a token bound to someone else's character
       // must not read that sheet.
-      const character = await prisma.character.findFirst({
-        where: { id: token.characterId, campaignId },
-        select: { gameSystem: true, data: true },
+      const ofCampaign = { id: token.characterId, campaignId };
+      resolution = await inPlaceToRead(socket.userId!, async () => {
+        const character = await prisma.character.findFirst({ where: ofCampaign, select: { gameSystem: true, data: true } });
+        return character && characterInitiative(character.gameSystem, character.data);
       });
-      if (character) resolution = characterInitiative(character.gameSystem, character.data);
     }
     if (!resolution && token.statBlock) {
       const campaign = await prisma.campaign.findUnique({
@@ -779,9 +779,11 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         ...visibility,
       }).catch((error: unknown) => {
         // One who became a spectator, or left the campaign, since the number
-        // was stored has no roll in its log, and nobody is told of one.
-        if (error instanceof MayNotRollNow) return null;
-        throw error;
+        // was stored has no roll in its log, and nobody is told of one. The
+        // number was theirs to roll and stands.
+        if (!(error instanceof MayNotRollNow)) throw error;
+        if (error.role === undefined) socket.emit('error', { message: NOT_IN_CAMPAIGN });
+        return null;
       });
       if (!stored) return;
       const rollData = {

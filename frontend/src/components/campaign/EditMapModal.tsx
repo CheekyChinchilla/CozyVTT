@@ -11,6 +11,8 @@ import type { Asset, CampaignMap, UpdateMapRequest } from '@/types';
 import { AssetType } from '@/types';
 import { gridTypeOf, mapScale, type GridType, type MapScale } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button, Modal } from '@/components/ui';
@@ -271,6 +273,8 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
         : resized ? [mapSizeNotice(moves)] : [];
   const question = movesContent ? pictureMovesQuestion(moves) : mapSizeQuestion(moves);
 
+  const signedOut = useUnsavedWorkGuard(Object.keys(edits).length > 0 || spiritPicked !== null || lieChanged(saved, savedLie), { ofCampaign: true });
+
   const handleClose = useCallback(() => onClose(), [onClose]);
 
   const handleSubmit = () => {
@@ -348,6 +352,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
             {/* Body: it scrolls, between the header and the Modal's footer */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-6">
               <p className="text-xs text-ink-muted -mt-4 truncate">{map.name}</p>
+              {signedOut && <SignedOutNotice className="mb-0" then="then come back and press Save Changes." />}
               {error && (
                 <div role="alert" className="p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
                   {error}

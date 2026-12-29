@@ -7,11 +7,13 @@
  * found once by email when an administrator has turned that on.
  */
 
+import type { Request } from 'express';
 import { Prisma, type PlatformRole, type User } from '@prisma/client';
 import { getSystemSettings } from '../systemSettings';
 import type { SignInSettings } from '../signInSettings';
 import { changeThatWaits, theServerFor } from '../changeThatWaits';
 import { holdToPassword, type ConfirmedAccount } from '../confirmIdentity';
+import { writeAsSender } from '../gmNow';
 import { isOnlyAdmin } from '../platformAdmins';
 import { restartAdminMfaGrace } from '../adminMfaPolicy';
 import { destroyUserLoginSessions } from '../sessionStore';
@@ -100,11 +102,13 @@ async function accountToLink(tx: Prisma.TransactionClient, identity: ProviderIde
  * proved they hold both, if it still has the password they gave
  * (holdToPassword). No email address comes into it, so this works with a
  * provider that verifies none, and the account keeps its password.
+ * `req` is the request that asks for it: nothing is connected for a browser
+ * that signed out while the provider was asked (SentByNobodyNow).
  */
-export async function connectAccount(account: ConfirmedAccount, { issuer, subject }: ProviderIdentity): Promise<void> {
+export async function connectAccount(req: Request, account: ConfirmedAccount, { issuer, subject }: ProviderIdentity): Promise<void> {
   const userId = account.id;
   try {
-    await changeThatWaits(userId, async (tx) => {
+    await writeAsSender(req, async (tx) => {
       await holdToPassword(tx, account);
       await tx.user.update({ where: { id: userId }, data: { oidcIssuer: issuer, oidcSubject: subject } });
     });

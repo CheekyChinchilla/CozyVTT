@@ -20,6 +20,7 @@ import { isRefusedSignIn } from '@/services/refusedSignIn';
 import socketClient from '@/services/socket';
 import { errorMessage, errorSummary } from '@/utils/errors';
 import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
+import { useSignedOut } from '@/hooks/useSignedOut';
 import type { AccessRevoked } from '@/types';
 
 // ============================================
@@ -322,6 +323,17 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
 
     await connect(campaignId);
   }, [campaignId, disconnect, connect]);
+
+  // Signed in again, on a page that stayed for what was unsaved on it: the
+  // server closed this connection with the sign-in it was made under, or
+  // refuses what it sends.
+  const signedOut = useSignedOut();
+  const wasSignedOut = useRef(signedOut);
+  const reconnectNow = useEffectEvent(() => reconnect());
+  useEffect(() => {
+    if (wasSignedOut.current && !signedOut) void reconnectNow();
+    wasSignedOut.current = signedOut;
+  }, [signedOut]);
 
   // Auto-connect when campaign ID changes. connect is called as an effect
   // event: as a dependency, its every change would run the cleanup below and

@@ -4,8 +4,9 @@
  * A new row that names the campaign waits for whoever holds the campaign, and
  * a change of a row for whoever holds that. Each was written on the role its
  * sender had as the request came, so a GM who handed the seat over during the
- * wait still made it (demotedWhileWaiting.e2e.test.ts has the maps, the
- * sessions and the campaign itself).
+ * wait still made it, and so did one who had signed out
+ * (demotedWhileWaiting.e2e.test.ts has the maps, the sessions and the campaign
+ * itself).
  *
  * And none of them waits without an end, on a connection of its own: ten that
  * did, while a campaign was being deleted, left the server with none.
@@ -18,10 +19,12 @@ import fs from 'fs';
 import type { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
 import { prisma as appPrisma } from '../../config/database';
 import { NOT_MADE, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { getCharacterTemplate } from '../../utils/character-templates';
 import { getFilePath } from '../../utils/fileUtils';
 import { toJson } from '../../utils/prisma-json';
@@ -33,6 +36,7 @@ const app = createTestApp();
 type Agent = ReturnType<typeof request.agent>;
 let sender: Agent;
 let player: Agent;
+let gmEmail: string;
 let gmId: string;
 let playerId: string;
 let strangerId: string;
@@ -46,17 +50,12 @@ beforeAll(async () => {
   const stamp = Date.now();
   const made = async (name: string) => createTestUser({ email: `gm-writes-${name.toLowerCase()}-${stamp}@test.cozyvtt.local`, displayName: name });
   const [gm, member, stranger] = [await made('Keeper'), await made('Player'), await made('Stranger')];
-  [gmId, playerId, strangerId] = [gm.id, member.id, stranger.id];
+  [gmEmail, gmId, playerId, strangerId] = [gm.email, gm.id, member.id, stranger.id];
   [campaignId, otherId] = [(await createTestCampaign(gmId, { name: `GM writes ${stamp}` })).id, (await createTestCampaign(gmId, { name: `GM writes elsewhere ${stamp}` })).id];
   await prisma.campaignMembership.createMany({
     data: [campaignId, otherId].flatMap((id) => [{ userId: gmId, campaignId: id, role: 'GM' as const, characterIds: [] }, { userId: playerId, campaignId: id, role: 'PLAYER' as const, characterIds: [] }]),
   });
-  const signedIn = async (email: string) => {
-    const agent = request.agent(app);
-    expect((await agent.post('/api/auth/login').send({ email, password: TEST_PASSWORD })).status).toBe(200);
-    return agent;
-  };
-  [sender, player] = [await signedIn(gm.email), await signedIn(member.email)];
+  [sender, player] = [(await signedIn(app, gm.email)).agent, (await signedIn(app, member.email)).agent];
 });
 
 beforeEach(async () => {
@@ -71,6 +70,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  jest.restoreAllMocks();
   for (const id of [campaignId, otherId]) await seat(id, 'GM');
   const where = { campaignId: { in: [campaignId, otherId] } };
   await prisma.message.deleteMany({ where });
@@ -151,9 +151,14 @@ const WRITES: Write[] = [
   ['writing a document of the campaign', campaign, (agent) => agent.post('/api/assets/documents').send({ name: 'Notice', format: 'md', content: 'The bridge is out.', scope: 'CAMPAIGN', campaignId })],
 ];
 
-it.each(WRITES)('%s ends as a player’s once its sender is no longer the GM', async (what, lock, asked) => {
+/** What there is to withdraw or to clear, for the request that waits for it. */
+async function madeFor(lock: Lock): Promise<void> {
   if (lock === invitation) ids.invitation = (await prisma.campaignInvitation.create({ data: { campaignId, userId: strangerId } })).id;
   if (lock === messages) await prisma.message.create({ data: { campaignId, userId: playerId, type: 'SYSTEM', content: 'Player joined', metadata: { action: 'user.joined' } } });
+}
+
+it.each(WRITES)('%s ends as a player’s once its sender is no longer the GM', async (what, lock, asked) => {
+  await madeFor(lock);
   const [before, onDisk] = [await stored(), files()];
   const { status, body } = await askedWhileHeld(prisma, { lock, ask: () => asked(sender).timeout(12_000), meanwhile: () => seat(campaignId, 'PLAYER') });
   const players = await asked(player);
@@ -163,9 +168,20 @@ it.each(WRITES)('%s ends as a player’s once its sender is no longer the GM', a
   expect(files()).toEqual(onDisk);
 });
 
+it.each(WRITES)('%s is not done for one who signed out while it waited', async (_what, lock, asked) => {
+  jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+  await madeFor(lock);
+  const { agent, signOut } = await signedIn(app, gmEmail);
+  const [before, onDisk] = [await stored(), files()];
+  const { status, body } = await askedWhileHeld(prisma, { lock, ask: () => asked(agent).timeout(12_000), meanwhile: signOut });
+  expect({ status, body: body as unknown }).toEqual(NOT_SIGNED_IN);
+  expect(await stored()).toEqual(before);
+  expect(files()).toEqual(onDisk);
+});
+
 it.each(WRITES)('%s is done once the wait is over for a GM who is one still', async (what, lock, asked) => {
-  if (lock === invitation) ids.invitation = (await prisma.campaignInvitation.create({ data: { campaignId, userId: strangerId } })).id;
-  if (lock === messages) await prisma.message.create({ data: { campaignId, userId: playerId, type: 'SYSTEM', content: 'Player joined', metadata: { action: 'user.joined' } } });
+  jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+  await madeFor(lock);
   const before = await stored();
   const { status } = await askedWhileHeld(prisma, { lock, ask: () => asked(sender).timeout(12_000), meanwhile: async () => undefined });
   expect({ what, status }).toEqual({ what, status: [200, 201].includes(status) ? status : 'done' });

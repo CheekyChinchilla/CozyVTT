@@ -8,6 +8,7 @@ import { broadcastPresence, getOnlineUserIds, clearCampaignFromLiveSockets, appl
 import { whyNotAMember } from './memberDepartures';
 import logger from '../utils/logger';
 import { eventCameWith } from '../utils/keptMeanwhile';
+import { asWorkOf } from '../utils/whoseWork';
 import { holdsNulCharacter, NUL_REFUSAL } from '../validators/nulCharacter';
 import { ackFrom } from './ack';
 import {
@@ -122,6 +123,10 @@ export function registerEventHandlers(io: Server): void {
 
     // What each event was sent with is kept until it has been handled.
     countMessagesUnderWay(socket);
+
+    // What an event has the server do is its sender's work, who has a part of
+    // the connections to the database (config/sharedPool.ts).
+    socket.use((_event, next) => (socket.userId === undefined ? next() : asWorkOf(socket.userId, next)));
 
     // Send connection acknowledgment
     socket.emit('connected', {

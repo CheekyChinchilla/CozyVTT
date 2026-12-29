@@ -81,7 +81,7 @@ A sign-in that is still waiting for its two-factor code gets the same body with 
 ```
 HTTP status: `403 Forbidden`. `message` says what was missing, for example `This action requires the GM role`.
 
-A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. A new note or macro waits for a campaign that is being deleted. Your role, and whether you are a member, is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed.
+A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. A new note or macro waits for a campaign that is being deleted. Your role, and whether you are a member, is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed. Where a change of a map, of a campaign, its sessions and what is kept in it, of an asset, or of a character, a character template, a note, a saved roll, a profile or an invitation you answer comes to be made more than a second after your sign-in was read, that is asked again too, or what your key may do: one who has signed out, or whose key was taken away, is answered `401`, and nothing is changed. The same holds for making a campaign, for a change of your password, two-factor settings and API keys, for deleting your account, and for what an administrator changes. The time an upload takes to arrive counts.
 
 ---
 
@@ -459,8 +459,11 @@ List all campaigns the authenticated user is a member of, in the order they join
 **Response:** an object with a `campaigns` list. Each campaign carries its own
 fields, its `owner` and every member in `memberships`, the one who joined first at the top, and two fields about the
 caller: `userRole` (`GM`, `PLAYER` or `SPECTATOR`; there is no `role` here) and
-`characterIds`, the characters they bring to it. Emails are never included. The
-example is shortened; the OpenAPI file has the full shapes.
+`characterIds`, the characters they bring to it. Emails are never included, and
+`vibeSettings` are not in the list; `GET /api/campaigns/:id` has them. They come
+in the order you joined them, all of them, sent as they are read (no
+`Content-Length` or `ETag`). The example is shortened; the OpenAPI file has the
+full shapes.
 
 ```json
 {
@@ -517,7 +520,7 @@ Get a single campaign's details. The embedded `maps` and `characters` arrays con
 
 ### `PUT /api/campaigns/:id`
 
-Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found and names the field, such as "name: Invalid input: expected string, received number". A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
+Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found and names the field, such as "name: Invalid input: expected string, received number". `vibeSettings` may hold up to 64 KB of JSON beside its `periods`. A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
 
 A `gameSystem` that would change the campaign to or from an installed game system package answers `400` with "A campaign cannot be changed to or from a game system an administrator installed. Make a new campaign instead."; changes between the three systems CozyVTT ships and none work.
 
@@ -922,6 +925,8 @@ The counts are of what was created. Everything is held to what the app's own rou
 
 ## Character Endpoints
 
+A sheet may be as large as a request may be, so the requests that read one whole take turns: `GET` and `PUT /api/characters/:id`, `.../validate`, `.../assign`, `.../copy` and `.../retired/:partId`, `POST /api/characters`, the same of [character templates](#character-template-endpoints), and `GET /api/campaigns/:id/characters`. One user's are answered one after another, their reads apart from their changes. So are their lists of [creatures](#creature-endpoints), favorites and [token templates](#token-template-endpoints), apart from both. Up to 20 of each may wait. The next answers `429`, a `GET` with "You have too many requests waiting already. Try again in a moment." and a change, which was not made, with "You have too many changes waiting already. This one was not made: try again in a moment." The server reads a few of everybody's at a time, and one that has waited 20 seconds in all answers `503` "The server is busy with other requests, so nothing was done. Try again in a moment." One whose sign-in ended while it waited answers `401`.
+
 ### `GET /api/characters`
 
 List all characters owned by the authenticated user, newest first, each with
@@ -1149,6 +1154,8 @@ An update that changes `imageUrl` on a map lined up before or after it leaves wa
 
 - On a map that is lined up, send the new `imageUrl` with its `imageCellSize` and offsets in one update. In two updates, the second moves them off that spot.
 - On a map whose picture is stretched, send the new `imageUrl` alone, then line the map up in a second update. In one update, they keep their cells and the picture moves away under them.
+
+A map holds at most 1,000 tokens, and its tokens at most 4,000,000 bytes together, as the server counts them: two for each character of their text, and about 1,400 for a token with nothing written on it. Adding a token, changing one or moving some onto a map answers `400` with `error: "Limit Exceeded"` where it would take the map past either, and nothing is changed. A map stored with more keeps it, and takes every change that makes its tokens hold no more.
 
 A token's `position` is in cells from the map's bottom-left corner. On a `square` map the server accepts and stores only whole numbers for `x` and `y`. On a map of any other type they may hold a fraction, kept to a thousandth of a cell (3.12345 is stored as 3.123). On every map the whole footprint is kept inside the map: an update that sends a `size` and no `position` moves the token back from the far edge until it fits, and on a `square` map puts one that stood on a fraction on the nearest whole square. This holds for a token added, updated or moved to another map, and for a drop at the live table (`token.move.end`). `Invalid token position (x): must be a whole number of squares` answers a fraction on a `square` map, and `Invalid token position (x): must be a number` anything that is not a finite number, on any map; both are `400`, naming the side.
 
@@ -1608,7 +1615,7 @@ Upload a new asset. Uses `multipart/form-data`.
 
 A `name`, `description` or `tags` over its limit, or sent more than once, is refused with `400` and a message naming the field, and the file is not kept.
 
-Whether you may place a file at that scope is asked again once it is stored. A GM who handed the role over while their file was on its way is answered `403`, and the file is not kept.
+Whether you may place a file at that scope is asked again once it is stored. A GM who handed the role over while their file was on its way is answered `403`, one who has signed out `401`, and the file is not kept.
 
 A request may carry at most 100 text fields. A field name is at most 100 bytes, a field's value at most 16 KB, and a name written like `a[b][c]` may go no more than five levels deep, with no number above 1000 between the brackets. The other upload routes share these limits: the campaign import and its preview, the Universal VTT import and a backup restore. A body that breaks them is refused with `400` and `error: "Upload Error"` (`"Invalid Backup"` on a restore), and so is one that is cut off or malformed, on every route but the restore.
 
@@ -2120,7 +2127,8 @@ says that nothing was restored and that the safety backup is kept. The sign-in d
 its restore is under way.
 
 One restore runs at a time: a second sent while the first takes its upload or writes that
-backup answers `409`. A refused file answers `400` (not named `.zip`, not a ZIP archive,
+backup answers `409`. An administrator who is signed out before the database is replaced is
+answered `401` with the database as it was; that backup, where it was written, stays in the list. A refused file answers `400` (not named `.zip`, not a ZIP archive,
 more than 100,000 entries, a file name it cannot write, not a complete CozyVTT backup, a backup of a schema other than
 the one `DATABASE_URL` names, or an upload that could not be read, such as one cut off) or `413` (over 4 GB, or
 unpacking to more than 10 GiB), with the reason. While the database is being replaced,
@@ -2401,7 +2409,8 @@ import, preview or export while one of yours is running, and a second Universal
 VTT map import while one is running) also answer `429`, with no `Retry-After`:
 send the request again once the first has finished. So does a request past the 20 of
 one user that may wait for a map or for a change of a token (see
-[Map & Token Endpoints](#map--token-endpoints)), and so does any request but a
+[Map & Token Endpoints](#map--token-endpoints)), or for a character sheet or a
+list of creatures (see [Character Endpoints](#character-endpoints)), and so does any request but a
 `GET` that comes while too much of what its sender sent is not answered yet:
 "You have too many changes waiting already. This one was not made: try again in
 a moment." The server holds about 8 MB of one user's, which is some 1.5 MB of JSON
@@ -2415,3 +2424,9 @@ take no room from anybody who is. A `GET` sent with JSON counts as well, and is 
 with "You have too many requests waiting already. Try again in a moment." The WebSocket limits are not
 HTTP responses: an event past its limit is dropped, or answered with one `error`
 event, as the WebSocket guide lists.
+
+One user's requests and live events use at most half of the server's connections
+to its database at a time (five of ten), and their changes at most three.
+Everybody's changes together use at most six; the rest are kept for reading and
+for signing in. Many slow requests sent at once wait for each other, and one
+whose query has waited five seconds answers `500`. Send them one after another.

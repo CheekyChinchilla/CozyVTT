@@ -1,9 +1,12 @@
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import type { Prisma } from '@prisma/client';
+import { prisma } from '../config/database';
 import { NOT_MADE } from '../services/changeThatWaits';
-import { agedOutMessage, notSignedInMessage, sessionHasAgedOut, sessionIsSignedIn, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
+import { sessionHasAgedOut, sessionIsSignedIn, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
 import { createTurnQueue, TurnNotInTime, TURN_KEPT, WAITED_AT_MOST_MS, WAITING_AT_MOST } from '../utils/turnQueue';
-import { keyMayStillUseRoute, keyRefusalNow, type KeyRefusal } from './apiKeys';
-import { SIGN_IN_EXPIRED, withinSignInLimitOr401 } from './auth';
+import { within } from '../utils/within';
+import { keyMayStillUseRoute, keyRefusalNow, noticeKeyChanges, type KeyRefusal } from './apiKeys';
+import { notSignedIn, sendRefusal, signInTooOld, withinSignInLimitOr401, type Refusal } from './auth';
 import type { AuthenticatedRequest } from './rbac';
 
 /** A member's requests in line, by their id and whether they read or change, so that a change of theirs is not kept waiting by a map they are loading. */
@@ -21,6 +24,12 @@ export const NO_TURN = {
   error: 'Service Unavailable',
   message: 'The server is busy with other requests, so nothing was done. Try again in a moment.',
 } as const;
+
+/** Answer a request whose turn did not come, or its place, with nothing done. */
+export function answerNoTurn(res: Response): void {
+  const { status, ...answer } = NO_TURN;
+  res.status(status).json(answer);
+}
 
 /**
  * How long a request waits before its work is begun, in milliseconds, all its
@@ -40,6 +49,17 @@ export function waitLeft(req: Request): number {
   return Math.max(0, REQUEST_WAITS.inAllMs - (performance.now() - since));
 }
 
+/** How long each request had waited when its handler began, in milliseconds. */
+const waitedFirst = new WeakMap<Request, number>();
+
+/** Called as a request's handler begins, once it has waited for its turn or its place. */
+export function noteWaited(req: Request): void {
+  waitedFirst.set(req, REQUEST_WAITS.inAllMs - waitLeft(req));
+}
+
+/** Until when a change of a request may wait that has `timeout` ms for that: what the request waited for before its handler began is part of them. */
+export const waitsUntil = (req: Request, timeout: number): number => Date.now() + timeout - (waitedFirst.get(req) ?? 0);
+
 /**
  * Whether whoever sent a request that has waited may still send one, asked of
  * what was asked as it came: their sign-in may have ended meanwhile, or their
@@ -49,46 +69,73 @@ async function isStillSignedIn(req: AuthenticatedRequest, res: Response): Promis
   if (req.apiKey) return keyMayStillUseRoute(req, res);
   const stored = await storedSession(req.sessionStore, req.sessionID);
   if (!sessionIsSignedIn(stored) || stored.userId !== req.session.userId) {
-    res.status(401).json({ error: 'Unauthorized', message: notSignedInMessage(stored) });
+    sendRefusal(res, notSignedIn(stored));
     return false;
   }
   return withinSignInLimitOr401(req, res);
 }
 
-/** When each request's sender was last found to be signed in, once it has waited: by `performance.now()`. */
+/** When each request's sender was last found to be signed in: by `performance.now()`. */
 const foundAt = new WeakMap<Request, number>();
 
 /** Whether that is so long ago that it is asked again. */
 const isToBeAskedAgain = (req: Request): boolean => performance.now() - (foundAt.get(req) ?? -Infinity) >= SIGN_IN_ASKED.againAfterMs;
 
-/** Note, before a request waits for something, that its guards have just found its sender signed in. */
-export function noteSignedIn(req: Request): void {
-  if (!foundAt.has(req)) foundAt.set(req, performance.now());
+/** Mounted where a request's sign-in is looked up: from then on is how long ago its sender was found to be signed in. */
+export function noteSignInRead(req: Request, _res: Response, next: NextFunction): void {
+  foundAt.set(req, performance.now());
+  next();
 }
 
+export { sendRefusal, type Refusal };
+
 /** What a request is answered whose sender may not send it any more. */
-export type SignInRefusal = KeyRefusal & { code?: string };
+export type SignInRefusal = Refusal<KeyRefusal['status']>;
+
+/** Where a change's sender is asked for. */
+export interface AskedIn {
+  /** In a transaction that reads the database as it was when it began, once it has what it waited for: a key changed since is not seen there by itself. */
+  bySnapshot?: boolean;
+}
 
 /**
  * Why whoever sent a request that has waited may not send it any more, or null
  * where they may: what isStillSignedIn asks, with nothing answered, for a
  * change that is refused with its route's other refusals and for a request
- * whose change is made already.
+ * whose change is made already. A key is read on the connection of `db`.
  */
-export async function signInRefusal(req: AuthenticatedRequest): Promise<SignInRefusal | null> {
+export async function signInRefusal(req: Request, db: Prisma.TransactionClient = prisma, { bySnapshot = false }: AskedIn = {}): Promise<SignInRefusal | null> {
   if (!isToBeAskedAgain(req)) return null;
-  const refused = req.apiKey ? await keyRefusalNow(req) : await sessionRefusalNow(req);
+  if (bySnapshot) await noticeKeyChanges(req, db);
+  const refused = req.apiKey ? await keyRefusalNow(req, db) : await sessionRefusalNow(req);
   if (refused === null) foundAt.set(req, performance.now());
   return refused;
 }
 
-async function sessionRefusalNow(req: AuthenticatedRequest): Promise<SignInRefusal | null> {
+/** Thrown for a change whose sender may not send it any more once it has what it waited for, with what it is answered. It undoes the change. */
+export class SentByNobodyNow extends Error {
+  constructor(readonly refusal: SignInRefusal) { super('The sender of a change is not signed in any more'); }
+}
+
+/**
+ * Ask of a change that has what it waited for whether its sender may still
+ * send it, and throw SentByNobodyNow where they may not. Asked in the change's
+ * transaction, `db`: a change that wanted a second connection for it while it
+ * held one could wait for others like itself. What it waited for is held
+ * meanwhile, so an answer that does not come in time fails the change.
+ */
+export async function holdToSignIn(req: Request, db: Prisma.TransactionClient, asked: AskedIn = {}): Promise<void> {
+  const refusal = await within(SIGN_IN_ASKED.atMostMs, 'Asking whether the sender of a change is signed in', signInRefusal(req, db, asked));
+  if (refusal) throw new SentByNobodyNow(refusal);
+}
+
+/** What a route answers for an error it caught, where that is a change's whose sender may not send it any more; null for any other. */
+export const signInRefusalOf = (error: unknown): SignInRefusal | null => (error instanceof SentByNobodyNow ? error.refusal : null);
+
+async function sessionRefusalNow(req: Request): Promise<SignInRefusal | null> {
   const stored = await storedSession(req.sessionStore, req.sessionID);
-  if (!sessionIsSignedIn(stored) || stored.userId !== req.session.userId) {
-    return { status: 401, error: 'Unauthorized', message: notSignedInMessage(stored) };
-  }
-  if (!sessionHasAgedOut(stored)) return null;
-  return { status: 401, error: 'Unauthorized', code: SIGN_IN_EXPIRED, message: agedOutMessage() };
+  if (!sessionIsSignedIn(stored) || stored.userId !== req.session.userId) return notSignedIn(stored);
+  return sessionHasAgedOut(stored) ? signInTooOld() : null;
 }
 
 /**
@@ -105,9 +152,17 @@ export interface MayStill {
 type Handler = (req: AuthenticatedRequest, res: Response, mayStill: MayStill) => Promise<unknown>;
 
 /**
- * A route's handler, run for each member's requests one after another: one
- * that reads waits for the one before that reads, and one that changes for the
- * one before that changes.
+ * What the requests of a line ask for, so that a sheet somebody opens does not
+ * wait for the map they are loading: `maps`, `sheets` for what has a whole
+ * sheet in hand, `libraries` for the lists of creatures and templates, and
+ * `campaigns` for those of campaigns.
+ */
+type Line = 'maps' | 'sheets' | 'libraries' | 'campaigns';
+
+/**
+ * A route's handler, run for each member's requests of one line one after
+ * another: one that reads waits for the one before that reads, and one that
+ * changes for the one before that changes.
  *
  * For routes whose answer is worked out from a whole map and may wait for
  * the work of other tables (givingWay in utils/inSteps.ts): each keeps the map
@@ -120,10 +175,10 @@ type Handler = (req: AuthenticatedRequest, res: Response, mayStill: MayStill) =>
  * here, and by the handler after each long wait of its own (MayStill), and the
  * handler reads the member's role itself.
  */
-export function oneAfterAnother(handler: Handler): (req: AuthenticatedRequest, res: Response) => Promise<void> {
+export function oneAfterAnother(handler: Handler, of: Line = 'maps'): (req: AuthenticatedRequest, res: Response) => Promise<void> {
   return async function inTheirTurn(req, res) {
     const isRead = req.method === 'GET' || req.method === 'HEAD';
-    const line = `${isRead ? 'read' : req.method} ${req.session.userId}`;
+    const line = `${of} ${isRead ? 'read' : req.method} ${req.session.userId}`;
     if (requests.waitingFor(line) >= WAITING_AT_MOST) {
       res.status(429).json({ error: 'Too Many Requests', message: isRead ? TOO_MANY.read : TOO_MANY.change });
       return;
@@ -144,8 +199,7 @@ export function oneAfterAnother(handler: Handler): (req: AuthenticatedRequest, r
       release = await requests.turnFor(line, waitLeft(req));
     } catch (error) {
       if (!(error instanceof TurnNotInTime)) throw error;
-      const { status, ...answer } = NO_TURN;
-      res.status(status).json(answer);
+      answerNoTurn(res);
       return;
     }
     // Counted until the answer is taken: whoever reads theirs slowly holds up their own next for so long and no longer.
@@ -155,6 +209,7 @@ export function oneAfterAnother(handler: Handler): (req: AuthenticatedRequest, r
       // Nobody is there to read it. A change was asked for all the same.
       if (isRead && res.destroyed) return;
       if (waits && !(await ask())) return;
+      noteWaited(req);
       await handler(req, res, mayStill);
     } finally {
       // An answer is megabytes too, kept until they have taken it or gone.

@@ -32,6 +32,8 @@ import * as walkPace from '../../services/walkPace';
 import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
+import { bytesOnceStored } from '../../utils/bytesHeld';
+import { MAX_TOKENS_BYTES, WRITTEN_PAST_TOKENS_LIMIT } from '../../utils/tokensHeld';
 import { changesWaiting } from '../../services/changeThatWaits';
 
 jest.setTimeout(120_000);
@@ -194,6 +196,83 @@ it('a version that changes nothing a creature stores walks no creature, and leav
   expect(res.status).toBe(200);
   expect(res.body).toMatchObject({ creatures: null, tokenTemplates: null, creatureTokens: null, creatureValues: NONE_MOVED });
   expect(await storedOf(at)).toEqual(before);
+});
+
+describe('a map whose tokens hold as much as they may together', () => {
+  const NOTE = 'w'.repeat(5000);
+  /** A title as long as one may be: a small number written under it takes far more room than it did as a value. */
+  const LONG_TITLE = 'What the tide has taught it, and what it has forgotten since '.repeat(3).trim();
+  const EELS = 300;
+  const knacks = Array.from({ length: 30 }, (_, i) => ({ id: `row-${i}`, knack_name: `Knack ${i}`, value: i }));
+
+  /**
+   * The scene with a package of that title, and its map given tokens of the
+   * creature, each with a table full, and as many others as fill it up to the
+   * limit, and `more` past it.
+   */
+  async function fullScene(more: number) {
+    const at = await scene();
+    const titled = fileOf(at.id, '1.1.0', (creatures) => { creatureSection(creatures, 'knacks').title = LONG_TITLE; });
+    expect((await send('put', `${ROOT}/${at.id}`, titled)).status).toBe(200);
+    const eels = Array.from({ length: EELS }, (_, i) => tokenOf(statBlockOf(at.id, { knacks }), `Eel ${i}`));
+    const crates = Array.from({ length: 420 }, (_, i) => ({ ...tokenOf(null, `Crate ${i}`), notes: NOTE }));
+    const bytesWith = (many: number) => bytesOnceStored([...eels, ...crates.slice(0, many)]);
+    const each = bytesWith(20) - bytesWith(19);
+    const tokens = [...eels, ...crates.slice(0, Math.floor((MAX_TOKENS_BYTES + more - bytesWith(0)) / each))];
+    await prisma.map.update({ where: { id: at.mapId }, data: { tokens: toJson(tokens) } });
+    return { ...at, tokens };
+  }
+  /** A version whose creature has no place for the table. */
+  const without = (id: string) => fileOf(id, '2.0.0', (creatures) => {
+    creatures.sections = (creatures.sections as Json[]).filter((section) => section.id !== 'knacks');
+  });
+  const tokensStored = async (mapId: string) =>
+    (await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).tokens as { id: string; name: string; notes?: string; statBlock: StatBlock | null }[];
+  const eelsOf = (tokens: { name: string; statBlock: StatBlock | null }[]) => tokens.filter(({ name }) => name.startsWith('Eel')).map(({ statBlock }) => statBlock!);
+
+  it.each([
+    ['an update', async (id: string) => {
+      const preview = await send('post', `${ROOT}/preview`, without(id));
+      const res = await send('put', `${ROOT}/${id}`, without(id));
+      return [preview.body.summary.installed.creatureValues.tokens, { status: res.status, ...res.body.creatureValues.tokens }];
+    }],
+    ['a removal', async (id: string) => {
+      const preview = await admin.get(`${ROOT}/${id}/removal`);
+      const res = await admin.delete(`${ROOT}/${id}`).send({ confirmId: id });
+      return [{ cut: preview.body.counts.creatureValuesCut }, { status: res.status, cut: res.body.counts.creatureValuesCut }];
+    }],
+  ])('%s goes a little past it with what it writes into the notes, for the first creatures in its list, and says before how many it leaves without', async (_name, change) => {
+    const at = await fullScene(0);
+    const [said, done] = await change(at.id);
+
+    expect(done.status).toBe(200);
+    const after = await tokensStored(at.mapId);
+    expect(bytesOnceStored(after)).toBeLessThanOrEqual(MAX_TOKENS_BYTES + WRITTEN_PAST_TOKENS_LIMIT);
+    const written = eelsOf(after).map((statBlock) => JSON.stringify(statBlock).includes(LONG_TITLE));
+    const many = written.filter(Boolean).length;
+    expect(many).toBeGreaterThan(0);
+    expect(many).toBeLessThan(EELS);
+    expect(written).toEqual(Array.from({ length: EELS }, (_, i) => i < many));
+    // Every one is a stat block of the version, or of no system: none keeps the values.
+    expect(eelsOf(after).every((statBlock) => !('values' in statBlock) && String(statBlock.notes).startsWith(NOTES))).toBe(true);
+    expect([said.cut, done.cut]).toEqual([EELS - many, EELS - many]);
+    expect(after.filter(({ name }) => name.startsWith('Crate'))).toEqual(at.tokens.filter(({ name }) => name.startsWith('Crate')));
+  });
+
+  it('goes as little past what a map that held more already did', async () => {
+    const at = await fullScene(1_200_000);
+    const before = bytesOnceStored(await tokensStored(at.mapId));
+    expect(before).toBeGreaterThan(MAX_TOKENS_BYTES + WRITTEN_PAST_TOKENS_LIMIT);
+
+    const res = await send('put', `${ROOT}/${at.id}`, without(at.id));
+
+    expect(res.status).toBe(200);
+    const after = await tokensStored(at.mapId);
+    expect(bytesOnceStored(after)).toBeLessThanOrEqual(before + WRITTEN_PAST_TOKENS_LIMIT);
+    expect(after).toHaveLength(at.tokens.length);
+    expect(res.body.creatureValues.tokens.cut).toBeGreaterThan(0);
+    expect(res.body.creatureValues.tokens.cut).toBeLessThan(EELS);
+  });
 });
 
 it('is atomic: a failure part way through the creatures changes nothing, the sheets and the package included', async () => {

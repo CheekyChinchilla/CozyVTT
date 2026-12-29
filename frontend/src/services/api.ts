@@ -1,9 +1,10 @@
-import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
-import { handleUnauthorized } from '@/services/unsavedWork';
+import axios, { AxiosInstance, AxiosError, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
+import { handleUnauthorized, reportSignedOut } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
 import { rememberSignInNotice } from '@/services/signInNotice';
+import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
 import { addedOnce } from '@/services/tokenAdds';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorMessage, signInHasEnded } from '@/utils/errors';
 import { signInPath } from '@/utils/returnTo';
 import type { WallSegment, WallsAdded } from '@/types/walls';
 import type {
@@ -28,6 +29,7 @@ import type {
   ResetPasswordRequest,
   ChangePasswordRequest,
   Campaign,
+  ListedCampaign,
   CreateCampaignRequest,
   UpdateCampaignRequest,
   Character,
@@ -185,7 +187,8 @@ class ApiClient {
           // tokenised links rather than merely redirecting them.
           //
           // A call that checks the current password or a code answers 401 for
-          // a wrong one; that request is marked, and its form says so.
+          // a wrong one, with no code of nobody signed in; that request is
+          // marked, and its form says so.
           //
           // A sign-in that has reached its 30-day limit says so, and the
           // sign-in page shows that sentence.
@@ -198,6 +201,10 @@ class ApiClient {
               // Back to this page once signed in again.
               loadPage(signInPath(`${window.location.pathname}${window.location.search}`));
             });
+          } else if (signInHasEnded(error)) {
+            // The marked calls stay on their page, whose form then says how to
+            // sign in again (common/KeptWhileSignedOut).
+            reportSignedOut();
           }
 
           // Forbidden
@@ -232,6 +239,21 @@ class ApiClient {
         return Promise.reject(error);
       }
     );
+  }
+
+  /**
+   * Sends a form that holds a file, with no limit of the page's own, which
+   * would count the upload. The server asks the sign-in again once the file
+   * has arrived, and the upload is no request until then: one that takes long
+   * would run the sign-in out, so it is kept going meanwhile.
+   */
+  private async sendFile<T>(method: 'post' | 'put', path: string, form: FormData, options: Pick<AxiosRequestConfig, 'onUploadProgress' | 'skipAuthRedirect'> = {}): Promise<AxiosResponse<T>> {
+    const keptAlive = setInterval(() => void keepSessionAlive(), SESSION_KEEPALIVE_MS);
+    try {
+      return await this.client[method]<T>(path, form, { ...options, headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0 });
+    } finally {
+      clearInterval(keptAlive);
+    }
   }
 
   // ============================================
@@ -650,15 +672,11 @@ class ApiClient {
     // backup and migrates it: minutes on a large instance, and the bundled
     // nginx allows this route ten minutes. Giving up sooner reported a
     // restore as failed while the server went on to replace the database.
-    const response = await this.client.post<RestoreReply>('/api/admin/backups/restore', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      // No limit of the page's own: it would count the upload, which nginx's
-      // ten minutes do not, and a slow upload then ran the page out of time
-      // while the server went on restoring. nginx still ends a restore that
-      // goes silent for ten minutes.
-      timeout: 0,
-      skipAuthRedirect: true,
-    });
+    // No limit of the page's own: it would count the upload, which nginx's
+    // ten minutes do not, and a slow upload then ran the page out of time
+    // while the server went on restoring. nginx still ends a restore that
+    // goes silent for ten minutes.
+    const response = await this.sendFile<RestoreReply>('post', '/api/admin/backups/restore', formData, { skipAuthRedirect: true });
     return response.data;
   }
 
@@ -682,9 +700,7 @@ class ApiClient {
   /** Reads a package file and installs nothing: the issues of a file it refuses, or what the file holds. */
   async previewGameSystemPackage(file: File): Promise<PackagePreview> {
     // Left to the proxy, as an update is: the server works out what the file does to every sheet on the package.
-    const response = await this.client.post<PackagePreview>('/api/admin/game-systems/preview', this.packageForm(file), {
-      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0,
-    });
+    const response = await this.sendFile<PackagePreview>('post', '/api/admin/game-systems/preview', this.packageForm(file));
     return response.data;
   }
 
@@ -696,9 +712,7 @@ class ApiClient {
   async packageFromCampaignArchive(archive: File): Promise<ArchivePackageFile> {
     const formData = new FormData();
     formData.append('file', archive);
-    const response = await this.client.post<ArchivePackageFile>('/api/campaigns/import/game-system', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0,
-    });
+    const response = await this.sendFile<ArchivePackageFile>('post', '/api/campaigns/import/game-system', formData);
     return response.data;
   }
 
@@ -711,9 +725,7 @@ class ApiClient {
 
   async updateGameSystemPackage(id: string, file: File): Promise<PackageUpdated> {
     // Left to the proxy: the server brings every sheet on the package to the new version, for up to 45 seconds.
-    const response = await this.client.put<PackageUpdated>(`/api/admin/game-systems/${encodeURIComponent(id)}`, this.packageForm(file), {
-      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0,
-    });
+    const response = await this.sendFile<PackageUpdated>('put', `/api/admin/game-systems/${encodeURIComponent(id)}`, this.packageForm(file));
     return response.data;
   }
 
@@ -756,13 +768,13 @@ class ApiClient {
   // Campaigns
   // ============================================
 
-  async listCampaigns(): Promise<{ campaigns: Campaign[] }> {
-    const response = await this.client.get<{ campaigns: Campaign[] }>('/api/campaigns');
+  async listCampaigns(): Promise<{ campaigns: ListedCampaign[] }> {
+    const response = await this.client.get<{ campaigns: ListedCampaign[] }>('/api/campaigns');
     return response.data;
   }
 
-  async adminListAllCampaigns(): Promise<{ campaigns: Campaign[] }> {
-    const response = await this.client.get<{ campaigns: Campaign[] }>('/api/campaigns/admin/all');
+  async adminListAllCampaigns(): Promise<{ campaigns: ListedCampaign[] }> {
+    const response = await this.client.get<{ campaigns: ListedCampaign[] }>('/api/campaigns/admin/all');
     return response.data;
   }
 
@@ -1213,22 +1225,18 @@ class ApiClient {
    * the browser reports it.
    */
   async uploadAsset(formData: FormData, onProgress?: (percent: number) => void): Promise<{ message: string; asset: Asset }> {
-    const response = await this.client.post('/api/assets/upload', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
+    // No limit of the page's own: the shared 30 seconds count the upload
+    // itself, so a 50 MB file on a connection slower than about 14 Mbit/s
+    // was cut off with "Failed to upload asset" before it had arrived.
+    // Nothing queues on the server for this route; the proxy drops an upload
+    // that goes silent for 60 seconds, and the backend allows a request an
+    // hour, so those are the limits.
+    const response = await this.sendFile<{ message: string; asset: Asset }>('post', '/api/assets/upload', formData, {
       onUploadProgress: onProgress
         ? (event) => {
             if (event.total) onProgress(Math.round((event.loaded / event.total) * 100));
           }
         : undefined,
-      // No limit of the page's own: the shared 30 seconds count the upload
-      // itself, so a 50 MB file on a connection slower than about 14 Mbit/s
-      // was cut off with "Failed to upload asset" before it had arrived.
-      // Nothing queues on the server for this route; the proxy drops an upload
-      // that goes silent for 60 seconds, and the backend allows a request an
-      // hour, so those are the limits.
-      timeout: 0,
     });
     return response.data;
   }
@@ -1240,10 +1248,7 @@ class ApiClient {
    * page's own, as for an upload.
    */
   async replaceDrawnPicture(id: string, formData: FormData): Promise<{ message: string; asset: Asset; imageUrl: string }> {
-    const response = await this.client.put(`/api/assets/${id}/picture`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 0,
-    });
+    const response = await this.sendFile<{ message: string; asset: Asset; imageUrl: string }>('put', `/api/assets/${id}/picture`, formData);
     return response.data;
   }
 
@@ -1388,10 +1393,8 @@ class ApiClient {
     // limit of the page's own would count the upload too and give up before
     // that answer, so there is none; the bundled nginx allows the answer 60
     // seconds.
-    const response = await this.client.post(
-      `/api/campaigns/${campaignId}/maps/import-uvtt`,
-      formData,
-      { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0 },
+    const response = await this.sendFile<{ map: CampaignMap; wallCount: number; portalCount: number; totalSegments: number; lightCount: number; warnings: string[] }>(
+      'post', `/api/campaigns/${campaignId}/maps/import-uvtt`, formData,
     );
     return response.data;
   }
@@ -1718,10 +1721,7 @@ class ApiClient {
   // while the server carried on, so there is none: the bundled nginx still
   // ends a request whose server goes silent for five minutes.
   async previewCampaignImport(formData: FormData): Promise<CampaignImportPreview> {
-    const response = await this.client.post('/api/campaigns/import/preview', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 0,
-    });
+    const response = await this.sendFile<{ preview: CampaignImportPreview }>('post', '/api/campaigns/import/preview', formData);
     return response.data.preview;
   }
 
@@ -1740,10 +1740,7 @@ class ApiClient {
   }
 
   async importCampaign(formData: FormData): Promise<CampaignImportResult> {
-    const response = await this.client.post('/api/campaigns/import', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 0,
-    });
+    const response = await this.sendFile<CampaignImportResult>('post', '/api/campaigns/import', formData);
     return response.data;
   }
 

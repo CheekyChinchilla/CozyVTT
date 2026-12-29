@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { CampaignRole } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
+import { notSignedIn, sendRefusal } from './auth';
 
 /**
  * Campaign-Level RBAC Middleware
@@ -56,10 +57,7 @@ export async function loadCampaignMembership(
     const campaignId = req.params.campaignId;
 
     if (!userId) {
-      return res.status(401).json({
-        error: 'Unauthorized',
-        message: 'Authentication required',
-      });
+      return sendRefusal(res, notSignedIn(req.session, 'Authentication required'));
     }
 
     if (!campaignId) {

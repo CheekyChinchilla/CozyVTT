@@ -12,7 +12,7 @@
  */
 
 import crypto from 'crypto';
-import type { ApiKey, PlatformRole } from '@prisma/client';
+import type { ApiKey, PlatformRole, Prisma } from '@prisma/client';
 import { getSystemSettings } from './systemSettings';
 import type { KeyPermissions } from './apiKeyPermissions';
 
@@ -42,8 +42,8 @@ export function issueApiKey(): { key: string; keyHash: string; prefix: string } 
 }
 
 /** Whether API keys exist on this instance at all (the admin's setting). */
-export async function apiKeysEnabledOnInstance(): Promise<boolean> {
-  const settings = await getSystemSettings();
+export async function apiKeysEnabledOnInstance(db?: Prisma.TransactionClient): Promise<boolean> {
+  const settings = await getSystemSettings(db);
   return settings.apiKeysEnabled;
 }
 

@@ -116,8 +116,8 @@ describe('a UVTT whose picture is over the limits', () => {
 });
 
 describe('the picture in a UVTT', () => {
-  /** How often the import opened the file's own bytes; the thumbnail is made from the stored file. */
-  const opened = () => jest.mocked(openPicture).mock.calls.filter(([input]) => Buffer.isBuffer(input)).length;
+  /** How often the import opened the picture before it was stored; the thumbnail is made from the stored file. */
+  const opened = () => jest.mocked(openPicture).mock.calls.filter(([input]) => String(input).includes(path.join('temp', 'uvtt'))).length;
   beforeEach(() => jest.mocked(openPicture).mockClear());
 
   it('is opened once', async () => {

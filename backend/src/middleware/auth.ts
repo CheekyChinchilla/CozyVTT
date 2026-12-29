@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import type { SessionData } from 'express-session';
 import { PlatformRole } from '@prisma/client';
 import { NOT_AN_ADMIN_MESSAGE } from '../services/platformAdmins';
 import { sessionIsSignedIn, notSignedInMessage, sessionHasAgedOut, agedOutMessage } from '../services/signedIn';
@@ -11,6 +12,13 @@ import { endLiveSockets } from '../websocket/utils';
  * requireAuth; each now refuses a pending session by itself.
  */
 
+/** Why a request was refused, as it is answered. */
+export interface Refusal<Status extends number = number> { status: Status; error: string; code?: string; message: string }
+
+export function sendRefusal(res: Response, { status, error, code, message }: Refusal): Response {
+  return res.status(status).json({ error, code, message });
+}
+
 /** The code on the 401 for a sign-in older than the remember-me window. */
 export const SIGN_IN_EXPIRED = 'SIGN_IN_EXPIRED';
 /**
@@ -19,6 +27,12 @@ export const SIGN_IN_EXPIRED = 'SIGN_IN_EXPIRED';
  * to tell the two apart.
  */
 export const NOT_SIGNED_IN = 'NOT_SIGNED_IN';
+
+/** What a request is answered whose session is not signed in, or still waits for its two-factor code. */
+export const notSignedIn = (session: Partial<SessionData> | null | undefined, message = notSignedInMessage(session)): Refusal<401> =>
+  ({ status: 401, error: 'Unauthorized', code: NOT_SIGNED_IN, message });
+/** What a request is answered whose sign-in is older than the remember-me window. */
+export const signInTooOld = (): Refusal<401> => ({ status: 401, error: 'Unauthorized', code: SIGN_IN_EXPIRED, message: agedOutMessage() });
 
 /**
  * For a session that is signed in: 401, ending the session, once the sign-in
@@ -37,7 +51,7 @@ export function withinSignInLimitOr401(req: Request, res: Response): boolean {
     if (req.session.userId) void endLiveSockets(req.session.userId, agedOutMessage(), { onlySessionId: req.sessionID });
     // The code lets the pages carry the sentence to the sign-in page.
     req.session.destroy(() => {
-      res.status(401).json({ error: 'Unauthorized', code: SIGN_IN_EXPIRED, message: agedOutMessage() });
+      sendRefusal(res, signInTooOld());
     });
     return false;
   }
@@ -47,7 +61,7 @@ export function withinSignInLimitOr401(req: Request, res: Response): boolean {
 /** 401 unless the session is signed in; true when the guard may go on. */
 function signedInOr401(req: Request, res: Response): boolean {
   if (!sessionIsSignedIn(req.session)) {
-    res.status(401).json({ error: 'Unauthorized', code: NOT_SIGNED_IN, message: notSignedInMessage(req.session) });
+    sendRefusal(res, notSignedIn(req.session));
     return false;
   }
   return withinSignInLimitOr401(req, res);

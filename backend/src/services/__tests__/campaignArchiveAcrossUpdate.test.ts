@@ -23,6 +23,7 @@ import { prepareCampaignExport } from '../campaignExporter';
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { CREATURE_VALUES, creatureField, creatureSection, valuesLost, withCreature } from '../../__tests__/helpers/creaturePackage';
+import { askedBy } from '../../__tests__/helpers/signedIn';
 import { readPackageFile, updateGameSystem } from '../installedGameSystems';
 import { bytesOf, exampleCopy, push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
@@ -102,7 +103,7 @@ it('imports each creature as the update left the one it was exported from', asyn
   })(pkg);
   const file = readPackageFile(bytesOf(pkg));
   if (!file.ok) throw new Error(`refused: ${JSON.stringify(file.issues)}`);
-  expect(await updateGameSystem(PACKAGE, file.accepted, adminId)).toMatchObject({ kind: 'updated' });
+  expect(await updateGameSystem(PACKAGE, file.accepted, askedBy(adminId))).toMatchObject({ kind: 'updated' });
   const updated = await statBlocksOf(sourceId);
   const lead = valuesMovedLine('1.0.0', '2.0.0', new Date().toISOString());
   expect(updated[0].notes).toBe(`Lurks under the pier.\n\n${lead}\nNerve: 283\nHabitat: Under the pier\nKnacks, Swim: Value 906`);
@@ -165,7 +166,7 @@ describe('a package whose creatures have a column worked out for each row', () =
     })(pkg);
     const file = readPackageFile(bytesOf(pkg));
     if (!file.ok) throw new Error(`refused: ${JSON.stringify(file.issues)}`);
-    expect(await updateGameSystem(WORKED, file.accepted, adminId)).toMatchObject({ kind: 'updated' });
+    expect(await updateGameSystem(WORKED, file.accepted, askedBy(adminId))).toMatchObject({ kind: 'updated' });
     const updated = await statBlocksOf(source.id);
     const lead = valuesMovedLine('1.0.0', '2.0.0', new Date().toISOString());
     expect(updated[0].notes).toBe(`Lurks under the pier.\n\n${lead}\nKnacks, Climb rigging: Value 75\nKnacks, Swim: Value 906`);

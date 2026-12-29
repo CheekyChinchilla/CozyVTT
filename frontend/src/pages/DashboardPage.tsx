@@ -18,7 +18,7 @@ import CampaignImportDialog from '@/components/campaign/CampaignImportDialog';
 import InvitationModal from '@/components/campaign/InvitationModal';
 import CampaignCardSkeleton from '@/components/skeletons/CampaignCardSkeleton';
 import LeftCampaignNotes from '@/components/LeftCampaignNotes';
-import type { Campaign, CampaignInvitation } from '@/types';
+import type { Campaign, CampaignInvitation, ListedCampaign } from '@/types';
 import { CampaignRole, PlatformRole } from '@/types';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
@@ -64,7 +64,7 @@ export default function DashboardPage() {
   };
 
   const handleCampaignCreated = (newCampaign: Campaign) => {
-    queryClient.setQueryData<Campaign[]>(queryKeys.campaigns, (prev) => [newCampaign, ...(prev ?? [])]);
+    queryClient.setQueryData<ListedCampaign[]>(queryKeys.campaigns, (prev) => [newCampaign, ...(prev ?? [])]);
     showToast(`Campaign "${newCampaign.name}" created!`, 'success');
   };
 
@@ -73,7 +73,7 @@ export default function DashboardPage() {
   };
 
   // Get user's role in a campaign
-  const getUserRole = (campaign: Campaign): CampaignRole => {
+  const getUserRole = (campaign: ListedCampaign): CampaignRole => {
     const membership = campaign.memberships?.find(m => m.userId === user?.id);
     return membership?.role || CampaignRole.PLAYER;
   };

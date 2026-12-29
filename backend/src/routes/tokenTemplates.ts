@@ -9,6 +9,7 @@ import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignGM } from '../middleware/compose';
+import { oneAfterAnother, sendRefusal } from '../middleware/oneAfterAnother';
 import { prisma } from '../config/database';
 import {
   CreateTokenTemplateSchema,
@@ -24,6 +25,7 @@ import { jsonOrNull } from '../utils/prisma-json';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
 import { refusalOf, senderOf, writeAsGm } from '../services/gmNow';
+import { answerWithLibrary } from '../services/libraryAnswer';
 import { roleNow } from '../websocket/mapAccess';
 import logger from '../utils/logger';
 import { escapeLikePattern } from '../utils/likePattern';
@@ -42,7 +44,7 @@ class NotTheTargetsGmNow extends Error {}
 // block and hit points the map keeps from players.
 // ============================================
 
-router.get('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/', campaignGM, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId } = req.params;
     const { search, type, limit = '50', offset = '0' } = req.query;
@@ -60,22 +62,30 @@ router.get('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => 
       where.type = type;
     }
 
-    const [templates, total] = await Promise.all([
+    const [listed, total] = await Promise.all([
       prisma.tokenTemplate.findMany({
         where,
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
         take,
         skip,
+        select: { id: true },
       }),
       prisma.tokenTemplate.count({ where }),
     ]);
 
-    return res.json({ templates, total, limit: take, offset: skip });
+    await answerWithLibrary(req, res, {
+      table: Prisma.sql`"TokenTemplate"`,
+      ids: listed.map(({ id }) => id),
+      read: (batch) => prisma.tokenTemplate.findMany({ where: { id: { in: batch } } }),
+      name: 'templates',
+      after: { total, limit: take, offset: skip },
+    });
+    return res;
   } catch (error) {
     logger.error('Error listing token templates:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to list token templates' });
   }
-});
+}, 'libraries'));
 
 // ============================================
 // GET ONE — GET /:id
@@ -149,7 +159,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     return res.status(201).json(template);
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error creating token template:', error);
@@ -227,7 +237,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     return res.json(updated);
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error updating token template:', error);
@@ -254,7 +264,7 @@ router.delete('/:id', campaignGM, async (req: AuthenticatedRequest, res: Respons
     return res.json({ message: 'Token template deleted' });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting token template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete token template' });
   }
@@ -309,7 +319,7 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
     return res.status(201).json(template);
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error saving token as template:', error);
@@ -412,7 +422,7 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
   } catch (error) {
     if (error instanceof NotTheTargetsGmNow) return res.status(403).json(NOT_THE_TARGETS_GM);
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error copying token template:', error);

@@ -32,6 +32,8 @@ import { voidOutstandingResetLinks, issueResetToken } from '../services/password
 import { writeAdminLog } from '../services/systemLog';
 import { clearSignInLock } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
+import { holdToSignIn } from '../middleware/oneAfterAnother';
+import { whoSent } from '../services/gmNow';
 import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
 import * as loadedGameSystems from '../services/loadedGameSystems';
@@ -351,7 +353,7 @@ router.put('/settings', async (req, res) => {
     // value differs from what was stored, with that value before and after,
     // and a save that changes nothing writes nothing.
     const before = await getSystemSettings();
-    const settings = await updateSystemSettings(req.session.userId!, updateData);
+    const settings = await updateSystemSettings(whoSent(req), updateData);
 
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     for (const field of Object.keys(updateData) as (keyof typeof updateData)[]) {
@@ -396,7 +398,7 @@ router.post('/users', hashingPerAddress, async (req, res) => {
 
     let user;
     try {
-      user = await changeAsAdmin(req.session.userId!, (tx) => tx.user.create({
+      user = await changeAsAdmin(whoSent(req), (tx) => tx.user.create({
         data: {
           email: fields.email,
           displayName: fields.displayName,
@@ -485,7 +487,7 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
     // waits as long for the three as for one: this has as long as the last.
     let user, token;
     try {
-      ({ user, token } = await changeAsAdmin(req.session.userId!, async (tx) => {
+      ({ user, token } = await changeAsAdmin(whoSent(req), async (tx) => {
         const made = await tx.user.create({
           data: {
             email: fields.email,
@@ -597,7 +599,7 @@ router.post('/users/:id/resend-invite', async (req, res) => {
     }
 
     // Invalidate outstanding links so only the newest one works
-    const token = await changeAsAdmin(req.session.userId!, async (tx) => {
+    const token = await changeAsAdmin(whoSent(req), async (tx) => {
       await voidOutstandingResetLinks(id, tx);
       return issueResetToken(id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000, tx);
     }, beforeAnEmail());
@@ -658,7 +660,7 @@ router.post('/users/:id/approve', async (req, res) => {
       return res.status(400).json({ error: 'Bad Request', message: 'User is already approved' });
     }
 
-    await changeAsAdmin(req.session.userId!, (tx) => tx.user.update({
+    await changeAsAdmin(whoSent(req), (tx) => tx.user.update({
       where: { id },
       data: { isApproved: true },
     }));
@@ -692,11 +694,13 @@ router.delete('/users/:id/sign-in-lock', async (req, res) => {
       return res.status(404).json({ error: 'Not Found', message: 'User not found' });
     }
 
+    await holdToSignIn(req, prisma);
     clearSignInLock(target);
     await writeAdminLog(req.session.userId!, `Cleared the sign-in lock on ${target.email}`, 'INFO', { targetUserId: target.id });
 
     return res.json({ message: 'Sign-in lock cleared.' });
   } catch (error) {
+    if (answeredBusy(res, error)) return;
     logger.error('Error clearing a sign-in lock', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to clear the sign-in lock' });
   }
@@ -731,7 +735,7 @@ router.post('/users/:id/reset-mfa', async (req, res) => {
       return res.status(400).json({ error: 'Bad Request', message: 'MFA is not enabled for this user' });
     }
 
-    await changeAsAdmin(req.session.userId!, (tx) => tx.user.update({
+    await changeAsAdmin(whoSent(req), (tx) => tx.user.update({
       where: { id },
       data: {
         mfaEnabled: false,
@@ -796,6 +800,8 @@ router.get('/activity', async (_req, res) => {
       prisma.session.findMany({
         orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
         take: 20,
+        // A paused session's holds every token of its map, and nothing here is asked of it.
+        omit: { savedState: true },
         include: {
           campaign: {
             select: { id: true, name: true },

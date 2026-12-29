@@ -26,7 +26,7 @@ import fs from 'fs/promises';
 import type { Dirent } from 'fs';
 import { prisma } from '../config/database';
 import { deleteFile, getUploadsDirectory } from '../utils/fileUtils';
-import { beginAsAdmin } from './platformAdmins';
+import { beginAsAdmin, type Asker } from './platformAdmins';
 import { restoreRunning } from './restoreState';
 import logger from '../utils/logger';
 import { errorCode } from '../utils/errors';
@@ -153,8 +153,9 @@ export async function findOrphanedFiles(now: number = Date.now()): Promise<Orpha
 /**
  * Delete the named files that are leftover files now. The names are only
  * looked up in a fresh scan, so nothing outside the asset folders, and
- * nothing a row names, can be reached through them. `adminId`, who asked, is
- * asked for their role once more after the scan, which reads the whole folder.
+ * nothing a row names, can be reached through them. `admin`, who asked, is
+ * asked for their role and their sign-in once more after the scan, which reads
+ * the whole folder.
  *
  * That question can wait for the account's row, and a restore can bring back
  * the row of a file the scan found without one. So the rows are read again
@@ -162,9 +163,9 @@ export async function findOrphanedFiles(now: number = Date.now()): Promise<Orpha
  * before the first file, and the files still to come are left, as `failed`
  * and `leftForRestore`, when one starts later.
  */
-export async function deleteOrphanedFiles(paths: string[], adminId: string, now: number = Date.now()): Promise<OrphanDeletion> {
+export async function deleteOrphanedFiles(paths: string[], admin: Asker, now: number = Date.now()): Promise<OrphanDeletion> {
   const { orphans } = await scan(now);
-  await beginAsAdmin(adminId);
+  await beginAsAdmin(admin.id, (tx) => admin.stillSentBy(tx));
   const named = await namedFileNames();
   if (restoreRunning()) throw new RestoreUnderWay('A backup is being restored');
   const byPath = new Map(orphans.filter((f) => !named.has(path.basename(f.absolute))).map((f) => [f.relative, f]));

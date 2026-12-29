@@ -30,7 +30,9 @@ import { importCampaign } from '../campaignImporter';
 import { prepareCampaignExport } from '../campaignExporter';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers } from '../../__tests__/helpers/db';
 import { readZip, writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
+import { bytesOnceStored } from '../../utils/bytesHeld';
 import { readJsonArray, readTokens, toJson } from '../../utils/prisma-json';
+import { MAX_TOKENS_BYTES } from '../../utils/tokensHeld';
 
 const PNG = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
@@ -82,12 +84,13 @@ describe('a campaign exported and imported again', () => {
         originalName: 'Hall.png', mimeType: 'image/png', fileSize: PNG.length, filePath: pictureFile, name: 'Hall',
       },
     });
-    // 1,000 tokens fill a 40 by 25 map one to a square, each with a name
-    // and notes as long as the token routes allow.
+    // 1,000 tokens fill a 40 by 25 map one to a square, each with a name as
+    // long as the token routes allow and the first 200 with such notes, which
+    // is near what the tokens of one map may hold together.
     const tokens = Array.from({ length: 1000 }, (_, i) => ({
       id: randomUUID(),
       name: `${String(i).padStart(4, '0')}${'n'.repeat(196)}`,
-      notes: `${i}:${'w'.repeat(5000 - String(i).length - 1)}`,
+      notes: i < 200 ? `${i}:${'w'.repeat(5000 - String(i).length - 1)}` : String(i),
       imageUrl: '',
       position: { x: i % 40, y: Math.floor(i / 40) },
       size: { width: 1, height: 1 },
@@ -506,6 +509,24 @@ describe('a map with more tokens than a map can hold', () => {
     expect(result.skipped).toEqual([
       { kind: 'token', name: '3 tokens on "Cellar"', reason: 'A map can hold 1,000 tokens. These were the last in its list.' },
     ]);
+  });
+});
+
+describe('a map whose tokens hold more than those of one map can together', () => {
+  it('keeps the first that fit and lists the rest', async () => {
+    const tokens = Array.from({ length: 450 }, (_, i) => token({ name: `T${i}`, notes: 'w'.repeat(5000), position: { x: i % 40, y: Math.floor(i / 40) } }));
+    const result = await importCampaign(await archive([map({ width: 40, height: 30, tokens })]), userId);
+
+    const [stored] = await importedMaps(result.campaignId);
+    const kept = readTokens(stored.tokens);
+    expect(bytesOnceStored(stored.tokens)).toBeLessThanOrEqual(MAX_TOKENS_BYTES);
+    expect(bytesOnceStored([...kept, kept[0]])).toBeGreaterThan(MAX_TOKENS_BYTES);
+    expect(kept.map(({ name }) => name)).toEqual(tokens.slice(0, kept.length).map(({ name }) => name));
+    expect(result.tokenCount).toBe(kept.length);
+    expect(result.skipped).toEqual([{
+      kind: 'token', name: `${450 - kept.length} tokens on "Cellar"`,
+      reason: 'With their notes and stat blocks, these are more than the tokens of one map can hold together. They were the last in its list.',
+    }]);
   });
 });
 

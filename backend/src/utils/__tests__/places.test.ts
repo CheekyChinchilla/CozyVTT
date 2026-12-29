@@ -47,3 +47,25 @@ it('gives up after so long, and then has no place kept for it', async () => {
   giveBack?.();
   expect(places.take('fir')).not.toBeNull();
 });
+
+it('leaves some for owners who have none, however many the others ask for', async () => {
+  const places = placesFor({ ofOwner: 3, inAll: 6, forOthers: 2 });
+  const ash = [places.take('ash'), places.take('ash'), places.take('ash')];
+  const elm = [places.take('elm')];
+  expect([...ash, ...elm]).not.toContain(null);
+  // Two are free, and both of these have one.
+  expect([places.take('ash'), places.take('elm')]).toEqual([null, null]);
+  const more = places.wait('elm', 1000);
+  const fir = places.take('fir');
+  expect(fir).not.toBeNull();
+  expect(places.isWantedByOthers('ash')).toBe(true);
+  // One given back is kept for owners with none; the second goes to who waits.
+  let hasMore = false;
+  void more.then(() => { hasMore = true; });
+  ash[0]?.();
+  await soon();
+  expect(hasMore).toBe(false);
+  ash[1]?.();
+  await soon();
+  expect(hasMore).toBe(true);
+});

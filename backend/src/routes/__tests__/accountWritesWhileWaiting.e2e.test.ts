@@ -38,6 +38,7 @@ import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '
 import { packageOf } from '../../__tests__/helpers/installedPackage';
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { restored } from '../../__tests__/helpers/restored';
+import { askedBy } from '../../__tests__/helpers/signedIn';
 import { passwordCheckLimiter } from '../../middleware/authLimiters';
 import { registerUser, REGISTRATION_LOCK_KEY } from '../../services/auth';
 import { changesWaiting, LIVE_CHANGE, NOT_MADE, WaitedTooLong, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
@@ -471,7 +472,7 @@ it('gives up on a game system package whose importer something has', async () =>
   const accepted = { ...packageOf('kept-waiting'), startingSheets: [] };
   const hold = takeRows(prisma, account(() => ids.admin));
   const pid = await hold.taken();
-  const importing = importGameSystem(accepted, ids.admin);
+  const importing = importGameSystem(accepted, askedBy(ids.admin));
   const answer = await inTime(importing);
   const waiting = await waitingFor(prisma, pid);
   await hold.letGo();
@@ -555,7 +556,7 @@ describe('a new account', () => {
 describe('a sign-in through a provider', () => {
   const identity = { issuer: 'https://id.example.test', subject: 'ferrier', claims: { sub: 'ferrier' } };
   it.each([
-    ['connecting an account', () => connectAccount({ id: ids.person, passwordHash: String(accounts.find(({ id }) => id === ids.person)?.passwordHash) }, identity)],
+    ['connecting an account', () => connectAccount({ session: { userId: ids.person } } as unknown as Request, { id: ids.person, passwordHash: String(accounts.find(({ id }) => id === ids.person)?.passwordHash) }, identity)],
     ['bringing its account in step', async () => {
       const { settings } = await getSignInConfig();
       return accountFor(identity, { ...settings, groupsClaim: '', permissionsClaim: '' });

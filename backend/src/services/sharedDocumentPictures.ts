@@ -69,6 +69,7 @@ import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { storedFilePath } from '../utils/storedPath';
 import { within } from '../utils/within';
+import { inBatches } from '../utils/writeBatches';
 import { refuseWhereARestoreOvertook, RowHeld } from './changeThatWaits';
 
 /** How much of a document is read for addresses: far more than any handout, so a picture's address past it does not count. */
@@ -174,7 +175,7 @@ export async function keepNames(tx: Prisma.TransactionClient, documentId: string
     WITH mine AS (SELECT "pictureId" FROM "DocumentPicture" WHERE "documentId" = ${documentId} AND "pictureId" <> ALL (${ids}) FOR UPDATE SKIP LOCKED),
       gone AS (DELETE FROM "DocumentPicture" WHERE "documentId" = ${documentId} AND "pictureId" IN (SELECT "pictureId" FROM mine) RETURNING "pictureId")
     SELECT "pictureId" FROM "DocumentPicture" WHERE "documentId" = ${documentId} AND "pictureId" <> ALL (${ids}) AND "pictureId" NOT IN (SELECT "pictureId" FROM gone)`;
-  await tx.documentPicture.createMany({ data: pictures.filter(({ free }) => free).map(({ id }) => ({ documentId, pictureId: id })), skipDuplicates: true });
+  await inBatches(pictures.filter(({ free }) => free), ({ id }) => ({ documentId, pictureId: id }), (data) => tx.documentPicture.createMany({ data, skipDuplicates: true }));
   if (taken.length > 0 || pictures.some(({ free }) => !free)) return false;
   await tx.asset.updateMany({ where: { id: documentId }, data: { picturesReadAt: new Date() } });
   return true;

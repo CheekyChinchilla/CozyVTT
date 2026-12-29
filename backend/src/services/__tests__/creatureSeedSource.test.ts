@@ -12,7 +12,10 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+jest.mock('../../config/prismaClient', () => jest.requireActual<{ notedClients: () => object }>('../../__tests__/helpers/rowsWritten').notedClients());
+
 import { randomUUID } from 'crypto';
+import { noteAfresh, rowsWrittenTo } from '../../__tests__/helpers/rowsWritten';
 import { prisma } from '../../config/database';
 import { takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { lockWaitRanOut } from '../../utils/errors';
@@ -122,6 +125,18 @@ describe('seedSrdCreatures', () => {
     // No speed is read as none, not a reason to stop the whole seed.
     expect(await rowsNamed('Speedless')).toBe(1);
     expect(result.rejected).toBe(1);
+  });
+
+  it('writes the creatures some at a time', async () => {
+    const names = Array.from({ length: 60 }, (_, n) => `Flock ${n}`);
+    fetchSpy().mockResolvedValueOnce(page(names.map((name) => monster(name))));
+    noteAfresh();
+
+    const { created } = await seedSrdCreatures(prisma, { pageDelayMs: 0 });
+
+    expect(created).toBe(60);
+    expect(rowsWrittenTo('CreatureTemplate')).toEqual([25, 25, 10]);
+    expect(await prisma.creatureTemplate.count({ where: { source: 'srd', name: { in: names.map((name) => `${name} ${run}`) } } })).toBe(60);
   });
 
   it('creates each creature once when two seeds run at the same time', async () => {

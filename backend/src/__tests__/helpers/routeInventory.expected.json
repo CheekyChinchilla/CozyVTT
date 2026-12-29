@@ -590,7 +590,7 @@
       "path": "/api/campaigns",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -618,7 +618,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireCampaignMember",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -750,7 +750,7 @@
       "handlers": [
         "requireAuth",
         "requireAdmin",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1036,7 +1036,7 @@
       "path": "/api/characters",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1060,7 +1060,7 @@
       "path": "/api/characters/:id",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1068,7 +1068,7 @@
       "path": "/api/characters/:id/validate",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1076,7 +1076,7 @@
       "path": "/api/characters/:id",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1084,7 +1084,7 @@
       "path": "/api/characters/:id/retired/:partId",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1100,7 +1100,7 @@
       "path": "/api/characters/:id/assign",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1108,7 +1108,7 @@
       "path": "/api/characters/:id/copy",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1124,7 +1124,7 @@
       "path": "/api/character-templates/:id",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1132,7 +1132,7 @@
       "path": "/api/character-templates",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1140,7 +1140,7 @@
       "path": "/api/character-templates/:id",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1148,7 +1148,7 @@
       "path": "/api/character-templates/:id/retired/:partId",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1680,7 +1680,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireGM",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1740,7 +1740,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireGM",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1760,7 +1760,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireGM",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1871,6 +1871,11 @@
       "route": false
     },
     {
+      "name": "noteSignInRead",
+      "path": "",
+      "route": false
+    },
+    {
       "name": "sessionUnlessApiKey",
       "path": "",
       "route": false
@@ -1896,6 +1901,11 @@
     },
     {
       "name": "authenticateApiKey",
+      "path": "/api",
+      "route": false
+    },
+    {
+      "name": "countAsItsSenders",
       "path": "/api",
       "route": false
     },

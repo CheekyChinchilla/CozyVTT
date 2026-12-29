@@ -10,6 +10,7 @@
  * it has read and done, waits for room with nothing in hand, and is begun again.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { ownerOf } from './campaignOwner';
 import { givingWay, type InSteps } from './inSteps';
 import { NoPlaceInTime, placesFor, type HowMany, type Places } from './places';
@@ -200,6 +201,68 @@ export function longWork({ beforeLong, isOver: isGivenUp = () => false, waitMs =
 
 /** Work of one purpose alone (LongWork's `inRoom`). */
 export const inRoom = <T>(campaignId: string, attempt: (workOut: WorkOut) => Promise<T>, waitMs?: number): Promise<T> => longWork({ waitMs }).inRoom(campaignId, attempt);
+
+/** The place that the work this is asked in has (inPlaceToRead). */
+export interface PlaceInHand {
+  /** Give it back for as long as the work waits for something else, with nothing as large in hand. */
+  giveBack(): void;
+  /** Take one again, before the work reads on: nothing where it was not given back. Fails with NoPlaceInTime where none came free. */
+  takeAgain(waitMs: number): Promise<void>;
+}
+
+const inHand = new AsyncLocalStorage<PlaceInHand>();
+const NO_PLACE: PlaceInHand = { giveBack: () => undefined, takeAgain: async () => undefined };
+
+/** The place of the work that this is asked in; of anything else, one that is nobody's. */
+export const placeInHand = (): PlaceInHand => inHand.getStore() ?? NO_PLACE;
+
+/**
+ * Do `work`, which has a character's sheet in hand, or another row that may be
+ * as large as a map, in one of the places maps are read in: `owner` is who
+ * asked for it. It is done with it in a moment, so it needs no room to wait in;
+ * a change in it that waits for a row gives the place back meanwhile
+ * (changeThatWaits). It reads nothing as large before, and does not ask for
+ * another place in the middle of it. One whose reads never come back has no
+ * place any more after TURN_KEPT. Fails with NoPlaceInTime, with nothing begun,
+ * where none came free.
+ */
+export async function inPlaceToRead<T>(owner: string, work: () => Promise<T>, waitMs = LONG_WORK_LIMITS.waitMs): Promise<T> {
+  let place: (() => void) | null = null;
+  let isDone = false;
+  const giveBack = () => { place?.(); place = null; };
+  const take = async (ms: number) => {
+    const free = await reading.wait(owner, ms);
+    const overdue = setTimeout(free, TURN_KEPT.atMostMs);
+    place = () => { clearTimeout(overdue); free(); };
+    // What was begun in the work and goes on once that is done has no place to take.
+    if (isDone) giveBack();
+  };
+  await take(waitMs);
+  try {
+    return await inHand.run({ giveBack, takeAgain: async (ms) => { if (place === null && !isDone) await take(ms); } }, work);
+  } finally {
+    isDone = true;
+    giveBack();
+  }
+}
+
+/**
+ * Do `work`, which has as much in hand as all of those places may together, in
+ * every one of them. Only imports of a Universal VTT file ask for that, and
+ * they are made one at a time, so that no two wait for what the other has.
+ * Fails with NoPlaceInTime, with nothing begun, where they did not all come free.
+ */
+export async function inEveryPlaceToRead<T>(work: () => T, waitMs = LONG_WORK_LIMITS.waitMs): Promise<T> {
+  const until = performance.now() + waitMs;
+  const has: Array<() => void> = [];
+  try {
+    // Each asked for as somebody else's, as one owner may not have them all.
+    while (has.length < READING.inAll) has.push(await reading.wait(`every place, ${has.length}`, until - performance.now()));
+    return work();
+  } finally {
+    for (const giveBack of has) giveBack();
+  }
+}
 
 /** Whether work failed for want of a place, with nothing done: whoever asked is to ask again. */
 export const isForWantOfPlace = (error: unknown): boolean => error instanceof NoPlaceInTime;

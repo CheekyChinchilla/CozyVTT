@@ -25,6 +25,8 @@ import type { Asset, CreateTokenRequest, Token, TokenDisplayMode } from '@/types
 import { AssetType, AssetScope, TokenLayer, TokenType, TokenDisposition } from '@/types';
 import { gmTokenControls } from '@/utils/gmTokenMenu';
 import { apiErrorMessage } from '@/utils/errors';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import AssetGrid from '@/components/assets/AssetGrid';
@@ -144,6 +146,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
   };
   const otherMaps = (campaign?.maps ?? []).filter((m) => m.id !== viewedMap?.id);
   const canAdd = !!tokenName.trim() && !!viewedMap;
+  const signedOut = useUnsavedWorkGuard(isOpen && (tokenName.trim() !== '' || tokenNotes.trim() !== ''), { ofCampaign: true });
 
   // ============================================
   // Add Token
@@ -372,6 +375,8 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-5 space-y-6">
+        {signedOut && <SignedOutNotice className="mb-0" kept="What you typed is still here, but the token can't be added until you sign in again." then="then come back and add it." />}
+
         {/* Error */}
         {error && (
           <div role="alert" className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">

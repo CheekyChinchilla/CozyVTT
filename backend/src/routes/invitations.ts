@@ -6,9 +6,9 @@
 import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
+import { sendRefusal } from '../middleware/oneAfterAnother';
 import { prisma } from '../config/database';
-import { changeThatWaits } from '../services/changeThatWaits';
-import { refusalOf } from '../services/gmNow';
+import { refusalOf, writeAsSender } from '../services/gmNow';
 import { broadcastToCampaign } from '../websocket/utils';
 import logger from '../utils/logger';
 import { acceptInvitationSchema } from '../validators/invitations';
@@ -106,7 +106,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
     // Verify invitation exists and belongs to user
     const invitation = await prisma.campaignInvitation.findUnique({
       where: { id: invitationId },
-      include: { campaign: true },
+      include: { campaign: { select: { gameSystem: true } } },
     });
 
     // Someone else's invitation answers as one that is not there.
@@ -131,6 +131,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
           userId,
         },
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        select: { name: true, campaignId: true, gameSystem: true },
       });
 
       if (characters.length !== characterIds.length) {
@@ -167,7 +168,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
     // the writes themselves: the invitation is accepted only while it is still
     // pending, and a character is brought only while it is still in no
     // campaign. Either failing undoes the rest.
-    const result = await changeThatWaits(userId, async (tx) => {
+    const result = await writeAsSender(req, async (tx) => {
       const accepted = await tx.campaignInvitation.updateMany({
         where: { id: invitationId, status: 'PENDING' },
         data: { status: 'ACCEPTED' },
@@ -232,7 +233,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
     });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error accepting invitation', { err: error });
     return res.status(500).json({ message: 'Failed to accept invitation' });
   }
@@ -263,7 +264,7 @@ router.post('/:id/decline', authenticated, async (req: AuthenticatedRequest, res
 
     // Only while it is still pending, as an accept is: the first answer that
     // is stored stands. One the GM withdrew meanwhile is not there any more.
-    const { count } = await changeThatWaits(userId, (tx) => tx.campaignInvitation.updateMany({
+    const { count } = await writeAsSender(req, (tx) => tx.campaignInvitation.updateMany({
       where: { id: invitationId, userId, status: 'PENDING' },
       data: { status: 'DECLINED' },
     }));
@@ -277,7 +278,7 @@ router.post('/:id/decline', authenticated, async (req: AuthenticatedRequest, res
     return res.json({ message: 'Invitation declined' });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error declining invitation', { err: error });
     return res.status(500).json({ message: 'Failed to decline invitation' });
   }

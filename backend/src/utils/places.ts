@@ -8,7 +8,12 @@ import { waitingByTurns } from './waitingByTurns';
 import { NotInTime } from './within';
 
 /** How many places there are: for the work of the campaigns one person owns, and in all. */
-export interface HowMany { ofOwner: number; inAll: number }
+export interface HowMany {
+  ofOwner: number;
+  inAll: number;
+  /** How many of them are left for owners who have none: whoever has one is given another only while more than these are free. */
+  forOthers?: number;
+}
 
 /** What work fails with that there was no place for in the time it could wait. Nothing was done of it. */
 export class NoPlaceInTime extends NotInTime {
@@ -31,6 +36,11 @@ export function placesFor(howMany: Readonly<HowMany>): Places {
   const taken = new Map<string, number>();
   const takenBy = (owner: string): number => taken.get(owner) ?? 0;
   const takenInAll = (): number => [...taken.values()].reduce((sum, theirs) => sum + theirs, 0);
+  /** Whether this owner may be given one now. */
+  const mayTake = (owner: string): boolean => {
+    const [theirs, free] = [takenBy(owner), howMany.inAll - takenInAll()];
+    return theirs < howMany.ofOwner && free > (theirs > 0 ? howMany.forOthers ?? 0 : 0);
+  };
   const line = waitingByTurns();
   let waiting = 0;
   /** When each was given a place last, by the number of those given so far. */
@@ -45,7 +55,7 @@ export function placesFor(howMany: Readonly<HowMany>): Places {
     (takenBy(whose) < howMany.ofOwner ? takenBy(whose) + (given.get(whose) ?? 0) / (givenSoFar + 1) : Infinity);
 
   const take = (owner: string): (() => void) | null => {
-    if (takenBy(owner) >= howMany.ofOwner || takenInAll() >= howMany.inAll) return null;
+    if (!mayTake(owner)) return null;
     taken.set(owner, takenBy(owner) + 1);
     givenSoFar += 1;
     given.set(owner, givenSoFar);
@@ -57,7 +67,7 @@ export function placesFor(howMany: Readonly<HowMany>): Places {
       if (left > 0) taken.set(owner, left);
       else taken.delete(owner);
       // Of those with a place left for one of theirs, whoever has fewest.
-      while (takenInAll() < howMany.inAll && line.callNext(had));
+      while (line.callNext((whose) => (mayTake(whose) ? had(whose) : Infinity)));
       // Whose turn it was matters to nobody once nobody waits.
       if (waiting === 0 && left === 0) given.delete(owner);
     };

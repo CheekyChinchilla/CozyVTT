@@ -14,6 +14,7 @@ import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiter
 import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
 import { answeredBusy } from '../services/auth';
 import { answeredReplaced, confirmIdentity, type ConfirmedAccount } from '../services/confirmIdentity';
+import { whoSent } from '../services/gmNow';
 import { discover, endpointsIn, refusedEndpoint } from '../services/openid/provider';
 import {
   getSignInConfig,
@@ -147,7 +148,7 @@ router.put('/sign-in', hashingPerAddressWhen(asksForPassword), passwordCheckLimi
       confirmedBy = user;
     }
 
-    const saved = await saveSignInSettings(req.session.userId!, changes, confirmedBy);
+    const saved = await saveSignInSettings(whoSent(req), changes, confirmedBy);
     if (changed.length > 0) await writeAdminLog(req.session.userId!, `Updated sign-in settings: ${changed.join(', ')}`, 'WARNING');
     return res.json(forAdmin(req, saved));
   } catch (error) {

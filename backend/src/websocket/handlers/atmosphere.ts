@@ -6,6 +6,7 @@ import { Server } from 'socket.io';
 import { AuthenticatedSocket } from '../auth';
 import logger from '../../utils/logger';
 import { setCampaignAmbientAudio, setCampaignAtmosphereEffect } from '../../services/atmosphereAudio';
+import { ATMOSPHERE_EFFECTS } from '../../services/vibeSettingsColumn';
 import { sentOn } from '../mapAccess';
 import { toldNotMade, withinCeiling } from '../shared';
 import { gmEventRefusal } from '../../services/gmNow';
@@ -29,10 +30,7 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
         return;
       }
 
-      const VALID_EFFECTS = ['rain', 'mist', 'leaves', 'sparkles', 'snow', 'wind'];
-      const effect = data.effect === null || VALID_EFFECTS.includes(data.effect)
-        ? data.effect
-        : null;
+      const effect = ATMOSPHERE_EFFECTS.includes(data.effect) ? data.effect : null;
 
       const { campaignId, userId, role } = socket;
       await setCampaignAtmosphereEffect(sentOn(socket, { campaignId, role }), effect);

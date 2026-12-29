@@ -10,6 +10,8 @@
 import { useState, useId } from 'react';
 import { Square, Save, Clock, Hash } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { formatDuration } from '@/utils/format';
 
 /** How long ago, in milliseconds, the session started. */
@@ -45,6 +47,7 @@ export default function EndSessionModal({
   const [saveState, setSaveState] = useState(true);
   const [notes, setNotes] = useState('');
   const notesId = useId();
+  const signedOut = useUnsavedWorkGuard(notes.trim() !== '', { ofCampaign: true });
 
   const duration = formatDuration(timeSince(session.startedAt), 'words');
 
@@ -79,6 +82,8 @@ export default function EndSessionModal({
             </div>
           </div>
         </div>
+
+        {signedOut && <SignedOutNotice kept="Your notes are still here, but the session can't be ended until you sign in again." then="then come back and press End Session." />}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Save State Toggle */}

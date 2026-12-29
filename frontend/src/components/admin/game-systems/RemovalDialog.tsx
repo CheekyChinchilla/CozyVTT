@@ -16,6 +16,7 @@
 
 import { useId, useState } from 'react';
 import { Loader2, Trash2 } from 'lucide-react';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { Button, Modal } from '@/components/ui';
 import type { RemovalCounts, RemovalPreview } from '@/types/adminGameSystems';
 import { BackupNotice } from './BackupNotice';
@@ -147,6 +148,7 @@ export function RemovalDialog({ name, id, preview, busy, onConfirm, onCancel, on
           Download a backup first: a removal cannot be undone, and a backup is the only way back.
         </BackupNotice>
         <p>Restoring a backup takes the whole server back to when the backup was made, so anything done on it since is lost too.</p>
+        <KeptWhileSignedOut typed={typed !== ''} then="then come back and press Remove." />
         <div>
           <label htmlFor={boxId} className="block font-semibold text-danger-ink mb-1.5">
             Type <span className="font-mono bg-danger/10 px-1 rounded-sm">{id}</span> to confirm:

@@ -549,8 +549,10 @@ export default function CharacterRollPicker({
           their name, and there is nothing to file it under until then. */}
       {!loading && !error && character && (
         <CustomRollFooter
+          key={character.id}
           compact={compact}
-          onRoll={(expression, purpose) => { onRoll(expression, purpose, publicName ?? character.name); onClose(); }}
+          onRoll={(expression, purpose) => onRoll(expression, purpose, publicName ?? character.name)}
+          onRolled={onClose}
         />
       )}
     </>

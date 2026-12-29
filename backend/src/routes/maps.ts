@@ -1,14 +1,14 @@
 import { Router, Response, NextFunction } from 'express';
 import type { Server } from 'socket.io';
 import { randomUUID } from 'crypto';
-import fs from 'fs/promises';
+import fs, { type FileHandle } from 'fs/promises';
 import path from 'path';
 import multer from 'multer';
 import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { NO_TURN, noteSignedIn, oneAfterAnother, signInRefusal, waitLeft, type MayStill, type SignInRefusal } from '../middleware/oneAfterAnother';
+import { answerNoTurn, holdToSignIn, NO_TURN, oneAfterAnother, sendRefusal, signInRefusalOf, waitLeft, type MayStill, type Refusal } from '../middleware/oneAfterAnother';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
@@ -22,7 +22,8 @@ import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
 import { LEFT_OFF, unlessGone } from '../utils/inSteps';
-import { inRoom, isForWantOfPlace } from '../utils/longWork';
+import { inEveryPlaceToRead, inPlaceToRead, inRoom, isForWantOfPlace } from '../utils/longWork';
+import { writeChunk } from '../utils/answerInPieces';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, SeenMapSchema, fogOperationFits, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
 import { CLIENT_ID_REFUSAL, ClientIdSchema } from '../validators/clientId';
@@ -34,15 +35,17 @@ import { placeOf } from '../utils/tokenCentre';
 import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PicturedMap, type PictureMove, type PictureSize } from '../utils/picturePlacement';
 import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
-import { mapFromUVTT, readUVTT, type UVTTContents } from '../services/uvttParser';
-import { buildUVTT } from '../services/uvttExporter';
-import { fileTypeFromBuffer } from 'file-type';
+import { contentsOfUVTT, mapFromUVTT, type UVTTParseResult } from '../services/uvttParser';
+import { MAX_UVTT_TEXT_BYTES, scanUvttFile, UVTTRefused } from '../services/uvttScan';
+import { buildUVTT, openStoredPicture, pictureAsText, uvttBytes, type OpenPicture, type UVTTText } from '../services/uvttExporter';
+import { fileTypeFromFile, type FileTypeResult } from 'file-type';
 import {
   getFilePath,
   ensureDirectory,
   getFileSizeLimit,
   getTempDirectory,
   deleteFile,
+  moveFile,
 } from '../utils/fileUtils';
 import { generateThumbnail } from '../utils/thumbnails';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
@@ -59,7 +62,7 @@ import { changeThatWaits, DatabaseReplaced } from '../services/changeThatWaits';
 import { writeSystemLog } from '../services/systemLog';
 import { changeCampaignAsGm, refusalOf, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
-import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
+import { getState as getCombatState, setState as setCombatState, removeCombatants, type CombatantEntry } from '../websocket/initiativeState';
 import { orderFollows, resendInitiativeSoon } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
 import { deleteExplored, deleteExploredNow } from '../websocket/handlers/exploration';
@@ -72,6 +75,7 @@ import {
   type CarriedBySave, type DrawnOn, type PackageHold,
 } from '../services/statBlockInCampaign';
 import { numberedName, placeKeptClear, placeWithNoDrop } from '../utils/tokenPlacement';
+import { growsTokensPastLimit, TOKENS_TOO_LARGE_MESSAGE } from '../utils/tokensHeld';
 import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellingWallsReplaced, tellMap, tellNews, keepNews, type MapNews, type TokenNews, type Token, broadcastMapData, fogFits, FogTooLargeError } from '../websocket/shared';
 import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
@@ -87,8 +91,7 @@ import { firstIssueMessage } from '../validators/issueMessages';
  * four thirds of its size, so this follows the map size limit instead of
  * being a number of its own, with room for the walls and lights around it.
  */
-const UVTT_GEOMETRY_ALLOWANCE_BYTES = 8 * 1024 * 1024;
-const UVTT_MAX_FILE_BYTES = Math.ceil((getFileSizeLimit('MAP') * 4) / 3) + UVTT_GEOMETRY_ALLOWANCE_BYTES;
+const UVTT_MAX_FILE_BYTES = Math.ceil((getFileSizeLimit('MAP') * 4) / 3) + MAX_UVTT_TEXT_BYTES;
 
 /** What the UVTT export answers for a map whose picture is not one the image library may read. */
 const UVTT_EXPORT_NOT_A_PICTURE_MESSAGE =
@@ -580,6 +583,49 @@ router.post(
 );
 
 /**
+ * What a map picture taken out of a file is, or why no map can have it.
+ *
+ * This route stores the picture itself instead of going through the upload
+ * middleware, so the checks every other upload gets have to be made here or
+ * not at all. The bytes are read, and the file is not trusted: a UVTT is JSON,
+ * and the base64 inside it can be anything. Its kind comes first, so that
+ * nothing else is opened, then the limits on its pixels and frames that an
+ * uploaded map has. Its size in bytes was held to the map limit as it was
+ * taken out.
+ */
+async function pictureOfUvtt(picturePath: string): Promise<{ imageType: FileTypeResult; size: PictureSize } | { problem: string }> {
+  const imageType = await fileTypeFromFile(picturePath);
+  if (!imageType || !UVTT_IMAGE_TYPES.includes(imageType.mime)) {
+    return { problem: `The picture inside this file is not an image CozyVTT can use. Maps must be one of: ${UVTT_IMAGE_EXTENSIONS}.` };
+  }
+  const measured = await measureNewPicture(picturePath, 'MAP');
+  return 'problem' in measured ? { problem: `The picture inside this file cannot be used as a map. ${measured.problem}` } : { imageType, size: measured.size };
+}
+
+/** What a file comes to: the map it makes and the kind of its picture, or what is wrong with that. */
+type UvttRead = { parsed: UVTTParseResult; imageType: FileTypeResult } | { problem: string };
+
+/**
+ * Read an uploaded file, which is removed, and put its picture at `picturePath`.
+ * Neither is ever held whole: the file is gone through a piece at a time, and
+ * what is not the picture is read as JSON in every place maps are read in.
+ * Throws UVTTRefused for a file no map can be made of, whatever its picture is.
+ */
+async function readUvttFile(
+  filePath: string, picturePath: string, { includeObjectWalls, gridSizePx, signal }: { includeObjectWalls: boolean; gridSizePx: number; signal: AbortSignal },
+): Promise<UvttRead> {
+  const scanned = await scanUvttFile(filePath, picturePath, getFileSizeLimit('MAP'));
+  await fs.rm(filePath, { force: true });
+  signal.throwIfAborted();
+  const picture = await pictureOfUvtt(picturePath);
+  return inEveryPlaceToRead(() => {
+    const contents = contentsOfUVTT(scanned, { includeObjectWalls });
+    // The grid is lined up with the picture by the size it really has.
+    return 'problem' in picture ? picture : { parsed: mapFromUVTT(contents, gridSizePx, picture.size), imageType: picture.imageType };
+  });
+}
+
+/**
  * The import itself, run in its turn: read, check, store, answer.
  *
  * `signal` aborts when the import runs past its time limit, by which time
@@ -588,9 +634,15 @@ router.post(
  * it saved, so a stopped import leaves nothing behind.
  */
 async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: AbortSignal): Promise<unknown> {
-    /** Answer, unless the route already has. */
-    const answer = (status: number, body: unknown) =>
-      signal.aborted || res.headersSent ? undefined : res.status(status).json(body);
+    /** The file's picture, from when it is taken out of the file until it is the map's. */
+    const picturePath = `${req.file?.path}.picture`;
+    const removePicture = () => fs.rm(picturePath, { force: true })
+      .catch((err) => logger.warn("[uvtt-import] Could not remove an import's picture", { err }));
+    /** Answer, unless the route already has, with nothing left of a file that was refused. */
+    const answer = async (status: number, body: unknown) => {
+      await removePicture();
+      return signal.aborted || res.headersSent ? undefined : res.status(status).json(body);
+    };
     /** Said with the answer where a failed import could not be taken back. */
     let leftBehind = '';
     try {
@@ -601,12 +653,6 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       if (!req.file?.path) {
         return answer(400, { error: 'Validation Error', message: 'No UVTT file uploaded' });
       }
-      // Read in its turn, and removed from disk at once: from here on only
-      // this copy is used, and it is let go of once parsed.
-      let fileBuffer: Buffer | null = await fs.readFile(req.file.path);
-      await fs.rm(req.file.path, { force: true });
-      signal.throwIfAborted();
-
       // A field sent twice arrives as a list, which is not a name.
       const rawName: unknown = req.body.name;
       if (rawName !== undefined && typeof rawName !== 'string') {
@@ -626,47 +672,15 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       const includeObjectWalls =
         req.body.includeObjectWalls === 'true' || req.body.includeObjectWalls === true;
 
-      // Only the picture and the geometry are kept once the file is parsed.
-      let contents: UVTTContents | null;
+      let read: UvttRead;
       try {
-        contents = readUVTT(fileBuffer, { includeObjectWalls, maxImageBytes: getFileSizeLimit('MAP') });
+        read = await readUvttFile(req.file.path, picturePath, { includeObjectWalls, gridSizePx, signal });
       } catch (parseErr) {
-        const msg = parseErr instanceof Error ? parseErr.message : 'Failed to parse UVTT file';
-        return answer(400, { error: 'Parse Error', message: msg });
-      } finally {
-        fileBuffer = null;
+        if (!(parseErr instanceof UVTTRefused)) throw parseErr;
+        return answer(400, { error: 'Parse Error', message: parseErr.message });
       }
-      // Let go of once it is on the disk: the import may wait for its campaign after that.
-      let imageBuffer: Buffer | null = contents.imageBuffer;
-
-      // ── Check the picture before it reaches disk ─────────────────────────
-      // This route writes the image itself instead of going through the upload
-      // middleware, so the checks every other upload gets have to be made here
-      // or not at all. Read the bytes rather than trusting the file: a UVTT is
-      // JSON, and the base64 inside it can be anything. Its kind comes first,
-      // so that nothing else is opened.
-      const imageType = await fileTypeFromBuffer(imageBuffer);
-      if (!imageType || !UVTT_IMAGE_TYPES.includes(imageType.mime)) {
-        return answer(400, {
-          error: 'Validation Error',
-          message:
-            'The picture inside this file is not an image CozyVTT can use. ' +
-            `Maps must be one of: ${UVTT_IMAGE_EXTENSIONS}.`,
-        });
-      }
-      // The limits on its pixels and frames that an uploaded map has. Its size
-      // in bytes was held to the map limit as the file was read.
-      const measured = await measureNewPicture(imageBuffer, 'MAP');
-      if ('problem' in measured) {
-        return answer(400, {
-          error: 'Validation Error',
-          message: `The picture inside this file cannot be used as a map. ${measured.problem}`,
-        });
-      }
-
-      // The grid is lined up with the picture by the size it really has.
-      const parsed = mapFromUVTT(contents, gridSizePx, measured.size);
-      contents = null;
+      if ('problem' in read) return answer(400, { error: 'Validation Error', message: read.problem });
+      const { parsed, imageType } = read;
 
       // ── A map the app can hold ───────────────────────────────────────────
       // The same limits as Create Map, checked before anything is asked or
@@ -757,11 +771,10 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
 
       let asset;
       try {
-        await fs.writeFile(filePath, imageBuffer);
-        const fileSize = imageBuffer.length;
-        imageBuffer = null;
+        await moveFile(picturePath, filePath);
+        const { size: fileSize } = await fs.stat(filePath);
         keepsToo([parsed.wallSegments, parsed.lightSources]);
-        thumbnailPath = await generateThumbnail(filePath);
+        thumbnailPath = await generateThumbnail(filePath, userId);
         signal.throwIfAborted();
 
         // Create asset record
@@ -851,7 +864,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         `[uvtt-import] Created map "${mapName}" (${parsed.mapWidth}×${parsed.mapHeight}) ` +
         `with ${parsed.wallCount} walls + ${parsed.portalCount} doors + ${parsed.lightCount} lights`
       );
-      const answered = answer(201, {
+      const answered = await answer(201, {
         map,
         wallCount: parsed.wallCount,
         portalCount: parsed.portalCount,
@@ -868,11 +881,78 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         logger.warn('[uvtt-import] An import that ran past its time limit has stopped');
         return undefined;
       }
+      if (isForWantOfPlace(error)) {
+        if (!res.headersSent) res.setHeader('Retry-After', '60');
+        return answer(NO_TURN.status, { error: NO_TURN.error, message: NO_TURN.message });
+      }
       const refused = refusalOf(error);
-      if (refused) return answer(refused.status, { error: refused.error, message: `${refused.message}${leftBehind}` });
+      if (refused) {
+        const { status, message, ...why } = refused;
+        return answer(status, { ...why, message: `${message}${leftBehind}` });
+      }
       logger.error('Error importing UVTT file:', error);
       return answer(500, { error: 'Internal Server Error', message: `Failed to import UVTT file${leftBehind && `.${leftBehind}`}` });
+    } finally {
+      await removePicture();
     }
+}
+
+/** What an export of a map sends, its picture open and for the route to close, or why it has nothing to send. */
+type UvttExport = { name: string; text: UVTTText; picture: OpenPicture } | { refused: { status: 404 | 422; error: string; message: string } };
+
+async function uvttExportOf(req: AuthenticatedRequest): Promise<UvttExport> {
+  const { campaignId, id } = req.params;
+  const cannot = (message: string): UvttExport => ({ refused: { status: 422, error: 'Unprocessable Entity', message } });
+  const map = await prisma.map.findFirst({
+    where: { id, campaignId },
+    select: {
+      name: true,
+      imageUrl: true,
+      width: true,
+      height: true,
+      gridSize: true,
+      gridType: true,
+      imageCellSize: true,
+      imageOffsetX: true,
+      imageOffsetY: true,
+      wallSegments: true,
+      lights: true,
+    },
+  });
+  if (!map) return { refused: { status: 404, error: 'Not Found', message: 'Map not found' } };
+  if (!map.imageUrl) return cannot('Map has no image');
+
+  // The file goes into the download, so the caller must be able to read it.
+  const imagePath = await mapPicturePath(req, map.imageUrl);
+  if (!imagePath) return cannot('Map image asset not found');
+
+  // The picture's size as it is shown, for the file's resolution. A map
+  // stored before its picture had to be a map picture can name any file,
+  // so the bytes are identified first, and only a picture is read.
+  let picture: OpenPicture | null;
+  try {
+    picture = await openStoredPicture(imagePath);
+  } catch (error) {
+    if (!(error instanceof NotAPictureError)) throw error;
+    return cannot(UVTT_EXPORT_NOT_A_PICTURE_MESSAGE);
+  }
+  if (!picture) return cannot('Map image file not found on disk');
+
+  try {
+    const text = buildUVTT({
+      mapWidth: map.width,
+      mapHeight: map.height,
+      gridSizePx: map.gridSize,
+      wallSegments: readWalls(map.wallSegments),
+      lights: readLights(map.lights),
+      picture: picture.size,
+      placement: map,
+    });
+    return { name: map.name, text, picture };
+  } catch (error) {
+    await picture.file.close();
+    throw error;
+  }
 }
 
 /**
@@ -885,84 +965,41 @@ router.get(
   '/:id/export-uvtt',
   campaignGM,
   downloadOnly,
-  // The picture is read whole and encoded in memory, so one at a time for
-  // each user, as campaign archives are.
+  // One at a time for each user, as campaign archives are.
   oneCampaignArchiveAtATime,
   async (req: AuthenticatedRequest, res: Response) => {
     // Under the slot until the work is done, even if the caller hangs up,
     // as the campaign export is: the slot is let go on close otherwise.
     await whileHoldingArchiveSlot(res, async () => {
+      let file: FileHandle | null = null;
       try {
-        const { campaignId, id } = req.params;
-
-        const map = await prisma.map.findFirst({
-          where: { id, campaignId },
-          select: {
-            id: true,
-            name: true,
-            imageUrl: true,
-            width: true,
-            height: true,
-            gridSize: true,
-            gridType: true,
-            imageCellSize: true,
-            imageOffsetX: true,
-            imageOffsetY: true,
-            wallSegments: true,
-            lights: true,
-          },
-        });
-        if (!map) {
-          return res.status(404).json({ error: 'Not Found', message: 'Map not found' });
+        // The map is in hand only until its text is made. The picture never
+        // is: it goes from its file into the answer a piece at a time.
+        const made = await inPlaceToRead(req.session.userId!, () => uvttExportOf(req), waitLeft(req));
+        if ('refused' in made) {
+          const { status, ...refusal } = made.refused;
+          return res.status(status).json(refusal);
         }
-        if (!map.imageUrl) {
-          return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map has no image' });
-        }
-
-        // The file goes into the download, so the caller must be able to read it.
-        const imagePath = await mapPicturePath(req, map.imageUrl);
-        if (!imagePath) {
-          return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map image asset not found' });
-        }
-
-        let imageBuffer: Buffer;
-        try {
-          imageBuffer = await fs.readFile(imagePath);
-        } catch {
-          return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map image file not found on disk' });
-        }
-
-        // The picture's size as it is shown, for the file's resolution. A map
-        // stored before its picture had to be a map picture can name any file,
-        // so the bytes are identified first, and only a picture is read.
-        let picture: PictureSize;
-        try {
-          picture = await pictureSize(imageBuffer);
-        } catch (error) {
-          if (!(error instanceof NotAPictureError)) throw error;
-          return res.status(422).json({ error: 'Unprocessable Entity', message: UVTT_EXPORT_NOT_A_PICTURE_MESSAGE });
-        }
-
-        const uvttBuffer = buildUVTT({
-          mapWidth: map.width,
-          mapHeight: map.height,
-          gridSizePx: map.gridSize,
-          wallSegments: readWalls(map.wallSegments),
-          lights: readLights(map.lights),
-          imageBuffer,
-          picture,
-          placement: map,
-        });
+        const { text, picture } = made;
+        ({ file } = picture);
 
         // Sanitize filename for Content-Disposition
-        const safeName = map.name.replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'map';
+        const safeName = made.name.replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'map';
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Content-Disposition', `attachment; filename="${safeName}.uvtt"`);
-        res.setHeader('Content-Length', uvttBuffer.length);
-        return res.send(uvttBuffer);
+        res.setHeader('Content-Length', uvttBytes(text, picture.bytes));
+        await writeChunk(res, text.before);
+        for await (const piece of pictureAsText(file, picture.bytes)) await writeChunk(res, piece);
+        return res.end(text.after);
       } catch (error) {
-        logger.error('Error exporting UVTT file:', error);
+        if (isForWantOfPlace(error)) return answerNoTurn(res);
+        if (res.headersSent && res.destroyed) logger.info('A map export ended part-way: the client went away', { mapId: req.params.id });
+        else logger.error('Error exporting UVTT file:', error);
+        // Part of the file is out already: all that is left is to cut it off.
+        if (res.headersSent) return res.destroy();
         return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to export UVTT file' });
+      } finally {
+        await file?.close().catch((err: unknown) => logger.warn('A picture could not be closed after an export', { err }));
       }
     });
   }
@@ -1827,14 +1864,19 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       if (tokens.length >= MAP_LIMITS.maxTokens) {
         return { status: 400, error: 'Limit Exceeded', message: tooManyTokensMessage(tokens.length + 1) };
       }
+      // The token the first of them made keeps its id where it has gone.
+      const id = clientId.data !== undefined && (await hasGoneToAnotherMap(tx, campaignId, mapId, newToken.id)) ? randomUUID() : newToken.id;
       const token = autoPlace
         ? {
             ...newToken,
+            id,
             position: placeWithNoDrop(position, size, layer, fresh, tokens),
             name: numberedName(newToken.name, tokens.map((t) => t.name)),
           }
-        : { ...newToken, position: keepClear ? placeKeptClear(position, size, layer, fresh, tokens) : position };
-      return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...readJsonArray(fresh.tokens), token]) } }), token } };
+        : { ...newToken, id, position: keepClear ? placeKeptClear(position, size, layer, fresh, tokens) : position };
+      const next = [...readJsonArray(fresh.tokens), token];
+      if (growsTokensPastLimit(fresh.tokens, next)) return TOKENS_TOO_LARGE;
+      return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(next) } }), token } };
     }, { first: carried !== null ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS, until }));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken, isThere } = appended.done;
@@ -2123,7 +2165,9 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
       }
 
       const token: Token = { ...current, ...changes, ...(position && { position }), ...(metadata && { metadata }) };
-      await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) }, select: { id: true } });
+      const next = replaceToken(fresh.tokens, token);
+      if (growsTokensPastLimit(fresh.tokens, next)) return TOKENS_TOO_LARGE;
+      await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(next) }, select: { id: true } });
       return { done: { was: asItStood(current), token, role, news: tokenNews(fresh, [current]), lightingEnabled: fresh.lightingEnabled } };
     }, {
       first: holdsToPackage ? (tx) => holdToPackage(tx, hold) : undefined,
@@ -2198,6 +2242,22 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
   }
 }));
 
+/**
+ * How long ago another map can have been changed to be looked at for a token
+ * that has gone there: longer than a page sends an add again for (SAME_WISH_MS
+ * in its services/tokenAdds.ts), so that no add reads every map of its campaign.
+ */
+const GONE_AT_MOST_MS = 10 * 60_000;
+
+/** Whether this token has gone to another of the campaign's maps lately. */
+async function hasGoneToAnotherMap(tx: Prisma.TransactionClient, campaignId: string, mapId: string, tokenId: string): Promise<boolean> {
+  const lately = { gte: new Date(Date.now() - GONE_AT_MOST_MS) };
+  const there = await tx.map.findFirst({
+    where: { campaignId, id: { not: mapId }, updatedAt: lately, tokens: { array_contains: [{ id: tokenId }] } }, select: { id: true },
+  });
+  return there !== null;
+}
+
 /** Those of a map's tokens, by their ids. */
 async function tokensOf(where: Prisma.MapWhereUniqueInput, ids: ReadonlySet<string>): Promise<Token[]> {
   const map = await prisma.map.findUnique({ where, select: { tokens: true } });
@@ -2215,9 +2275,11 @@ const MOVE_TARGET_NOT_FOUND = 'Target map not found in this campaign';
  * Each token travels as it is stored, under its own id, to the position the
  * target map takes (tokenOnMap): inside its edges, and on the nearest whole
  * square where it is a map of squares. One with no place keeps its position
- * as it is stored. A copy and a delete per token used to race (tokens lost or
- * doubled), gave the token a new id (a combatant dropped out of the order)
- * and rebuilt it through the create route's defaults.
+ * as it is stored. One whose id a token there has, as an add sent again long
+ * after its token went there can make, gets another, and both are kept. A
+ * copy and a delete per token used to race (tokens lost or doubled), gave the
+ * token a new id (a combatant dropped out of the order) and rebuilt it through
+ * the create route's defaults.
  */
 router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -2256,12 +2318,14 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         return { refused: `Token not found on this map: ${missing.join(', ')}` };
       }
       const left = sourceTokens.filter((t) => wanted.has(t.id));
-      const moved = left.map((t) => tokenOnMap(t, target));
-      const targetTokens = [...withoutTokens(target.tokens, wanted), ...moved];
+      const taken = new Set(readTokens(target.tokens).map(({ id }) => id));
+      const moved = left.map((t) => ({ ...tokenOnMap(t, target), id: taken.has(t.id) ? randomUUID() : t.id }));
+      const targetTokens = [...readJsonArray(target.tokens), ...moved];
       const standing = readTokens(targetTokens).length;
       if (standing > MAP_LIMITS.maxTokens) {
         return { full: standing };
       }
+      if (growsTokensPastLimit(target.tokens, targetTokens)) return TOKENS_TOO_LARGE;
       await tx.map.update({
         where: { id: sourceId },
         data: { tokens: toJson(withoutTokens(source.tokens, wanted)) },
@@ -2271,8 +2335,13 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         data: { tokens: toJson(targetTokens) },
       });
       return {
-        changesOrder: orderFollows(campaignId, { lightingEnabled: source.lightingEnabled || target.lightingEnabled }, moved),
-        news: [{ mapId: sourceId, map: tokenNews(source, left) }, { mapId: targetMapId, map: tokenNews(target, [], tokenIds) }],
+        // By the ids they had, which are those in the order still.
+        changesOrder: orderFollows(campaignId, { lightingEnabled: source.lightingEnabled || target.lightingEnabled }, left),
+        idThere: new Map(left.map((t, i) => [t.id, moved[i].id])),
+        news: [
+          { mapId: sourceId, map: tokenNews(source, left), tokens: tokenIds },
+          { mapId: targetMapId, map: tokenNews(target, [], moved.map(({ id }) => id)), tokens: moved.map(({ id }) => id) },
+        ],
       };
     }, { first: named.length > 0 ? (tx) => lockPackageRows(tx, named) : undefined, timeout: GUARDED_TRANSACTION_MS, until }));
     if ('status' in outcome) return sendRefusal(res, outcome);
@@ -2282,17 +2351,19 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     if (outcome.full !== undefined) {
       return res.status(400).json({ error: 'Limit Exceeded', message: tooManyTokensMessage(outcome.full) });
     }
-    const { news, changesOrder } = outcome;
+    const { news, changesOrder, idThere } = outcome;
     for (const { mapId } of news) noteSightChange(mapId);
 
     // A combatant follows its token: the order names the map each entry's
     // token is on, and the tracker looks for it there.
     const state = getCombatState(campaignId);
-    const inOrder = state.combatants.some((c) => wanted.has(c.tokenId));
-    if (inOrder) {
+    const hasMoved = (c: CombatantEntry) => c.mapId !== targetMapId && wanted.has(c.tokenId);
+    if (state.combatants.some(hasMoved)) {
+      const { currentTokenId } = state;
       setCombatState(campaignId, {
         ...state,
-        combatants: state.combatants.map((c) => (wanted.has(c.tokenId) ? { ...c, mapId: targetMapId } : c)),
+        currentTokenId: state.combatants.some((c) => c.tokenId === currentTokenId && hasMoved(c)) ? idThere.get(currentTokenId ?? '') ?? currentTokenId : currentTokenId,
+        combatants: state.combatants.map((c) => (hasMoved(c) ? { ...c, tokenId: idThere.get(c.tokenId) ?? c.tokenId, mapId: targetMapId } : c)),
       });
     }
 
@@ -2301,8 +2372,8 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     // their pages are told which tokens left it or came to it.
     try {
       const io = getSocketInstance();
-      for (const { mapId, map } of news) {
-        await tellNews(io, campaignId, mapId, { map, tokens: tokenIds });
+      for (const { mapId, map, tokens } of news) {
+        await tellNews(io, campaignId, mapId, { map, tokens });
       }
       // A player's token too, not only a combatant's: moving their
       // spirit-layer token onto or off the map the table is on moves them
@@ -2313,7 +2384,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       logger.warn('Table not told of a token move', { err: error });
     }
 
-    return res.status(200).json({ message: `${wanted.size} token(s) moved`, moved: await tokensOf(asItsGmNow(req, targetMapId), wanted) });
+    return res.status(200).json({ message: `${wanted.size} token(s) moved`, moved: await tokensOf(asItsGmNow(req, targetMapId), new Set(idThere.values())) });
   } catch (error) {
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
@@ -2416,17 +2487,11 @@ async function isTheirMap(campaignId: string, mapId: string, res: Response, role
  * later one writing the earlier one's change away. A refusal found under the
  * lock comes back as its answer.
  */
-interface Refusal { status: number; error: string; code?: string; message: string }
 type LockedEdit<T> = Refusal | { done: T };
 /** A token somebody may not change, found under the lock: why, where they are sent it at all, which is worked out once the lock is given back, for the role they have. */
 interface NotTheirToken { notTheirs: Refusal; role: string }
 /** A token changed: as it stood and as it is, by whom, and what is told of it. Of the map no more than is needed: the answer waits. */
 interface EditedToken { was: TokenAsItStood; token: Token; role: string; news: TokenNews; lightingEnabled: boolean }
-
-/** Thrown at a map's turn for a request whose sender may not send it any more, with what it is answered. */
-class SentByNobodyNow extends Error {
-  constructor(readonly refusal: SignInRefusal) { super('The sender of a change is not signed in any more'); }
-}
 
 /**
  * withMapsLocked, for a request, as one of its sender's changes. They are
@@ -2441,15 +2506,11 @@ async function withMapsLockedForRequest<T>(
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
   { until = Date.now() + MAP_TURN_LIMITS.waitMs, ...change }: Omit<MapChange<T>, 'saved' | 'onceHeld'> = {},
 ): Promise<T | Refusal> {
-  noteSignedIn(req);
-  const onceHeld = async () => {
-    const refusal = await signInRefusal(req);
-    if (refusal) throw new SentByNobodyNow(refusal);
-  };
   try {
-    return await withMapsLocked<T>(mapIds, fn, { sender: req.session.userId, ...change, onceHeld, until: Math.min(until, Date.now() + waitLeft(req)) });
+    return await withMapsLocked<T>(mapIds, fn, { sender: req.session.userId, ...change, onceHeld: (tx) => holdToSignIn(req, tx), until: Math.min(until, Date.now() + waitLeft(req)) });
   } catch (error) {
-    if (error instanceof SentByNobodyNow) return error.refusal;
+    const refusal = signInRefusalOf(error);
+    if (refusal) return refusal;
     throw error;
   }
 }
@@ -2478,6 +2539,8 @@ async function withMapsLockedForGm<T>(
 /** Said of a token that is not on the map, and of one the sender may not know is there. */
 const NO_SUCH_TOKEN = { status: 404, error: 'Not Found', message: 'Token not found on this map' } as const;
 const MAP_GONE = { status: 404, error: 'Not Found', message: 'Map not found' } as const;
+/** Said where the tokens of a map would hold more than they may together (utils/tokensHeld.ts). */
+const TOKENS_TOO_LARGE = { status: 400, error: 'Limit Exceeded', message: TOKENS_TOO_LARGE_MESSAGE } as const;
 /** What a read of a map answers where it could not be made (answerAsRead). */
 const MAP_NOT_READ = {
   status: 503,
@@ -2499,10 +2562,6 @@ function positionRefusal(what: string, { reason, side }: PositionProblem, map: P
     ? `${what} must be within map bounds (0-${map.width - 1}, 0-${map.height - 1})`
     : `Invalid token position (${side}): ${reason === 'whole' ? POSITION_NOT_WHOLE : POSITION_NOT_A_NUMBER}`;
   return { status: 400, error: 'Validation Error', message };
-}
-
-function sendRefusal(res: Response, { status, error, code, message }: Refusal) {
-  return res.status(status).json({ error, code, message });
 }
 
 /**
@@ -2812,7 +2871,7 @@ router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res, maySt
     let answered: readonly LightSource[] | null = null;
     const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed, mayStill, waitLeft: () => waitLeft(req) }, async () => {
       readAt = sightChangesOf(id);
-      const role = await roleNow(prisma, senderOf(req));
+      const role = await roleNow(prisma, { ...senderOf(req), isSignedIn: null });
       if (role === undefined) {
         res.status(NOT_A_MEMBER.status).json({ error: NOT_A_MEMBER.error, message: NOT_A_MEMBER.message });
         return null;

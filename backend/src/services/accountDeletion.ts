@@ -36,7 +36,7 @@ import { FILES_IN_A_LOOK, findUsesOfEach, isAssetInUse, type FoundUse } from './
 import { writeSystemLog } from './systemLog';
 import logger from '../utils/logger';
 import { destroyUserLoginSessions } from './sessionStore';
-import { holdToAdmin, isOnlyAdmin } from './platformAdmins';
+import { holdToAdmin, isOnlyAdmin, type Asker } from './platformAdmins';
 import { holdToPassword, type ConfirmedAccount } from './confirmIdentity';
 import { changeThatWaits, theServerFor } from './changeThatWaits';
 import { deleteFilesOf } from './filesOfDeletedRows';
@@ -134,23 +134,25 @@ async function personalUploadUses(userId: string, until: number): Promise<Map<st
 }
 
 /**
- * Delete an account, as `by` asks, themselves or an administrator, unless it is the instance's only admin
- * (services/platformAdmins) or runs a campaign. One serializable transaction
+ * Delete an account, as `by` asks, who has it or is an administrator, unless
+ * it is the instance's only admin's (services/platformAdmins) or runs a
+ * campaign. One serializable transaction
  * (utils/serializable.ts), so an admin removed at the same moment, or a GM
  * seat handed over meanwhile, is seen before anything is written. Where
  * someone has a row it needs, such as a file in a campaign that is being
  * deleted, it waits holding nothing (changeThatWaits) and gives up at
  * ACCOUNT_DELETION's limit, with nothing changed. One its owner confirmed
  * (`confirmed`) needs the account to have the same password still
- * (holdToPassword).
+ * (holdToPassword). Whether `by` may still send it is asked once the rows are
+ * deleted, which it undoes where they may not.
  */
-export async function deleteAccount(userId: string, by: string = userId, confirmed?: ConfirmedAccount): Promise<AccountDeletion> {
+export async function deleteAccount(userId: string, by: Asker, confirmed?: ConfirmedAccount): Promise<AccountDeletion> {
   type Inside =
     | Exclude<AccountDeletion, { deleted: true }>
     | (Extract<AccountDeletion, { deleted: true }> & { email: string; leftPersonal: LeftPersonal[] });
   const until = Date.now() + ACCOUNT_DELETION.timeout;
   const usesRead = await personalUploadUses(userId, until);
-  return changeThatWaits(by, async (tx, waitForTheRest): Promise<Inside> => {
+  return changeThatWaits(by.id, async (tx, waitForTheRest): Promise<Inside> => {
     if (confirmed) await holdToPassword(tx, confirmed);
     const account = await tx.user.findUnique({ where: { id: userId }, select: { platformRole: true, email: true } });
     if (account?.platformRole === 'ADMIN' && (await isOnlyAdmin(userId, tx))) {
@@ -259,9 +261,11 @@ export async function deleteAccount(userId: string, by: string = userId, confirm
     // theirs writes its session's row as it is answered, on a connection of
     // the session store's, and would wait there for what the row waited for.
     await destroyUserLoginSessions(userId, undefined, tx);
-    // An administrator who deletes someone else's account still is one, asked
-    // last so that nothing of theirs waits for what the deletion waits for.
-    if (by !== userId) await holdToAdmin(tx, by);
+    // An administrator who deletes someone else's account still is one, and
+    // whoever asked is signed in still, asked last so that nothing of theirs
+    // waits for what the deletion waits for.
+    if (by.id === userId) await by.stillSentBy(tx, { bySnapshot: true });
+    else await holdToAdmin(tx, by, { bySnapshot: true });
     return { deleted: true, campaignIds, personal, leftPersonal, email: account?.email ?? '' };
   }, { ...ACCOUNT_DELETION, until, serializable: true }).then(async (result) => {
     if (!result.deleted) return result;

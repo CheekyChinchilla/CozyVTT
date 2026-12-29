@@ -14,6 +14,8 @@ import { AssetType } from '@/types';
 import { newMapSettings } from '@/constants/game-systems';
 import type { GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import type { GridDetectionResult } from '@/utils/detectMapGrid';
 import { gridSizeNearest } from '@/utils/mapSize';
@@ -155,6 +157,8 @@ export default function CreateMapModal({
 
   const canSubmit = (drawing ? drawnSize.fits : !!mapAssetId && (!liningUp || linedUp)) && name.trim().length > 0 && !isSubmitting;
 
+  const signedOut = useUnsavedWorkGuard(isOpen && (name.trim() !== '' || mapAsset !== null), { ofCampaign: true });
+
   const handleClose = useCallback(() => onClose(), [onClose]);
 
   /**
@@ -272,6 +276,8 @@ export default function CreateMapModal({
     <Modal open={isOpen} onClose={handleClose} title="Create Map" icon={MapPin} size="xl" closeDisabled={isSubmitting} fitViewport footer={footer}>
             {/* Body: it scrolls, between the header and the Modal's footer */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-6">
+              {signedOut && <SignedOutNotice className="mb-0" kept="What you chose is still here, but the map can't be made until you sign in again." then="then come back and press Create Map." />}
+
               {/* Error */}
               {error && (
                 <div role="alert" className="p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">

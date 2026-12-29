@@ -8,6 +8,7 @@
 
 import { Router } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth';
+import { whoSent } from '../services/gmNow';
 import { findOrphanedFiles, deleteOrphanedFiles, ORPHAN_MIN_AGE_MS, RestoreUnderWay } from '../services/orphanedFiles';
 import { DeleteOrphanedFilesSchema } from '../validators/orphanedFiles';
 import { answeredBusy } from '../services/auth';
@@ -51,7 +52,7 @@ router.delete('/orphaned-files', async (req, res) => {
     });
   }
   try {
-    const result = await deleteOrphanedFiles(parsed.data.paths, req.session.userId!);
+    const result = await deleteOrphanedFiles(parsed.data.paths, whoSent(req));
     if (result.deleted.length > 0 || result.failed.length > 0) {
       await writeAdminLog(
         req.session.userId!,

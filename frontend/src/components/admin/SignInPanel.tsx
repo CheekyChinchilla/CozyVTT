@@ -11,6 +11,7 @@ import { Loader2, LogIn } from 'lucide-react';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import Button from '@/components/ui/Button';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import Field from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
@@ -258,6 +259,7 @@ export default function SignInPanel() {
           <CurrentPasswordInput id={passwordId} value={password} onValue={setPassword} className="input-cozy w-full" disabled={working} />
         </div>
       )}
+      <KeptWhileSignedOut typed={!nothing || password !== ''} then="then come back and press Save sign-in settings." />
       {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
       <p role="status" className={saved ? 'text-sm text-success-ink' : 'empty:no-room'}>{saved && 'Sign-in settings saved.'}</p>
       <Button type="submit" disabled={working || nothing || password === ''}>Save sign-in settings</Button>

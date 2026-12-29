@@ -3214,6 +3214,27 @@ describe('paint not saved through a lost sign-in', () => {
       act(() => { reportSignedIn(); });
     }
   });
+
+  it('keeps the page for words still in their box, on a map nothing is painted on yet', async () => {
+    await showMap();
+    await paintOn();
+    press('t');
+    mouse.down(input(), { clientX: 200, clientY: 300 });
+    mouse.up(input(), { clientX: 200, clientY: 300 });
+    expect(hasUnsavedWork()).toBe(false);
+    const box = screen.getByRole('textbox', { name: 'Text to paint' });
+    fireEvent.change(box, { target: { value: 'Crypt' } });
+    act(() => { reportSignedOut(); });
+    try {
+      const panel = screen.getByRole('region', { name: 'Mapmaker' });
+      expect(within(panel).getByText('You\'ve been signed out.')).toBeInTheDocument();
+      expect(box).toHaveValue('Crypt');
+    } finally {
+      act(() => { reportSignedIn(); });
+    }
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(hasUnsavedWork()).toBe(false);
+  });
 });
 
 /**

@@ -12,6 +12,7 @@ import { chatMessageLimiter, toldNotMade, withinCeiling } from '../shared';
 import { campaignSockets } from '../utils';
 import { ackFrom, refuseRequest } from '../ack';
 import { NOT_IN_CAMPAIGN, roleNow, sentOn } from '../mapAccess';
+import { gmEventRefusal } from '../../services/gmNow';
 import { ChatMessageSchema, CHAT_CONTENT_REFUSAL, WHISPER_RECIPIENT_REFUSAL, WHISPER_SELF_REFUSAL } from '../../validators/chat';
 import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { whisperRecipient } from '../../services/permissions';
@@ -187,8 +188,9 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
           refuse('User not found');
           return;
         }
-        if (error instanceof LeftCampaignError) {
-          refuse(NOT_IN_CAMPAIGN);
+        const refusal = error instanceof LeftCampaignError ? NOT_IN_CAMPAIGN : gmEventRefusal(error, NOT_IN_CAMPAIGN);
+        if (refusal !== null) {
+          refuse(refusal);
           return;
         }
         // The recipient left the campaign, or their account was deleted, after

@@ -362,13 +362,37 @@ info:
     - **500** `{ error, message }` on an unexpected error, whatever a route
       throws. In production the message does not describe the failure. A
       route that fails after its answer has started, such as a download part
-      way through, cannot send one: the connection is ended instead.
+      way through, cannot send one: the connection is ended instead. It is
+      also the answer where a query has waited five seconds for a connection
+      to the database. One person's requests and live events use at most half
+      of those at a time (five of ten, unless `connection_limit` in
+      `DATABASE_URL` says otherwise), and their changes at most three, so
+      many slow ones sent at once wait for each other. Everybody's changes
+      together use at most six, and the rest are kept for reading and for
+      signing in.
     - **503** `{ error: 'Service Unavailable', message }` with `Retry-After: 60`
       from every `/api` route while a backup restore replaces the database,
       checked before the session is read (see `POST /api/admin/backups/restore`),
       and again once the file is here for one that sent a file: one that began
       before the restore replaced the database keeps nothing of it.
       `/health` is not refused.
+
+    ## Whole sheets, libraries and lists of campaigns
+    A character sheet may be as large as a request may be, so the requests
+    that read one whole take turns: `GET`, `PUT`, `.../assign`, `.../copy`,
+    `.../validate` and `.../retired/{partId}` of a character, creating one, the
+    same of a character template, and a campaign's roster
+    (`GET /api/campaigns/{campaignId}/characters`). One user's are answered one
+    after another, their reads apart from their changes, and so are their
+    lists of creatures, favorites and token templates, apart from both, and
+    their lists of campaigns (`GET /api/campaigns` and
+    `GET /api/campaigns/admin/all`), apart from all of those. Up to
+    20 of each may wait, and the next answers 429 with nothing done. The server
+    reads a few of everybody's at a time. One that has waited 20 seconds in all
+    answers 503 with nothing done. Neither has a `Retry-After`. One whose
+    sign-in ended while it waited answers 401. The lists are sent as they are
+    read, with no `Content-Length` and no `ETag`; one that fails part way is cut
+    off.
 
     ## Changes of a map
     A change of a map, its tokens, walls, lights and fog waits for the changes
@@ -386,6 +410,32 @@ info:
     the map before the answer. Where they may not be sent the map any more, or
     it has been deleted, the answer holds null in its place (an empty `moved`
     for moved tokens).
+
+    ## Changes of a campaign, its sessions and its files
+    A change of a campaign, its members, invitations, shared documents,
+    sessions, creatures or token templates, its import and its deletion, and a
+    change of an asset can wait too, for another change of the same rows. Its
+    sender's role is asked again when it is made. Where more than a second has
+    passed since their sign-in was read, the time an upload was on its way
+    included, that is asked again as well, or what their key may do. One who is
+    signed out by then, or whose key was taken away, is answered 401, and one
+    whose role or key allows less 403, as at any other time, and nothing is
+    changed or stored.
+
+    What a person keeps as their own is asked about in the same way, after the
+    same second: creating, changing, copying, assigning and deleting a
+    character, a character template, a personal note or a saved roll,
+    accepting or declining an invitation, and a change of a profile or its
+    preferences. One whose sender is signed out by then answers 401 with
+    nothing changed, so a client keeps what was typed and sends it again once
+    signed in.
+
+    The same holds for creating a campaign, for a change of the sender's own
+    password, two-factor settings and API keys, for deleting their account,
+    and for an administrator's changes: the settings, sign-in through a
+    provider, accounts, invitations and reset links, game system packages,
+    leftover uploads and a restore. Signing in, signing out,
+    registering and resetting a forgotten password ask nothing more.
 
     ## Forced password changes
     Accounts an admin created, or whose password an admin reset, are flagged
@@ -2183,8 +2233,9 @@ paths:
         a temporary password, or turned two-factor sign-in on, while it was
         being made goes back with `expired` too, and the next try finds the
         account as it is. A connection whose account got another password since
-        `POST /api/auth/openid/connect` goes back to `/profile` with it, and
-        connects nobody. The codes: `expired`,
+        `POST /api/auth/openid/connect`, or whose person was signed out while the
+        provider was asked, goes back to `/profile` with it, and connects nobody.
+        The codes: `expired`,
         `cancelled` (the provider answered `access_denied`), `provider`
         (anything else went wrong; the server log says what), `restoring` (a
         backup restore replaced the database meanwhile), `off` (the
@@ -2192,7 +2243,8 @@ paths:
         `no_account` (also where the account was deleted while it was being
         signed in), `no_email`, `email_taken`, `connected_elsewhere`,
         `pending`, and `not_confirmed`: for a confirmation, the provider did
-        not sign the same provider account in again with a fresh `auth_time`;
+        not sign the same provider account in again with a fresh `auth_time`,
+        or the person was signed out of CozyVTT while it was asked;
         for a connection, its `auth_time` is before Connect was pressed. A
         sign-in that needs the account's two-factor code goes to
         `/auth/mfa-verify` with `next`.
@@ -2917,7 +2969,7 @@ paths:
       tags:
         - Campaigns
       summary: List user campaigns
-      description: Get all campaigns the user is a member of, in the order they joined them, each carrying its owner, full membership list (who joined first comes first), the caller's own role, and the character ids they have assigned in it.
+      description: Get all campaigns the user is a member of, in the order they joined them, each carrying its owner, full membership list (who joined first comes first), the caller's own role, and the character ids they have assigned in it. The `vibeSettings` are left out; `GET /api/campaigns/{campaignId}` has them. The list is unpaged and sent as it is read (see Whole sheets, libraries and lists of campaigns).
       operationId: listCampaigns
       security:
         - cookieAuth: []
@@ -2955,6 +3007,10 @@ paths:
                             characterIds:
                               type: array
                               items: { type: string, format: uuid }
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
     post:
       tags:
@@ -3210,6 +3266,7 @@ paths:
                     Replaces the campaign's atmosphere settings, checked and
                     saved exactly as `PUT /api/campaigns/{campaignId}/vibe`
                     does (see there): the same rules for the periods, the
+                    same 64 KB for whatever else is sent, the
                     same check of each period's track, the current period
                     kept or cleared, and `vibe.settings.updated` sent to the
                     table. They are saved after the other fields; a track the
@@ -3481,8 +3538,12 @@ paths:
                                   temp: { type: number }
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
   /api/campaigns/{campaignId}/invitable-users:
     get:
@@ -4149,6 +4210,10 @@ paths:
         are dropped, except `atmosphereAudio` and `atmosphereEffect` (the
         ambient track and the weather), which are ignored and kept as stored
         at the moment of the save: a track or weather set meanwhile stands.
+        The fields beside `periods` and those two may come to 64 KB of JSON;
+        more is a 400 `The vibe settings may hold at most 64 KB beside their
+        periods`, unless the campaign already holds as much from before there
+        was a limit.
 
         Every connected member is then sent `vibe.settings.updated` with
         `campaignId`, the stored `vibeSettings`, the `currentVibe` the save
@@ -4241,8 +4306,9 @@ paths:
       summary: List all campaigns (Admin)
       description: >-
         Get every campaign on the instance, unpaged and oldest first
-        (platform admin only). Each carries its owner, email included, and
-        counts of its members, maps and characters.
+        (platform admin only), sent as it is read. Each carries its owner,
+        email included, and counts of its members, maps and characters, and no
+        `vibeSettings`.
       operationId: listAllCampaigns
       security:
         - cookieAuth: []
@@ -4280,6 +4346,10 @@ paths:
                                   description: Characters whose `campaignId` is this campaign.
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
   # ============================================
   # INVITATIONS
@@ -4958,7 +5028,9 @@ paths:
                 properties:
                   message: { type: string, example: Invitation declined }
         '400':
-          description: Invitation already processed.
+          description: >-
+            Invitation already processed. One accepted while this request
+            waited is answered so too, and stays accepted.
           content:
             application/json:
               schema:
@@ -6609,8 +6681,10 @@ paths:
                 error: Conflict
                 code: MEMBERSHIP_CHANGED
                 message: Your place in this campaign changed while the character was being created, so nothing was created. Try again.
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}:
     get:
@@ -6662,6 +6736,10 @@ paths:
               example:
                 error: Not Found
                 message: Character not found
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
     put:
       tags:
@@ -6892,8 +6970,10 @@ paths:
                     example: CHARACTER_CHANGED
                   message:
                     type: string
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
     delete:
       tags:
@@ -7033,6 +7113,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '500':
           description: Unexpected server error.
           content:
@@ -7043,7 +7125,7 @@ paths:
                 error: Internal Server Error
                 message: Failed to discard the value
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}/assign:
     post:
@@ -7157,8 +7239,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}/validate:
     get:
@@ -7235,10 +7319,12 @@ paths:
               example:
                 error: Not Found
                 message: Character not found
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}/copy:
     post:
@@ -7307,10 +7393,12 @@ paths:
               example:
                 error: Not Found
                 message: Character not found
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   # ============================================
   # ASSETS
@@ -7571,9 +7659,15 @@ paths:
         Every MAP or TOKEN upload, whose bytes have to be a picture, also gets
         a thumbnail stored beside the file, scaled to fit inside 512×512 with
         its aspect ratio kept and never enlarged. A
-        thumbnail that cannot be made does not fail the upload. No route
-        serves thumbnails and no response mentions them; deleting the asset
-        deletes its thumbnail.
+        thumbnail that cannot be made does not fail the upload, and neither
+        does one that is not made: of a picture that takes more than 64 MB
+        unpacked and can only be unpacked whole (an interlaced PNG, a
+        progressive JPEG, a GIF, a WebP that is lossless or has see-through
+        parts), or where the thumbnails of other uploads took more than 20
+        seconds before it. No response mentions it;
+        `GET /api/assets/maps/{id}/thumbnail` and
+        `GET /api/assets/tokens/{id}/thumbnail` serve it, or the full picture
+        where there is none. Deleting the asset deletes its thumbnail.
 
         **Rate limit**: 30 uploads per minute per user (configurable via
         `ASSET_UPLOAD_RATE_LIMIT`), one budget shared with
@@ -8732,7 +8826,8 @@ paths:
         `nosniff` and caching as `GET /api/assets/maps/{id}`, with an ETag
         of its own (`"<asset id>-thumbnail"`, or for a drawn picture
         `"<asset id>-thumbnail-<size>-<modified time>"`). An asset with no thumbnail (one imported from a campaign
-        archive, or uploaded before thumbnails were made) is sent its full
+        archive, uploaded before thumbnails were made, or too large to make
+        one of, see `POST /api/assets/upload`) is sent its full
         picture, with the full picture's ETag.
       operationId: serveMapThumbnail
       security:
@@ -8778,7 +8873,8 @@ paths:
         pickers. The same read rule, 404 for a refused read, content types,
         `nosniff` and caching as `GET /api/assets/tokens/{id}`, with an ETag
         of its own. An asset with no thumbnail (one imported from a campaign
-        archive, or uploaded before thumbnails were made) is sent its full
+        archive, uploaded before thumbnails were made, or too large to make
+        one of, see `POST /api/assets/upload`) is sent its full
         picture, with the full picture's ETag.
       operationId: serveTokenThumbnail
       security:
@@ -9707,13 +9803,22 @@ paths:
 
         A request sent again with the same `clientId`, because no answer to
         the first came, adds no second token: it is answered with the one the
-        first added, as it is by then, whatever else it holds.
+        first added, as it is by then, whatever else it holds. Where that one
+        has been deleted, or moved to another map, the request adds a token.
 
         A map holds at most 1,000 tokens. Adding one to a full map answers
         400 with `error: Limit Exceeded` and adds nothing; the count is taken
         under the map's lock, so two adds at once cannot both take the last
         place. A map stored with more, before the limit, keeps its tokens,
         and they can still be moved, edited and removed.
+
+        A map's tokens also hold at most 4,000,000 bytes together, as the
+        server counts them: two for each character of their text, and about
+        1,400 for a token with nothing written on it. One that would take the
+        map past it answers 400 with `error: Limit Exceeded` too (`This is
+        more than the tokens of one map can hold together. Shorten the notes
+        or stat blocks of some, remove some, or put them on another map.`),
+        and nothing is added. A map stored with more keeps it.
 
         `imageUrl` takes an asset id or an asset's exact address
         (`/api/assets/<kind>/<id>`); a bare id is stored as
@@ -9851,6 +9956,13 @@ paths:
         `metadata` is merged into what the token already holds, and the
         merged object must stay within 8 KB. `characterId` cannot be changed
         here.
+
+        A change that takes what the map's tokens hold together past the
+        limit that adding a token gives, or further past it on a map stored
+        with more, answers 400 with `error: Limit Exceeded` and the same
+        message, and nothing is changed. One that makes them hold no more is
+        taken on any map, and a number, `true`, `false` or `null` in the
+        place of another counts as no more.
 
         A `position` is what the map takes, as on adding a token: whole
         squares on a `square` map, and on a map of any other type a fraction
@@ -10152,14 +10264,19 @@ paths:
         the position the target map takes: moved back from the far edge until
         its footprint fits, and on a `square` map put on the nearest whole
         square. One with no place on the map (a stored side of its position
-        that is not a finite number) keeps its position as stored. A
+        that is not a finite number) keeps its position as stored. One whose
+        id a token of the target map has already, which only a token added
+        with a `clientId` that was used before can have, gets a new one, given
+        in `moved`, and both are kept. A
         combatant keeps its place in the initiative order. All named tokens
         move or none does: an id that is not on this map answers 404 (`Token not found on this map:
         <ids>`) and nothing changes, as does a `targetMapId` that is not a map
         of this campaign (`Target map not found in this campaign`).
         `targetMapId` naming the source map itself answers 400, and so does a
-        move that would leave the target map with more than 1,000 tokens
-        (`error: Limit Exceeded`), with nothing moved. Whichever of
+        move that would leave the target map with more than 1,000 tokens, or
+        with tokens that hold more than those of one map may together (see
+        adding a token), both with `error: Limit Exceeded` and nothing
+        moved. Whichever of
         the two maps the campaign is showing is then sent again as
         `map.changed`, as each may see it, to the GM and to every other member
         one of the tokens moved was sent to there, or is. For a map it is not showing, the GM's
@@ -11288,6 +11405,10 @@ paths:
                 message: CozyVTT does not support that game system.
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
     post:
       tags: [Creatures]
@@ -11745,6 +11866,10 @@ paths:
                       $ref: '#/components/schemas/CreatureTemplate'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
   /api/campaigns/{campaignId}/creatures/{creatureId}/favorite:
     post:
@@ -12037,6 +12162,10 @@ paths:
                     type: integer
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
     post:
       tags: [Token Templates]
       summary: Create token template
@@ -12832,7 +12961,10 @@ paths:
         `Invalid Archive`. An archive carries up to 2,000 creatures and 2,000
         token templates, each list one data file held to 10 MB; those past
         the first 2,000 are left out and listed in `skipped` as one entry
-        (`name` like `50 creatures`), and are never parsed.
+        (`name` like `50 creatures`), and are never parsed. So are the last
+        tokens of a map that has more than 1,000, or whose tokens hold more
+        than those of one map may together, as one entry each (`name` like
+        `3 tokens on "Cellar"`).
 
         Every file in the archive is unpacked through a counter and stopped
         as soon as it passes its limit. Each JSON file may unpack to 10 MB,
@@ -13587,7 +13719,7 @@ paths:
                           nullable: true
                   recentSessions:
                     type: array
-                    description: The 20 most recently started game sessions, newest first.
+                    description: The 20 most recently started game sessions, newest first, without what each saved of its table.
                     items:
                       type: object
                       properties:
@@ -13604,10 +13736,6 @@ paths:
                           type: string
                           format: date-time
                           nullable: true
-                        savedState:
-                          type: object
-                          nullable: true
-                          description: Token positions, map state and the like, as the session left them.
                         notes:
                           type: string
                           nullable: true
@@ -15861,8 +15989,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/character-templates/{id}/retired/{partId}:
     delete:
@@ -15914,6 +16044,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '500':
           description: Unexpected server error.
           content:
@@ -15921,7 +16053,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/character-templates/{id}:
     get:
@@ -15978,6 +16110,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
     put:
       tags: [Character Templates]
       summary: Update a shared character sheet
@@ -16123,8 +16259,10 @@ paths:
                   message:
                     type: string
                     example: This template was changed after you loaded it. Load it again and make your change on the new version.
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
     delete:
       tags: [Character Templates]
       summary: Delete a shared character sheet
@@ -16443,6 +16581,12 @@ paths:
         object, list and comma outside a string counts one) is refused with
         **400** and `error: Parse Error` without being parsed at all, since
         parsing one that large is itself enough to exhaust the server's memory.
+        So is a file with more than 8 MB (8,388,608 bytes) of text beside its
+        picture, or whose text would take more than 20,000,000 bytes of the
+        server's memory once it is read, with `This file holds much more beside
+        its picture than a map can hold. Split it into smaller maps in the tool
+        that made it.` The walls, doors and lights of the largest map come to
+        less than a fifth of either.
         When the file would fit without its furniture walls, the message says
         so. A
         light's `range` becomes its dim radius, so a range over 100 squares,
@@ -16487,7 +16631,11 @@ paths:
         answers **503** with `Retry-After: 60` and `This map import took
         longer than 30 seconds and was stopped, so nothing was saved. Try
         again in a minute.`; it stops at its next step and removes what it
-        had saved, and the next import starts at once. Waiting and running
+        had saved, and the next import starts at once. One that could not be
+        read within 20 seconds of its turn, because the server was reading as
+        many large maps as it has room for, answers **503** with
+        `Retry-After: 60` and `The server is busy with other requests, so
+        nothing was done. Try again in a moment.`, having saved nothing. Waiting and running
         together stay under the bundled nginx's 60-second
         `proxy_read_timeout`. A failure while saving removes the picture,
         thumbnail, asset row and map it had saved.
@@ -16666,7 +16814,8 @@ paths:
         '503':
           description: >-
             The import could not start within 20 seconds because other
-            imports were ahead of it, or it ran longer than 30 seconds and
+            imports were ahead of it, or because the server had no room to
+            read it, or it ran longer than 30 seconds and
             was stopped. Either way nothing was saved; send it again after
             the `Retry-After` seconds.
           headers:
@@ -16683,6 +16832,10 @@ paths:
                   value:
                     error: Service Unavailable
                     message: Another map import is running on the server. Try again in a minute.
+                noRoomToRead:
+                  value:
+                    error: Service Unavailable
+                    message: The server is busy with other requests, so nothing was done. Try again in a moment.
                 ranTooLong:
                   value:
                     error: Service Unavailable
@@ -16745,6 +16898,12 @@ paths:
         Universal VTT file. Choose a map picture for it in Edit Map, then
         export it again.`). The picture's bytes are identified before the
         image library reads them.
+
+
+        The file is sent as the picture is read, with its `Content-Length`
+        said first; an export that fails part way is cut off. The map itself
+        is read in one of a few places the server has for maps, and an export
+        that has waited 20 seconds for one answers 503.
       operationId: exportUvttMap
       security:
         - cookieAuth: []
@@ -16819,9 +16978,7 @@ paths:
         '429':
           description: >-
             The caller already has a campaign export, import or preview, or
-            another map export, running. The picture is read whole and encoded
-            in memory, so a map export takes the same one-at-a-time slot as a
-            campaign archive.
+            another map export, running: they take the same one-at-a-time slot.
           content:
             application/json:
               schema:
@@ -16829,6 +16986,17 @@ paths:
               example:
                 error: Too Many Requests
                 message: Another campaign import or export of yours is still running. Wait for it to finish, then try again.
+        '503':
+          description: >-
+            The export waited 20 seconds for the server to have room to read
+            the map, and was given up. There is no `Retry-After`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with other requests, so nothing was done. Try again in a moment.
 
   /api/admin/backups/restore:
     post:
@@ -17420,7 +17588,7 @@ components:
           nullable: true
         vibeSettings:
           type: object
-          description: Vibe periods with hues, filters, and audio
+          description: Vibe periods with hues, filters, and audio. Not in the two lists of campaigns.
         currentVibe:
           type: string
           nullable: true
@@ -19270,7 +19438,7 @@ components:
           description: Parts for the GM alone that hold a value, on characters in no campaign and on character templates; these are deleted.
         creatureValuesCut:
           type: integer
-          description: Creatures, token templates and tokens whose stat block cannot hold all their values, which are written past the notes into further traits named Values (part 2) and on; only past 50 traits or 64 KB is anything cut.
+          description: Creatures, token templates and tokens whose stat block cannot hold all their values, which are written past the notes into further traits named Values (part 2) and on; only past 50 traits or 64 KB, or on the last tokens of a map whose tokens would come to more than 1,000,000 bytes past what they may hold together, is anything cut.
         restToGmNotes:
           type: integer
           description: Characters in a campaign holding more than a Flexible sheet can (its 100 sections and the 1 MB, less 16 KB, a save of it may send); the rest of each goes to a personal note of the campaign's GM.
@@ -19796,7 +19964,7 @@ components:
           description: How many had values the new version has no place for written into their notes and traits.
         cut:
           type: integer
-          description: Of those, how many could not hold all of it within 50 traits and 64 KB, the rest cut.
+          description: Of those, how many could not hold all of it within 50 traits and 64 KB, or, of tokens, within 1,000,000 bytes past what the tokens of one map may hold together, the rest cut.
 
     GameSystemCreatureValueCounts:
       type: object
@@ -20120,6 +20288,65 @@ components:
           example:
             error: Service Unavailable
             message: The server is busy, try again in a moment.
+
+    SheetRequestsWaiting:
+      description: >-
+        Too Many Requests - 20 of the caller's requests of this kind are
+        waiting already (see "Whole sheets, libraries and lists of campaigns").
+        There is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Too Many Requests
+            message: You have too many requests waiting already. Try again in a moment.
+
+    SheetChangesWaiting:
+      description: >-
+        Too Many Requests - 20 of the caller's changes of sheets are waiting
+        already (see "Whole sheets, libraries and lists of campaigns"). Nothing
+        was changed. There is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Too Many Requests
+            message: 'You have too many changes waiting already. This one was not made: try again in a moment.'
+
+    SheetTurnNotInTime:
+      description: >-
+        Service Unavailable - The request waited 20 seconds, behind its
+        sender's own or for the server to have room to read it, and was given
+        up. Nothing was read or changed. There is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Service Unavailable
+            message: The server is busy with other requests, so nothing was done. Try again in a moment.
+
+    SheetNotAvailable:
+      description: >-
+        Service Unavailable - The sheet is of an installed game system the
+        server cannot read at the moment (as GameSystemNotAvailable), or the
+        request waited 20 seconds and was given up with nothing done (as
+        SheetTurnNotInTime).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            gameSystem:
+              value:
+                error: Service Unavailable
+                message: This game system is not available on this server right now.
+            waitedTooLong:
+              value:
+                error: Service Unavailable
+                message: The server is busy with other requests, so nothing was done. Try again in a moment.
 
     GameSystemNotAvailable:
       description: >-

@@ -45,7 +45,6 @@ const IN_NO_ORDER = {
     'services/assetUsage.ts usedByATemplate: characterTemplate',
     'services/campaignDeletion.ts documentsRead: campaignMembership',
     'services/orphanedFiles.ts namedFileNames: asset',
-    'services/permissions.ts addressUsedInCampaign: map',
     'services/permissions.ts assetChangeFactsFor: campaignMembership',
     'services/permissions.ts assetUsedInUserCampaign: campaign',
     'services/permissions.ts assetUsedInUserCampaign: campaignMembership',
@@ -71,7 +70,6 @@ const IN_NO_ORDER = {
     'utils/spirit-layer.ts PLANES_SELECT: memberships',
     'utils/spirit-layer.ts getSpiritVisibilityAcrossCampaigns: campaign',
     'utils/spirit-layer.ts getSpiritVisibilityAcrossCampaigns: campaignMembership',
-    'utils/spirit-layer.ts getSpiritVisibilityAcrossCampaigns: map',
     'utils/spirit-layer.ts getSpiritVisibilityBatch: campaignMembership',
     'websocket/shared.ts readForPages: mapExploration',
   ],
@@ -84,6 +82,16 @@ const IN_NO_ORDER = {
     'services/campaignArchiveData.ts creaturesFile: creatureTemplate',
     'services/campaignArchiveData.ts tokenTemplatesFile: tokenTemplate',
     'websocket/handlers/exploration.ts deleteExplored: mapExploration',
+  ],
+  // Read by the ids of a sorted list, and put in its order (utils/rowsAtOnce.ts).
+  inTheOrderOfTheirIds: [
+    'routes/campaigns.ts GET /:campaignId/characters: character',
+    'routes/creatures.ts readCreatures: creatureTemplate',
+    'routes/tokenTemplates.ts GET /: tokenTemplate',
+    'services/campaignLists.ts readAdminsCampaigns: campaign',
+    'services/campaignLists.ts readMembersCampaigns: campaign',
+    'services/gameSystemRemoval.ts walkPackage: character',
+    'services/gameSystemRemoval.ts walkPackage: characterTemplate',
   ],
   // The query can find one row and no more.
   oneRowAtMost: [

@@ -25,6 +25,7 @@ import fs from 'fs';
 import { randomBytes } from 'crypto';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { largestPackage, largestSheet } from '../../__tests__/helpers/largestPackageSheet';
+import { askedBy } from '../../__tests__/helpers/signedIn';
 import { bytesOf } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { definitionChecksum } from '../../validators/systemPackage/canonical';
@@ -177,9 +178,9 @@ describeMeasured('one account of the largest sheets on a package', () => {
         const counted = await previewRemoval(system);
         return { kind: counted === 'timedOut' ? 'timedOut' : 'counted' };
       }, 'counted'],
-      ['update', () => updateGameSystem(system, file.accepted, adminId), 'updated'],
-      ['restore', () => restoreGameSystem(system, adminId), 'updated'],
-      ['removal', () => removeGameSystem(system, true, adminId), 'converted'],
+      ['update', () => updateGameSystem(system, file.accepted, askedBy(adminId)), 'updated'],
+      ['restore', () => restoreGameSystem(system, askedBy(adminId)), 'updated'],
+      ['removal', () => removeGameSystem(system, true, askedBy(adminId)), 'converted'],
     ] as const) {
       const was = await fingerprint();
       const started = Date.now();

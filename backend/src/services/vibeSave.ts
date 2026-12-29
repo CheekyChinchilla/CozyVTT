@@ -20,7 +20,21 @@ import logger from '../utils/logger';
 import type { VibeSettingsInput } from '../validators/campaigns';
 import { lastAmbientVolume, setCampaignAmbientAudio } from './atmosphereAudio';
 import { canReadAsset } from './permissions';
-import { replaceVibeSettingsKeepingLive } from './vibeSettingsColumn';
+import { MAX_OTHER_VIBE_SETTINGS_BYTES, otherVibeSettingsBytes, replaceVibeSettingsKeepingLive } from './vibeSettingsColumn';
+
+const VIBE_SETTINGS_TOO_LARGE = `The vibe settings may hold at most ${MAX_OTHER_VIBE_SETTINGS_BYTES / 1024} KB beside their periods`;
+
+/**
+ * Why a campaign's vibe settings are too large to save, or null when they are
+ * not. Settings from before there was a limit may hold more, and are saved as
+ * long as they do not grow.
+ */
+export async function vibeSizeRefusal(campaignId: string, settings: VibeSettingsInput): Promise<string | null> {
+  const size = otherVibeSettingsBytes(settings);
+  if (size <= MAX_OTHER_VIBE_SETTINGS_BYTES) return null;
+  const stored = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { vibeSettings: true } });
+  return size <= otherVibeSettingsBytes(readJsonObject(stored?.vibeSettings) ?? {}) ? null : VIBE_SETTINGS_TOO_LARGE;
+}
 
 /**
  * Why a period's track cannot be saved, or null when each can be. A period's

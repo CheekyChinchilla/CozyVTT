@@ -24,7 +24,8 @@
  * secret, and raising what one reaches or how long it lasts ask for the
  * account's current password, held to the same allowance of wrong passwords
  * as the password change (passwordCheckLimiter). Renaming, narrowing,
- * shortening and revoking do not.
+ * shortening and revoking do not. Each change asks once it is written whether
+ * its sender is signed in still (writeAsSender).
  */
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -36,9 +37,9 @@ import { requireAuth } from '../middleware/auth';
 import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
 import { answeredBusy } from '../services/auth';
-import { changeThatWaits } from '../services/changeThatWaits';
 import { answeredReplaced, confirmIdentity, holdToPassword, type ConfirmedAccount } from '../services/confirmIdentity';
 import { apiKeyRouteList } from '../middleware/apiKeys';
+import { whoSent, writeAsSender } from '../services/gmNow';
 import {
   accountMayHoldKeys,
   apiKeysEnabledOnInstance,
@@ -298,7 +299,7 @@ router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
     const confirmed = await confirmedPassword(req, res, account, parsed.data.currentPassword, 'make an API key');
     if (!confirmed) return;
     const { key, keyHash, prefix } = issueApiKey();
-    const row = await changeThatWaits(account.id, async (tx) => {
+    const row = await writeAsSender(req, async (tx) => {
       await holdToPassword(tx, confirmed);
       await roomForOneMore(tx, 'api-keys', account.id, MAX_API_KEYS_PER_ACCOUNT, () => tx.apiKey.count({ where: { userId: account.id } }));
       return tx.apiKey.create({
@@ -352,7 +353,7 @@ router.patch('/:id', ...passwordChecked, async (req: Request<{ id: string }>, re
     const wider = widens(stored, data);
     const confirmed = wider ? await confirmedPassword(req, res, account, parsed.data.currentPassword, 'widen an API key') : null;
     if (wider && !confirmed) return;
-    const updated = await changeThatWaits(account.id, async (tx) => {
+    const updated = await writeAsSender(req, async (tx) => {
       if (confirmed) await holdToPassword(tx, confirmed);
       return tx.apiKey.update({ where: { id: row.id }, data });
     });
@@ -386,7 +387,7 @@ router.post('/:id/regenerate', ...passwordChecked, async (req: Request<{ id: str
     const confirmed = await confirmedPassword(req, res, account, parsed.data.currentPassword, 'regenerate an API key');
     if (!confirmed) return;
     const { key, keyHash, prefix } = issueApiKey();
-    const updated = await changeThatWaits(account.id, async (tx) => {
+    const updated = await writeAsSender(req, async (tx) => {
       await holdToPassword(tx, confirmed);
       return tx.apiKey.update({ where: { id: row.id }, data: { keyHash, prefix, lastUsedAt: null } });
     });
@@ -414,10 +415,10 @@ router.delete('/:id', async (req: Request<{ id: string }>, res: Response) => {
     });
     if (!row) return res.status(404).json(NOT_FOUND);
     if (row.userId === userId) {
-      await changeThatWaits(userId, (tx) => tx.apiKey.deleteMany({ where: { id: row.id } }));
+      await writeAsSender(req, (tx) => tx.apiKey.deleteMany({ where: { id: row.id } }));
       await logKey(req, 'Revoked', row);
     } else {
-      await changeAsAdmin(userId, (tx) => tx.apiKey.deleteMany({ where: { id: row.id } }));
+      await changeAsAdmin(whoSent(req), (tx) => tx.apiKey.deleteMany({ where: { id: row.id } }));
       await writeAdminLog(userId, `Revoked the API key "${row.name}" of ${row.user.email}`, 'WARNING', {
         targetUserId: row.userId,
       });

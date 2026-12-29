@@ -368,7 +368,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
       {unsaved && !saving && (
         <p className="pr-2 text-sm leading-snug text-ink-muted">Not saved yet: on your screen only. Done keeps it on the map until you save.</p>
       )}
-      {signedOut && unsaved && <SignedOutNotice />}
+      {signedOut && <SignedOutNotice />}
     </ToolStrip>
   );
 }

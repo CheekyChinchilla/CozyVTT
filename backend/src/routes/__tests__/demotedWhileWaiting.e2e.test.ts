@@ -11,19 +11,25 @@ import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { MAP_TURN_LIMITS, tellInMapTurn, writersWaitingFor } from '../../utils/mapTokens';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
+import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
+import { createWsTestServer, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { toJson } from '../../utils/prisma-json';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 
 jest.setTimeout(20000);
 
 const app = createTestApp();
 type Agent = ReturnType<typeof request.agent>;
+/** A session step that is made is told to the table, which has to be there. */
+let table: WsTestServer;
 let sender: Agent;
 let player: Agent;
+let gmEmail: string;
 let gmId: string;
 let playerId: string;
 let campaignId: string;
@@ -44,18 +50,14 @@ beforeAll(async () => {
     await createTestUser({ email: `rest-demoted-gm-${stamp}@test.cozyvtt.local`, displayName: 'GM' }),
     await createTestUser({ email: `rest-demoted-player-${stamp}@test.cozyvtt.local`, displayName: 'Player' }),
   ];
-  [gmId, playerId] = [gm.id, member.id];
+  [gmEmail, gmId, playerId] = [gm.email, gm.id, member.id];
   campaignId = (await createTestCampaign(gmId, { name: `REST demoted ${stamp}` })).id;
   await prisma.campaignMembership.createMany({
     data: [{ userId: gmId, campaignId, role: 'GM', characterIds: [] }, { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] }],
   });
-  const signedIn = async (email: string) => {
-    const agent = request.agent(app);
-    expect((await agent.post('/api/auth/login').send({ email, password: TEST_PASSWORD })).status).toBe(200);
-    return agent;
-  };
-  [sender, player] = [await signedIn(gm.email), await signedIn(member.email)];
+  [sender, player] = [(await signedIn(app, gm.email)).agent, (await signedIn(app, member.email)).agent];
   [ROOK, HELD] = [token(null), token(gmId)];
+  table = await createWsTestServer();
 });
 
 beforeEach(async () => {
@@ -66,10 +68,11 @@ beforeEach(async () => {
     },
   })).id;
   [mapId, otherMapId] = [await made('Demoted', [ROOK, HELD]), await made('Other', [])];
-  await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId, status: 'ACTIVE' } });
+  await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId, status: 'ACTIVE', name: 'REST demoted', vibeSettings: {} } });
 });
 
 afterEach(async () => {
+  jest.restoreAllMocks();
   await backgroundWork.finished();
   await become('GM');
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: null } });
@@ -77,6 +80,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  await table.close();
   await cleanupCampaigns([campaignId]);
   await cleanupUsers([gmId, playerId]);
   await prisma.$disconnect();
@@ -277,10 +281,14 @@ describe('a change that waits for the campaign', () => {
     ['resuming a session', (agent) => agent.put(at('/resume')).send({}), 'PAUSED'],
   ];
 
-  it.each(CHANGES)('%s ends as a player’s once its sender is no longer the GM', async (...[what, asked, status]) => {
-    // A status is set, and a session started, with none open.
+  /** The campaign as the change needs it: a status is set, and a session started, with none open. */
+  async function madeReady(what: string, status: 'PAUSED' | 'INACTIVE' | undefined): Promise<void> {
     if (what === 'setting its status' || status === 'INACTIVE') await prisma.session.update({ where: { id: sessionId }, data: { endedAt: new Date() } });
     if (status) await prisma.campaign.update({ where: { id: campaignId }, data: { status } });
+  }
+
+  it.each(CHANGES)('%s ends as a player’s once its sender is no longer the GM', async (...[what, asked, status]) => {
+    await madeReady(what, status);
     const before = await stored();
     const answer = await answerWhenDemotedAtRow(() => asked(sender), campaignHeld);
     const { status: playersStatus, body } = await asked(player);
@@ -290,8 +298,7 @@ describe('a change that waits for the campaign', () => {
   });
 
   it.each(CHANGES)('%s says so, and changes nothing, where somebody has the campaign for as long as it may wait', async (...[what, asked, status]) => {
-    if (what === 'setting its status' || status === 'INACTIVE') await prisma.session.update({ where: { id: sessionId }, data: { endedAt: new Date() } });
-    if (status) await prisma.campaign.update({ where: { id: campaignId }, data: { status } });
+    await madeReady(what, status);
     const before = await stored();
     const limit = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 60);
     try {
@@ -306,6 +313,30 @@ describe('a change that waits for the campaign', () => {
     expect(await stored()).toEqual(before);
   });
 
+  const recap = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${sessionId} FOR UPDATE`;
+  const WAITED: [what: string, asked: (agent: Agent) => request.Test, status: 'PAUSED' | 'INACTIVE' | undefined, lock: typeof recap][] = [
+    ...CHANGES.map(([what, asked, status]): (typeof WAITED)[number] => [what, asked, status, campaignHeld]),
+    ['a session’s recap', (agent) => agent.put(at(`/sessions/${sessionId}/notes`)).send({ notes: 'The mill burnt down.' }), undefined, recap],
+  ];
+
+  it.each(WAITED)('%s is not done for one who signed out while it waited', async (what, asked, status, lock) => {
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    await madeReady(what, status);
+    const { agent, signOut } = await signedIn(app, gmEmail);
+    const before = await stored();
+    const answer = await askedWhileHeld(prisma, { lock, ask: () => asked(agent).timeout(12_000), meanwhile: signOut });
+    expect({ status: answer.status, body: answer.body as unknown }).toEqual(NOT_SIGNED_IN);
+    expect(await stored()).toEqual(before);
+  });
+
+  it.each(WAITED)('%s is done for one who is signed in still', async (what, asked, status, lock) => {
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    await madeReady(what, status);
+    const before = await stored();
+    const answer = await askedWhileHeld(prisma, { lock, ask: () => asked(sender).timeout(12_000), meanwhile: async () => undefined });
+    expect({ what, status: answer.status }).toEqual({ what, status: [200, 201].includes(answer.status) ? answer.status : 'done' });
+    expect(await stored()).not.toEqual(before);
+  });
   it('is refused to a GM who has been taken out as it is to anyone outside', async () => {
     const asked = (agent: Agent) => agent.put(at('')).send({ name: 'Renamed' });
     const answer = await answerWhenDemotedAtRow(() => asked(sender), campaignHeld, null);
@@ -316,7 +347,7 @@ describe('a change that waits for the campaign', () => {
   it('ends the same way for a session’s recap, which waits for the session', async () => {
     const answer = await answerWhenDemotedAtRow(
       () => sender.put(at(`/sessions/${sessionId}/notes`)).send({ notes: 'The mill burnt down.' }),
-      (tx) => tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${sessionId} FOR UPDATE`,
+      recap,
     );
     expect(answer.status).toBe(403);
     expect((await stored()).sessions[0].notes).toBeNull();
@@ -325,7 +356,7 @@ describe('a change that waits for the campaign', () => {
   it('writes the recap of a GM who is one still, however long the session was held', async () => {
     // Longer than the five seconds a transaction is given by default: the change was a single statement once, which waited.
     const { status } = await askedWhileHeld(prisma, {
-      lock: (tx) => tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${sessionId} FOR UPDATE`,
+      lock: recap,
       ask: () => sender.put(at(`/sessions/${sessionId}/notes`)).send({ notes: 'The mill burnt down.' }).timeout(12_000),
       meanwhile: () => new Promise((resolve) => { setTimeout(resolve, 5_500); }),
     });

@@ -15,6 +15,7 @@ import { CROSSINGS_AT_MOST, crossingsOf, groundBytes, groundOf, groundOn, ground
 import type { FogState, LightSource, WallSegment } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { readFog, readLights, readTokens, readWalls, revealedSquares } from './prisma-json';
+import { tokensControlledBy } from './tokensInBrief';
 import { type InSteps, timed } from './inSteps';
 import type { WorkOut } from './longWork';
 import { roundPosition, scaleInStep } from './rules/mapGrid';
@@ -41,6 +42,13 @@ type Lit = LitBy<Outline>;
 /** The tokens on a map's spirit plane that are shown, out of its stored tokens JSON. */
 function shownSpiritTokens(tokens: unknown): Token[] {
   return readTokens(tokens).filter((t) => t.layer === 'spirit' && t.visible);
+}
+
+/** Those of them that `userIds` control, by map. Who has crossed over is read from these, and never from the maps' whole tokens. */
+async function theirSpiritTokensOn(mapIds: readonly string[], userIds: readonly string[]): Promise<Map<string, Token[]>> {
+  const theirs = new Map<string, Token[]>();
+  for await (const { id, tokens } of tokensControlledBy(userIds, mapIds)) theirs.set(id, shownSpiritTokens(tokens));
+  return theirs;
 }
 
 /**
@@ -103,11 +111,7 @@ export async function getSpiritVisibility(
   // open to everyone: they see it once their own token has crossed over.
   let spiritTokens: Token[] | null = null;
   if (membership.role === 'PLAYER' && !campaign.spiritLayerEnabled && campaign.currentMapId) {
-    const currentMap = await prisma.map.findUnique({
-      where: { id: campaign.currentMapId },
-      select: { tokens: true },
-    });
-    spiritTokens = currentMap ? shownSpiritTokens(currentMap.tokens) : null;
+    spiritTokens = (await theirSpiritTokensOn([campaign.currentMapId], [userId])).get(campaign.currentMapId) ?? null;
   }
 
   return seesSpiritPlane(membership.role, campaign.spiritLayerEnabled, spiritTokens, userId);
@@ -160,11 +164,7 @@ export async function getSpiritVisibilityBatch(
     uniqueIds.some((id) => roleByUser.get(id) === 'PLAYER');
 
   if (needsCrossover && campaign?.currentMapId) {
-    const currentMap = await prisma.map.findUnique({
-      where: { id: campaign.currentMapId },
-      select: { tokens: true },
-    });
-    spiritTokens = shownSpiritTokens(currentMap?.tokens);
+    spiritTokens = (await theirSpiritTokensOn([campaign.currentMapId], uniqueIds)).get(campaign.currentMapId) ?? null;
   }
 
   for (const userId of uniqueIds) {
@@ -207,9 +207,9 @@ export function planesOn(
 /**
  * The other way round from getSpiritVisibilityBatch: one user, many
  * campaigns. Whether they see the spirit plane in each campaign they are a
- * member of, in a fixed number of queries (memberships and campaigns in one
- * each, the current maps' tokens at most once), however many campaigns there
- * are. A campaign they are not a member of is left out of the answer.
+ * member of: memberships and campaigns in one query each, and their own
+ * tokens on the current maps a few maps at a time. A campaign they are not a
+ * member of is left out of the answer.
  *
  * @param userId - The user to resolve
  * @param campaignIds - The campaigns (duplicates are de-duped)
@@ -239,10 +239,7 @@ export async function getSpiritVisibilityAcrossCampaigns(
   const crossoverMapIds = campaigns
     .filter((c) => roleIn.get(c.id) === 'PLAYER' && !c.spiritLayerEnabled && c.currentMapId)
     .map((c) => c.currentMapId!);
-  const currentMaps = crossoverMapIds.length === 0
-    ? []
-    : await prisma.map.findMany({ where: { id: { in: crossoverMapIds } }, select: { id: true, tokens: true } });
-  const spiritTokensOn = new Map(currentMaps.map((m) => [m.id, shownSpiritTokens(m.tokens)]));
+  const spiritTokensOn = await theirSpiritTokensOn(crossoverMapIds, [userId]);
 
   for (const campaign of campaigns) {
     const role = roleIn.get(campaign.id);

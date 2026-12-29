@@ -239,15 +239,15 @@ describe('authenticating into another campaign on the same socket', () => {
     setState(campaignA, { active: true, round: 1, currentTokenId: null, combatants: [entry(SEEN_TOKEN, 'Guard'), entry(HIDDEN_TOKEN, 'Assassin')] });
     const switcher = await server.connectAndAuth(switcherCookie, campaignA);
 
-    // Hold the request's first database read until the switch has finished.
+    // Hold the request's read of the map the table is on until the switch has finished.
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     let reading!: () => void;
     const reached = new Promise<void>((resolve) => { reading = resolve; });
-    const findUnique = prisma.map.findUnique.bind(prisma.map);
-    const held = jest.spyOn(prisma.map, 'findUnique').mockImplementationOnce(((args: never) => {
+    const findFirst = prisma.map.findFirst.bind(prisma.map);
+    const held = jest.spyOn(prisma.map, 'findFirst').mockImplementationOnce(((args: never) => {
       reading();
-      return gate.then(() => findUnique(args));
+      return gate.then(() => findFirst(args));
     }) as never);
 
     const sent: string[] = [];

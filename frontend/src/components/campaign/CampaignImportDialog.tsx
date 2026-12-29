@@ -21,7 +21,9 @@ import type { CampaignImportPreview, CampaignImportResult, CampaignImportSkipped
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import Modal from '@/components/ui/Modal';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { apiErrorMessage, apiErrorStatus, errorMessage as thrownMessage } from '@/utils/errors';
+import { isSignedOutSave } from '@/utils/signedOut';
 import { readArchiveManifest, readArchivePackageVersion } from '@/utils/archiveManifest';
 import { formatFileSize } from '@/utils/format';
 
@@ -161,6 +163,11 @@ export default function CampaignImportDialog({
       setResult(importResult);
       setStep('done');
     } catch (err) {
+      // Signed out: the file and the name stay, to import once signed in again.
+      if (isSignedOutSave(err)) {
+        setStep('preview');
+        return;
+      }
       setErrorMessage(refusalMessage(err, 'Import failed.'));
       setStep('error');
     }
@@ -181,6 +188,7 @@ export default function CampaignImportDialog({
       closeDisabled={step === 'importing'}
     >
       <div>
+        <KeptWhileSignedOut typed={isOpen && file !== null && step !== 'done' && step !== 'error'} then="then come back and press Import Campaign." />
         {/* ── UPLOAD STEP ── */}
         {step === 'upload' && (
           <div>

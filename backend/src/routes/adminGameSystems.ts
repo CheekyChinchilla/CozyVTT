@@ -19,6 +19,7 @@ import multer from 'multer';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
+import { sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
@@ -40,6 +41,7 @@ import type { UpdateRefusal } from '../services/installedGameSystems';
 import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import type { CreatureValueCounts } from '../services/storedCreatureValues';
 import { notMadeAnswer } from '../services/changeThatWaits';
+import { whoSent } from '../services/gmNow';
 import { NOT_AN_ADMIN_MESSAGE, NotAnAdminNow } from '../services/platformAdmins';
 import { writeAdminLog } from '../services/systemLog';
 import { GAME_SYSTEM_BUSY } from '../services/gameSystemAccess';
@@ -284,10 +286,11 @@ async function timedOut(req: Request, res: Response, id: string, answer: { error
   return res.status(409).json(heaviestAccounts === null ? answer : { ...answer, heaviestAccounts });
 }
 
+/** What a route here answers for an error it caught: that its sender is not signed in any more, or that it failed. */
 function failed(res: Response, what: string, message: string, error: unknown): Response {
   if (error instanceof NotAnAdminNow) return res.status(403).json(NOT_AN_ADMIN);
-  const refused = notMadeAnswer(error);
-  if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+  const refused = signInRefusalOf(error) ?? notMadeAnswer(error);
+  if (refused) return sendRefusal(res, refused);
   logger.error(what, { err: error });
   return res.status(500).json({ error: 'Internal Server Error', message });
 }
@@ -340,7 +343,7 @@ router.post('/game-systems', ...takesPackage, async (req, res) => {
       logRefusal(req, 'import', file.issues);
       return res.status(400).json(invalidPackage(file.issues, 'Nothing was imported.'));
     }
-    const outcome = await importGameSystem(file.accepted, req.session.userId!);
+    const outcome = await importGameSystem(file.accepted, whoSent(req));
     if (outcome.kind === 'builtIn') return res.status(409).json(BUILT_IN);
     if (outcome.kind === 'installed') return res.status(409).json(ALREADY_INSTALLED);
 
@@ -382,7 +385,7 @@ router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, r
       });
     }
 
-    return await answerReplacement(req, res, id, await updateGameSystem(id, file.accepted, req.session.userId!), false);
+    return await answerReplacement(req, res, id, await updateGameSystem(id, file.accepted, whoSent(req)), false);
   } catch (error) {
     return failed(res, 'Error updating a game system package', 'Failed to update the game system', error);
   }
@@ -420,7 +423,7 @@ router.post('/game-systems/:id/restore', installedPackage, async (req, res) => {
   try {
     const id = systemIdOf(req);
     if (id === null) return res.status(404).json(NOT_FOUND);
-    return await answerReplacement(req, res, id, await restoreGameSystem(id, req.session.userId!), true);
+    return await answerReplacement(req, res, id, await restoreGameSystem(id, whoSent(req)), true);
   } catch (error) {
     return failed(res, 'Error restoring a game system package', 'Failed to restore the game system', error);
   }
@@ -441,7 +444,7 @@ router.patch('/game-systems/:id', installedPackage, async (req, res) => {
     const parsed = SetGameSystemEnabledSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Validation Error', message: SET_GAME_SYSTEM_ENABLED_MESSAGE });
 
-    const outcome = await setGameSystemEnabled(id, parsed.data.enabled, req.session.userId!);
+    const outcome = await setGameSystemEnabled(id, parsed.data.enabled, whoSent(req));
     if (outcome.kind === 'notFound') return res.status(404).json(NOT_FOUND);
     if (outcome.kind === 'builtIn') return res.status(409).json(BUILT_IN);
     if (outcome.kind === 'busy') return res.status(409).json(BUSY);
@@ -573,7 +576,7 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
 
   let outcome: Awaited<ReturnType<typeof removeGameSystem>>;
   try {
-    outcome = await removeGameSystem(id, confirmId === id, req.session.userId!);
+    outcome = await removeGameSystem(id, confirmId === id, whoSent(req));
   } catch (error) {
     // Everything is done in one transaction, which a failure undoes.
     return failed(res, 'Error removing a game system', 'Failed to remove the game system. Nothing was changed.', error);

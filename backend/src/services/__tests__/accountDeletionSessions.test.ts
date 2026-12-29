@@ -19,6 +19,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
 import { takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { askedBy } from '../../__tests__/helpers/signedIn';
 import { getCharacterTemplate } from '../../utils/character-templates';
 import { toJson } from '../../utils/prisma-json';
 import { deleteAccount } from '../accountDeletion';
@@ -54,7 +55,7 @@ it('removes the account\'s sessions, pending two-factor sign-ins included, with 
   const pending = await session({ mfaPending: true, mfaPendingUserId: user.id });
   const other = await session({ userId: bystander.id });
 
-  const result = await deleteAccount(user.id);
+  const result = await deleteAccount(user.id, askedBy(user.id));
 
   expect(result.deleted).toBe(true);
   expect(await exists(signedIn)).toBe(false);
@@ -68,7 +69,7 @@ async function deletedWhileWaiting(userId: string, meanwhile: () => Promise<unkn
   const hold = takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`);
   const pid = await hold.taken();
   try {
-    const deletion = deleteAccount(userId);
+    const deletion = deleteAccount(userId, askedBy(userId));
     while ((await waitingFor(prisma, pid)).length === 0) await new Promise((resolve) => { setTimeout(resolve, 20); });
     await meanwhile();
     await hold.letGo();

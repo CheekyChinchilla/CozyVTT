@@ -54,6 +54,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createApp } from '../../app';
 import { sessionConfig, sessionPool } from '../../config/session';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { signedIn } from '../../__tests__/helpers/signedIn';
 import { createWsTestServer, waitForEvent } from '../../__tests__/helpers/websocket-test-server';
 import * as archive from '../../utils/archive';
 import { databaseBeingReplaced, removeLeftoverRestoreUploads, restoreRunning } from '../../services/restoreState';
@@ -344,6 +345,35 @@ describe('POST /api/admin/backups/restore', () => {
 
     // Readable by the backend's user alone: it holds every credential on the instance.
     await expectFileMode(file, 0o777, 0o600);
+  });
+
+  // Reading a large backup and copying the database first take minutes, and
+  // the administrator may sign out meanwhile.
+  it.each([
+    ['its backup was read', 'mkdtemp'],
+    ['the database was copied', 'pg_dump'],
+  ])('loads nothing for an administrator who signed out while %s', async (_when, during) => {
+    const { email } = await prisma.user.findUniqueOrThrow({ where: { id: adminId } });
+    const { agent, signOut } = await signedIn(app, email);
+    const calls = stubTools();
+    const zip = await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT });
+    const make = fs.mkdtemp;
+    const making = jest.spyOn(fs, 'mkdtemp');
+    if (during === 'mkdtemp') making.mockImplementationOnce((async (prefix: string) => { await signOut(); return make(prefix); }) as never);
+    const held = holdTool('pg_dump');
+    try {
+      const answer = restore(agent, zip).then((res) => res);
+      if (during === 'pg_dump') { await held.reached; await signOut(); }
+      held.release();
+      const { status, body } = await answer;
+      expect({ status, body: body as unknown }).toEqual({ status: 401, body: { error: 'Unauthorized', code: 'NOT_SIGNED_IN', message: NOT_RESTORED.signIn } });
+      expect(calls.map(({ cmd }) => cmd)).toEqual(['pg_dump']);
+    } finally {
+      held.release();
+      making.mockRestore();
+    }
+    // Nothing is left under way: another restore begins.
+    expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(200);
   });
 
   it('keeps the database password off the command line of every tool it runs', async () => {

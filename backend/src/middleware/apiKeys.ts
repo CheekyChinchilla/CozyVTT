@@ -33,6 +33,7 @@
 
 import express, { type Express, type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
 import crypto from 'crypto';
+import type { Prisma } from '@prisma/client';
 import session, { type Session, type SessionData } from 'express-session';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
@@ -154,14 +155,14 @@ const wrongKey = (message: string): KeyRefusal => ({ status: 401, error: 'Unauth
 const forbidden = (message: string): KeyRefusal => ({ status: 403, error: 'Forbidden', message });
 
 /** The key a request sends, as it is stored now with its owner, or why it is no good. */
-async function keySentWith(req: Request, now: Date) {
+async function keySentWith(req: Request, now: Date, db: Prisma.TransactionClient = prisma) {
   const raw = req.headers[API_KEY_HEADER];
   // Sent twice, Node joins the two with a comma, which matches no key.
   const presented = typeof raw === 'string' ? raw.trim() : '';
-  if (!(await apiKeysEnabledOnInstance())) return { refused: forbidden('API keys are turned off on this server') };
+  if (!(await apiKeysEnabledOnInstance(db))) return { refused: forbidden('API keys are turned off on this server') };
   if (presented === '' || presented.length > MAX_PRESENTED_LENGTH) return { refused: wrongKey('Invalid API key') };
   const presentedHash = hashApiKey(presented);
-  const row = await prisma.apiKey.findUnique({
+  const row = await db.apiKey.findUnique({
     where: { keyHash: presentedHash },
     include: {
       user: { select: { id: true, platformRole: true, apiKeysEnabled: true, isApproved: true, mustChangePassword: true } },
@@ -351,9 +352,24 @@ export async function keyMayStillUseRoute(req: Request, res: Response): Promise<
   return isGood && keyMayUseRoute(req.route as ExpressRoute, req, res);
 }
 
-/** The same question, asked without answering the request or changing it: why it may not go on, or null where it may. */
-export async function keyRefusalNow(req: Request): Promise<KeyRefusal | null> {
-  const { row, refused } = await keySentWith(req, new Date());
+/**
+ * Have a transaction that reads the database as it was when it began
+ * (utils/serializable.ts) notice what was changed since of the key a request
+ * sends, of its owner and of whether the server takes keys. A row that is
+ * another by now refuses the lock, as PostgreSQL refuses any write to it, and
+ * the transaction is run again with what is stored now. Nothing waits here: a
+ * row somebody is changing just now is passed over.
+ */
+export async function noticeKeyChanges({ apiKey }: Request, tx: Prisma.TransactionClient): Promise<void> {
+  if (!apiKey) return;
+  await tx.$queryRaw`SELECT id FROM "ApiKey" WHERE id = ${apiKey.id} FOR SHARE SKIP LOCKED`;
+  await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${apiKey.userId} FOR SHARE SKIP LOCKED`;
+  await tx.$queryRaw`SELECT id FROM "SystemSettings" FOR SHARE SKIP LOCKED`;
+}
+
+/** The same question, asked on the connection of `db` without answering the request or changing it: why it may not go on, or null where it may. */
+export async function keyRefusalNow(req: Request, db: Prisma.TransactionClient): Promise<KeyRefusal | null> {
+  const { row, refused } = await keySentWith(req, new Date(), db);
   if (refused) return refused;
   const access = routeFor(storedPermissions(row.permissions), req.route as ExpressRoute, req);
   return 'refused' in access ? forbidden(access.refused) : null;

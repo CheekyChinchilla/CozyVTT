@@ -19,7 +19,9 @@ import { destroySession, regenerateSession, saveSession } from '../utils/session
 import { markOf } from '../utils/sealed';
 import { acceptTotp, forgetTotpSteps, newTotpSecret, totpSetupUri, type AcceptedTotp } from '../utils/totp';
 import { requireAuth, withinSignInLimitOr401 } from '../middleware/auth';
+import { signInRefusalOf } from '../middleware/oneAfterAnother';
 import { prisma } from '../config/database';
+import { whoSent, writeAsSender } from '../services/gmNow';
 import { getSystemSettings, getAppearanceSettings } from '../services/systemSettings';
 import { rateLimit } from 'express-rate-limit';
 import { failureLimiter } from '../middleware/failureLimiter';
@@ -856,7 +858,7 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
     }
 
     const passwordHash = await hashPassword(newPassword);
-    await changeThatWaits(user.id, async (tx) => {
+    await writeAsSender(req, async (tx) => {
       await holdToPassword(tx, user);
       await setPassword(tx, user.id, passwordHash, { mustChange: false });
     });
@@ -917,7 +919,7 @@ router.delete('/account', requireAuth, hashingPerAddress, passwordCheckLimiter, 
     // See services/accountDeletion.ts for what stays and what goes. The
     // instance must keep an admin (services/platformAdmins), which the
     // deletion checks in its own transaction.
-    const deletion = await deleteAccount(userId, userId, user);
+    const deletion = await deleteAccount(userId, whoSent(req), user);
     if (!deletion.deleted && deletion.refused === 'onlyAdmin') {
       return res.status(409).json({
         error: 'Conflict',
@@ -958,9 +960,9 @@ const MFA_SETUP_ENDED = 'MFA_SETUP_ENDED';
 const WRONG_SETUP_CODE = { error: 'Invalid Code', message: 'Invalid verification code. Please try again.' } as const;
 
 /** Make a change of one's own that `code` was given for: one that is told to try again can do so with the same code. */
-const changeByCode = <T>(userId: string, code: AcceptedTotp, change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
-  changeThatWaits(userId, change).catch((error: unknown) => {
-    if (notMade(error) !== null) code.giveBack();
+const changeByCode = <T>(req: Request, code: AcceptedTotp, change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+  writeAsSender(req, change).catch((error: unknown) => {
+    if (notMade(error) !== null || signInRefusalOf(error) !== null) code.giveBack();
     throw error;
   });
 
@@ -998,7 +1000,7 @@ router.post('/mfa/setup', requireAuth, hashingPerAddress, credentialLimiter, asy
 
     // Store the pending secret (not enabled yet), unless another setup was
     // finished while this waited: that one's secret is in the person's app.
-    const { count } = await changeThatWaits(userId, async (tx) => {
+    const { count } = await writeAsSender(req, async (tx) => {
       await holdToPassword(tx, user);
       return tx.user.updateMany({ where: { id: userId, mfaEnabled: false }, data: { mfaSecret: secret } });
     });
@@ -1060,7 +1062,7 @@ router.post('/mfa/verify', requireAuth, hashingPerAddress, mfaSetupLimiter, asyn
     // Enable MFA and save hashed backup codes, with the secret the code is of:
     // another setup may have replaced it, or been finished, meanwhile.
     const { mfaSecret } = user;
-    const now = await changeByCode(userId, code, async (tx) => {
+    const now = await changeByCode(req, code, async (tx) => {
       const { count } = await tx.user.updateMany({
         where: { id: userId, mfaEnabled: false, mfaSecret },
         data: {
@@ -1287,7 +1289,7 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, a
     }
 
     // Disable MFA, unless they were made an administrator meanwhile
-    const disabled = await changeByCode(userId, code, async (tx) => {
+    const disabled = await changeByCode(req, code, async (tx) => {
       await holdToPassword(tx, user);
       return tx.user.updateMany({
         where: { id: userId, platformRole: { not: 'ADMIN' } },
@@ -1349,7 +1351,7 @@ router.post('/mfa/backup-codes', requireAuth, hashingPerAddress, credentialLimit
     const plainCodes = generateBackupCodes();
     const hashedCodes = await hashBackupCodes(plainCodes);
 
-    await changeThatWaits(userId, async (tx) => {
+    await writeAsSender(req, async (tx) => {
       await holdToPassword(tx, user);
       await tx.user.update({ where: { id: userId }, data: { mfaBackupCodes: hashedCodes } });
     });

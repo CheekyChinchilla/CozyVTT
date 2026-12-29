@@ -69,6 +69,7 @@ import { cn } from '@/utils/cn';
 import { sizeInCells } from '@/utils/tokenCentre';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
 import TokenDisplayModeField from './TokenDisplayModeField';
 import TokenSizeField from './TokenSizeField';
@@ -1264,7 +1265,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
   );
 
   // The lines a refused save lists for the user to copy back are unsaved too.
-  useReportUnsaved(
+  const signedOut = useReportUnsaved(
     [
       name, creatureType, alignment, cr, level, ac, speed, hpMax, str, dex, con, int, wis, cha, attributeModifiers,
       disposition, size, displayMode, imageUrl, proficiencyFields, traits, actions, bonusActions, reactions, legendaryActions,
@@ -1407,6 +1408,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         )}
       </div>
 
+      {signedOut && <SignedOutNotice className="mb-0" then="then come back and save it." />}
       {formError && (
         <div role="alert" className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
       )}

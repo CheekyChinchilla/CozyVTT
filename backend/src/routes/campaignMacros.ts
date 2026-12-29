@@ -8,6 +8,7 @@
 import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember } from '../middleware/compose';
+import { sendRefusal } from '../middleware/oneAfterAnother';
 import { prisma } from '../config/database';
 import { refusalOf, senderOf, writeAsMember } from '../services/gmNow';
 import { CreateDiceMacroSchema, UpdateDiceMacroSchema, MAX_MACROS_PER_CAMPAIGN } from '../validators/diceMacros';
@@ -79,7 +80,7 @@ router.post('/:campaignId/macros', campaignMember, async (req: AuthenticatedRequ
       });
     }
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error creating dice macro', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create macro' });
   }
@@ -153,7 +154,7 @@ router.put('/:campaignId/macros/:macroId', campaignMember, async (req: Authentic
     return res.status(200).json({ macro });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating dice macro', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update macro' });
   }
@@ -182,7 +183,7 @@ router.delete('/:campaignId/macros/:macroId', campaignMember, async (req: Authen
     return res.status(200).json({ message: 'Macro deleted' });
   } catch (error) {
     const refused = refusalOf(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting dice macro', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete macro' });
   }

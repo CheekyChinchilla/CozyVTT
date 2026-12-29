@@ -93,8 +93,8 @@ const deleted = (deletedFiles: number) => ({ status: 200, body: { message: 'Camp
 
 /** Do `then` each time what uses a file has been looked at, before anything is made of it. */
 function onceLookedAt(then: () => Promise<unknown>) {
-  const look = assetUsage.findUses;
-  return jest.spyOn(assetUsage, 'findUses').mockImplementation(async (...asked) => {
+  const look = assetUsage.usedOutsideCampaign;
+  return jest.spyOn(assetUsage, 'usedOutsideCampaign').mockImplementation(async (...asked) => {
     const uses = await look(...asked);
     await then();
     return uses;

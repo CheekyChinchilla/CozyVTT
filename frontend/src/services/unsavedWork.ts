@@ -12,6 +12,7 @@
 import { isPublicPath } from '@/utils/publicRoutes';
 
 let holders = 0;
+let holdersOfCampaign = 0;
 let signedOut = false;
 const listeners = new Set<(signedOut: boolean) => void>();
 
@@ -21,14 +22,22 @@ function setSignedOut(value: boolean): void {
   listeners.forEach((listener) => listener(value));
 }
 
+/** Whose the unsaved work is. */
+export interface WorkHeld {
+  /** It is a campaign's (a note, a saved roll, a chat message), so whoever is no longer in the campaign cannot save it. */
+  ofCampaign?: boolean;
+}
+
 /** Held while an editor has unsaved changes. Returns the release. */
-export function holdUnsavedWork(): () => void {
+export function holdUnsavedWork({ ofCampaign = false }: WorkHeld = {}): () => void {
   holders += 1;
+  if (ofCampaign) holdersOfCampaign += 1;
   let released = false;
   return () => {
     if (released) return;
     released = true;
     holders -= 1;
+    if (ofCampaign) holdersOfCampaign -= 1;
     // Nothing left to protect, so a later refusal goes to sign-in as usual.
     if (holders === 0) setSignedOut(false);
   };
@@ -36,6 +45,11 @@ export function holdUnsavedWork(): () => void {
 
 export function hasUnsavedWork(): boolean {
   return holders > 0;
+}
+
+/** Whether any of it can be saved still by someone who is no longer in the campaign. */
+export function hasWorkOutsideCampaign(): boolean {
+  return holders > holdersOfCampaign;
 }
 
 export function isSignedOut(): boolean {

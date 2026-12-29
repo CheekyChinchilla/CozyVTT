@@ -54,7 +54,7 @@ import { readStoredPackage, readSystemPackage, type PackageIssue } from '../vali
 import type { SystemPackage } from '../validators/systemPackage/schema';
 import { refuseWhereARestoreOvertook } from './changeThatWaits';
 import { isAdminNow } from './permissions';
-import { changeAsAdmin, holdToAdmin } from './platformAdmins';
+import { changeAsAdmin, holdToAdmin, type Asker } from './platformAdmins';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
 import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts, type SheetChange } from './retiredSheetValues';
 import { NO_CREATURE_VALUES_MOVED, moveStoredCreatureValues, type CreatureValueCounts, type CreaturesCarrying } from './storedCreatureValues';
@@ -336,19 +336,20 @@ async function unlockable(id: string): Promise<{ kind: 'notFound' } | { kind: 'b
 /**
  * Asked once a change of an installed system is done: whether it was made in
  * the database it was asked of, since it may have waited for the system while
- * a restore replaced that, and whether `adminId` still is an administrator.
+ * a restore replaced that, and whether `admin` still is an administrator, and
+ * signed in.
  * Last, so that the row of their account is held for a moment and not for all
  * the time a change may take.
  */
-async function holdToWhoAsked(tx: Db, adminId: string): Promise<void> {
+async function holdToWhoAsked(tx: Db, admin: Asker): Promise<void> {
   refuseWhereARestoreOvertook();
-  await holdToAdmin(tx, adminId);
+  await holdToAdmin(tx, admin);
 }
 
-/** What `adminId` changes of an installed system, kept only if holdToWhoAsked finds nothing against it. */
-const keptForAdmin = <T>(adminId: string, change: (tx: Db) => Promise<T>) => async (tx: Db): Promise<T> => {
+/** What `admin` changes of an installed system, kept only if holdToWhoAsked finds nothing against it. */
+const keptForAdmin = <T>(admin: Asker, change: (tx: Db) => Promise<T>) => async (tx: Db): Promise<T> => {
   const outcome = await change(tx);
-  await holdToWhoAsked(tx, adminId);
+  await holdToWhoAsked(tx, admin);
   return outcome;
 };
 
@@ -591,16 +592,16 @@ export type ImportOutcome =
   | { kind: 'builtIn' };
 
 /** Stores a package under its id. Of two imports of one id at once, the database lets one through. */
-export async function importGameSystem(accepted: AcceptedPackage, adminId: string): Promise<ImportOutcome> {
+export async function importGameSystem(accepted: AcceptedPackage, admin: Asker): Promise<ImportOutcome> {
   const { definition, checksum } = accepted;
   const existing = await prisma.installedGameSystem.findUnique({ where: { id: definition.id }, select: { builtIn: true } });
   if (existing !== null) return { kind: existing.builtIn ? 'builtIn' : 'installed' };
-  const row = await changeAsAdmin(adminId, async (tx) => {
+  const row = await changeAsAdmin(admin, async (tx) => {
     // Written so that an id already there is passed over and counted, with no
     // error raised: another import of the id that came first is an ordinary
     // refusal, and the primary key still lets one of the two through.
     const written = await tx.installedGameSystem.createMany({
-      data: [{ id: definition.id, name: definition.name, version: definition.version, definition: toJson(definition), checksum, importedById: adminId }],
+      data: [{ id: definition.id, name: definition.name, version: definition.version, definition: toJson(definition), checksum, importedById: admin.id }],
       skipDuplicates: true,
     });
     return written.count === 0 ? null : rowOf(tx, definition.id, describedBy(definition));
@@ -771,12 +772,12 @@ interface ReplacedRow {
  * every creature labelled with it, is brought to the new definition in the
  * same transaction, so either all of it is kept or none.
  */
-async function replaceDefinition(id: string, adminId: string, choose: (row: ReplacedRow) => AcceptedPackage | RestoreRefusal): Promise<UpdateOutcome | RestoreRefusal> {
+async function replaceDefinition(id: string, admin: Asker, choose: (row: ReplacedRow) => AcceptedPackage | RestoreRefusal): Promise<UpdateOutcome | RestoreRefusal> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
   const retiredAt = new Date().toISOString();
   try {
-    const outcome = await prisma.$transaction(keptForAdmin(adminId, async (tx): Promise<UpdateOutcome | RestoreRefusal> => {
+    const outcome = await prisma.$transaction(keptForAdmin(admin, async (tx): Promise<UpdateOutcome | RestoreRefusal> => {
       const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
       await boundLockWaits(tx);
       const lock = await lockSystem(tx, id);
@@ -809,7 +810,7 @@ async function replaceDefinition(id: string, adminId: string, choose: (row: Repl
       const retiredValues = await retireStoredSheets(tx, id, change, true, pace);
       if (heldBack(retiredValues) === 'retiredFull') {
         // Thrown past keptForAdmin, and answered with what is on the system.
-        await holdToWhoAsked(tx, adminId);
+        await holdToWhoAsked(tx, admin);
         throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...sheets, ...NOT_COUNTED, retiredValues });
       }
       // The creatures after the sheets, on the same deadline: one change, one time.
@@ -844,10 +845,10 @@ async function replaceDefinition(id: string, adminId: string, choose: (row: Repl
 /**
  * Replaces the installed package of `id` with `accepted`, which the caller
  * has checked is of that id, and keeps the replaced definition as the
- * previous one. For `adminId` as an administrator (keptForAdmin).
+ * previous one. For `admin` as an administrator (keptForAdmin).
  */
-export async function updateGameSystem(id: string, accepted: AcceptedPackage, adminId: string): Promise<UpdateOutcome> {
-  const outcome = await replaceDefinition(id, adminId, () => accepted);
+export async function updateGameSystem(id: string, accepted: AcceptedPackage, admin: Asker): Promise<UpdateOutcome> {
+  const outcome = await replaceDefinition(id, admin, () => accepted);
   // Taking the file given, an update meets no refusal of a restore's.
   if (outcome.kind === 'noPrevious' || outcome.kind === 'previousUnreadable') throw new Error('An update has its file');
   return outcome;
@@ -856,10 +857,10 @@ export async function updateGameSystem(id: string, accepted: AcceptedPackage, ad
 /**
  * Puts back the definition the last update of `id` replaced, as an update
  * to it, and keeps the one it replaces as the previous one: a second
- * restore goes forward again. For `adminId` as an administrator.
+ * restore goes forward again. For `admin` as an administrator.
  */
-export async function restoreGameSystem(id: string, adminId: string): Promise<UpdateOutcome | RestoreRefusal> {
-  return replaceDefinition(id, adminId, (row) => previousIn(id, row.previousDefinition));
+export async function restoreGameSystem(id: string, admin: Asker): Promise<UpdateOutcome | RestoreRefusal> {
+  return replaceDefinition(id, admin, (row) => previousIn(id, row.previousDefinition));
 }
 
 export type EnableOutcome =
@@ -873,13 +874,13 @@ export type EnableOutcome =
  * Sets a package's `enabled`. A disabled package is left out of what a new
  * campaign, character or template may choose and of the list people are
  * offered; everything already on it works as before. Nothing else of the
- * row, and nothing on the system, is touched. For `adminId` as an
+ * row, and nothing on the system, is touched. For `admin` as an
  * administrator (keptForAdmin).
  */
-export async function setGameSystemEnabled(id: string, enabled: boolean, adminId: string): Promise<EnableOutcome> {
+export async function setGameSystemEnabled(id: string, enabled: boolean, admin: Asker): Promise<EnableOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
-  const outcome = await changeHoldingLock(keptForAdmin(adminId, async (tx): Promise<EnableOutcome> => {
+  const outcome = await changeHoldingLock(keptForAdmin(admin, async (tx): Promise<EnableOutcome> => {
     const lock = await lockSystem(tx, id);
     if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
     const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, enabled: true } });
@@ -966,14 +967,14 @@ export type RemoveOutcome =
  * confirmed with its id, which the route checks), in the same transaction
  * under the row's lock (services/gameSystemRemoval.ts); without it, the
  * answer is what is on it. A failure or a timeout part-way undoes
- * everything, and so does the end of `adminId`'s being an administrator
+ * everything, and so does the end of `admin`'s being an administrator, or signed in
  * (keptForAdmin).
  */
-export async function removeGameSystem(id: string, convert: boolean, adminId: string): Promise<RemoveOutcome> {
+export async function removeGameSystem(id: string, convert: boolean, admin: Asker): Promise<RemoveOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
   try {
-    const outcome = await prisma.$transaction(keptForAdmin(adminId, async (tx): Promise<RemoveOutcome> => {
+    const outcome = await prisma.$transaction(keptForAdmin(admin, async (tx): Promise<RemoveOutcome> => {
       const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
       await boundLockWaits(tx);
       const lock = await lockSystem(tx, id);
