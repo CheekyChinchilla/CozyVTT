@@ -574,6 +574,7 @@ describe('a creature of the package, as one of no game system', () => {
     expect(creatureAsNoSystem(example.definition, statBlock)).toEqual({
       statBlock: { notes: 'Lurks under the pier.\n\nGrit: 60\nKnack: 70\nNerve: 40\nKnacks: Knack Climb, Value 70', hpMax: 10, ac: 0 },
       cut: false,
+      bare: { notes: 'Lurks under the pier.', hpMax: 10, ac: 0 },
     });
   });
 
@@ -636,11 +637,12 @@ describe('a creature of the package, as one of no game system', () => {
     expect(creatureAsNoSystem(example.definition, statBlock)).toEqual({
       statBlock: { notes: 'Lurks under the pier.\n\nKnack: 70\nKnacks: Knack Climb\ngrit: sixty\nknacks: depth 3\nmystery: 5', ac: 0 },
       cut: false,
+      bare: { notes: 'Lurks under the pier.', ac: 0 },
     });
   });
 
   it('with no values keeps its notes as they were', () => {
-    expect(creatureAsNoSystem(example.definition, { gameSystem: example.definition.id, hpMax: 4 })).toEqual({ statBlock: { hpMax: 4 }, cut: false });
+    expect(creatureAsNoSystem(example.definition, { gameSystem: example.definition.id, hpMax: 4 })).toEqual({ statBlock: { hpMax: 4 }, cut: false, bare: { hpMax: 4 } });
   });
 });
 
@@ -678,6 +680,7 @@ describe('a package with columns worked out for each row', () => {
     expect(creatureAsNoSystem(worked.definition, statBlock)).toEqual({
       statBlock: { notes: 'Lurks under the pier.\n\nGrit: 60\nKnacks: Knack Climb, Value 70\nknacks: power 130', ac: 0 },
       cut: false,
+      bare: { notes: 'Lurks under the pier.', ac: 0 },
     });
   });
 

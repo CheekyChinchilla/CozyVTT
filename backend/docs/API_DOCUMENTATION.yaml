@@ -19067,7 +19067,7 @@ components:
           description: Parts for the GM alone that hold a value, on characters in no campaign and on character templates; these are deleted.
         creatureValuesCut:
           type: integer
-          description: Creatures, token templates and tokens whose stat block cannot hold all their values, which are written past the notes into further traits named Values (part 2) and on; only past 50 traits or 64 KB is anything cut.
+          description: Creatures, token templates and tokens whose stat block cannot hold all their values, which are written past the notes into further traits named Values (part 2) and on; only past 50 traits or 64 KB, or on the last tokens of a map whose tokens would come to more than 1,000,000 bytes past what they may hold together, is anything cut.
         restToGmNotes:
           type: integer
           description: Characters in a campaign holding more than a Flexible sheet can (its 100 sections and the 1 MB, less 16 KB, a save of it may send); the rest of each goes to a personal note of the campaign's GM.
@@ -19593,7 +19593,7 @@ components:
           description: How many had values the new version has no place for written into their notes and traits.
         cut:
           type: integer
-          description: Of those, how many could not hold all of it within 50 traits and 64 KB, the rest cut.
+          description: Of those, how many could not hold all of it within 50 traits and 64 KB, or, of tokens, within 1,000,000 bytes past what the tokens of one map may hold together, the rest cut.
 
     GameSystemCreatureValueCounts:
       type: object

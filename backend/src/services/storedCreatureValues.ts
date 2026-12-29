@@ -87,7 +87,7 @@ export async function moveStoredCreatureValues(
       const result = creatureForVersion(statBlock, change.after, change.before, { beforeVersion: change.beforeVersion, at: change.at });
       if (result.kind === 'unchanged') return null;
       if (result.kind === 'failed') throw new CreatureNotBrought(kind);
-      return { statBlock: result.statBlock, cut: result.cut };
+      return { statBlock: result.statBlock, cut: result.cut, bare: result.bare };
     },
   });
   const moved = NO_CREATURE_VALUES_MOVED();

@@ -24,8 +24,10 @@
  *   picture sent, an export;
  * - what only an administrator can start: a package read or taken off the server,
  *   whose sheets, maps and creatures are gone through a few at a time;
- * - what the tokens of a map stored before they had a limit hold past it
- *   (MAX_TOKENS_BYTES in utils/tokensHeld.ts);
+ * - what the tokens of a map hold past their limit (MAX_TOKENS_BYTES in
+ *   utils/tokensHeld.ts): one stored before there was one, or one whose
+ *   creatures' values a change of their package wrote into their notes, a
+ *   megabyte at most each time (WRITTEN_PAST_TOKENS_LIMIT);
  * - what the system keeps of connections nobody reads.
  */
 

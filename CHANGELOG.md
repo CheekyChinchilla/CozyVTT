@@ -316,6 +316,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **Deleting a campaign with many files is over sooner.** The server searched every map on it for each of the files in turn, and whatever was sent to that campaign meanwhile waited. It now searches once for all of them.
 
 - **What the tokens of one map may hold together is limited.** A map full of tokens that each had the longest notes and stat block came to more than the server has memory for, and it was read again with every move. The limit has room for about 500 creatures with detailed stat blocks, and a map that already holds more keeps it. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+- **Updating or removing a game system package no longer makes a map larger than the server can read.** The values it writes into creatures' notes stop a little past that limit, and the preview counts the creatures left without theirs.
 
 - **What a program may keep in a campaign's vibe settings is limited.** It could store as much there as one request can carry, and everyone who listed their campaigns was sent it. The limit is far above what the vibe periods take, and a campaign that already holds more keeps it.
 

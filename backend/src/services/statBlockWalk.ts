@@ -39,7 +39,9 @@
  */
 
 import type { Prisma } from '@prisma/client';
+import { bytesOnceStored } from '../utils/bytesHeld';
 import { toJson } from '../utils/prisma-json';
+import { MAX_TOKENS_BYTES, mostThatFit, WRITTEN_PAST_TOKENS_LIMIT } from '../utils/tokensHeld';
 import type { Pace } from './walkPace';
 
 type Db = Prisma.TransactionClient;
@@ -59,6 +61,8 @@ export interface StatBlocksCarrying {
 export interface Brought {
   statBlock: Record<string, unknown>;
   cut: boolean;
+  /** The same with nothing written into it: what a token is given where its map cannot hold the rest. */
+  bare: Record<string, unknown>;
 }
 
 /** How many of one kind of stat block were changed, and how many of those were cut. */
@@ -294,22 +298,44 @@ export async function walkStatBlocks(db: Db, system: string, walk: StatBlockWalk
     }
   };
 
-  /** A map's tokens brought, as `bring` answers for each labelled with the package. */
+  /**
+   * A map's tokens brought, as `bring` answers for each labelled with the
+   * package. A value written into the notes takes up to twenty times what it
+   * did as a value, and a map's tokens hold only so much together
+   * (utils/tokensHeld.ts). So past that by WRITTEN_PAST_TOKENS_LIMIT, or as
+   * far past what a map that held more already did, the last of them are given
+   * their stat blocks with nothing written into them, and counted as cut.
+   */
   const planMap = (id: string, campaignId: string, digest: string, stored: Prisma.JsonValue): MapPlan | null => {
     if (!Array.isArray(stored)) return null;
     const plan: MapPlan = { id, campaignId, digest, tokens: null, carrying: 0, brought: { moved: 0, cut: 0 } };
-    let changed = false;
-    const tokens = stored.map((token) => {
-      if (!isRecord(token) || !labelledWith(token.statBlock, system)) return token;
+    /** The tokens that change, by their place. Once what is written into them passes the limit by itself, the rest is not kept (`whole` is null). */
+    const changing: { at: number; bare: Record<string, unknown>; whole: Record<string, unknown> | null; cut: boolean; holdsText: boolean }[] = [];
+    const limit = Math.max(MAX_TOKENS_BYTES, bytesOnceStored(stored)) + WRITTEN_PAST_TOKENS_LIMIT;
+    let text = 0;
+    for (const [at, token] of stored.entries()) {
+      if (!isRecord(token) || !labelledWith(token.statBlock, system)) continue;
       plan.carrying += 1;
       const result = bring('token', token.statBlock);
-      if (result === null) return token;
-      plan.brought.moved += 1;
-      if (result.cut) plan.brought.cut += 1;
-      changed = true;
-      return { ...token, statBlock: result.statBlock };
-    });
-    if (changed) plan.tokens = tokens;
+      if (result === null) continue;
+      const { statBlock, bare, cut } = result;
+      const bytes = bytesOnceStored(statBlock) - bytesOnceStored(bare);
+      text += bytes;
+      changing.push({ at, bare, whole: text > limit ? null : statBlock, cut, holdsText: bytes > 0 });
+    }
+    if (changing.length === 0) return plan;
+    /** The map's tokens where the first so many of those that change hold what is written into them. */
+    const tokensWith = (first: number): unknown[] => {
+      const tokens: unknown[] = [...stored];
+      for (const [i, { at, bare, whole }] of changing.entries()) {
+        const token = stored[at];
+        if (isRecord(token)) tokens[at] = { ...token, statBlock: i < first && whole !== null ? whole : bare };
+      }
+      return tokens;
+    };
+    const fit = mostThatFit(changing.filter(({ whole }) => whole !== null).length, tokensWith, limit);
+    plan.tokens = tokensWith(fit);
+    plan.brought = { moved: changing.length, cut: changing.filter(({ cut, holdsText }, i) => cut || (holdsText && i >= fit)).length };
     return plan;
   };
 
