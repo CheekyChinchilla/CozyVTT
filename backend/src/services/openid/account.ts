@@ -7,10 +7,11 @@
  * found once by email when an administrator has turned that on.
  */
 
+import type { Request } from 'express';
 import { Prisma, type PlatformRole, type User } from '@prisma/client';
-import { prisma } from '../../config/database';
 import { getSystemSettings } from '../systemSettings';
 import type { SignInSettings } from '../signInSettings';
+import { writeAsSender } from '../gmNow';
 import { isOnlyAdmin } from '../platformAdmins';
 import { restartAdminMfaGrace } from '../adminMfaPolicy';
 import { destroyUserLoginSessions } from '../sessionStore';
@@ -99,10 +100,12 @@ async function accountToLink(tx: Prisma.TransactionClient, identity: ProviderIde
  * Let the person `identity` names sign in to `userId`, whose owner has just
  * proved they hold both. No email address comes into it, so this works with a
  * provider that verifies none, and the account keeps its password.
+ * `req` is the request that asks for it: nothing is connected for a browser
+ * that signed out while the provider was asked (SentByNobodyNow).
  */
-export async function connectAccount(userId: string, { issuer, subject }: ProviderIdentity): Promise<void> {
+export async function connectAccount(req: Request, userId: string, { issuer, subject }: ProviderIdentity): Promise<void> {
   try {
-    await prisma.user.update({ where: { id: userId }, data: { oidcIssuer: issuer, oidcSubject: subject } });
+    await writeAsSender(req, (tx) => tx.user.update({ where: { id: userId }, data: { oidcIssuer: issuer, oidcSubject: subject } }));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new SignInRefused('connected_elsewhere');
     throw error;

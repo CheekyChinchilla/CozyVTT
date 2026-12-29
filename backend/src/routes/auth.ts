@@ -15,7 +15,9 @@ import { generateBackupCodes, hashBackupCodes, verifyBackupCode } from '../utils
 import { regenerateSession } from '../utils/session';
 import { verifyTotpOnce, forgetTotpSteps, newTotpSecret, totpSetupUri } from '../utils/totp';
 import { requireAuth, withinSignInLimitOr401 } from '../middleware/auth';
+import { holdToSignIn, sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { prisma } from '../config/database';
+import { writeAsSender } from '../services/gmNow';
 import { getSystemSettings, getAppearanceSettings } from '../services/systemSettings';
 import { rateLimit } from 'express-rate-limit';
 import { failureLimiter } from '../middleware/failureLimiter';
@@ -767,12 +769,16 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
 
     // Hash and update
     const passwordHash = await hashPassword(newPassword);
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        passwordHash,
-        mustChangePassword: false,
-      },
+    await writeAsSender(req, async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          mustChangePassword: false,
+        },
+      });
+      // A reset link issued before the change would undo it.
+      await voidOutstandingResetLinks(user.id, tx);
     });
 
     // Lift the gate for this session immediately (see middleware/passwordChange.ts)
@@ -781,9 +787,6 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
     // The wrong passwords counted against the account were guesses at the
     // old one; a locked account opens with its new password.
     accountLoginLimiter.forget(accountLoginKey(user.email));
-
-    // A reset link issued before the change would undo it.
-    await voidOutstandingResetLinks(user.id);
 
     // Changing a password is how someone recovers an account they think is
     // compromised, so the sessions opened with the old one have to end. This
@@ -797,6 +800,8 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
     });
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error in change-password', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -833,7 +838,7 @@ router.delete('/account', requireAuth, hashingPerAddress, passwordCheckLimiter, 
     // See services/accountDeletion.ts for what stays and what goes. The
     // instance must keep an admin (services/platformAdmins), which the
     // deletion checks in its own transaction.
-    const deletion = await deleteAccount(userId);
+    const deletion = await deleteAccount(userId, (tx) => holdToSignIn(req, tx, { bySnapshot: true }));
     if (!deletion.deleted && deletion.refused === 'onlyAdmin') {
       return res.status(409).json({
         error: 'Conflict',
@@ -856,6 +861,8 @@ router.delete('/account', requireAuth, hashingPerAddress, passwordCheckLimiter, 
     return res.status(200).json({ message: 'Account deleted successfully' });
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting account', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete account' });
   }
@@ -904,10 +911,10 @@ router.post('/mfa/setup', requireAuth, hashingPerAddress, credentialLimiter, asy
     const secret = newTotpSecret();
 
     // Store the pending secret (not enabled yet)
-    await prisma.user.update({
+    await writeAsSender(req, (tx) => tx.user.update({
       where: { id: userId },
       data: { mfaSecret: secret },
-    });
+    }));
     forgetTotpSteps(userId);
 
     // Generate QR code as a data URL
@@ -920,6 +927,8 @@ router.post('/mfa/setup', requireAuth, hashingPerAddress, credentialLimiter, asy
     });
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error in MFA setup', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to setup MFA' });
   }
@@ -969,13 +978,13 @@ router.post('/mfa/verify', requireAuth, hashingPerAddress, mfaSetupLimiter, asyn
     const hashedCodes = await hashBackupCodes(plainCodes);
 
     // Enable MFA and save hashed backup codes
-    await prisma.user.update({
+    await writeAsSender(req, (tx) => tx.user.update({
       where: { id: userId },
       data: {
         mfaEnabled: true,
         mfaBackupCodes: hashedCodes,
       },
-    });
+    }));
 
     // Turning the second factor on is a change to how the account is
     // protected, often made because something looked wrong, so the sessions
@@ -989,6 +998,8 @@ router.post('/mfa/verify', requireAuth, hashingPerAddress, mfaSetupLimiter, asyn
     });
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error in MFA verify', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to verify MFA token' });
   }
@@ -1190,14 +1201,14 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, a
     }
 
     // Disable MFA
-    await prisma.user.update({
+    await writeAsSender(req, (tx) => tx.user.update({
       where: { id: userId },
       data: {
         mfaEnabled: false,
         mfaSecret: null,
         mfaBackupCodes: [],
       },
-    });
+    }));
     forgetTotpSteps(userId);
 
     // Turning the second factor off is a change to how the account is
@@ -1209,6 +1220,8 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, a
     return res.status(200).json({ message: 'MFA disabled successfully' });
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error disabling MFA', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to disable MFA' });
   }
@@ -1247,10 +1260,10 @@ router.post('/mfa/backup-codes', requireAuth, hashingPerAddress, credentialLimit
     const plainCodes = generateBackupCodes();
     const hashedCodes = await hashBackupCodes(plainCodes);
 
-    await prisma.user.update({
+    await writeAsSender(req, (tx) => tx.user.update({
       where: { id: userId },
       data: { mfaBackupCodes: hashedCodes },
-    });
+    }));
 
     return res.status(200).json({
       message: 'Backup codes regenerated. Save these securely - they will not be shown again.',
@@ -1258,6 +1271,8 @@ router.post('/mfa/backup-codes', requireAuth, hashingPerAddress, credentialLimit
     });
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error regenerating backup codes', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to regenerate backup codes' });
   }

@@ -15,7 +15,9 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { backgroundWork } from '../../utils/backgroundWork';
 
 jest.setTimeout(30000);
@@ -102,6 +104,33 @@ describe('exploration:reveal', () => {
     expect(await remembered()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(states[states.length - 1].cells).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     player.disconnect();
+  });
+
+  it('remembers nothing for a browser that signed out while its reports waited, and all that the player’s other browser sent', async () => {
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    const other = await server.connectAndAuth(playerCookie, campaignId);
+    /** What is remembered once a browser of the player's own has signed out while the write of `cells`, and of what `also` sends, waits. */
+    const rememberedOf = async (cells: number[], also: () => void = () => undefined) => {
+      const cookie = await server.loginAs(playerId);
+      const leaving = await server.connectAndAuth(cookie, campaignId);
+      await askedWhileHeld(prisma, {
+        lock: (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${playerId}))`,
+        ask: async () => {
+          leaving.emit('exploration:reveal', { mapId, cells });
+          also();
+        },
+        meanwhile: () => server.logout(cookie),
+      });
+      await backgroundWork.finished();
+      leaving.disconnect();
+      return remembered();
+    };
+    // Written at once, so what comes within the second is written together.
+    other.emit('exploration:reveal', { mapId, cells: [0] });
+    await sleep(300);
+    expect(await rememberedOf([1, 2, 5], () => { other.emit('exploration:reveal', { mapId, cells: [5, 6] }); })).toEqual([0, 5, 6]);
+    expect(await rememberedOf([3, 4])).toEqual([0, 5, 6]);
+    other.disconnect();
   });
 
   it('writes and sends nothing for cells already remembered', async () => {

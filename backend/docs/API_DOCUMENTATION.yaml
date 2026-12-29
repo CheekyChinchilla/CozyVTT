@@ -371,6 +371,13 @@ info:
     nothing changed, so a client keeps what was typed and sends it again once
     signed in.
 
+    The same holds for creating a campaign, for a change of the sender's own
+    password, two-factor settings and API keys, for deleting their account,
+    and for an administrator's changes: the settings, sign-in through a
+    provider, accounts, invitations and reset links, game system packages,
+    leftover uploads and a restore. Signing in, signing out,
+    registering and resetting a forgotten password ask nothing more.
+
     ## Forced password changes
     Accounts an admin created, or whose password an admin reset, are flagged
     `mustChangePassword`. Until a new password is set, every endpoint except
@@ -2118,13 +2125,16 @@ paths:
         (`POST /api/auth/openid/connect`) it goes back to the page that asked
         (`/profile` for a connection) instead, except for `expired` when the
         sign-in was started in another browser or more than 10 minutes ago,
-        which always goes to the sign-in page. The codes: `expired`,
+        which always goes to the sign-in page. A connection whose person is
+        signed out while the provider is asked is answered `expired` too, and
+        nothing is connected. The codes: `expired`,
         `cancelled` (the provider answered `access_denied`), `provider`
         (anything else went wrong; the server log says what), `off` (the
         provider is no longer set up), `no_group`, `no_permissions`,
         `no_account`, `no_email`, `email_taken`, `connected_elsewhere`,
         `pending`, and `not_confirmed`: for a confirmation, the provider did
-        not sign the same provider account in again with a fresh `auth_time`;
+        not sign the same provider account in again with a fresh `auth_time`,
+        or the person was signed out of CozyVTT while it was asked;
         for a connection, its `auth_time` is before Connect was pressed. A
         sign-in that needs the account's two-factor code goes to
         `/auth/mfa-verify` with `next`.
@@ -16743,7 +16753,9 @@ paths:
         trust. A refused archive answers 400 with the reason and changes
         nothing. A database-only backup of the current
         database is then written to the backup list, named in the response as
-        safetyBackup, so the restore can be undone. The instance's schema
+        safetyBackup, so the restore can be undone. An administrator who is
+        signed out before the database is replaced is answered 401 with it as
+        it was; the backup, where it was written, stays in the list. The instance's schema
         (`public`, or the one `?schema=` names) is dropped and recreated
         from the archive, every other schema left alone, in a single transaction that
         stops at the first failed statement, in psql's restricted mode, so an

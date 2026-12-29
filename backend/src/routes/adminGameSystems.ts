@@ -17,8 +17,10 @@
 
 import multer from 'multer';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
+import type { Prisma } from '@prisma/client';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
+import { holdToSignIn, sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
 import { oneAtATime } from '../utils/oneAtATime';
 import { isBuiltInSystemId } from '../utils/rules/systemRules';
@@ -273,7 +275,13 @@ async function timedOut(res: Response, id: string, answer: { error: string; mess
   return res.status(409).json(heaviestAccounts === null ? answer : { ...answer, heaviestAccounts });
 }
 
+/** Asks, in a change's transaction, that whoever sent it is signed in still (services/installedGameSystems.ts). */
+const stillSentBy = (req: Request) => (tx: Prisma.TransactionClient) => holdToSignIn(req, tx);
+
+/** What a route here answers for an error it caught: that its sender is not signed in any more, or that it failed. */
 function failed(res: Response, what: string, message: string, error: unknown): Response {
+  const refused = signInRefusalOf(error);
+  if (refused) return sendRefusal(res, refused);
   logger.error(what, { err: error });
   return res.status(500).json({ error: 'Internal Server Error', message });
 }
@@ -326,7 +334,7 @@ router.post('/game-systems', ...takesPackage, async (req, res) => {
       logRefusal(req, 'import', file.issues);
       return res.status(400).json(invalidPackage(file.issues, 'Nothing was imported.'));
     }
-    const outcome = await importGameSystem(file.accepted, req.session.userId!);
+    const outcome = await importGameSystem(file.accepted, req.session.userId!, stillSentBy(req));
     if (outcome.kind === 'builtIn') return res.status(409).json(BUILT_IN);
     if (outcome.kind === 'installed') return res.status(409).json(ALREADY_INSTALLED);
 
@@ -368,7 +376,7 @@ router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, r
       });
     }
 
-    return await answerReplacement(req, res, id, await updateGameSystem(id, file.accepted), false);
+    return await answerReplacement(req, res, id, await updateGameSystem(id, file.accepted, stillSentBy(req)), false);
   } catch (error) {
     return failed(res, 'Error updating a game system package', 'Failed to update the game system', error);
   }
@@ -406,7 +414,7 @@ router.post('/game-systems/:id/restore', installedPackage, async (req, res) => {
   try {
     const id = systemIdOf(req);
     if (id === null) return res.status(404).json(NOT_FOUND);
-    return await answerReplacement(req, res, id, await restoreGameSystem(id), true);
+    return await answerReplacement(req, res, id, await restoreGameSystem(id, stillSentBy(req)), true);
   } catch (error) {
     return failed(res, 'Error restoring a game system package', 'Failed to restore the game system', error);
   }
@@ -427,7 +435,7 @@ router.patch('/game-systems/:id', installedPackage, async (req, res) => {
     const parsed = SetGameSystemEnabledSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Validation Error', message: SET_GAME_SYSTEM_ENABLED_MESSAGE });
 
-    const outcome = await setGameSystemEnabled(id, parsed.data.enabled);
+    const outcome = await setGameSystemEnabled(id, parsed.data.enabled, stillSentBy(req));
     if (outcome.kind === 'notFound') return res.status(404).json(NOT_FOUND);
     if (outcome.kind === 'builtIn') return res.status(409).json(BUILT_IN);
     if (outcome.kind === 'busy') return res.status(409).json(BUSY);
@@ -559,7 +567,7 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
 
   let outcome: Awaited<ReturnType<typeof removeGameSystem>>;
   try {
-    outcome = await removeGameSystem(id, confirmId === id);
+    outcome = await removeGameSystem(id, confirmId === id, stillSentBy(req));
   } catch (error) {
     // Everything is done in one transaction, which a failure undoes.
     return failed(res, 'Error removing a game system', 'Failed to remove the game system. Nothing was changed.', error);

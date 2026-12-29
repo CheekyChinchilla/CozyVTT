@@ -887,6 +887,59 @@ describe('a confirmation the provider did not give', () => {
   });
 });
 
+describe('signing out in another tab while the provider is asked, or an account waited for', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+  const me = async (agent: Agent) => (await agent.get('/api/auth/me')).status;
+  /** Signs a browser out with its cookie alone, as another tab of it does. */
+  async function signOut(agent: Agent) {
+    const { value } = agent.jar.getCookie('cozyvtt.sid', { domain: '127.0.0.1', path: '/', secure: false, script: false }) ?? {};
+    expect((await browser().post('/api/auth/logout').set('Cookie', `cozyvtt.sid=${value}`)).status).toBe(200);
+  }
+
+  beforeEach(() => {
+    const { SIGN_IN_ASKED } = require('../../services/signedIn') as typeof import('../../services/signedIn');
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('connects nobody', async () => {
+    const { id } = await account('dotterel@test.invalid');
+    const agent = browser();
+    await agent.post('/api/auth/login').send({ email: 'dotterel@test.invalid', password: PASSWORD });
+    const start = await agent.post('/api/auth/openid/connect').send({ currentPassword: PASSWORD });
+    provider.next = { person: { sub: 'dotterel' }, meanwhile: () => signOut(agent) };
+    const end = await agent.get('/api/auth/openid/callback').query(flowAt(start.body.url));
+    expect(end.headers.location).toBe('/profile?openid_error=expired');
+    expect((await db.user.findUniqueOrThrow({ where: { id } })).oidcSubject).toBeNull();
+    expect(await me(agent)).toBe(401);
+  });
+
+  it('confirms nothing, and does not sign the browser in again', async () => {
+    const { agent } = await signIn({ sub: 'corncrake', email: 'corncrake@test.invalid', email_verified: true });
+    const start = await agent.get('/api/auth/openid/confirm?next=/profile');
+    provider.next = { person: { sub: 'corncrake', auth_time: now() }, meanwhile: () => signOut(agent) };
+    const end = await agent.get('/api/auth/openid/callback').query(flowAt(start.headers.location));
+    expect(end.headers.location).toBe('/profile?openid_error=not_confirmed');
+    expect(await me(agent)).toBe(401);
+  });
+
+  it('changes nothing that was confirmed', async () => {
+    const { agent } = await signIn({ sub: 'wheatear', email: 'wheatear@test.invalid', email_verified: true });
+    const { id } = await db.user.findUniqueOrThrow({ where: { email: 'wheatear@test.invalid' } });
+    expect((await signIn({ sub: 'wheatear', auth_time: now() }, agent, '/api/auth/openid/confirm?next=/profile')).to).toBe('/profile');
+    // Loaded here, as the app is: they read the database's address when they are.
+    const { askedWhileHeld } = require('../../__tests__/helpers/lockWaits') as typeof import('../../__tests__/helpers/lockWaits');
+    const { NOT_SIGNED_IN } = require('../../__tests__/helpers/signedIn') as typeof import('../../__tests__/helpers/signedIn');
+    const { status, body } = await askedWhileHeld(db, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR UPDATE`,
+      ask: () => agent.post('/api/auth/mfa/setup').send({}),
+      meanwhile: () => signOut(agent),
+    });
+    expect({ status, body: body as unknown }).toEqual(NOT_SIGNED_IN);
+    expect((await db.user.findUniqueOrThrow({ where: { id } })).mfaSecret).toBeNull();
+  });
+});
+
 describe('turning password sign-in off', () => {
   it('needs a provider known to work, and then keeps it as it is', async () => {
     const off = { passwordSignIn: false, currentPassword: PASSWORD };

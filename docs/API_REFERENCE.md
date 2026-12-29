@@ -80,7 +80,7 @@ A sign-in that is still waiting for its two-factor code gets the same body with 
 ```
 HTTP status: `403 Forbidden`. `message` says what was missing, for example `This action requires the GM role`.
 
-A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. Your role is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed. Where a change of a map, of a campaign, its sessions and what is kept in it, of an asset, or of a character, a character template, a note, a saved roll, a profile or an invitation you answer comes to be made more than a second after your sign-in was read, that is asked again too, or what your key may do: one who has signed out, or whose key was taken away, is answered `401`, and nothing is changed. The time an upload takes to arrive counts.
+A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. Your role is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed. Where a change of a map, of a campaign, its sessions and what is kept in it, of an asset, or of a character, a character template, a note, a saved roll, a profile or an invitation you answer comes to be made more than a second after your sign-in was read, that is asked again too, or what your key may do: one who has signed out, or whose key was taken away, is answered `401`, and nothing is changed. The same holds for making a campaign, for a change of your password, two-factor settings and API keys, for deleting your account, and for what an administrator changes. The time an upload takes to arrive counts.
 
 ---
 
@@ -2084,7 +2084,8 @@ Restore the instance from a backup archive. **Destructive: it replaces the whole
 it was is written to the backup list first, and the response names it as `safetyBackup`.
 
 One restore runs at a time: a second sent while the first takes its upload or writes that
-backup answers `409`. A refused file answers `400` (not named `.zip`, not a ZIP archive,
+backup answers `409`. An administrator who is signed out before the database is replaced is
+answered `401` with the database as it was; that backup, where it was written, stays in the list. A refused file answers `400` (not named `.zip`, not a ZIP archive,
 more than 100,000 entries, a file name it cannot write, not a complete CozyVTT backup, a backup of a schema other than
 the one `DATABASE_URL` names, or an upload that could not be read, such as one cut off) or `413` (over 4 GB, or
 unpacking to more than 10 GiB), with the reason. While the database is being replaced,

@@ -46,6 +46,7 @@ import { inBackground } from '../../utils/backgroundWork';
 import { refuseOncePerNotice, stateRequestAllowed, withinCeiling, type Token } from '../shared';
 import { playersToldOfRoll, storedForTold } from '../tokenRolls';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
+import { gmEventRefusal, holdToSender, WAITING_TRANSACTION } from '../../services/gmNow';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
 type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
@@ -756,18 +757,30 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const byGm = role === 'GM';
       const visibility = byGm ? storedForTold(audience) : { secret: !audience.everyone };
       const { secret } = visibility;
-      const stored = await prisma.diceRoll.create({
-        data: {
-          campaignId,
-          userId: userId!,
-          expression: usedExpression,
-          result: rolledValue,
-          breakdown: toJson(roll),
-          characterName: publicName,
-          purpose: `${publicName} Initiative`,
-          ...visibility,
-        },
+      const stored = await prisma.$transaction(async (tx) => {
+        const entry = await tx.diceRoll.create({
+          data: {
+            campaignId,
+            userId: userId!,
+            expression: usedExpression,
+            result: rolledValue,
+            breakdown: toJson(roll),
+            characterName: publicName,
+            purpose: `${publicName} Initiative`,
+            ...visibility,
+          },
+        });
+        // It waits for whoever holds the campaign or the roller's account.
+        await holdToSender(tx, member);
+        return entry;
+      }, WAITING_TRANSACTION).catch((error: unknown) => {
+        const refused = gmEventRefusal(error, NOT_IN_CAMPAIGN);
+        if (!refused) throw error;
+        // The initiative was theirs to roll and stands; its roll is not announced.
+        socket.emit('error', { message: refused });
+        return null;
       });
+      if (!stored) return;
       const rollData = {
         id: stored.id,
         userId,

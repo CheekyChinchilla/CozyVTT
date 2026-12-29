@@ -619,7 +619,7 @@ router.delete('/:id', requireAuth, requireAdmin, async (req: Request<{ id: strin
     });
 
     // See services/accountDeletion.ts for what stays and what goes.
-    const deletion = await deleteAccount(id);
+    const deletion = await deleteAccount(id, (tx) => holdToSignIn(req, tx, { bySnapshot: true }));
     if (!deletion.deleted && deletion.refused === 'onlyAdmin') {
       return res.status(409).json({
         error: 'Conflict',
@@ -651,6 +651,8 @@ router.delete('/:id', requireAuth, requireAdmin, async (req: Request<{ id: strin
       deletedUserAssetCount: userAssetCount,
     });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting user', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -698,16 +700,17 @@ router.post('/:id/reset-password', requireAuth, requireAdmin, hashingPerAddress,
     const passwordHash = await hashPassword(temporaryPassword);
 
     // Update user's password and set mustChangePassword flag
-    await prisma.user.update({
-      where: { id },
-      data: {
-        passwordHash,
-        mustChangePassword: true,
-      },
+    await writeAsSender(req, async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: {
+          passwordHash,
+          mustChangePassword: true,
+        },
+      });
+      // A reset link issued before this would replace the temporary password.
+      await voidOutstandingResetLinks(id, tx);
     });
-
-    // A reset link issued before this would replace the temporary password.
-    await voidOutstandingResetLinks(id);
 
     // The wrong passwords counted against the account were guesses at the
     // old one; a locked account opens with the temporary password.
@@ -734,6 +737,8 @@ router.post('/:id/reset-password', requireAuth, requireAdmin, hashingPerAddress,
     });
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error resetting password', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -765,11 +770,12 @@ router.post('/:id/send-reset-link', requireAuth, requireAdmin, async (req: Reque
       return res.status(404).json({ error: 'Not Found', message: 'User not found' });
     }
 
-    // Invalidate any existing unused tokens for this user
-    await voidOutstandingResetLinks(id);
-
-    // Stored as its hash; the token itself goes only into the email.
-    const token = await issueResetToken(id, RESET_LINK_TTL_MS);
+    const token = await writeAsSender(req, async (tx) => {
+      // Invalidate any existing unused tokens for this user
+      await voidOutstandingResetLinks(id, tx);
+      // Stored as its hash; the token itself goes only into the email.
+      return issueResetToken(id, RESET_LINK_TTL_MS, tx);
+    });
 
     await sendPasswordResetEmail(user.email, token, user.displayName);
 
@@ -779,6 +785,8 @@ router.post('/:id/send-reset-link', requireAuth, requireAdmin, async (req: Reque
       message: `Password reset link sent to ${user.email}.`,
     });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error sending password reset link', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

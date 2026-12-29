@@ -24,7 +24,8 @@
  * secret, and raising what one reaches or how long it lasts ask for the
  * account's current password, held to the same allowance of wrong passwords
  * as the password change (passwordCheckLimiter). Renaming, narrowing,
- * shortening and revoking do not.
+ * shortening and revoking do not. Each change asks once it is written whether
+ * its sender is signed in still (writeAsSender).
  */
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -37,6 +38,8 @@ import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
 import { answeredBusy } from '../services/auth';
 import { confirmIdentity } from '../services/confirmIdentity';
 import { apiKeyRouteList } from '../middleware/apiKeys';
+import { sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
+import { writeAsSender } from '../services/gmNow';
 import {
   accountMayHoldKeys,
   apiKeysEnabledOnInstance,
@@ -298,12 +301,14 @@ router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
       });
     }
     const { key, keyHash, prefix } = issueApiKey();
-    const row = await prisma.apiKey.create({
+    const row = await writeAsSender(req, (tx) => tx.apiKey.create({
       data: { userId: account.id, name: parsed.data.name, permissions, expiresAt, keyHash, prefix },
-    });
+    }));
     await logKey(req, 'Made', row);
     return res.status(201).json({ apiKey: serializeApiKey(row), key });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error creating an API key', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create the API key' });
   }
@@ -338,10 +343,12 @@ router.patch('/:id', ...passwordChecked, async (req: Request<{ id: string }>, re
     }
     const stored = { permissions: storedPermissions(row.permissions), expiresAt: row.expiresAt };
     if (widens(stored, data) && !(await confirmedPassword(req, res, account, parsed.data.currentPassword, 'widen an API key'))) return;
-    const updated = await prisma.apiKey.update({ where: { id: row.id }, data });
+    const updated = await writeAsSender(req, (tx) => tx.apiKey.update({ where: { id: row.id }, data }));
     await logKey(req, 'Changed', updated);
     return res.json({ apiKey: serializeApiKey(updated) });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating an API key', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update the API key' });
   }
@@ -366,10 +373,12 @@ router.post('/:id/regenerate', ...passwordChecked, async (req: Request<{ id: str
     }
     if (!(await confirmedPassword(req, res, account, parsed.data.currentPassword, 'regenerate an API key'))) return;
     const { key, keyHash, prefix } = issueApiKey();
-    const updated = await prisma.apiKey.update({ where: { id: row.id }, data: { keyHash, prefix, lastUsedAt: null } });
+    const updated = await writeAsSender(req, (tx) => tx.apiKey.update({ where: { id: row.id }, data: { keyHash, prefix, lastUsedAt: null } }));
     await logKey(req, 'Regenerated', updated);
     return res.json({ apiKey: serializeApiKey(updated), key });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error regenerating an API key', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to regenerate the API key' });
   }
@@ -388,7 +397,7 @@ router.delete('/:id', async (req: Request<{ id: string }>, res: Response) => {
         include: { user: { select: { email: true } } },
       });
       if (!row) return res.status(404).json(NOT_FOUND);
-      await prisma.apiKey.deleteMany({ where: { id: row.id } });
+      await writeAsSender(req, (tx) => tx.apiKey.deleteMany({ where: { id: row.id } }));
       if (row.userId !== req.session.userId) {
         await writeAdminLog(req.session.userId!, `Revoked the API key "${row.name}" of ${row.user.email}`, 'WARNING', {
           targetUserId: row.userId,
@@ -400,10 +409,12 @@ router.delete('/:id', async (req: Request<{ id: string }>, res: Response) => {
     }
     const row = await prisma.apiKey.findFirst({ where: { id: req.params.id, userId: req.session.userId! } });
     if (!row) return res.status(404).json(NOT_FOUND);
-    await prisma.apiKey.deleteMany({ where: { id: row.id } });
+    await writeAsSender(req, (tx) => tx.apiKey.deleteMany({ where: { id: row.id } }));
     await logKey(req, 'Revoked', row);
     return res.status(204).end();
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error revoking an API key', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to revoke the API key' });
   }

@@ -146,10 +146,13 @@ export async function findOrphanedFiles(now: number = Date.now()): Promise<Orpha
 /**
  * Delete the named files that are leftover files now. The names are only
  * looked up in a fresh scan, so nothing outside the asset folders, and
- * nothing a row names, can be reached through them.
+ * nothing a row names, can be reached through them. The scan of a large
+ * folder takes long: `stillSentBy` is asked after it, and throws where the
+ * caller may not send this any more.
  */
-export async function deleteOrphanedFiles(paths: string[], now: number = Date.now()): Promise<OrphanDeletion> {
+export async function deleteOrphanedFiles(paths: string[], { stillSentBy, now = Date.now() }: { stillSentBy?: () => Promise<void>; now?: number } = {}): Promise<OrphanDeletion> {
   const { orphans } = await scan(now);
+  await stillSentBy?.();
   const byPath = new Map(orphans.map((f) => [f.relative, f]));
   const result: OrphanDeletion = { deleted: [], skipped: [], failed: [] };
   for (const requested of new Set(paths)) {

@@ -12,8 +12,10 @@ import { prisma } from '../config/database';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
+import { sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { answeredBusy } from '../services/auth';
 import { confirmIdentity } from '../services/confirmIdentity';
+import { writeAsSender } from '../services/gmNow';
 import { discover, endpointsIn, refusedEndpoint } from '../services/openid/provider';
 import {
   getSignInConfig,
@@ -145,11 +147,13 @@ router.put('/sign-in', hashingPerAddressWhen(asksForPassword), passwordCheckLimi
       }
     }
 
-    const saved = await saveSignInSettings(changes);
+    const saved = await writeAsSender(req, (tx) => saveSignInSettings(changes, tx));
     if (changed.length > 0) await writeAdminLog(req.session.userId!, `Updated sign-in settings: ${changed.join(', ')}`, 'WARNING');
     return res.json(forAdmin(req, saved));
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating the sign-in settings', { err: error });
     return refuse(res, 500, 'Internal Server Error', 'Failed to update the sign-in settings');
   }

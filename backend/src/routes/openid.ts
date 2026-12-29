@@ -21,6 +21,7 @@ import { holdForMfa, recordSignIn } from './auth';
 import { requireAuth } from '../middleware/auth';
 import { passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
+import { signInRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { answeredBusy } from '../services/auth';
 import { confirmIdentity } from '../services/confirmIdentity';
 import { getSignInConfig, type SignInConfig } from '../services/signInSettings';
@@ -194,7 +195,8 @@ function logNotConfirmed(userId: string, path: 'confirming' | 'connecting', reas
  * sign in: null when they did, or the check that failed.
  */
 async function notConfirmed(req: Request, confirming: string, flow: Flow, identity: ProviderIdentity): Promise<NotConfirmed | null> {
-  if (req.session.userId !== confirming) return 'other_session';
+  // The provider was asked meanwhile, and a sign-out ends what this would confirm.
+  if (req.session.userId !== confirming || (await signInRefusal(req)) !== null) return 'other_session';
   const authTime = identity.claims.auth_time;
   if (typeof authTime !== 'number') return 'no_auth_time';
   if (signedInEarlier(authTime, flow)) return 'signed_in_earlier';
@@ -246,7 +248,7 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
         logNotConfirmed(flow.connecting, 'connecting', 'signed_in_earlier');
         return failed('not_confirmed');
       }
-      await connectAccount(flow.connecting, identity);
+      await connectAccount(req, flow.connecting, identity);
       return res.redirect(flow.next);
     }
 
@@ -270,6 +272,8 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
       logger.info('Refused a sign-in through the OpenID Connect provider', { reason: error.reason });
       return failed(error.reason);
     }
+    // Signed out while the provider was asked, or while the account's row was waited for: as one who comes back signed out.
+    if (signInRefusalOf(error)) return failed('expired');
     logger.error('A sign-in through the OpenID Connect provider failed', { err: error });
     return failed('provider');
   }

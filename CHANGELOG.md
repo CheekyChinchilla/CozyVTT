@@ -330,7 +330,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A connection to the live table that breaks off as it opens can no longer stop the backend.** One reset while the server was still looking up its sign-in ended the whole process, and every table with it until it had started again. Only that connection ends now.
 
-- **A change is made only if its sender may still make it.** One still waiting its turn went through all the same after its sender had stopped being the GM, left the campaign, signed out or lost their right to what it changed or deleted. It is now refused, and nothing is changed.
+- **A change is made only if its sender may still make it.** One still waiting its turn went through all the same after its sender had stopped being the GM, left the campaign, signed out or lost their right to what it changed or deleted. It is now refused, and nothing is changed, at the table, in someone's own account and in the Admin Panel alike.
 
 - **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.
 

@@ -11,7 +11,7 @@ import { withinCeiling } from '../shared';
 import { toJson } from '../../utils/prisma-json';
 import { canRollDice } from '../../services/permissions';
 import { campaignSockets } from '../utils';
-import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
+import { changeCampaignAsGm, gmEventRefusal, holdToSender, WAITING_TRANSACTION } from '../../services/gmNow';
 import { DiceRollSchema } from '../../validators/dice';
 import { ackFrom, refuseRequest } from '../ack';
 import { playersToldOfRoll, storedForTold } from '../tokenRolls';
@@ -114,18 +114,23 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
 
       // SECURITY: Save ALL rolls to database (including secret rolls for audit)
       // Secret rolls are marked but still saved for GM oversight and dispute resolution
-      const diceRoll = await prisma.diceRoll.create({
-        data: {
-          campaignId,
-          userId: userId!,
-          expression,
-          result: rollResult.total,
-          breakdown: toJson(rollResult), // Store full RollResult
-          characterName: characterName || null,
-          purpose: purpose || null,
-          ...visibility, // What the history goes by
-        },
-      });
+      const diceRoll = await prisma.$transaction(async (tx) => {
+        const stored = await tx.diceRoll.create({
+          data: {
+            campaignId,
+            userId: userId!,
+            expression,
+            result: rollResult.total,
+            breakdown: toJson(rollResult), // Store full RollResult
+            characterName: characterName || null,
+            purpose: purpose || null,
+            ...visibility, // What the history goes by
+          },
+        });
+        // It waits for whoever holds the campaign or the roller's account.
+        await holdToSender(tx, sender);
+        return stored;
+      }, WAITING_TRANSACTION);
 
       // A roll is not a chat message, and no second row is written for it.
       //
@@ -194,6 +199,11 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
 
       logger.debug('dice.roll', { expression, result: rollResult.total, userId, secret, campaignId });
     } catch (error) {
+      const refused = gmEventRefusal(error, NOT_IN_CAMPAIGN);
+      if (refused) {
+        refuse(refused);
+        return;
+      }
       logger.error('dice.roll failed', { err: error });
       refuse(error instanceof DiceParserError ? `Dice roll failed: ${error.message}` : 'Failed to roll dice');
     }

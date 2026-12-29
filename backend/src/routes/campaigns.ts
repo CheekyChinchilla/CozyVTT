@@ -221,6 +221,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
         },
       });
       await tx.campaignMembership.create({ data: { userId, campaignId: id, role: 'GM', characterIds: [] } });
+      await holdToSignIn(req, tx);
       // SECURITY: see note in GET /api/campaigns — never embed `email` in
       // member-facing payloads.
       return tx.campaign.findUniqueOrThrow({
@@ -236,6 +237,8 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
   } catch (error) {
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error creating campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

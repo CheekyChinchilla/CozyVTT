@@ -117,11 +117,11 @@ export async function updateSystemSettings(data: {
   customLogoUrl?: string | null;
   customFaviconUrl?: string | null;
   customMascotUrl?: string | null;
-}) {
-  const settings = await getSystemSettings();
+}, db: Prisma.TransactionClient = prisma) {
+  const settings = await getSystemSettings(db);
   const { customThemeColors, ...rest } = data;
 
-  return await prisma.systemSettings.update({
+  return await db.systemSettings.update({
     where: { id: settings.id },
     data: {
       ...rest,

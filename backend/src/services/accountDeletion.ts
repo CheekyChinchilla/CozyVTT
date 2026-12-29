@@ -124,8 +124,10 @@ async function personalUploadUses(userId: string): Promise<Map<string, FoundUse[
  * (services/platformAdmins) or runs a campaign. One serializable transaction
  * (utils/serializable.ts), so an admin removed at the same moment, or a GM
  * seat handed over meanwhile, is seen before anything is written.
+ * `stillSentBy` is asked in it once the rows are deleted, and throws where the
+ * caller may not send this any more, which undoes it.
  */
-export async function deleteAccount(userId: string): Promise<AccountDeletion> {
+export async function deleteAccount(userId: string, stillSentBy?: (tx: Prisma.TransactionClient) => Promise<void>): Promise<AccountDeletion> {
   type Inside =
     | Exclude<AccountDeletion, { deleted: true }>
     | (Extract<AccountDeletion, { deleted: true }> & { email: string; leftPersonal: LeftPersonal[] });
@@ -226,6 +228,7 @@ export async function deleteAccount(userId: string): Promise<AccountDeletion> {
     // keep the role until the session expired.
     await destroyUserLoginSessions(userId, undefined, tx);
     await tx.user.delete({ where: { id: userId } });
+    await stillSentBy?.(tx);
     return { deleted: true, campaignIds, personal, leftPersonal, email: account?.email ?? '' };
   }, { timeout: ACCOUNT_DELETION_TIMEOUT_MS, maxWait: DELETION_MAX_WAIT_MS }).then(async (result) => {
     if (!result.deleted) return result;

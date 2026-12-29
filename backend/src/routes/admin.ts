@@ -32,6 +32,8 @@ import { voidOutstandingResetLinks, issueResetToken } from '../services/password
 import { writeAdminLog } from '../services/systemLog';
 import { clearSignInLock } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
+import { holdToSignIn, sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
+import { writeAsSender } from '../services/gmNow';
 import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
 import * as loadedGameSystems from '../services/loadedGameSystems';
@@ -342,7 +344,7 @@ router.put('/settings', async (req, res) => {
     // value differs from what was stored, with that value before and after,
     // and a save that changes nothing writes nothing.
     const before = await getSystemSettings();
-    const settings = await updateSystemSettings(updateData);
+    const settings = await writeAsSender(req, (tx) => updateSystemSettings(updateData, tx));
 
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     for (const field of Object.keys(updateData) as (keyof typeof updateData)[]) {
@@ -359,6 +361,8 @@ router.put('/settings', async (req, res) => {
 
     return res.json({ message: 'Settings updated successfully', settings });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating system settings', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update settings' });
   }
@@ -387,7 +391,7 @@ router.post('/users', hashingPerAddress, async (req, res) => {
 
     let user;
     try {
-      user = await prisma.user.create({
+      user = await writeAsSender(req, (tx) => tx.user.create({
         data: {
           email: fields.email,
           displayName: fields.displayName,
@@ -395,7 +399,7 @@ router.post('/users', hashingPerAddress, async (req, res) => {
           platformRole: role,
           mustChangePassword: true,
         },
-      });
+      }));
     } catch (error) {
       // Another request made an account with this address since the check.
       if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);
@@ -433,6 +437,8 @@ router.post('/users', hashingPerAddress, async (req, res) => {
     });
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error creating user', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create user' });
   }
@@ -475,26 +481,28 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
     const passwordHash = await hashPassword(unusablePassword);
 
     let user;
+    /** Stored as its hash; the token itself goes only into the email. */
+    let token: string;
     try {
-      user = await prisma.user.create({
-        data: {
-          email: fields.email,
-          displayName: fields.displayName,
-          passwordHash,
-          platformRole: role,
-          // The invitation link sets the password, so there is nothing to force
-          // a change of afterwards
-          mustChangePassword: false,
-        },
-      });
+      ({ user, token } = await writeAsSender(req, async (tx) => {
+        const invited = await tx.user.create({
+          data: {
+            email: fields.email,
+            displayName: fields.displayName,
+            passwordHash,
+            platformRole: role,
+            // The invitation link sets the password, so there is nothing to force
+            // a change of afterwards
+            mustChangePassword: false,
+          },
+        });
+        return { user: invited, token: await issueResetToken(invited.id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000, tx) };
+      }));
     } catch (error) {
       // Another request made an account with this address since the check.
       if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);
       throw error;
     }
-
-    // Stored as its hash; the token itself goes only into the email.
-    const token = await issueResetToken(user.id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
 
     const inviter = await prisma.user.findUnique({
       where: { id: req.session.userId! },
@@ -534,6 +542,8 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
     });
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error inviting user', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to invite user' });
   }
@@ -579,10 +589,11 @@ router.post('/users/:id/resend-invite', async (req, res) => {
       });
     }
 
-    // Invalidate outstanding links so only the newest one works
-    await voidOutstandingResetLinks(id);
-
-    const token = await issueResetToken(id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
+    const token = await writeAsSender(req, async (tx) => {
+      // Invalidate outstanding links so only the newest one works
+      await voidOutstandingResetLinks(id, tx);
+      return issueResetToken(id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000, tx);
+    });
 
     const inviter = await prisma.user.findUnique({
       where: { id: req.session.userId! },
@@ -609,6 +620,8 @@ router.post('/users/:id/resend-invite', async (req, res) => {
       expiresInDays: INVITE_EXPIRY_DAYS,
     });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error resending invitation', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to resend invitation' });
   }
@@ -634,10 +647,10 @@ router.post('/users/:id/approve', async (req, res) => {
       return res.status(400).json({ error: 'Bad Request', message: 'User is already approved' });
     }
 
-    await prisma.user.update({
+    await writeAsSender(req, (tx) => tx.user.update({
       where: { id },
       data: { isApproved: true },
-    });
+    }));
 
     await writeAdminLog(
       req.session.userId!,
@@ -648,6 +661,8 @@ router.post('/users/:id/approve', async (req, res) => {
 
     return res.json({ message: 'User account approved.' });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error approving user', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to approve user' });
   }
@@ -667,11 +682,14 @@ router.delete('/users/:id/sign-in-lock', async (req, res) => {
       return res.status(404).json({ error: 'Not Found', message: 'User not found' });
     }
 
+    await holdToSignIn(req, prisma);
     clearSignInLock(target);
     await writeAdminLog(req.session.userId!, `Cleared the sign-in lock on ${target.email}`, 'INFO', { targetUserId: target.id });
 
     return res.json({ message: 'Sign-in lock cleared.' });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error clearing a sign-in lock', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to clear the sign-in lock' });
   }
@@ -706,14 +724,14 @@ router.post('/users/:id/reset-mfa', async (req, res) => {
       return res.status(400).json({ error: 'Bad Request', message: 'MFA is not enabled for this user' });
     }
 
-    await prisma.user.update({
+    await writeAsSender(req, (tx) => tx.user.update({
       where: { id },
       data: {
         mfaEnabled: false,
         mfaSecret: null,
         mfaBackupCodes: [],
       },
-    });
+    }));
 
     // The activity-log line for the reset; its time also starts the account's
     // 7 days to set MFA up again, should it be an administrator.
@@ -726,6 +744,8 @@ router.post('/users/:id/reset-mfa', async (req, res) => {
 
     return res.json({ message: 'MFA has been reset. The user signs in with their password alone until they turn it on again; an administrator is asked to set it up again within 7 days.' });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error resetting MFA', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to reset MFA' });
   }
@@ -1402,6 +1422,10 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
 
     // 4. Keep the database as it is now, so the restore can be undone. A
     // backup that loads cleanly can still be the wrong one, or an empty one.
+    // Reading a large backup takes minutes, and so does writing this copy:
+    // whether the administrator is signed in still is asked after each. The
+    // copy stays in the backup list where they are not.
+    await holdToSignIn(req, prisma);
     let safetyBackup: string;
     try {
       safetyBackup = (await writeBackupZip(dbUrl, false)).filename;
@@ -1439,6 +1463,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // ends a new connection and every API request are refused
     // (services/restoreState.ts). Each socket is told with campaign.access.revoked;
     // best-effort, since a socket layer that is not up has none to end.
+    await holdToSignIn(req, prisma);
     startReplacingDatabase();
     await endEveryLiveSocket('The instance is being restored from a backup. Sign in again once it has finished.');
     try {
@@ -1613,6 +1638,8 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
       apiKeys: API_KEYS_AFTER_RESTORE,
     });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Restore error', { err: error });
     return res.status(500).json({ error: 'Restore Failed', message: 'An unexpected error occurred during restore' });
   } finally {

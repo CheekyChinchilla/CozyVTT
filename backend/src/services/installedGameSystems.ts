@@ -557,6 +557,13 @@ function previousIn(id: string, previous: Prisma.JsonValue | null): AcceptedPack
   return accepted === null || accepted.definition.id !== id ? { kind: 'previousUnreadable' } : accepted;
 }
 
+/**
+ * Asked in the transaction of a change to a package, once it has what it
+ * waited for and before it is kept: throws where whoever sent it may not send
+ * it any more, which undoes it.
+ */
+type AskStillSent = (tx: Db) => Promise<void>;
+
 export type ImportOutcome =
   | { kind: 'imported'; row: GameSystemRow }
   /** A package of that id is installed. */
@@ -564,7 +571,7 @@ export type ImportOutcome =
   | { kind: 'builtIn' };
 
 /** Stores a package under its id. Of two imports of one id at once, the database lets one through. */
-export async function importGameSystem(accepted: AcceptedPackage, adminId: string): Promise<ImportOutcome> {
+export async function importGameSystem(accepted: AcceptedPackage, adminId: string, stillSentBy?: AskStillSent): Promise<ImportOutcome> {
   const { definition, checksum } = accepted;
   const existing = await prisma.installedGameSystem.findUnique({ where: { id: definition.id }, select: { builtIn: true } });
   if (existing !== null) return { kind: existing.builtIn ? 'builtIn' : 'installed' };
@@ -576,7 +583,9 @@ export async function importGameSystem(accepted: AcceptedPackage, adminId: strin
       data: [{ id: definition.id, name: definition.name, version: definition.version, definition: toJson(definition), checksum, importedById: adminId }],
       skipDuplicates: true,
     });
-    return written.count === 0 ? null : rowOf(tx, definition.id, describedBy(definition));
+    if (written.count === 0) return null;
+    await stillSentBy?.(tx);
+    return rowOf(tx, definition.id, describedBy(definition));
   });
   if (row === null) return { kind: 'installed' };
   await reloadAfterChange(definition.id);
@@ -730,7 +739,7 @@ interface ReplacedRow {
  * every creature labelled with it, is brought to the new definition in the
  * same transaction, so either all of it is kept or none.
  */
-async function replaceDefinition(id: string, choose: (row: ReplacedRow) => AcceptedPackage | RestoreRefusal): Promise<UpdateOutcome | RestoreRefusal> {
+async function replaceDefinition(id: string, choose: (row: ReplacedRow) => AcceptedPackage | RestoreRefusal, stillSentBy?: AskStillSent): Promise<UpdateOutcome | RestoreRefusal> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
   const retiredAt = new Date().toISOString();
@@ -786,6 +795,7 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
       // The definition replaced is the previous one now.
       const updated = await rowOf(tx, id, describedBy(definition, previousVersionOf(row.definition)));
       if (updated === null) throw new Error('The updated game system has no row');
+      await stillSentBy?.(tx);
       return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...onSystem, retiredValues, creatureValues: creatures.moved, touchedCampaigns: [...creatures.campaigns] };
     }, REPLACING_TRANSACTION);
     if (outcome.kind === 'updated') await reloadAfterChange(id);
@@ -803,8 +813,8 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
  * has checked is of that id, and keeps the replaced definition as the
  * previous one.
  */
-export async function updateGameSystem(id: string, accepted: AcceptedPackage): Promise<UpdateOutcome> {
-  const outcome = await replaceDefinition(id, () => accepted);
+export async function updateGameSystem(id: string, accepted: AcceptedPackage, stillSentBy?: AskStillSent): Promise<UpdateOutcome> {
+  const outcome = await replaceDefinition(id, () => accepted, stillSentBy);
   // Taking the file given, an update meets no refusal of a restore's.
   if (outcome.kind === 'noPrevious' || outcome.kind === 'previousUnreadable') throw new Error('An update has its file');
   return outcome;
@@ -815,8 +825,8 @@ export async function updateGameSystem(id: string, accepted: AcceptedPackage): P
  * to it, and keeps the one it replaces as the previous one: a second
  * restore goes forward again.
  */
-export async function restoreGameSystem(id: string): Promise<UpdateOutcome | RestoreRefusal> {
-  return replaceDefinition(id, (row) => previousIn(id, row.previousDefinition));
+export async function restoreGameSystem(id: string, stillSentBy?: AskStillSent): Promise<UpdateOutcome | RestoreRefusal> {
+  return replaceDefinition(id, (row) => previousIn(id, row.previousDefinition), stillSentBy);
 }
 
 export type EnableOutcome =
@@ -832,7 +842,7 @@ export type EnableOutcome =
  * offered; everything already on it works as before. Nothing else of the
  * row, and nothing on the system, is touched.
  */
-export async function setGameSystemEnabled(id: string, enabled: boolean): Promise<EnableOutcome> {
+export async function setGameSystemEnabled(id: string, enabled: boolean, stillSentBy?: AskStillSent): Promise<EnableOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
   const outcome = await changeHoldingLock(async (tx): Promise<EnableOutcome> => {
@@ -841,7 +851,10 @@ export async function setGameSystemEnabled(id: string, enabled: boolean): Promis
     const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, enabled: true } });
     if (row.builtIn) return { kind: 'builtIn' };
     const changed = row.enabled !== enabled;
-    if (changed) await tx.installedGameSystem.update({ where: { id }, data: { enabled } });
+    if (changed) {
+      await tx.installedGameSystem.update({ where: { id }, data: { enabled } });
+      await stillSentBy?.(tx);
+    }
     const answer = await rowOf(tx, id);
     if (answer === null) throw new Error('The game system has no row');
     return { kind: 'set', row: answer, changed };
@@ -924,7 +937,7 @@ export type RemoveOutcome =
  * answer is what is on it. A failure or a timeout part-way undoes
  * everything.
  */
-export async function removeGameSystem(id: string, convert: boolean): Promise<RemoveOutcome> {
+export async function removeGameSystem(id: string, convert: boolean, stillSentBy?: AskStillSent): Promise<RemoveOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
   try {
@@ -938,6 +951,7 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
       const removed = { version: row.version, checksum: row.checksum };
       if (!(await somethingOn(tx, id))) {
         await tx.installedGameSystem.delete({ where: { id } });
+        await stillSentBy?.(tx);
         return { kind: 'removed', removed };
       }
       const source = removalSource(row.definition);
@@ -945,6 +959,7 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
       if (!convert) return { kind: 'inUse', counts: await countRemoval(tx, id, source, record, pace) };
       const { counts, campaigns, touched } = await convertForRemoval(tx, id, source, record, pace);
       await tx.installedGameSystem.delete({ where: { id } });
+      await stillSentBy?.(tx);
       return { kind: 'converted', removed, counts, campaigns, touchedCampaigns: [...touched] };
     }, REPLACING_TRANSACTION);
     if (outcome.kind === 'removed' || outcome.kind === 'converted') await reloadAfterChange(id);

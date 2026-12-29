@@ -177,9 +177,9 @@ export async function previewSignInConfig(changes: SignInChanges): Promise<SignI
   return configOf({ ...(await storedRow()), ...asStored(changes) } as Row);
 }
 
-export async function saveSignInSettings(changes: SignInChanges): Promise<SignInConfig> {
-  await storedRow();
-  return configOf(await prisma.signInSettings.update({ where: { id: 1 }, data: asStored(changes) }));
+export async function saveSignInSettings(changes: SignInChanges, db: Prisma.TransactionClient = prisma): Promise<SignInConfig> {
+  await storedRow(db);
+  return configOf(await db.signInSettings.update({ where: { id: 1 }, data: asStored(changes) }));
 }
 
 /** The address the provider sends people back to, to be registered with it. */

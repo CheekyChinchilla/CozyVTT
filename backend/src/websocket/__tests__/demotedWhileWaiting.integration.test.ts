@@ -307,11 +307,29 @@ describe('one whose sender has signed out while it waited', () => {
     expect(await prisma.message.count({ where: { campaignId, type: { not: 'SYSTEM' } } }) + await prisma.diceRoll.count({ where: { campaignId } })).toBe(0);
   });
 
-  it('chat.message, which waits for its sender’s account, is not stored', async () => {
-    const lock = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${gmId} FOR UPDATE`;
-    const ask = () => sender.timeout(9000).emitWithAck('chat.message', { content: 'The bridge is out.' }) as Promise<unknown>;
-    expect(await askedWhileHeld(prisma, { lock, ask, meanwhile: signOut })).toEqual({ ok: false, error: NOT_IN_CAMPAIGN });
-    expect(await prisma.message.count({ where: { campaignId, type: { not: 'SYSTEM' } } })).toBe(0);
+  const theirAccount = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${gmId} FOR UPDATE`;
+
+  it.each<[event: string, data: object]>([
+    ['chat.message', { content: 'The bridge is out.' }],
+    ['dice.roll', { expression: '1d20' }],
+  ])('%s, which waits for its sender’s account, is not stored', async (event, data) => {
+    const ask = () => sender.timeout(9000).emitWithAck(event, data) as Promise<unknown>;
+    expect(await askedWhileHeld(prisma, { lock: theirAccount, ask, meanwhile: signOut })).toEqual({ ok: false, error: NOT_IN_CAMPAIGN });
+    expect(await prisma.message.count({ where: { campaignId, type: { not: 'SYSTEM' } } }) + await prisma.diceRoll.count({ where: { campaignId } })).toBe(0);
+  });
+
+  it('has no roll in the dice history for the initiative it stored before that', async () => {
+    const heard = jest.fn();
+    for (const event of ['dice.rolled', 'dice.rolled.secret']) for (const socket of [sender, player]) socket.on(event, heard);
+    const answer = await askedWhileHeld(prisma, {
+      lock: theirAccount, ask: () => answerOf(sender, ['initiative.roll', { tokenId: TOKEN.id }, false]), meanwhile: signOut,
+    });
+    expect(answer).toEqual({ message: NOT_IN_CAMPAIGN });
+    await backgroundWork.finished();
+    expect(await prisma.diceRoll.count({ where: { campaignId } })).toBe(0);
+    expect(heard).not.toHaveBeenCalled();
+    expect(((await everything()).tokens as Array<{ initiative?: number }>)[0].initiative).toEqual(expect.any(Number));
+    clearState(campaignId);
   });
 
   it.each<[string, () => void]>([
