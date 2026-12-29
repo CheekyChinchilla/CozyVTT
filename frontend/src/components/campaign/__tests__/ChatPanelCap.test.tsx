@@ -362,5 +362,5 @@ it('has a chat that does not load read out', async () => {
   getMessages.mockRejectedValue(new Error('The chat is unreachable'));
   render(<ChatPanel />);
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('The chat is unreachable');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load messages');
 });

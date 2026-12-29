@@ -24,7 +24,7 @@ import ChatMessageSkeleton from '@/components/skeletons/ChatMessageSkeleton';
 import { CampaignRole, MessageType } from '@/types';
 import type { Message, ChatMessageBroadcast, ChatMessageEvent, MessageHistoryPage } from '@/types';
 import Button from '@/components/ui/Button';
-import { errorMessage, errorSummary } from '@/utils/errors';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import type { ChatSystemBroadcast } from '@/types';
 import { MAX_CHAT_MESSAGE_LENGTH } from '@/constants/chatLimits';
 import { DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
@@ -359,7 +359,7 @@ export default function ChatPanel() {
         setTimeout(() => scrollToBottom(false), 100);
       } catch (err) {
         console.error('[ChatPanel] Failed to load messages:', errorSummary(err));
-        setError(errorMessage(err) || 'Failed to load messages');
+        setError(apiErrorMessage(err) || 'Failed to load messages');
       } finally {
         setIsLoading(false);
       }
@@ -473,7 +473,7 @@ export default function ChatPanel() {
       });
     } catch (err) {
       console.error('[ChatPanel] Failed to load more messages:', errorSummary(err));
-      setError(errorMessage(err) || 'Failed to load more messages');
+      setError(apiErrorMessage(err) || 'Failed to load more messages');
     } finally {
       setIsLoadingMore(false);
     }

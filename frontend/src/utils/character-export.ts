@@ -8,7 +8,7 @@
 import type { Character, CharacterData, SystemId } from '@/types';
 import api from '@/services/api';
 import { downloadTextFile } from '@/utils/download';
-import { apiErrorStatus } from '@/utils/errors';
+import { apiErrorStatus, SaidError } from '@/utils/errors';
 import { canNamePackage, isGameSystem } from '@/constants/game-systems';
 import { PACKAGE_CHECKSUM_PATTERN, PACKAGE_ID_PATTERN, PACKAGE_VERSION_PATTERN } from '@/constants/sheetLimits';
 import { heldDefinition, listedSystem } from '@/game-systems/installedSystems';
@@ -271,13 +271,13 @@ export function readJSONFile(file: File): Promise<unknown> {
   return new Promise((resolve, reject) => {
     // Check file size (max 5MB)
     if (file.size > 5 * 1024 * 1024) {
-      reject(new Error('File too large. Maximum size is 5MB'));
+      reject(new SaidError('File too large. Maximum size is 5MB'));
       return;
     }
 
     // Check file type
     if (file.type !== 'application/json' && !file.name.endsWith('.json')) {
-      reject(new Error('Invalid file type. Please upload a JSON file'));
+      reject(new SaidError('Invalid file type. Please upload a JSON file'));
       return;
     }
 
@@ -289,12 +289,12 @@ export function readJSONFile(file: File): Promise<unknown> {
         const parsed = JSON.parse(content);
         resolve(parsed);
       } catch {
-        reject(new Error('Invalid JSON format'));
+        reject(new SaidError('Invalid JSON format'));
       }
     };
 
     reader.onerror = () => {
-      reject(new Error('Failed to read file'));
+      reject(new SaidError('Failed to read file'));
     };
 
     reader.readAsText(file);

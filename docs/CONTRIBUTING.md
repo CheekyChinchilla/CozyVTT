@@ -146,6 +146,11 @@ Each page has an `h1`, which takes the focus as someone arrives there (`src/hook
 unless the page puts the focus somewhere itself. `src/__tests__/focusOnArrival.test.tsx` fails for a page
 without one.
 
+A failure is told in the server's sentence (`apiErrorMessage` in `src/utils/errors.ts`) or in one of ours,
+never in an error's own message, which a library or the browser worded. An error of ours with a sentence for
+the person is a `SaidError`, and `messageFor` reads either. `src/__tests__/errorWords.test.ts` finds any other
+message on its way to a page.
+
 Something shown once, such as a new API key, has the focus on its Copy as it comes, and the button that puts
 it away does so through `useOnceSeen` (`src/hooks/useOnceSeen.ts`), so a second Enter cannot lose it.
 `src/__tests__/shownOnceKeys.test.tsx` finds every file that shows one and draws each.

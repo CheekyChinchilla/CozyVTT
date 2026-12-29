@@ -13,7 +13,7 @@ import { queryClient } from '@/lib/queryClient';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import type { SystemId } from '@/types';
 import { Button, Modal } from '@/components/ui';
-import { apiErrorMessage, errorMessage } from '@/utils/errors';
+import { messageFor } from '@/utils/errors';
 import type { CharacterData } from '@/types';
 import { canNamePackage } from '@/constants/game-systems';
 import { packageRetiredEntries, packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
@@ -142,7 +142,7 @@ export default function ImportCharacterModal({
         }
       }
     } catch (err: unknown) {
-      if (current()) setError(errorMessage(err) || 'Failed to read file');
+      if (current()) setError(messageFor(err) || 'Failed to read file');
     } finally {
       if (current()) setIsLoading(false);
     }
@@ -204,9 +204,7 @@ export default function ImportCharacterModal({
       else onClose();
     } catch (err: unknown) {
       setError(
-        apiErrorMessage(err) ||
-          errorMessage(err) ||
-          `Failed to import ${noun.toLowerCase()}`
+        messageFor(err) || `Failed to import ${noun.toLowerCase()}`
       );
     } finally {
       setIsLoading(false);

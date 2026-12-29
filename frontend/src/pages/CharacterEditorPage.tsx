@@ -25,7 +25,7 @@ import { CharacterSheetRouter } from '@/components/character-sheets/CharacterShe
 import type { Character, Campaign } from '@/types';
 import { isSupportedOrNoSystem } from '@/constants/game-systems';
 import Button from '@/components/ui/Button';
-import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
+import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from '@/components/character/StaleSaveDialog';
@@ -105,7 +105,7 @@ export default function CharacterEditorPage() {
         }
       } catch (err: unknown) {
         console.error('Failed to fetch character:', errorSummary(err));
-        setError(errorMessage(err) || 'Failed to load character');
+        setError(apiErrorMessage(err) || 'Failed to load character');
       } finally {
         setLoading(false);
       }
@@ -244,7 +244,7 @@ export default function CharacterEditorPage() {
         showToast(
           refusedSaveMessage(
             validationErrors ?? [],
-            apiErrorMessage(err) || errorMessage(err),
+            apiErrorMessage(err),
             'Failed to save character'
           ),
           'error'
@@ -435,7 +435,7 @@ export default function CharacterEditorPage() {
             <Button
               onClick={() => {
                 characterService.exportCharacterJSON(character).catch((err: unknown) => {
-                  showToast(apiErrorMessage(err) || errorMessage(err) || 'Failed to export the character', 'error');
+                  showToast(apiErrorMessage(err) || 'Failed to export the character', 'error');
                 });
               }}
               variant="secondary" className="flex items-center gap-2"

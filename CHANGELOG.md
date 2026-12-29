@@ -263,6 +263,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A button that has nothing left to do passes the keyboard on.** **Next** at the last page and **Previous** at the first turn off, and the keyboard was then on nothing; the page buttons of the **Asset Library** and **Documents** left it so at every page. It goes to the other button. The same goes for the last **Undo**, **Zoom In** at its nearest and moving an entry to the top, and any other goes to the heading above it.
 
+- **A page that could not load something says so in plain words.** The Admin Panel, the chat, a character's page, **Create Character**, **Import Character** and the connection to a campaign could show a technical line with a status code instead. They show what the server answered, or what failed.
+
 - **Load more keeps the keyboard in its list.** As the last of a list came the button went, and **Tab** started from the top of the page. It goes on from the first of what came.
 
 - **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so holding **Enter** on **Create key** or **Regenerate**, or pressing it twice, closed the window before anyone had read it. It now starts on **Copy**. The button that puts away a key, a temporary password or backup codes does nothing in the first moment.

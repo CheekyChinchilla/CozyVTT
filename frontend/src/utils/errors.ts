@@ -174,7 +174,19 @@ export function apiAssetInUse(err: unknown): { usage: AssetUse[]; omitted: numbe
   return { usage, omitted };
 }
 
-/** `err.message` when the thrown value is a real Error, or carries a string message. */
+/** An error whose message is a sentence of ours, written for the person who will read it. */
+export class SaidError extends Error {}
+
+/**
+ * What a caught error has to say to a person: the server's sentence, or our
+ * own (`SaidError`). Undefined for any other, whose message is the browser's or
+ * a library's ("Request failed with status code 401"): say what failed instead.
+ */
+export function messageFor(err: unknown): string | undefined {
+  return apiErrorMessage(err) ?? (err instanceof SaidError ? err.message : undefined);
+}
+
+/** `err.message` when the thrown value is a real Error, or carries a string message. For the log alone; `messageFor` is for the screen. */
 export function errorMessage(err: unknown): string | undefined {
   if (err instanceof Error) return err.message;
   if (err && typeof err === 'object') {

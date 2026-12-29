@@ -57,6 +57,21 @@ beforeEach(() => {
   adminService.getStats.mockResolvedValue({ assetBreakdown: [], totalStorageBytes: 0 });
 });
 
+describe('the numbers that could not be loaded', () => {
+  it.each([
+    ['in the words of the server', failure(500), 'Failed to fetch stats'],
+    ['and not in the words of the browser', failure(), 'Failed to load stats'],
+  ])('are said so %s', async (_how, refusal, said) => {
+    adminService.getStats.mockRejectedValue(refusal);
+    adminService.getHealth.mockResolvedValue({ status: 'healthy', services: { api: 'ok', database: 'ok', websocket: 'ok' }, connections: 3 });
+
+    renderPage();
+
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    expect(screen.queryByText(/Request failed/)).toBeNull();
+  });
+});
+
 describe('the status card', () => {
   it('says Healthy only when every part says so', async () => {
     adminService.getHealth.mockResolvedValue({ status: 'healthy', services: { api: 'ok', database: 'ok', websocket: 'ok' }, connections: 3 });

@@ -109,7 +109,7 @@ describe('a character that cannot be edited here', () => {
     getCharacter.mockRejectedValue(new Error('Server unreachable'));
     renderPage();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load character');
   });
 
   it('has a refusal of permission read out', async () => {

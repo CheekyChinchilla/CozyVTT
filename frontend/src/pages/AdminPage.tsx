@@ -425,7 +425,7 @@ export default function AdminPage() {
     try {
       setStats(await adminService.getStats());
     } catch (err: unknown) {
-      setStatsError(apiErrorMessage(err) ?? (err instanceof Error ? err.message : 'Failed to load stats'));
+      setStatsError(apiErrorMessage(err) ?? 'Failed to load stats');
     } finally {
       setStatsLoading(false);
     }
@@ -437,7 +437,7 @@ export default function AdminPage() {
     try {
       setUsers(await adminService.getUsers());
     } catch (err: unknown) {
-      setUsersError(err instanceof Error ? err.message : 'Failed to load users');
+      setUsersError(apiErrorMessage(err) ?? 'Failed to load users');
     } finally {
       setUsersLoading(false);
     }
@@ -484,7 +484,7 @@ export default function AdminPage() {
     try {
       setActivity(await adminService.getActivity());
     } catch (err: unknown) {
-      setActivityError(err instanceof Error ? err.message : 'Failed to load activity');
+      setActivityError(apiErrorMessage(err) ?? 'Failed to load activity');
     } finally {
       setActivityLoading(false);
     }
@@ -515,7 +515,7 @@ export default function AdminPage() {
       setAdminAssetsTotalPages(resp.pagination.totalPages);
     } catch (err: unknown) {
       if (request !== adminAssetsRequestRef.current) return;
-      setAdminAssetsError(apiErrorMessage(err) ?? (err instanceof Error ? err.message : 'Failed to load assets'));
+      setAdminAssetsError(apiErrorMessage(err) ?? 'Failed to load assets');
     } finally {
       if (request === adminAssetsRequestRef.current) setAdminAssetsLoading(false);
     }
@@ -1205,7 +1205,6 @@ export default function AdminPage() {
 
       {/* ---- Main ---- */}
       <main id="main-content" className="max-w-7xl mx-auto px-4 py-8">
-
         {/* ===== DASHBOARD TAB ===== */}
         {activeTab === 'dashboard' && (
           <div role="tabpanel" id="tabpanel-dashboard" aria-labelledby="tab-dashboard">

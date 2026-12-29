@@ -15,7 +15,7 @@ import { SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import api from '@/services/api';
 import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
 import Button from '@/components/ui/Button';
-import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
+import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
 
 /** Set when the character was made and publishing it as a template was not. */
 export interface TemplatePublishFailure {
@@ -217,10 +217,10 @@ export default function NewCharacterModal({
         const errorList = issues
           .map((e) => `• ${e.path}: ${e.message}`)
           .join('\n');
-        setError(`${apiErrorMessage(err)}\n\n${errorList}`);
+        setError(`${apiErrorMessage(err) || 'Failed to create character'}\n\n${errorList}`);
         console.error('Validation errors:', issues);
       } else {
-        setError(apiErrorMessage(err) || errorMessage(err) || 'Failed to create character');
+        setError(apiErrorMessage(err) || 'Failed to create character');
       }
       // A package disabled or updated meanwhile: the list is fetched again,
       // and outside a campaign a package it no longer offers is no longer

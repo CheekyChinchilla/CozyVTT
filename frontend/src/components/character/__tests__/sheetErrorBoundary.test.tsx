@@ -61,7 +61,8 @@ describe('a sheet that cannot be drawn', () => {
     render(<CharacterSheetViewerModal character={broken} campaignId="camp-1" membership={membership} onClose={() => {}} />);
 
     expect(screen.getByRole('alert')).toHaveTextContent('Error Loading Character Sheet');
-    expect(screen.getByRole('alert')).toHaveTextContent('This sheet cannot be drawn');
+    // The error's own words are for the log.
+    expect(screen.getByRole('alert')).not.toHaveTextContent('This sheet cannot be drawn');
     expect(screen.getByRole('dialog', { name: 'Shadow Assassin' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close dialog' })).toBeInTheDocument();
   });

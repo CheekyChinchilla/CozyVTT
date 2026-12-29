@@ -27,7 +27,7 @@ import { Modal, Button, Textarea } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorMessage, messageFor, SaidError } from '@/utils/errors';
 import api from '@/services/api';
 import '@/styles/note-markdown.css';
 
@@ -133,7 +133,7 @@ export default function DocumentReader({
     fetch(url, { credentials: 'include', cache: 'no-cache' })
       .then(async (res) => {
         if (!res.ok) {
-          throw new Error(
+          throw new SaidError(
             res.status === 404 ? 'This document is not available to you.' : 'Could not load the document.'
           );
         }
@@ -143,7 +143,7 @@ export default function DocumentReader({
         if (!cancelled) setText(body);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setLoadError(err instanceof Error ? err.message : 'Could not load the document.');
+        if (!cancelled) setLoadError(messageFor(err) ?? 'Could not load the document.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
