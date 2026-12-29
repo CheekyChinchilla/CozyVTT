@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 import { Dices, Plus, Pencil, Trash2, Loader2, Check, X } from 'lucide-react';
+import LoadFailed from '@/components/common/LoadFailed';
 import { Button, Modal, Input } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import api from '@/services/api';
@@ -69,14 +70,17 @@ export default function DiceMacroManager({
     [onMacrosChanged]
   );
 
+  /** The saved rolls could not be read, for this reason. */
+  const [notLoaded, setNotLoaded] = useState<string | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const { macros: fetched } = await api.listDiceMacros(campaignId);
       publish(fetched);
+      setNotLoaded(null);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not load your macros. Reload the page to try again.');
+      setNotLoaded(apiErrorMessage(err) ?? '');
     } finally {
       setLoading(false);
     }
@@ -197,13 +201,15 @@ export default function DiceMacroManager({
             </p>
           )}
 
+          {notLoaded !== null && <LoadFailed onRetry={load} className="text-xs">{`Your saved rolls could not be loaded. ${notLoaded}`.trim()}</LoadFailed>}
+
           {/* Existing macros */}
           {loading ? (
             <div className="flex items-center gap-2 text-xs text-ink-secondary">
               <Loader2 className="w-4 h-4 animate-spin" />
               Loading your macros…
             </div>
-          ) : macros.length === 0 ? (
+          ) : macros.length === 0 ? notLoaded === null && (
             <p className="text-xs text-ink-secondary italic">
               Nothing saved yet. Add a roll below and it will appear in the dice panel.
             </p>

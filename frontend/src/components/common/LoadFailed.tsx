@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import Button from '@/components/ui/Button';
 import { cn } from '@/utils/cn';
 
@@ -13,6 +13,7 @@ interface LoadFailedProps {
 /** Said in place of what a page or a window could not load as it opened, with **Try again**. */
 export default function LoadFailed({ children, onRetry, className }: LoadFailedProps) {
   const [asking, setAsking] = useState(false);
+  const id = useId();
   const retry = async () => {
     setAsking(true);
     try {
@@ -23,9 +24,9 @@ export default function LoadFailed({ children, onRetry, className }: LoadFailedP
   };
   return (
     <div role="alert" className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-danger-ink', className)}>
-      <p className="wrap-anywhere">{children}</p>
-      {/* Not disabled while it asks, which would take the keyboard off it. */}
-      <Button type="button" variant="secondary" size="sm" aria-disabled={asking} onClick={() => { if (!asking) void retry(); }}>
+      <p id={`${id}-what`} className="wrap-anywhere">{children}</p>
+      {/* Named with what it asks for: a page may have two. Not disabled while it asks, which would take the keyboard off it. */}
+      <Button id={id} aria-labelledby={`${id} ${id}-what`} type="button" variant="secondary" size="sm" aria-disabled={asking} onClick={() => { if (!asking) void retry(); }}>
         {asking ? 'Trying again…' : 'Try again'}
       </Button>
     </div>

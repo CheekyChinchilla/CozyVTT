@@ -257,7 +257,7 @@ export default function DashboardPage() {
             )}
 
             {/* Empty State */}
-            {!loading && campaigns.length === 0 && (
+            {!loading && !campaignsQuery.isError && campaigns.length === 0 && (
               <div className="glass-panel p-12 text-center">
                 <div className="max-w-md mx-auto">
                   <div className="mb-4 inline-block p-4 rounded-full bg-moss-green/10">
@@ -309,7 +309,7 @@ export default function DashboardPage() {
                       Your Characters
                     </h2>
                     <p className="text-sm text-warm-gray">
-                      {loading ? 'Loading...' : `${characters.length} character${characters.length !== 1 ? 's' : ''}`}
+                      {loading ? 'Loading...' : charactersQuery.isError && characters.length === 0 ? 'Not loaded' : `${characters.length} character${characters.length !== 1 ? 's' : ''}`}
                     </p>
                   </div>
                 </div>
@@ -381,7 +381,7 @@ export default function DashboardPage() {
                 </div>
               )}
 
-              {!loading && characters.length === 0 && (
+              {!loading && !charactersQuery.isError && characters.length === 0 && (
                 <div className="text-center py-6">
                   <p className="text-warm-gray mb-3 text-sm">No characters yet</p>
                   <Button

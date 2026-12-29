@@ -233,7 +233,7 @@ describe('when the campaigns cannot be loaded', () => {
     render(<AssetDetailPanel asset={mine} onClose={vi.fn()} onDelete={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Your campaigns could not be loaded');
     myCampaigns.refused = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
     expect(await screen.findByRole('button', { name: 'Campaign' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

@@ -91,7 +91,7 @@ describe('what the Users tab could not read', () => {
     adminService.getConfig.mockRejectedValueOnce(new Error('no answer')).mockResolvedValue({ smtp: { configured: true } });
     await openUsers();
     expect(await screen.findByRole('alert')).toHaveTextContent('Invite User is not offered');
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Try again/ }));
     expect(await screen.findByRole('button', { name: 'Invite User' })).toBeInTheDocument();
   });
 });

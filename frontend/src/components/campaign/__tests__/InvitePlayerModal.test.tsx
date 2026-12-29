@@ -129,6 +129,6 @@ it('says so when it cannot be told whether the server sends email, and asks agai
   open();
   expect(screen.getByRole('alert')).toHaveTextContent('Whether this server sends email could not be read.');
   expect(screen.queryByText(/Email is not set up/)).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
   expect(refetch).toHaveBeenCalled();
 });

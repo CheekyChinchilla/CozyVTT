@@ -300,7 +300,9 @@ export default function AssetLibraryPage() {
           <div className="flex flex-col gap-2 mb-6">
             {/* Result count */}
             <p className="text-sm text-stone-gray">
-              {filteredAssets.length === 0
+              {assetsQuery.isError && filteredAssets.length === 0
+                ? 'Not loaded'
+                : filteredAssets.length === 0
                 ? 'No assets found'
                 : filteredAssets.length === totalCount
                 ? `Showing ${counted(filteredAssets.length, 'asset')}`
@@ -352,7 +354,7 @@ export default function AssetLibraryPage() {
               <AssetCardSkeleton key={i} viewMode={viewMode} />
             ))}
           </div>
-        ) : toast?.type === 'error' && filteredAssets.length === 0 ? (
+        ) : assetsQuery.isError && filteredAssets.length === 0 ? (
           <div className="bg-parchment/50 border border-danger/20 rounded-xl p-12 text-center">
             <AlertCircle className="w-12 h-12 mx-auto mb-4 text-danger-ink" />
             <h2 className="text-lg font-semibold text-brand-ink mb-2">Failed to load assets</h2>

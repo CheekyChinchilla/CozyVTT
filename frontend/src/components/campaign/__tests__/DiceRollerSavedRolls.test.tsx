@@ -154,7 +154,7 @@ it('says so when the saved rolls cannot be loaded, and shows them once asked aga
   vi.mocked(api.listDiceMacros).mockRejectedValueOnce(new Error('no answer'));
   render(<DiceRoller />);
   await waitFor(() => expect(screen.getByText('Your saved rolls could not be loaded.')).toBeInTheDocument());
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
   expect(await screen.findByRole('button', { name: 'Longsword' })).toBeInTheDocument();
   expect(screen.queryByText('Your saved rolls could not be loaded.')).not.toBeInTheDocument();
 });

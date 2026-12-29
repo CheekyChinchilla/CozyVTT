@@ -458,7 +458,7 @@ describe('when the campaigns cannot be loaded', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Your campaigns could not be loaded');
     expect(screen.queryByText('Campaign')).not.toBeInTheDocument();
     refused = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
     expect(await screen.findByText('Campaign')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

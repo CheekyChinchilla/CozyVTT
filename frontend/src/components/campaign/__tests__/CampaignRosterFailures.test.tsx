@@ -55,7 +55,7 @@ it('says the roster could not be loaded, and loads it again on Try again', async
   expect(screen.getByText('Too many requests, please slow down')).toBeInTheDocument();
 
   getCampaignCharacters.mockResolvedValueOnce({ roster: [member('dm', 'Mara'), member('p1', 'Ash', 7)] });
-  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Try again/ }));
   expect(await screen.findByText('Ash')).toBeInTheDocument();
 });
 

@@ -161,7 +161,7 @@ describe('what stands around the list, when it cannot be loaded', () => {
     api[method].mockRejectedValueOnce(new Error('no answer'));
     render(<CreatureLibrary isOpen onClose={() => {}} />);
     expect(await screen.findByRole('alert')).toHaveTextContent(words);
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(await screen.findByRole('button', { name: 'Import 5E SRD Creatures' })).toBeInTheDocument();
   });

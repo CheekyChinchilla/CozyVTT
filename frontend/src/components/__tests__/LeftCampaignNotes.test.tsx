@@ -263,7 +263,7 @@ it('says so when the campaigns left cannot be loaded, and asks again', async () 
   renderIt();
   expect(await screen.findByRole('alert')).toHaveTextContent('Your notes from campaigns you have left could not be loaded.');
   api.listLeftCampaigns.mockResolvedValue({ campaigns: [summary] });
-  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Try again/ }));
   expect(await screen.findByText('Curse of the Left')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

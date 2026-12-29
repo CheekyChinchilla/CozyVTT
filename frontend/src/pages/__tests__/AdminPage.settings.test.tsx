@@ -119,7 +119,7 @@ it("asks again for what the server's own configuration did not say, from the key
   expect(await screen.findByText('The SMTP configuration, the upload limits and the session timeouts could not be loaded.')).toBeInTheDocument();
   expect(screen.getByText(/^Could not load the upload limits/)).toBeInTheDocument();
 
-  screen.getByRole('button', { name: 'Try again' }).focus();
+  screen.getByRole('button', { name: /^Try again/ }).focus();
   await userEvent.keyboard('{Enter}');
   expect(await screen.findByText('Not configured')).toBeInTheDocument();
   expect(screen.queryByText(/could not be loaded|^Could not load/)).toBeNull();

@@ -227,7 +227,7 @@ describe('AssetGrid when the pictures cannot be loaded', () => {
     render(<AssetGrid type={AssetType.TOKEN} selectedId={null} onSelect={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('The pictures could not be loaded.');
     expect(screen.queryByText(/No assets found/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
     expect(await screen.findByAltText('Goblin')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

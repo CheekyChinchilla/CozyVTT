@@ -20,7 +20,6 @@ const ONE_AT_A_TIME: Record<string, { count: number; why: string }> = {
   'admin/game-systems/BackupNotice.tsx': { count: 1, why: 'the same thing from every row: the Backups tab' },
   'package/PackageSheetView.tsx': { count: 1, why: 'a preview of a sheet, which has no Edit' },
   'package/RetiredValues.tsx': { count: 1, why: 'a preview of a sheet, which keeps no such values' },
-  'common/LoadFailed.tsx': { count: 1, why: 'read with the line it stands in, under one row at a time' },
   'common/ToastContainer.tsx': { count: 1, why: 'read with its message, which its name would say twice' },
   'documents/NewDocumentDialog.tsx': { count: 1, why: 'two formats, each with its own word' },
 };

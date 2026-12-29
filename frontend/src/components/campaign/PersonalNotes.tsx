@@ -28,6 +28,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import type { GameSystemChangedBroadcast, PersonalNoteSummary } from '@/types';
 import '@/styles/note-markdown.css';
+import LoadFailed from '@/components/common/LoadFailed';
 
 /** Matches the server's cap; the counter turns amber as it is approached. */
 const MAX_CONTENT = 100_000;
@@ -83,14 +84,17 @@ export default function PersonalNotes() {
   const savedRef = useRef<NoteSnapshot | null>(null);
   savedRef.current = savedSnapshot;
 
+  /** The list could not be read, for this reason. */
+  const [notLoaded, setNotLoaded] = useState<string | null>(null);
   const loadList = useCallback(async () => {
     if (!campaignId) return;
     try {
       const { notes: fetched } = await api.listNotes(campaignId);
       setNotes(fetched);
+      setNotLoaded(null);
       return fetched;
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not load your notes. Reload the page to try again.');
+      setNotLoaded(apiErrorMessage(err) ?? '');
       return [];
     }
   }, [campaignId]);
@@ -324,7 +328,7 @@ export default function PersonalNotes() {
             className="flex-1 min-w-0 px-2 py-1.5 text-sm field-edge rounded-cozy bg-parchment/60"
           >
             <option value="" disabled>
-              {notes.length ? 'Choose a note…' : 'No notes yet'}
+              {notes.length || notLoaded !== null ? 'Choose a note…' : 'No notes yet'}
             </option>
             {noteChoices}
           </select>
@@ -338,6 +342,7 @@ export default function PersonalNotes() {
           </button>
         </div>
 
+        {notLoaded !== null && <LoadFailed onRetry={loadList} className="text-xs">{`Your notes could not be loaded. ${notLoaded}`.trim()}</LoadFailed>}
         {error && <p role="alert" className="text-xs text-danger-ink">{error}</p>}
 
         {!selectedId ? (

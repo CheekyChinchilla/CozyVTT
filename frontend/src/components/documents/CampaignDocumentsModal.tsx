@@ -26,6 +26,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import { AssetType, AssetScope, type Asset, type CampaignDocument } from '@/types';
 import { listEveryAsset } from '@/services/assetPages';
 import { namesApart } from '@/utils/namesApart';
+import LoadFailed from '@/components/common/LoadFailed';
 
 interface CampaignDocumentsModalProps {
   isOpen: boolean;
@@ -53,6 +54,8 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
 
   const { user } = useAuth();
 
+  /** What is shared could not be read, for this reason. */
+  const [notLoaded, setNotLoaded] = useState<string | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -62,8 +65,9 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
       if (isGM) {
         setMine(await listEveryAsset({ type: AssetType.DOCUMENT }));
       }
+      setNotLoaded(null);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not load the documents. Reload the page to try again.');
+      setNotLoaded(apiErrorMessage(err) ?? '');
     } finally {
       setLoading(false);
     }
@@ -157,12 +161,14 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
             </p>
           )}
 
+          {notLoaded !== null && <LoadFailed onRetry={load} className="text-xs">{`The documents could not be loaded. ${notLoaded}`.trim()}</LoadFailed>}
+
           {loading ? (
             <div className="flex items-center gap-2 text-xs text-ink-secondary">
               <Loader2 className="w-4 h-4 animate-spin" />
               Loading…
             </div>
-          ) : shared.length === 0 ? (
+          ) : shared.length === 0 ? notLoaded === null && (
             <p className="text-xs text-ink-secondary italic">
               {isGM ? 'Nothing shared yet.' : 'Nothing has been shared with this campaign yet.'}
             </p>
@@ -272,7 +278,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                   </Button>
                 </div>
               </div>
-              {pickerOpen &&
+              {pickerOpen && notLoaded === null &&
                 (shareable.length === 0 ? (
                   <p className="text-xs text-ink-secondary italic">
                     {ownOrGlobal.length === 0

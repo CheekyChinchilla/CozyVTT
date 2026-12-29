@@ -255,7 +255,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A button that works for a moment keeps the keyboard.** **Duplicate** in the **Token Roster**, **Roll** in the **Dice** panel and others turn off while they work, and the keyboard was then on nothing. It is back on the button once it can be pressed again. While the server takes long, as **Create User** may with email set up, it waits on the heading above.
 
-- **The keyboard stays near a row or a panel that goes away.** After you removed a section, a row or an entry of a sheet, deleted a map, a document or another thing in a list, or closed a panel under a user in the Admin Panel or in two-factor authentication on your profile, **Tab** started again from the top of the page. It goes on from the next row or the one before, the button that adds one, the list's heading or the button that opened the panel.
+- **The keyboard stays near a row or a panel that goes away.** After you removed a section, a row or an entry of a sheet, deleted a map, a document or another thing in a list, or pressed any other button that goes away with its press, such as **Try again**, **Edit**, **Save** on a session's notes or **Discard changes**, **Tab** started again from the top of the page. It goes on from the next row, the box that opened, the heading over it or the button that opened the window.
 
 - **The keyboard starts on a page's title when you go to another page.** A link, a button or being sent somewhere, such as to the dashboard from a campaign you are not in, left it on nothing. A screen reader said nothing of the new page, and **Tab** started from the top of the browser.
 
@@ -269,7 +269,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A message about something that failed says what to do next.** Many said only that it had failed. They now say whether to try again, reload the page or choose another file, and **Settings** in the Admin Panel has **Try again** where the server's own configuration could not be read. Choosing a file that holds no character, in **Import Character**, says so in plain words.
 
-- **Load more keeps the keyboard in its list.** It stayed on the button, below everything that had come, and with the last of the list the button went and **Tab** started from the top of the page. It now goes to the first of what came each time, in the chat to the oldest message that came.
+- **Load more keeps the keyboard in its list.** It stayed on the button, below everything that had come, and with the last of the list the button went and **Tab** started from the top of the page. It now goes to the first of what came each time, also with **Enter** held down, and in the chat to the oldest message that came.
 
 - **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so holding **Enter** on **Create key** or **Regenerate**, or pressing it twice, closed the window before anyone had read it. It now starts on **Copy**. The button that puts away a key, a temporary password or backup codes does nothing in the first moment.
 
@@ -303,7 +303,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Shift and a click adds a short wall to the selection when you are zoomed out.** With every part of the wall close to one of its ends, the click took the end and dropped the walls you had selected. Where several walls are that close, the nearest one is taken.
 
-- **A page or window says when something it needs could not be loaded.** When your campaigns could not be loaded, **Upload** in **Documents** left **Campaign** out of the choices and said nothing. The same went for the tokens of the map, saved rolls, favorite creatures, the campaigns to move a file to and others. Each now has a line saying so, with **Try again**.
+- **A page or window says when something it needs could not be loaded.** When your campaigns could not be loaded, **Upload** in **Documents** left **Campaign** out of the choices and said nothing. The same went for the tokens of the map, saved rolls, favorite creatures, the campaigns to move a file to and others. Each now has a line saying so, with **Try again**, and no longer says beside it that there are none yet.
 
 - **Skip to main content works on every page.** The link that comes first with **Tab** led nowhere at the table, in **Documents** and on a character's page, and after it the browser's Back had to be pressed once more on any page. At the table that one more press reopened a campaign you had been removed from. Every page now has a main part a screen reader can go to.
 

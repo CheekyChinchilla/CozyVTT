@@ -9,6 +9,7 @@ import type { CharacterSummary, Campaign } from '@/types';
 import api from '@/services/api';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import { Button, Modal } from '@/components/ui';
+import LoadFailed from '@/components/common/LoadFailed';
 import { apiErrorMessage } from '@/utils/errors';
 import { campaignCharacterSystem, gameSystemName } from '@/constants/game-systems';
 import { systemsCompatible } from '@/utils/gameSystemCompatibility';
@@ -45,15 +46,18 @@ export default function AssignCharacterModal({
     }
   }, [isOpen, currentCampaign]);
 
+  /** The campaigns could not be read, for this reason. */
+  const [notLoaded, setNotLoaded] = useState<string | null>(null);
   const fetchCampaigns = async () => {
     setLoadingCampaigns(true);
+    setNotLoaded(null);
     setError('');
 
     try {
       const response = await api.listCampaigns();
       setCampaigns(response.campaigns);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to load campaigns. Reload the page to try again.');
+      setNotLoaded(apiErrorMessage(err) ?? '');
     } finally {
       setLoadingCampaigns(false);
     }
@@ -158,6 +162,8 @@ export default function AssignCharacterModal({
                     <div className="flex items-center justify-center py-8">
                       <Loader2 className="w-6 h-6 text-brand-ink animate-spin" />
                     </div>
+                  ) : notLoaded !== null ? (
+                    <LoadFailed onRetry={fetchCampaigns}>{`Your campaigns could not be loaded. ${notLoaded}`.trim()}</LoadFailed>
                   ) : compatibleCampaigns.length === 0 ? (
                     <div className="bg-warm-amber/10 border border-warm-amber/30 rounded-lg p-4">
                       <div className="flex items-start gap-3">

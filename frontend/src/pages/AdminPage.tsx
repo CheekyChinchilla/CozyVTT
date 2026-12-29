@@ -1469,7 +1469,7 @@ export default function AdminPage() {
                       {filteredUsers.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="text-center py-10 text-warm-gray">
-                            {userSearch ? 'No users match your search.' : 'No users found.'}
+                            {usersError && users.length === 0 ? 'Not loaded' : userSearch ? 'No users match your search.' : 'No users found.'}
                           </td>
                         </tr>
                       ) : (
@@ -1731,7 +1731,7 @@ export default function AdminPage() {
               ) : adminAssets.length === 0 ? (
                 <div className="text-center py-12 text-warm-gray">
                   <Layers className="w-10 h-10 mx-auto mb-3 opacity-30" />
-                  <p className="text-sm">No assets found.</p>
+                  <p className="text-sm">{adminAssetsError ? 'Not loaded' : 'No assets found.'}</p>
                 </div>
               ) : (
                 <div className="@container overflow-x-auto">
@@ -2230,8 +2230,8 @@ export default function AdminPage() {
               ) : backups.length === 0 ? (
                 <div className="text-center py-10 text-warm-gray">
                   <HardDrive className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                  <p className="text-sm">No backups yet.</p>
-                  <p className="text-xs mt-1">Click <strong>Create Backup</strong> to generate your first backup.</p>
+                  <p className="text-sm">{backupsError ? 'Not loaded' : 'No backups yet.'}</p>
+                  {!backupsError && <p className="text-xs mt-1">Click <strong>Create Backup</strong> to generate your first backup.</p>}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -2415,7 +2415,7 @@ export default function AdminPage() {
                     )}
                   </div>
                   {!activity?.onlineUsers?.length ? (
-                    <p className="text-sm text-warm-gray text-center py-6">No active sessions right now.</p>
+                    <p className="text-sm text-warm-gray text-center py-6">{activityError ? 'Not loaded' : 'No active sessions right now.'}</p>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
@@ -2465,7 +2465,7 @@ export default function AdminPage() {
                     <span className="text-xs text-warm-gray ml-auto">last 100</span>
                   </div>
                   {!activity?.recentLogs?.length ? (
-                    <p className="text-sm text-warm-gray text-center py-6">No admin actions logged yet.</p>
+                    <p className="text-sm text-warm-gray text-center py-6">{activityError ? 'Not loaded' : 'No admin actions logged yet.'}</p>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
@@ -2521,7 +2521,7 @@ export default function AdminPage() {
                       <tbody>
                         {!activity?.recentUsers.length ? (
                           <tr>
-                            <td colSpan={6} className="text-center py-8 text-warm-gray">No users yet.</td>
+                            <td colSpan={6} className="text-center py-8 text-warm-gray">{activityError ? 'Not loaded' : 'No users yet.'}</td>
                           </tr>
                         ) : (
                           activity.recentUsers.map(u => (
@@ -2572,7 +2572,7 @@ export default function AdminPage() {
                       <tbody>
                         {!activity?.recentSessions.length ? (
                           <tr>
-                            <td colSpan={4} className="text-center py-8 text-warm-gray">No sessions played yet.</td>
+                            <td colSpan={4} className="text-center py-8 text-warm-gray">{activityError ? 'Not loaded' : 'No sessions played yet.'}</td>
                           </tr>
                         ) : (
                           activity.recentSessions.map(s => (

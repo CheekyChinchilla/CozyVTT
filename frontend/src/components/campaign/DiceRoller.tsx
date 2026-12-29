@@ -188,6 +188,8 @@ export default function DiceRoller() {
   // The roll list announces new rolls only once the history is in: it
   // arrives as up to 50 rolls at once, which a live region would read out.
   const [historyIn, setHistoryIn] = useState(false);
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const [historyTries, setHistoryTries] = useState(0);
 
   // Rate limit state
   const [rateLimitCooldown, setRateLimitCooldown] = useState(0);
@@ -225,6 +227,7 @@ export default function DiceRoller() {
       try {
         const fetched = await getDiceRolls(campaign.id, 50);
         if (cancelled) return;
+        setHistoryFailed(false);
         const visible = fetched.filter((r) => mayDisplayRoll(r, user?.id, userRole === 'GM'));
         const arrivedLive = liveDuringRead.current ?? new Set<string>();
         liveDuringRead.current = null;
@@ -247,7 +250,8 @@ export default function DiceRoller() {
         });
       } catch (err) {
         console.error('[DiceRoller] Failed to load roll history:', errorSummary(err));
-        // Non-fatal — live rolls still arrive over the socket.
+        // Live rolls still arrive over the socket.
+        if (!cancelled) setHistoryFailed(true);
       } finally {
         // A frame later, so the history is drawn before the list goes live.
         requestAnimationFrame(() => { if (!cancelled) setHistoryIn(true); });
@@ -256,7 +260,7 @@ export default function DiceRoller() {
 
     loadHistory();
     return () => { cancelled = true; };
-  }, [campaign?.id, userRole, rejoins, user?.id]);
+  }, [campaign?.id, userRole, rejoins, user?.id, historyTries]);
 
   // Saved rolls for this campaign. The panel works without them, so a failure
   // takes the place of their buttons only.
@@ -913,7 +917,8 @@ export default function DiceRoller() {
         aria-relevant="additions"
         className={compact ? 'flex-1 overflow-y-auto px-2 py-1 min-h-0' : 'flex-1 overflow-y-auto p-3 min-h-0'}
       >
-        {rolls.length === 0 ? (
+        {historyFailed && <LoadFailed onRetry={() => setHistoryTries((n) => n + 1)} className="text-xs">Earlier rolls could not be loaded.</LoadFailed>}
+        {rolls.length === 0 ? !historyFailed && (
           <div className="flex flex-col items-center justify-center h-full text-center p-4">
             <Dices className="w-10 h-10 text-ink-muted/40 mb-2" />
             <p className="text-ink-secondary text-xs">

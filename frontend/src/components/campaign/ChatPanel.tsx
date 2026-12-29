@@ -26,6 +26,7 @@ import { CampaignRole, MessageType } from '@/types';
 import type { Message, ChatMessageBroadcast, ChatMessageEvent, MessageHistoryPage } from '@/types';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import LoadFailed from '@/components/common/LoadFailed';
 import type { ChatSystemBroadcast } from '@/types';
 import { MAX_CHAT_MESSAGE_LENGTH } from '@/constants/chatLimits';
 import { DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
@@ -206,6 +207,9 @@ export default function ChatPanel() {
   useGrowingTextarea(textareaRef, messageInput, compact ? 4 : 6);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The conversation so far could not be read, for this reason. */
+  const [notLoaded, setNotLoaded] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   // History read while the log is on screen (Load More, a rejoin) arrives a
   // page at a time, which the live region would read out in full; it is
@@ -347,10 +351,11 @@ export default function ChatPanel() {
 
     const loadInitialMessages = async () => {
       try {
-        setIsLoading(true);
-        setError(null);
+        // Asked again, what is shown stays until the answer.
+        if (tries === 0) setIsLoading(true);
 
         const page = await getMessages(campaignId, PAGE_SIZE);
+        setNotLoaded(null);
 
         // The server sends newest first; the panel reads oldest first.
         // Merged with what is already shown: a message can arrive live
@@ -361,14 +366,14 @@ export default function ChatPanel() {
         setTimeout(() => scrollToBottom(false), 100);
       } catch (err) {
         console.error('[ChatPanel] Failed to load messages:', errorSummary(err));
-        setError(apiErrorMessage(err) || 'Failed to load messages. Reload the page to try again.');
+        setNotLoaded(apiErrorMessage(err) ?? '');
       } finally {
         setIsLoading(false);
       }
     };
 
     loadInitialMessages();
-  }, [campaignId]);
+  }, [campaignId, tries]);
 
   /**
    * Resync chat history after a WebSocket reconnect.
@@ -968,7 +973,8 @@ export default function ChatPanel() {
         )}
 
         {/* Messages List */}
-        {messages.length === 0 ? (
+        {notLoaded !== null && <LoadFailed onRetry={() => setTries((n) => n + 1)}>{`The messages could not be loaded. ${notLoaded}`.trim()}</LoadFailed>}
+        {messages.length === 0 ? notLoaded === null && (
           <div className="text-center py-8">
             <MessageCircle className="w-12 h-12 text-brand-ink/30 mx-auto mb-3" />
             <p className="text-sm text-warm-gray mb-2">No messages yet</p>

@@ -20,14 +20,20 @@ const PAIRS: ReadonlyArray<[from: RegExp, to: string]> = [
   [/^undo\b/i, 'redo'], [/^redo\b/i, 'undo'],
   [/^zoom in$/i, 'zoom out'], [/^zoom out$/i, 'zoom in'],
   [/ up$/i, ' down'], [/ down$/i, ' up'],
+  [/^override (.+)$/i, 'reset $1 to derived'], [/^reset (.+) to derived$/i, 'override $1'],
+  [/^edit (?=.)/i, 'save '], [/^(?:save|cancel) (?=.)/i, 'edit '],
 ];
+
+/** What the button that does the opposite of the one called `name` is called, or null where there is none. */
+export function counterpartName(name: string): string | null {
+  const pair = PAIRS.find(([from]) => from.test(name));
+  return pair ? name.replace(pair[0], pair[1]).toLowerCase() : null;
+}
 
 /** The button that does the opposite of `control`, the nearest one drawn, such as Redo of Undo. */
 function counterpart(control: HTMLElement): HTMLElement | null {
-  const name = nameOf(control);
-  const pair = PAIRS.find(([from]) => from.test(name));
-  if (!pair) return null;
-  const wanted = name.replace(pair[0], pair[1]).toLowerCase();
+  const wanted = counterpartName(nameOf(control));
+  if (wanted === null) return null;
   const panel = control.closest(PANEL) ?? document.body;
   for (let around = control.parentElement; around !== null; around = around === panel ? null : around.parentElement) {
     const found = [...around.querySelectorAll<HTMLElement>(control.tagName)].find((other) => nameOf(other).toLowerCase() === wanted);

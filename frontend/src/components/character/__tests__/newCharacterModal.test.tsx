@@ -458,7 +458,7 @@ describe('when the campaigns cannot be loaded', () => {
     show();
     expect(await screen.findByRole('alert')).toHaveTextContent('Your campaigns could not be loaded');
     listCampaigns.mockResolvedValue({ campaigns: [{ id: 'c1', name: 'Lantern Road', gameSystem: null }] });
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
     expect(await screen.findByRole('option', { name: 'Lantern Road' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

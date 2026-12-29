@@ -55,7 +55,7 @@ it('says so when it cannot be told whether there is one, and asks again', async 
   api.getSignInOptions.mockRejectedValueOnce(new Error('no answer'));
   open();
   expect(await screen.findByRole('alert')).toHaveTextContent('Whether this server has a sign-in provider could not be read.');
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
   expect(await screen.findByRole('button', { name: 'Connect' })).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

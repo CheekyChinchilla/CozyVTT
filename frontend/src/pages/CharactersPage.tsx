@@ -311,7 +311,7 @@ export default function CharactersPage() {
             )}
 
             {/* Empty State */}
-            {!loading && characters.length === 0 && (
+            {!loading && !charactersQuery.isError && characters.length === 0 && (
               <EmptyState
                 title="No characters yet"
                 description="Create your first character to get started! You can create characters for any of your campaigns or prepare them for future adventures."

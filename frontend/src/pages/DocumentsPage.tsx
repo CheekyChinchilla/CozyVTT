@@ -29,6 +29,7 @@ import { AssetType, type Asset } from '@/types';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { formatFileSize } from '@/utils/format';
 import { namesApart } from '@/utils/namesApart';
+import LoadFailed from '@/components/common/LoadFailed';
 
 export default function DocumentsPage() {
   const navigate = useNavigate();
@@ -136,9 +137,7 @@ export default function DocumentsPage() {
               Loading your documents…
             </div>
           ) : query.isError ? (
-            <p className="text-sm text-danger-ink" role="alert">
-              Could not load your documents.
-            </p>
+            <LoadFailed onRetry={() => query.refetch()}>Your documents could not be loaded.</LoadFailed>
           ) : documents.length === 0 ? (
             <div className="glass-panel p-10 text-center">
               <FileText className="w-10 h-10 mx-auto mb-3 text-brand-ink/50" />

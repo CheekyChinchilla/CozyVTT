@@ -46,6 +46,7 @@ import {
 } from '@/utils/uvttImport';
 import type { UvttImportDecision } from '@/utils/uvttImport';
 import { namesApart } from '@/utils/namesApart';
+import LoadFailed from '@/components/common/LoadFailed';
 
 interface MapManagerProps {
   isOpen: boolean;
@@ -353,10 +354,10 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
 
   // Fetch maps when the panel opens, again when the campaign's list changed
   // meanwhile: the answer is older than the change.
+  const [notLoaded, setNotLoaded] = useState(false);
   const fetchMaps = useCallback(async () => {
     if (!campaign?.id) return;
     setIsLoading(true);
-    setError(null);
     try {
       let followed: typeof campaignMapsRef.current;
       let fetched: CampaignMap[];
@@ -365,8 +366,9 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
         fetched = await mapService.getMaps(campaign.id);
       } while (followed !== campaignMapsRef.current);
       setMaps(fetched);
+      setNotLoaded(false);
     } catch {
-      setError('Failed to load maps. Reload the page to try again.');
+      setNotLoaded(true);
     } finally {
       setIsLoading(false);
     }
@@ -615,6 +617,8 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
             </div>
           )}
 
+          {notLoaded && <LoadFailed onRetry={fetchMaps} className="mb-4">The maps could not be loaded.</LoadFailed>}
+
           <Notice notice={shownNotice} onDismiss={() => setNotice(null)} />
 
           <div aria-live="polite" aria-atomic="true">{importSuccess && (
@@ -628,7 +632,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
             <div className="flex items-center justify-center py-20">
               <Loader2 className="w-10 h-10 text-brand-ink animate-spin" />
             </div>
-          ) : maps.length === 0 ? (
+          ) : maps.length === 0 ? !notLoaded && (
             <div className="text-center py-16 space-y-3">
               <MapPin className="w-14 h-14 mx-auto text-stone-gray/25" />
               <p className="text-stone-gray font-medium">No maps yet</p>

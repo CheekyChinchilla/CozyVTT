@@ -91,7 +91,7 @@ it('says so when the list of installed systems cannot be loaded, and lists them 
   await act(() => client.fetchQuery({ queryKey: queryKeys.gameSystems, queryFn: () => listGameSystems() }).catch(() => undefined));
   expect(await screen.findByRole('alert')).toHaveTextContent('Game systems added to this server could not be loaded');
   listGameSystems.mockResolvedValue([...BUILT_IN_ROWS, exampleRow()]);
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
   expect(await screen.findByRole('option', { name: 'Brine & Bellows' })).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

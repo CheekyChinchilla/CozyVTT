@@ -41,7 +41,7 @@ describe('the line over a sheet of a package this server does not hold', () => {
     render(<UnsupportedSystemSheet character={character} reason="notInstalled" />);
     expect(note()).toBe('This character was made for a game system that is not installed on this server, or that the server could not load. Its data is kept; you can export or delete it.');
     expect(screen.queryByText(/no longer supports/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Try again/ })).toBeNull();
   });
 
   it('says the same for a template, with no Export', () => {
@@ -56,14 +56,14 @@ describe('the line over a sheet of a package whose definition could not be loade
     render(<UnsupportedSystemSheet character={character} reason="unreadable" systemName="Brine & Bellows" onRetry={onRetry} />);
     expect(note()).toBe('The sheet of this character\'s game system, Brine & Bellows, could not be loaded, so its data is shown as stored and cannot be changed here. Nothing has been changed.');
     expect(screen.queryByText(/no longer supports/)).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Try again/ }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('says so without a name for a system the page has no name for, and for a template', () => {
     render(<UnsupportedSystemSheet character={character} reason="unreadable" isTemplate />);
     expect(note()).toBe('The sheet of this template\'s game system could not be loaded, so its data is shown as stored and cannot be changed here. Nothing has been changed.');
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Try again/ })).toBeNull();
   });
 
   it('shows a name holding markup as text', () => {

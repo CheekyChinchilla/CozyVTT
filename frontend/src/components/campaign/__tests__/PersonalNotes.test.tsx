@@ -293,7 +293,7 @@ describe('notes that do not load', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load your notes.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your notes could not be loaded.');
   });
 });
 

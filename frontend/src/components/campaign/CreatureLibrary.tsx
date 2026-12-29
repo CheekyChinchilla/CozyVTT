@@ -239,6 +239,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const searchedFor = useRef(searchQuery);
 
   // ── Fetch creatures ──
+  const [notLoaded, setNotLoaded] = useState(false);
   const fetchCreatures = useCallback(async (resetOffset = false) => {
     if (!campaign) return;
     setIsLoading(true);
@@ -265,8 +266,9 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         setCreatures((prev) => newOffset === 0 ? read : [...prev, ...read]);
       }
       setTotal(result.total);
+      setNotLoaded(false);
     } catch {
-      setError('Failed to load creature library. Reload the page to try again.');
+      setNotLoaded(true);
     } finally {
       setIsLoading(false);
     }
@@ -756,12 +758,13 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
       {/* ── Creature List ── */}
       <div>
+        {notLoaded && <LoadFailed onRetry={() => fetchCreatures(creatures.length === 0)} className="px-4 py-2">The creatures could not be loaded.</LoadFailed>}
         {isLoading && creatures.length === 0 ? (
           <div className="flex items-center justify-center py-12 text-stone-gray">
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
             Loading creatures...
           </div>
-        ) : creatures.length === 0 ? (
+        ) : creatures.length === 0 ? !notLoaded && (
           <div className="text-center py-12 px-6">
             <Skull className="w-8 h-8 text-brand-ink/30 mx-auto mb-2" />
             <p className="text-sm text-stone-gray">

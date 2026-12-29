@@ -122,6 +122,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   }
 
   // ── Fetch templates ──
+  const [notLoaded, setNotLoaded] = useState(false);
   const fetchTemplates = useCallback(async () => {
     if (!campaign) return;
     setIsLoading(true);
@@ -136,8 +137,9 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
       });
       setTemplates(readListed(result.templates));
       setTotal(result.total);
+      setNotLoaded(false);
     } catch {
-      setError('Failed to load token templates. Reload the page to try again.');
+      setNotLoaded(true);
     } finally {
       setIsLoading(false);
     }
@@ -358,6 +360,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
           {error}
         </div>
       )}
+      {notLoaded && <LoadFailed onRetry={fetchTemplates} className="mx-4 mt-2 text-xs">The token templates could not be loaded.</LoadFailed>}
       {/* It stays in the page, so that a screen reader reads what comes into it. */}
       <div role="status" className="empty:no-room">
         {notice && (
@@ -374,7 +377,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
             Loading templates...
           </div>
-        ) : templates.length === 0 ? (
+        ) : templates.length === 0 ? !notLoaded && (
           <div className="text-center py-12 px-6">
             <Stamp className="w-8 h-8 text-brand-ink/30 mx-auto mb-2" />
             <p className="text-sm text-stone-gray">

@@ -111,6 +111,6 @@ it('says so when the campaigns to copy to cannot be loaded, and asks again', asy
   await userEvent.click(screen.getByTitle('Copy to another campaign'));
   expect(await screen.findByRole('alert')).toHaveTextContent('Your campaigns could not be loaded.');
   expect(screen.queryByText(/No other campaigns/)).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Try again/ }));
   expect(await screen.findByRole('button', { name: 'Curse of the Crow' })).toBeInTheDocument();
 });

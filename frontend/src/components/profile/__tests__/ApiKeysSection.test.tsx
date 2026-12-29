@@ -82,7 +82,7 @@ describe('ApiKeysSection', () => {
     render(<ApiKeysSection />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable');
     expect(screen.getByRole('button', { name: 'New key' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
     expect(await screen.findByText('Party dashboard')).toBeInTheDocument();
   });
 

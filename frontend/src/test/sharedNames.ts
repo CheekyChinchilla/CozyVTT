@@ -4,7 +4,7 @@ const wordsOf = (element: Element): string => [
 ].join(' ').replace(/\s+/g, ' ').trim();
 
 /** What a screen reader calls a button, a link or a box, near enough to tell two of them apart. */
-function nameOf(control: Element): string {
+export function nameOf(control: Element): string {
   const said = control.getAttribute('aria-label');
   if (said) return said;
   const pointed = (control.getAttribute('aria-labelledby') ?? '').split(' ').filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim();
