@@ -87,7 +87,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, called, onUpdat
                       onClick={() =>
                         updateItem(item.id, { checked: !item.checked })
                       }
-                      aria-label={`${itemNames[index]} done`}
+                      aria-label={`${itemNames[index]} done in ${called}`}
                       aria-pressed={item.checked === true}
                       className="shrink-0 touch-target inline-flex items-center justify-center rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                     >
@@ -114,7 +114,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, called, onUpdat
                     type="button"
                     onClick={() => moveItem(index, index - 1)}
                     disabled={index === 0}
-                    aria-label={`Move ${itemNames[index]} up`}
+                    aria-label={`Move ${itemNames[index]} up in ${called}`}
                     title="Move up"
                     className={`${ROW_BUTTON} text-ink-secondary hover:bg-ink/5`}
                   >
@@ -124,7 +124,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, called, onUpdat
                     type="button"
                     onClick={() => moveItem(index, index + 1)}
                     disabled={index === section.items.length - 1}
-                    aria-label={`Move ${itemNames[index]} down`}
+                    aria-label={`Move ${itemNames[index]} down in ${called}`}
                     title="Move down"
                     className={`${ROW_BUTTON} text-ink-secondary hover:bg-ink/5`}
                   >
@@ -132,7 +132,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, called, onUpdat
                   </button>
                   <button
                     onClick={() => removeItem(item.id)}
-                    aria-label={`Remove ${itemNames[index]}`}
+                    aria-label={`Remove ${itemNames[index]} from ${called}`}
                     className="shrink-0 touch-target inline-flex items-center justify-center p-1 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                     title="Remove item"
                   >

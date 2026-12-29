@@ -70,7 +70,7 @@ export default function ProviderSection() {
         <p className="text-sm text-warm-gray">Connect your account to sign in without your CozyVTT password.</p>
       )}
       <div>
-        <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
+        <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password<span className="sr-only"> to connect your sign-in provider</span></CurrentPasswordLabel>
         <CurrentPasswordInput id={passwordId} value={password} onValue={setPassword} className="input-cozy w-full" disabled={working} />
       </div>
       <Button type="submit" variant="secondary" loading={working} disabled={password === ''} className="text-sm py-1.5 px-3">

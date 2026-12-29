@@ -16,6 +16,7 @@ import CampaignCard from '@/components/CampaignCard';
 import CreateCampaignModal from '@/components/CreateCampaignModal';
 import CampaignImportDialog from '@/components/campaign/CampaignImportDialog';
 import InvitationModal from '@/components/campaign/InvitationModal';
+import WhichOf from '@/components/common/WhichOf';
 import CampaignCardSkeleton from '@/components/skeletons/CampaignCardSkeleton';
 import LeftCampaignNotes from '@/components/LeftCampaignNotes';
 import type { Campaign, CampaignInvitation } from '@/types';
@@ -79,6 +80,8 @@ export default function DashboardPage() {
     return membership?.role || CampaignRole.PLAYER;
   };
 
+  const campaignNames = namesApart(campaigns.map((campaign) => campaign.name));
+  const characterNames = namesApart(characters.slice(0, 2).map((character) => character.name));
   const invitationNames = namesApart(invitations.map((invitation) => invitation.campaign?.name ?? 'a campaign'));
 
   return (
@@ -284,10 +287,11 @@ export default function DashboardPage() {
             {/* Campaign Grid */}
             {!loading && campaigns.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {campaigns.map((campaign) => (
+                {campaigns.map((campaign, index) => (
                   <CampaignCard
                     key={campaign.id}
                     campaign={campaign}
+                    called={campaignNames[index]}
                     userRole={getUserRole(campaign)}
                   />
                 ))}
@@ -341,7 +345,7 @@ export default function DashboardPage() {
               {!loading && characters.length > 0 && (
                 <div className="mt-4">
                   <div className="grid grid-cols-1 gap-3">
-                    {characters.slice(0, 2).map((character) => (
+                    {characters.slice(0, 2).map((character, index) => (
                       <Link
                         key={character.id}
                         to="/characters"
@@ -363,7 +367,7 @@ export default function DashboardPage() {
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="font-semibold text-stone-gray truncate text-sm">
-                              {character.name}
+                              {character.name}<WhichOf name={character.name} called={characterNames[index]} />
                             </p>
                             <p className="text-xs text-warm-gray truncate">
                               {gameSystemName(character.gameSystem)}

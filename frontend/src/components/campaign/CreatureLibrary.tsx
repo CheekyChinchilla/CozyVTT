@@ -62,6 +62,7 @@ import { SRD_CREATURES_SYSTEM, systemEntry } from '@/game-systems/registry';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import WhichOf from '@/components/common/WhichOf';
 import LoadFailed from '@/components/common/LoadFailed';
 import NoticeText from '@/components/common/NoticeText';
 import { SRD_ATTRIBUTION, SRD_MODIFIED } from '@/constants/gameContentNotices';
@@ -76,7 +77,7 @@ import TokenDisplayModeField from './TokenDisplayModeField';
 import TokenSizeField from './TokenSizeField';
 import { autoPlacement } from './map/viewCentre';
 import { CHOICE } from '@/components/common/choice';
-import { namesApart } from '@/utils/namesApart';
+import { namesApart, namesApartAcross } from '@/utils/namesApart';
 
 // ============================================
 // Constants
@@ -528,8 +529,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const listed = [...creatures, ...favoriteCreatures];
   const mayListSrdCreature = listed.some((c) => c.source === 'srd') || ((srdCount ?? 0) > 0 && listed.length > 0);
 
-  const creatureNames = namesApart(creatures.map((creature) => creature.name));
-  const favoriteNames = namesApart(favoriteCreatures.map((creature) => creature.name));
+  // A favorite is in the list under them too.
+  const [favoriteNames, creatureNames] = namesApartAcross([showFavorites ? favoriteCreatures : [], creatures].map((rows) => rows.map((creature) => creature.name)));
 
   return (
     <>
@@ -983,7 +984,7 @@ const CreatureRow = memo(function CreatureRow({
           )}
 
           <div className="flex-1 min-w-0">
-            <div className="text-sm font-medium text-ink-black truncate">{creature.name}</div>
+            <div className="text-sm font-medium text-ink-black truncate">{creature.name}<WhichOf name={creature.name} called={called} /></div>
             <div className="text-[10px] text-stone-gray flex gap-2">
               {/* A rating kept from before on a creature of a system with none (creatureModel) stays stored, unshown. */}
               {creature.challengeRating && creatureModel(creature.gameSystem) !== 'printed' && <span className="shrink-0 whitespace-nowrap">CR {creature.challengeRating}</span>}
@@ -1113,6 +1114,7 @@ function NameDescriptionList({
           type="button"
           onClick={() => onChange([...items, { name: '', description: '' }])}
           disabled={items.length >= STAT_BLOCK_LIMITS.maxListEntries}
+          aria-label={`Add entry: ${label}`}
           className="text-[10px] text-brand-ink hover:text-ink flex items-center gap-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Plus className="w-2.5 h-2.5" /> Add

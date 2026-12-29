@@ -38,16 +38,16 @@ it('names the boxes of Disable and of Backup Codes by their labels', () => {
   render(<MemoryRouter><MFASection /></MemoryRouter>);
 
   fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
-  expect(screen.getByLabelText('Current Password')).toHaveAttribute('type', 'password');
+  expect(screen.getByLabelText(/^Current Password/)).toHaveAttribute('type', 'password');
   expect(screen.getByRole('textbox', { name: 'Authentication Code' })).toHaveValue('');
 
   fireEvent.click(screen.getByRole('button', { name: 'Backup Codes' }));
-  expect(screen.getByLabelText('Current Password')).toHaveAttribute('type', 'password');
+  expect(screen.getByLabelText(/^Current Password/)).toHaveAttribute('type', 'password');
 });
 
 it.each(['Backup Codes', 'Disable'])('tells a screen reader whether %s is open', async (name) => {
   render(<MemoryRouter><MFASection /></MemoryRouter>);
-  await expectFolds(name, () => screen.getByLabelText('Current Password'), false);
+  await expectFolds(name, () => screen.getByLabelText(/^Current Password/), false);
 });
 
 it.each([
@@ -58,7 +58,7 @@ it.each([
   disableMFA.mockRejectedValueOnce(new Error('refused'));
   render(<MemoryRouter><MFASection /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name }));
-  fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'MyPassword123!' } });
+  fireEvent.change(screen.getByLabelText(/^Current Password/), { target: { value: 'MyPassword123!' } });
   const code = screen.queryByRole('textbox', { name: 'Authentication Code' });
   if (code) fireEvent.change(code, { target: { value: '123456' } });
   fireEvent.click(screen.getByRole('button', { name: submit }));
@@ -76,7 +76,7 @@ describe('the answer to Regenerate, once its form was folded away', () => {
     mfaRegenerateBackupCodes.mockReturnValueOnce(new Promise((resolve, reject) => { answer = resolve; refuse = reject; }));
     render(<MemoryRouter><MFASection /></MemoryRouter>);
     press('Backup Codes');
-    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'MyPassword123!' } });
+    fireEvent.change(screen.getByLabelText(/^Current Password/), { target: { value: 'MyPassword123!' } });
     press('Regenerate');
     await waitFor(() => expect(mfaRegenerateBackupCodes).toHaveBeenCalled());
     return {
@@ -142,7 +142,7 @@ describe('the answer to Disable, once its form was folded away', () => {
     disableMFA.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
     render(<MemoryRouter><MFASection /></MemoryRouter>);
     press('Disable');
-    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'MyPassword123!' } });
+    fireEvent.change(screen.getByLabelText(/^Current Password/), { target: { value: 'MyPassword123!' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Authentication Code' }), { target: { value: '123456' } });
     press('Disable MFA');
     expect(disableMFA).toHaveBeenCalledExactlyOnceWith('MyPassword123!', '123456');
@@ -182,7 +182,7 @@ describe('the keyboard, once a form or the codes go', () => {
   it.each([['Backup Codes'], ['Disable']])('goes back to %s from its Cancel', async (name) => {
     render(<MemoryRouter><MFASection /></MemoryRouter>);
     await press(name);
-    await press('Cancel');
+    await press(name === 'Disable' ? 'Cancel disabling MFA' : 'Cancel making new backup codes');
     expect(screen.getByRole('button', { name })).toHaveFocus();
   });
 
@@ -191,7 +191,7 @@ describe('the keyboard, once a form or the codes go', () => {
     mfaRegenerateBackupCodes.mockResolvedValueOnce({ message: 'ok', backupCodes: ['ABCD-EFGH'] });
     render(<MemoryRouter><MFASection /></MemoryRouter>);
     await press('Backup Codes');
-    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'MyPassword123!' } });
+    fireEvent.change(screen.getByLabelText(/^Current Password/), { target: { value: 'MyPassword123!' } });
     await press('Regenerate');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copy all' })).toHaveFocus());
     await aMomentLater(() => press('Done'));

@@ -4,6 +4,7 @@
  */
 import { queryClient } from '@/lib/queryClient';
 import { openApp, pressEverything, topWindow, type Share } from '@/test/pressing';
+import { sharedNames } from '@/test/sharedNames';
 import { server } from '@/test/wholeAppServer';
 import { isShown } from '@/utils/focusLost';
 
@@ -44,7 +45,10 @@ export async function wrongAfterEveryPress(path: string, share: Share, refused: 
   await openApp(path);
   if (refused === 'in windows') refuse();
   const wrong = new Set<string>();
-  const look = () => emptyUnread(refused).forEach((line) => wrong.add(line));
+  const look = () => {
+    emptyUnread(refused).forEach((line) => wrong.add(line));
+    sharedNames(topWindow() ?? document).forEach((name) => wrong.add(`Two controls of one name: ${name}`));
+  };
   look();
   for (const { name, isLost } of await pressEverything(path, { look, share })) {
     pressedSoFar.push(name);

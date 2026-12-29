@@ -62,10 +62,10 @@ describe('the boxes', () => {
     const properties = Array.from({ length: FIFTH_EDITION_WEAPON_PROPERTIES_MAX }, (_, i) => `rune ${i}`);
     open({ attacks: [{ ...spear, properties }] });
     tab(/Combat/);
-    expect(screen.getByRole('button', { name: 'finesse' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'finesse, Spear' })).toBeDisabled();
     expect(screen.getByRole('button', { name: /^Add property to / })).toBeDisabled();
     // One already on can still be taken off.
-    expect(screen.getByRole('button', { name: 'rune 0 ×' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Remove rune 0 from Spear' })).toBeEnabled();
   });
 
   it('keep the spell save DC other bonus from taking the DC below 1', () => {

@@ -133,7 +133,7 @@ describe('once new codes are made', () => {
     mfaRegenerateBackupCodes.mockResolvedValue({ message: 'ok', backupCodes: ['ABCD-EFGH'] });
 
     fireEvent.click(screen.getByRole('button', { name: 'Backup Codes' }));
-    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'Another1!Password' } });
+    fireEvent.change(screen.getByLabelText(/^Current Password/), { target: { value: 'Another1!Password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
 
     expect(await screen.findByText('ABCD-EFGH')).toBeInTheDocument();

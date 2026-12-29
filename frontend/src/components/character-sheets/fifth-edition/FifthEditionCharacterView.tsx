@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useEffect, useId } from 'react';
+import { namesApart } from '@/utils/namesApart';
 import {
   Heart,
   Shield,
@@ -379,7 +380,7 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
         <div className="bg-ink/5 border border-ink/10 rounded-lg p-4">
           <h3 className="text-lg font-semibold text-ink mb-3">Hit Dice</h3>
           <div className="flex flex-wrap gap-3">
-            {data.hitDice!.map((hd, idx) => {
+            {data.hitDice!.map((hd, idx, pools) => {
               // `total` is the pool ("5d10"), so spending rolls one die plus
               // Constitution — never the stored string, which would roll all
               // five. A pool with nothing left, or a total that is not a die,
@@ -394,6 +395,7 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
               const spent = !!onRoll && !spendable && die !== null;
               const expr = die === null ? '' : spendRoll(die, con);
               const purpose = `Spend a Hit Die${hd.class ? ` (${hd.class})` : ''}`;
+              const called = pools.length === 1 && !hd.class ? '' : ` (${namesApart(pools.map((pool) => pool.class || 'pool'))[idx]})`;
               return (
                 <div
                   key={idx}
@@ -402,8 +404,8 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
                   }`}
                   onClick={spendable ? () => spendHitDie(expr, purpose, idx) : undefined}
                   title={spendable ? `Spend one hit die: roll ${expr}` : undefined}
-                  {...(spendable ? { ...sheetRoll, ...rollControl(`${purpose}: roll ${expr}`) } : undefined)}
-                  {...(spent ? { role: 'button', tabIndex: 0, 'aria-disabled': true, 'aria-label': `${purpose}: none left` } : undefined)}
+                  {...(spendable ? { ...sheetRoll, ...rollControl(`Spend a Hit Die${called}: roll ${expr}`) } : undefined)}
+                  {...(spent ? { role: 'button', tabIndex: 0, 'aria-disabled': true, 'aria-label': `Spend a Hit Die${called}: none left` } : undefined)}
                 >
                   <div className="text-xs text-ink-muted capitalize">{hd.class}</div>
                   <div className="font-semibold text-ink flex items-center gap-1">

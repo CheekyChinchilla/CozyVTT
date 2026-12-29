@@ -195,7 +195,7 @@ const SkillRow: React.FC<{
             as they are. */}
         <div
           className={`${COLUMN.name} flex items-center gap-1${isClickable ? ` rounded-sm ${ROLL_FOCUS_RING}` : ''}`}
-          {...(isClickable ? rollControl(`Roll ${displayName}${detail ? ` (${detail})` : ''}, target ${skill.value}%`) : undefined)}
+          {...(isClickable ? rollControl(`Roll ${controlName}${detail ? ` (${detail})` : ''}, target ${skill.value}%`) : undefined)}
         >
           {editable && nameBox ? (
             <>

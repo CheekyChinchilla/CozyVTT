@@ -143,7 +143,7 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
         />
       </div>
       <div>
-        <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
+        <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password<span className="sr-only"> to change your email</span></CurrentPasswordLabel>
         <CurrentPasswordInput
           id={passwordId}
           value={password}
@@ -156,7 +156,7 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
         <Button type="submit" loading={saving} disabled={!newEmail.trim() || !password} className="text-sm py-1.5 px-3">
           {saving ? 'Changing...' : 'Change Email'}
         </Button>
-        <Button type="button" variant="secondary" onClick={close} disabled={saving} className="text-sm py-1.5 px-3">
+        <Button type="button" variant="secondary" onClick={close} disabled={saving} aria-label="Cancel changing your email" className="text-sm py-1.5 px-3">
           Cancel
         </Button>
       </div>

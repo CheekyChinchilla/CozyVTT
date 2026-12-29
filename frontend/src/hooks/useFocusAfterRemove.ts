@@ -12,7 +12,7 @@ const MORE = /^load more\b/i;
 const MESSAGE = '[data-message-id]';
 const PART = `${MESSAGE}, button`;
 /** What says how the loading went is no part of the list. */
-const NOTICE = '[role="alert"], [role="status"]';
+const NOTICE = '[data-notice], [role="alert"], [role="status"]';
 const DIALOG = '[aria-modal="true"]';
 /** What is typed in. */
 const BOX = 'textarea, select, input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"])';

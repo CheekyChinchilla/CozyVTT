@@ -196,7 +196,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                       // reaches the row, which rolls its skill.
                       <div
                         className={`flex items-center gap-1${rollsSkill ? ` rounded-sm ${ROLL_FOCUS_RING}` : ''}`}
-                        {...(rollsSkill ? rollControl(`Roll ${weapon.name}${weapon.skill?.trim() ? ` (${weapon.skill.trim()})` : ''}, target ${skillValue}%`) : undefined)}
+                        {...(rollsSkill ? rollControl(`Roll ${called[index]}${weapon.skill?.trim() ? ` (${weapon.skill.trim()})` : ''}, target ${skillValue}%`) : undefined)}
                       >
                         <span className="font-medium text-ink">{weapon.name}</span>
                         {rollsSkill && <Dices className="w-3 h-3 text-ink-secondary opacity-0 group-hover:not-group-has-[[data-not-a-roll]:hover]:opacity-60 [@media(hover:none)]:opacity-60 transition-opacity" />}
@@ -271,7 +271,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                       // reaches the cell, which rolls it.
                       <span
                         className={`text-ink${rollsDamage ? ` rounded-sm ${ROLL_FOCUS_RING}` : ''}`}
-                        {...(rollsDamage ? rollControl(`Roll ${damagePurpose(weapon.name)}, ${damageRoll}`) : undefined)}
+                        {...(rollsDamage ? rollControl(`Roll ${damagePurpose(called[index])}, ${damageRoll}`) : undefined)}
                       >
                         {weapon.damage}
                       </span>

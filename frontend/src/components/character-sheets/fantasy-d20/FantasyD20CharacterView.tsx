@@ -9,6 +9,7 @@
  */
 
 import React, { useEffect, useId, useState } from 'react';
+import { namesApart } from '@/utils/namesApart';
 import {
   Heart,
   Shield,
@@ -497,6 +498,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
   const renderSkills = () => {
     const skills = data.skills || {};
     const loreSkills = data.loreSkills || [];
+    const loreNames = namesApart(loreSkills.map((lore) => fantasyD20LoreName(lore.name)));
 
     return (
       <div className="bg-ink/5 border-2 border-ink/10 rounded-lg p-4">
@@ -548,7 +550,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
                     key={index}
                     className={`bg-warning/10 border border-warning/30 rounded-sm p-2 flex items-center justify-between group ${onRoll ? `cursor-pointer hover:bg-accent/10 hover:border-accent/30 select-none [-webkit-touch-callout:none] ${ROLL_FOCUS_RING}` : ''}`}
                     onClick={onRoll ? () => rollTest(expr, purpose) : undefined}
-                    {...(onRoll ? { ...rollTarget(expr, purpose, character.gameSystem), ...rollControl(`Roll ${purpose}, ${formatModifier(loreBonus)}`) } : undefined)}
+                    {...(onRoll ? { ...rollTarget(expr, purpose, character.gameSystem), ...rollControl(`Roll ${loreNames[index]} Check, ${formatModifier(loreBonus)}`) } : undefined)}
                   >
                     <div className="flex items-center space-x-2">
                       <ProficiencyIndicator rank={lore.proficiencyRank as ProficiencyRank} size="sm" />

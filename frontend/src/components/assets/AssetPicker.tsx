@@ -87,6 +87,7 @@ export default function AssetPicker({
             <button
               type="button"
               onClick={() => onSelect(null)}
+              aria-label={`Clear: ${label}`}
               className="touch-target text-xs text-danger-ink hover:text-danger-ink"
             >
               Clear
@@ -96,6 +97,7 @@ export default function AssetPicker({
             <Button
               type="button"
               onClick={() => setUploadModalOpen(true)}
+              aria-label={`Upload New: ${label}`}
               variant="secondary" className="text-xs py-1 px-2 flex items-center gap-1"
             >
               <Upload className="w-3 h-3" />
@@ -105,6 +107,7 @@ export default function AssetPicker({
           <Button
             type="button"
             onClick={() => setExpanded((v) => !v)}
+            aria-label={`${expanded ? 'Hide' : 'Browse Assets'}: ${label}`}
             variant="secondary" className="text-xs py-1 px-2"
           >
             {expanded ? 'Hide' : 'Browse Assets'}

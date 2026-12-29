@@ -20,8 +20,8 @@ import { isShown } from '@/utils/focusLost';
 
 const FIELD = 'input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), textarea';
 const PRESSED = 'button, a[href], [role="menuitem"], [role="tab"], [role="switch"], input[type="checkbox"], input[type="radio"]';
-/** What puts a window away: pressed once nothing else of it is left. */
-const CLOSES = /^(?:button )?(?:close|cancel|done|back\b|stay|keep|discard|not now|leave)/i;
+/** What puts a window or a list in it away: pressed once nothing else of it is left. */
+const CLOSES = /^(?:button )?(?:close|cancel|done|back\b|stay|keep|discard|not now|leave|hide\b)/i;
 /** Off the page, which ends the walk of it. */
 const LEAVES = /log ?out|sign out|^skip to/i;
 
@@ -138,7 +138,8 @@ export async function pressEverything(path: string, { look, share: [which, of, p
   };
   const next = () => {
     const open = reachable().filter(({ name }) => !done.has(name) && !LEAVES.test(name.replace(/^.*?(?:button|a) /, '')));
-    return open.find(({ element }) => element.matches(FIELD)) ?? open.find(({ name }) => !CLOSES.test(words(name))) ?? open[0];
+    // The rest of a list first: words typed in its search box leave none to load.
+    return open.find(({ name }) => /^button load more\b/i.test(words(name))) ?? open.find(({ element }) => element.matches(FIELD)) ?? open.find(({ name }) => !CLOSES.test(words(name))) ?? open[0];
   };
   note();
   reachable().forEach(({ element, name }, index) => { if (index % of !== which && !element.matches(FIELD)) done.add(name); });

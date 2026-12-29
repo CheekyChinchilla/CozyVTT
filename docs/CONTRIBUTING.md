@@ -139,7 +139,10 @@ starts with or holds the words on it or its label: `Set Active: Cave`, `Remove G
 `Quantity: Rope`. `src/__tests__/rowNames.test.ts` finds one whose name is the same on every row.
 Take a row's name from `namesApart` (`src/utils/namesApart.ts`), which tells rows of one name apart by
 their place, `Goblin (2 of 3)`; the same test finds a row's own name used as it is, and
-`src/__tests__/repeatedRows.test.tsx` draws every list of the sheets with each row twice.
+`src/__tests__/repeatedRows.test.tsx` draws every list of the sheets with each row twice, to edit and to
+view, while `everyPressOnThePages.test.tsx` and `everyPressAtTheTable.test.tsx` press everything on
+each page and in each window and fail on any two controls of one name. The name of a group around them does
+not tell them apart. A button named by what is drawn in it adds its place with `WhichOf` (`src/components/common/`).
 Every other control has a name too, in each state it is drawn in: words, a label, an `aria-label` or a
 `title`. `src/__tests__/controlNames.test.ts` finds one with none, such as an icon alone.
 

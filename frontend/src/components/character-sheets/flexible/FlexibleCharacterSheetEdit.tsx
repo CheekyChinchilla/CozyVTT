@@ -7,7 +7,7 @@ import { Save, X, Plus, User, Upload } from 'lucide-react';
 import { Reorder } from 'framer-motion';
 import type { Character } from '../../../types';
 import type { FlexibleSection, SectionTemplate } from '../../../types/flexible-character-sheet';
-import { initializeFlexibleData } from './utils/section-helpers';
+import { initializeFlexibleData, sectionCalled } from './utils/section-helpers';
 import { SectionEditor } from './components/SectionEditor';
 import { DragEntry, type DragGrip } from './components/DragEntry';
 import { AddSectionMenu } from './components/AddSectionMenu';
@@ -25,9 +25,6 @@ import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
 import PortraitPicker from '../PortraitPicker';
 import { namesApart } from '@/utils/namesApart';
-
-/** What the controls of a section with no title call it. */
-const SECTION_NAMES: Record<FlexibleSection['type'], string> = { stats: 'Stats', list: 'List', text: 'Text', table: 'Table' };
 
 interface FlexibleCharacterSheetEditProps {
   character: Character;
@@ -180,7 +177,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
     );
   };
 
-  const sectionNames = namesApart(sections.map((section) => section.title.trim() || SECTION_NAMES[section.type]));
+  const sectionNames = namesApart(sections.map(sectionCalled));
   const renderSectionEditor = (section: FlexibleSection, place: number, grip: DragGrip) => {
     let editor: React.ReactNode;
 

@@ -3,7 +3,7 @@
  * after a refusal was 46 by 20.
  *
  * Read from the source: every button and link in what a screen reader is told
- * of (`role="alert"`, `role="status"`), with what is worked out before it and
+ * of (`role="alert"`, `role="status"`) or marked `data-notice`, with what is worked out before it and
  * put in it, and the components of our own drawn in it.
  */
 import ts from 'typescript';
@@ -60,7 +60,7 @@ function pressesIn(node: ts.Node, path: string, seen: Set<ts.Node> = new Set()):
 const presses = files.flatMap(([path, file]) => {
   const found: { at: string; big: boolean }[] = [];
   const look = (node: ts.Node) => {
-    if (isDrawn(node) && /^["'](alert|status)["']$/.test(attributeOf(tagOf(node), 'role')?.getText(file) ?? '')) found.push(...pressesIn(node, path));
+    if (isDrawn(node) && (attributeOf(tagOf(node), 'data-notice') || /^["'](alert|status)["']$/.test(attributeOf(tagOf(node), 'role')?.getText(file) ?? ''))) found.push(...pressesIn(node, path));
     else ts.forEachChild(node, look);
   };
   look(file);

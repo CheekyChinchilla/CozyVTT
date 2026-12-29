@@ -45,9 +45,10 @@ describe.each(['never', 'at first'] as const)('every press, with lists refused %
 /** The way to each list that comes in parts: `Load more` is pressed at the end of it. */
 const IN_PARTS: Record<string, readonly RegExp[]> = {
   'Token Manager': [/^button Token Manager$/],
-  'Create Map': [/^button Map Library$/, /button Create Map$/, /button Browse Assets$/],
-  'Edit Map': [/^button Map Library$/, /button Edit map Cellar \(1 of 2\)$/, /button Browse Assets$/],
+  'Create Map': [/^button Map Library$/, /button Create Map$/, /button Browse Assets: Map Image$/],
+  'Edit Map': [/^button Map Library$/, /button Edit map Cellar \(1 of 2\)$/, /button Browse Assets: Map Image$/],
   'Creature Library': [/^button Creature Library$/],
+  'the token editor': [/^button Token Manager$/, /button Edit Goblin \(1 of 2\)$/, /button Add a token image$/],
   'the page': [],
 };
 const MORE = /button load more\b/i;
@@ -80,6 +81,8 @@ describe.each(Object.entries(IN_PARTS))('Load more in %s', (where, way) => {
 
 it('has pressed what a list, a window and a refusal each have, and every Load more there is', () => {
   for (const name of [/Try again/, /Save notes for session/, /Override Strength/, /^Map Library: /, /^Delete .*: button Delete/]) expect(pressedSoFar).toContainEqual(expect.stringMatching(name));
-  const inParts = pressedSoFar.filter((name) => MORE.test(name)).map((name) => /^(.*): button/.exec(name)?.[1] ?? 'the page');
+  const inParts = pressedSoFar.filter((name) => MORE.test(name)).map((name) => /^(.*): button/.exec(name)?.[1] ?? 'the page')
+    // Its window has the token's name, which the walk types over.
+    .map((window) => (/^(?:Goblin|Lantern)$/.test(window) ? 'the token editor' : window));
   expect([...new Set(inParts)].sort()).toEqual(Object.keys(IN_PARTS).sort());
 });

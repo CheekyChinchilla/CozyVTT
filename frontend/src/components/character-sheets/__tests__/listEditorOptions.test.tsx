@@ -39,7 +39,7 @@ describe('the list editor', () => {
   it('offers a tick on each entry, and adds an entry unticked, as it always has', () => {
     const onUpdate = vi.fn();
     render(<ListEditor called="Cargo" section={list(1)} onUpdate={onUpdate} />);
-    expect(screen.getByRole('button', { name: 'Crate 0 done' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Crate 0 done in Cargo' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Add Item/ }));
     expect(onUpdate.mock.calls[0][0].items[1]).toEqual({ id: expect.any(String), text: '', checked: false });
   });
@@ -47,7 +47,7 @@ describe('the list editor', () => {
   it('offers no tick in a list without checkboxes, and adds an entry with none', () => {
     const onUpdate = vi.fn();
     render(<ListEditor called="Cargo" section={list(1)} onUpdate={onUpdate} checkable={false} />);
-    expect(screen.queryByRole('button', { name: 'Crate 0 done' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Crate 0 done in Cargo' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Add Item/ }));
     expect(onUpdate.mock.calls[0][0].items[1]).toEqual({ id: expect.any(String), text: '' });
   });

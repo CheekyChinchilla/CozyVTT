@@ -55,7 +55,7 @@ it('gives a card a close button big enough for a finger, with its cross in the m
   render(<ToastProvider><Trigger /><ToastContainer /></ToastProvider>);
   act(() => show('Saved the map', 'success', 5000));
 
-  expect(screen.getByRole('button', { name: 'Dismiss notification' })).toHaveClass('notice-target');
+  expect(screen.getByRole('button', { name: /^Dismiss notification: / })).toHaveClass('notice-target');
 });
 
 // Placed 16 px from the right, the stack was as wide as the screen left it, so
@@ -72,7 +72,7 @@ it('keeps the stack 16 px from both edges of a narrow screen', () => {
 it('draws a message on the solid colour of its kind, as the single toast does', () => {
   render(<ToastProvider><Trigger /><ToastContainer /></ToastProvider>);
   act(() => show('The wall was not added', 'error', 0));
-  const card = screen.getByRole('alert');
+  const card = screen.getByRole('alert').parentElement!;
   expect(card.className).toContain('toast-danger');
   expect(card.className).not.toMatch(/glass-panel|bg-[a-z]+\/\d+/);
 });

@@ -9,6 +9,8 @@ import type { CharacterSummary, Campaign } from '@/types';
 import api from '@/services/api';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import { Button, Modal } from '@/components/ui';
+import WhichOf from '@/components/common/WhichOf';
+import { namesApart } from '@/utils/namesApart';
 import LoadFailed from '@/components/common/LoadFailed';
 import { apiErrorMessage } from '@/utils/errors';
 import { campaignCharacterSystem, gameSystemName } from '@/constants/game-systems';
@@ -95,6 +97,7 @@ export default function AssignCharacterModal({
   // A campaign on an installed package takes that package's characters, listed or not;
   // one of a system this server does not have takes characters as one with none.
   const compatibleCampaigns = campaigns.filter((campaign) => systemsCompatible(character.gameSystem, campaignCharacterSystem(campaign.gameSystem)));
+  const campaignNames = namesApart(compatibleCampaigns.map((campaign) => campaign.name));
 
   // Check if selected campaign is compatible
   const selectedCampaign = compatibleCampaigns.find((c) => c.id === selectedCampaignId);
@@ -206,7 +209,7 @@ export default function AssignCharacterModal({
                       </label>
 
                       {/* Campaign Options */}
-                      {compatibleCampaigns.map((campaign) => (
+                      {compatibleCampaigns.map((campaign, index) => (
                         <label
                           key={campaign.id}
                           className={`flex items-start p-4 rounded-lg border-2 cursor-pointer transition-all ${
@@ -227,7 +230,7 @@ export default function AssignCharacterModal({
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 mb-1">
                               <span className="font-semibold text-ink truncate">
-                                {campaign.name}
+                                {campaign.name}<WhichOf name={campaign.name} called={campaignNames[index]} />
                               </span>
                               <GameSystemBadge gameSystem={campaign.gameSystem} size="sm" />
                             </div>

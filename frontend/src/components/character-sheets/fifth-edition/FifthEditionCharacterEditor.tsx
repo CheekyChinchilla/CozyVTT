@@ -2318,6 +2318,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       <button
                         key={property}
                         type="button"
+                        aria-label={`${property}, ${attackNames[index]}`}
                         aria-pressed={on}
                         disabled={!on && propertiesFull(attack.properties)}
                         onClick={() =>
@@ -2353,6 +2354,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                           )
                         }
                         title={`Remove "${property}"`}
+                        aria-label={`Remove ${property} from ${attackNames[index]}`}
                         className="touch-target inline-flex items-center justify-center px-2 py-0.5 text-xs rounded-full border border-warning/30 bg-warning/10 text-warning-ink hover:bg-warning/15"
                       >
                         {property} ×

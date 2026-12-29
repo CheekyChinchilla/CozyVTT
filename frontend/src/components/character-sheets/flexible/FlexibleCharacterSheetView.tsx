@@ -7,7 +7,7 @@ import { Edit, User } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Character } from '../../../types';
 import type { FlexibleSection } from '../../../types/flexible-character-sheet';
-import { initializeFlexibleData } from './utils/section-helpers';
+import { initializeFlexibleData, sectionCalled } from './utils/section-helpers';
 import { SectionHeader } from './components/SectionHeader';
 import { StatsDisplay } from './components/sections/StatsDisplay';
 import { ListDisplay } from './components/sections/ListDisplay';
@@ -46,7 +46,7 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
     setCollapsedSections(newCollapsed);
   };
 
-  const sectionNames = namesApart(data.sections.map((section) => section.title));
+  const sectionNames = namesApart(data.sections.map(sectionCalled));
   const renderSection = (section: FlexibleSection, index: number) => {
     const isCollapsed = collapsedSections.has(section.id);
 
@@ -69,7 +69,7 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
               transition={{ duration: 0.2 }}
             >
               {section.type === 'stats' && <StatsDisplay section={section} />}
-              {section.type === 'list' && <ListDisplay section={section} />}
+              {section.type === 'list' && <ListDisplay section={section} called={sectionNames[index]} />}
               {section.type === 'text' && <TextDisplay section={section} />}
               {section.type === 'table' && <TableDisplay section={section} />}
             </motion.div>

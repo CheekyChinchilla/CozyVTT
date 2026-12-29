@@ -20,7 +20,6 @@ const ONE_AT_A_TIME: Record<string, { count: number; why: string }> = {
   'admin/game-systems/BackupNotice.tsx': { count: 1, why: 'the same thing from every row: the Backups tab' },
   'package/PackageSheetView.tsx': { count: 1, why: 'a preview of a sheet, which has no Edit' },
   'package/RetiredValues.tsx': { count: 1, why: 'a preview of a sheet, which keeps no such values' },
-  'common/ToastContainer.tsx': { count: 1, why: 'read with its message, which its name would say twice' },
   'documents/NewDocumentDialog.tsx': { count: 1, why: 'two formats, each with its own word' },
 };
 
@@ -41,6 +40,7 @@ const NEVER_THE_SAME: Record<string, { count: number; why: string }> = {
   'campaign/PaintControls.tsx': { count: 1, why: 'the colours to paint with, a list of ours' },
   'campaign/PaintStrip.tsx': { count: 1, why: 'the colours to paint with, a list of ours' },
   'package/SectionLinks.tsx': { count: 1, why: 'the sections of a game system, as its package titles them' },
+  'package/sections/ListSection.tsx': { count: 1, why: 'a section of a game system, as its package titles it' },
   'package/sections/ListSectionEditor.tsx': { count: 1, why: 'a section of a game system, as its package titles it' },
   'package/sections/LongTextSectionEditor.tsx': { count: 1, why: 'a section of a game system, as its package titles it' },
   'package/sections/TableEditor.tsx': { count: 1, why: 'a section of a game system, as its package titles it' },

@@ -204,7 +204,7 @@ function answerTo(request: string, method: string, url: string, params: Record<s
   }
   if (list && method === 'post') {
     const id = `new-${all[list[1]].length}`;
-    const made: Row = { ...(all[list[1]][0] ?? {}), ...sent, id, ...(list[1] === 'backups' ? { filename: `${id}.zip` } : {}) };
+    const made: Row = { ...(all[list[1]][0] ?? {}), ...sent, id, ...(list[1] === 'backups' ? { filename: `${id}.zip` } : {}), ...(list[1] === 'sessions' ? { sessionNumber: all.sessions.length + 1 } : {}) };
     all[list[1]].push(made);
     return { ...made, [list[2].replace(/s$/, '')]: made };
   }
@@ -253,7 +253,7 @@ export const answer = (AxiosError: typeof import('axios').AxiosError): AxiosAdap
   const data = refused ? undefined : answerTo(request, method, url, isRecord(config.params) ? config.params : {}, isRecord(body) && !(body instanceof FormData) ? body : {});
   const status = refused ? 500 : data === undefined ? 404 : 200;
   // Copied, as what comes over a network is.
-  const response = { data: status === 200 ? structuredClone(data) : { error: 'Refused', message: 'Refused by the server' }, status, statusText: '', headers: {}, config };
+  const response = { data: status === 200 ? structuredClone(data) : { error: 'Refused', message: `Refused by the server: ${request}` }, status, statusText: '', headers: {}, config };
   if (status !== 200) throw new AxiosError('refused', 'ERR', config, undefined, response);
   return response;
 };

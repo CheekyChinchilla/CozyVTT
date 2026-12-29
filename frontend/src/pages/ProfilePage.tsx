@@ -332,7 +332,7 @@ function SaveBar({
           </>
         ) : null}
       </p>
-      <Button type="button" onClick={onCancel} disabled={saving} variant="secondary" className="text-sm py-1.5 px-3">
+      <Button type="button" onClick={onCancel} disabled={saving} aria-label="Cancel editing your profile" variant="secondary" className="text-sm py-1.5 px-3">
         Cancel
       </Button>
       <Button type="button" onClick={onSave} disabled={saving} className="text-sm py-1.5 px-3 flex items-center gap-2">
@@ -1160,6 +1160,7 @@ export default function ProfilePage() {
                     type="button"
                     onClick={() => { setDeleteConfirmOpen(false); setDeletePassword(''); setDeleteConfirmText(''); setDeleteError(''); }}
                     disabled={deleting}
+                    aria-label="Cancel deleting your account"
                     variant="secondary" className="flex-1 text-sm"
                   >
                     Cancel

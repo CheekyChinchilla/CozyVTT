@@ -90,7 +90,7 @@ function DisableForm({ submitting, error, success, onSubmit, onClose }: DisableF
         </div>
       )}
       <div>
-        <CurrentPasswordLabel htmlFor={`${fieldId}-password`} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
+        <CurrentPasswordLabel htmlFor={`${fieldId}-password`} className="block text-xs font-medium text-stone-gray mb-1">Current Password<span className="sr-only"> to disable MFA</span></CurrentPasswordLabel>
         <CurrentPasswordInput
           id={`${fieldId}-password`}
           value={password}
@@ -119,7 +119,7 @@ function DisableForm({ submitting, error, success, onSubmit, onClose }: DisableF
         />
       </div>
       <div className="flex gap-2">
-        <Button type="button" onClick={onClose} disabled={submitting} variant="secondary" className="flex-1 text-sm">
+        <Button type="button" onClick={onClose} disabled={submitting} aria-label="Cancel disabling MFA" variant="secondary" className="flex-1 text-sm">
           Cancel
         </Button>
         <button
@@ -160,7 +160,7 @@ function RegenerateForm({ submitting, error, onSubmit, onClose }: RegenerateForm
         <div role="alert" className={REFUSED}>{error}<SignInAgain /></div>
       )}
       <div>
-        <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
+        <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password<span className="sr-only"> to make new backup codes</span></CurrentPasswordLabel>
         <CurrentPasswordInput
           id={passwordId}
           value={password}
@@ -171,7 +171,7 @@ function RegenerateForm({ submitting, error, onSubmit, onClose }: RegenerateForm
         />
       </div>
       <div className="flex gap-2">
-        <Button type="button" onClick={onClose} disabled={submitting} variant="secondary" className="flex-1 text-sm">
+        <Button type="button" onClick={onClose} disabled={submitting} aria-label="Cancel making new backup codes" variant="secondary" className="flex-1 text-sm">
           Cancel
         </Button>
         <Button

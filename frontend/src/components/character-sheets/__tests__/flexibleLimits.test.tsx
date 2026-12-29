@@ -70,7 +70,7 @@ it('names each box of the Flexible editor by its section, stat, column or row', 
   render(<FlexibleCharacterSheetEdit character={character} onSave={vi.fn()} onCancel={vi.fn()} />);
   const names = [...document.querySelectorAll('input:not([type="file"]), textarea')].map((box) => box.getAttribute('aria-label'));
   expect(names).toEqual([
-    'Section title, section 1', 'Name of stat 1 of Stats', 'Value of Str', 'Section title, section 2', 'Kit, entry 1',
+    'Section title, section 1', 'Name of stat 1 of Stats', 'Value of Str in Stats', 'Section title, section 2', 'Kit, entry 1',
     'Section title, section 3', 'Story', 'Section title, section 4', 'Name of column 1 of Gear', 'Item, row 1 of Gear',
   ]);
   expect(screen.getAllByTitle('Remove section').map((button) => button.getAttribute('aria-label'))).toEqual(

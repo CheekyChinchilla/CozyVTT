@@ -779,6 +779,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 <span className="text-ink-muted">·</span>
                 <button
                   onClick={() => setShowImagePicker(false)}
+                  aria-label="Cancel choosing a token image"
                   className="text-[10px] text-stone-gray hover:text-ink transition-colors"
                 >
                   Cancel
@@ -865,6 +866,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       </button>
                       <button
                         onClick={() => { setShowDuplicateNamePrompt(false); setDuplicateWarning(null); }}
+                        aria-label="Cancel naming the copy"
                         className="px-3 py-1.5 text-[10px] rounded-cozy border border-moss-green/20 hover:bg-moss-green/5 text-stone-gray transition-colors"
                       >
                         Cancel
@@ -996,6 +998,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     </Button>
                     <Button
                       onClick={() => { setEnableHpPrompt(false); setNewHpMax(''); }}
+                      aria-label="Cancel adding hit points"
                       variant="secondary" className="text-xs py-1 px-2"
                     >
                       Cancel
@@ -1035,6 +1038,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   <span className="text-ink-muted">·</span>
                   <button
                     onClick={handleRemoveStatBlock}
+                    aria-label="Remove stat block"
                     className="text-[10px] text-danger-ink hover:text-danger-ink transition-colors"
                   >
                     Remove
@@ -1083,6 +1087,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     </Button>
                     <Button
                       onClick={() => setShowCreateStatBlock(false)}
+                      aria-label="Cancel adding a stat block"
                       variant="secondary" className="text-xs py-1 px-2"
                     >
                       Cancel

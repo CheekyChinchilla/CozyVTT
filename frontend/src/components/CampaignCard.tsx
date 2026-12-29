@@ -10,14 +10,17 @@ import { CAMPAIGN_ROLE_LABEL, campaignGmName, campaignOwnerName, ownerDiffersFro
 import { CampaignRole } from '@/types';
 import type { Campaign, CampaignStatus } from '@/types';
 import { Users, Calendar, Crown, Eye, Gamepad2, KeyRound} from 'lucide-react';
+import WhichOf from '@/components/common/WhichOf';
 import GameSystemBadge from './common/GameSystemBadge';
 
 interface CampaignCardProps {
   campaign: Campaign;
+  /** Its name, told apart from another campaign's of that name (namesApart). */
+  called: string;
   userRole: CampaignRole;
 }
 
-export default function CampaignCard({ campaign, userRole }: CampaignCardProps) {
+export default function CampaignCard({ campaign, called, userRole }: CampaignCardProps) {
   const navigate = useNavigate();
 
   // Get status badge styling
@@ -111,7 +114,7 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
       {/* Campaign Name */}
       <h3 className="text-xl font-semibold text-brand-ink mb-2 pr-20
                      group-hover:text-spirit-ink transition-colors">
-        {campaign.name}
+        {campaign.name}<WhichOf name={campaign.name} called={called} />
       </h3>
 
       {/* Description */}

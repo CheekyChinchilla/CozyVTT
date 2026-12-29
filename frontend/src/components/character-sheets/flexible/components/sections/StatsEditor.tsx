@@ -67,7 +67,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, called, onUpd
               onClick={() => removeField(field.id)}
               className="absolute top-2 right-2 touch-target inline-flex items-center justify-center p-1 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15"
               title="Remove stat"
-              aria-label={`Remove ${statNames[index]}`}
+              aria-label={`Remove ${statNames[index]} from ${called}`}
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -87,7 +87,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, called, onUpd
               <div className="flex items-baseline gap-2">
                 <input
                   type="number"
-                  aria-label={`Value of ${statNames[index]}`}
+                  aria-label={`Value of ${statNames[index]} in ${called}`}
                   value={field.value}
                   onChange={(e) =>
                     updateField(field.id, { value: parseInt(e.target.value) || 0 })

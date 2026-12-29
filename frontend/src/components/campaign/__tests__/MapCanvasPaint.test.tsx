@@ -2825,7 +2825,7 @@ describe('drafts', () => {
     act(() => { window.dispatchEvent(new Event('pagehide')); });
     await settle();
     expect(screen.getByText(DRAFTS_UNAVAILABLE)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close notification' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Close notification: / }));
     await waitFor(() => expect(screen.queryByText(DRAFTS_UNAVAILABLE)).toBeNull());
     drag({ clientX: 400, clientY: 400 }, { clientX: 500, clientY: 500 });
     act(() => { window.dispatchEvent(new Event('pagehide')); });

@@ -38,7 +38,7 @@ const fewSkills = {
 const TABS: { sheet: string; tab: string; draw: () => ReactElement; adds: string[] }[] = [
   ...[
     { tab: 'Stats & Skills', adds: ['+ Add Skill'] },
-    { tab: 'Combat', adds: ['Add Damage Roll: name 3092', '+ Add Attack', '+ Add Hit Die'] },
+    { tab: 'Combat', adds: ['Add Damage Roll: name 3092', 'Add property to name 3092', '+ Add Attack', '+ Add Hit Die'] },
     { tab: 'Spells', adds: ['+ Add Spell'] },
     { tab: 'Inventory', adds: ['+ Add Item'] },
     { tab: 'Features', adds: ['+ Add Feature'] },

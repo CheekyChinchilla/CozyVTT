@@ -28,7 +28,7 @@ it('goes to the provider once the password is right', async () => {
   api.connectProvider.mockRejectedValueOnce({ response: { status: 401, data: { message: 'Current password is incorrect' } } });
   api.connectProvider.mockResolvedValueOnce('https://id.example.com/authorize');
   open();
-  fireEvent.change(await screen.findByLabelText('Current Password'), { target: { value: 'secret' } });
+  fireEvent.change(await screen.findByLabelText(/^Current Password/), { target: { value: 'secret' } });
   fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Current password is incorrect');
   expect(loadPage).not.toHaveBeenCalled();

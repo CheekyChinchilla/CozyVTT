@@ -40,6 +40,7 @@ import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import WhichOf from '@/components/common/WhichOf';
 import LoadFailed from '@/components/common/LoadFailed';
 import { refetchGameSystems, useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
@@ -536,7 +537,7 @@ const TemplateRow = memo(function TemplateRow({
         )}
 
         <div className="flex-1 min-w-0">
-          <div className="text-sm font-medium text-ink-black truncate">{template.name}</div>
+          <div className="text-sm font-medium text-ink-black truncate">{template.name}<WhichOf name={template.name} called={called} /></div>
           <div className="text-[10px] text-stone-gray">
             {template.size.width}x{template.size.height}
             {template.notes && <span className="ml-1 truncate">&middot; {template.notes}</span>}
