@@ -262,6 +262,8 @@ describe('a note, with another page of the app asked for', () => {
   const saves = () => server.requests('PUT', '/notes/n-1').map(({ body }) => (body as { content: string }).content);
 
   beforeEach(async () => {
+    // A clock that goes by itself, for the waits, and may be put forward.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     await openTable(<PersonalNotes />);
     await screen.findByRole('option', { name: 'Clues' });
     fireEvent.change(screen.getByLabelText('Choose a note'), { target: { value: 'n-1' } });
@@ -269,6 +271,8 @@ describe('a note, with another page of the app asked for', () => {
     await act(() => new Promise((resolve) => { setTimeout(resolve, 0); }));
     write(contentBox(), 'The ferryman lied.');
   });
+
+  afterEach(() => { vi.useRealTimers(); });
 
   it('is saved on the way, and nothing is asked', async () => {
     leave();
@@ -305,8 +309,10 @@ describe('a note, with another page of the app asked for', () => {
 
   it('is asked about on the browser’s Back once a save was refused', async () => {
     server.signedIn = false;
-    fireEvent.change(contentBox(), { target: { value: 'The ferryman lied twice.' } });
-    await waitFor(() => expect(saves()).toContain('The ferryman lied twice.'), { timeout: 3000 });
+    write(contentBox(), 'The ferryman lied twice.');
+    // Saved after a pause in the typing.
+    await act(() => vi.advanceTimersByTimeAsync(1200));
+    await waitFor(() => expect(saves()).toContain('The ferryman lied twice.'));
     await screen.findByText(/signed out/i, { selector: 'p' });
     act(() => { window.history.back(); });
     await screen.findByRole('dialog', { name: 'Leave without your note?' });
