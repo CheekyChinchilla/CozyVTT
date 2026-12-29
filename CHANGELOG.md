@@ -251,7 +251,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A button that works for a moment keeps the keyboard.** **Duplicate** in the **Token Roster**, **Roll** in the **Dice** panel and others turn off while they work, and the keyboard was then on nothing. It is back on the button once it can be pressed again.
 
-- **The keyboard stays near a row or a panel that goes away.** After you removed a section, a row or an entry of a sheet, deleted a map, a document or another thing in a list, or closed a panel under a user in the Admin Panel or in two-factor authentication on your profile, **Tab** started again from the top of the page. It goes on from the next row, the button that adds one or the button that opened the panel.
+- **The keyboard stays near a row or a panel that goes away.** After you removed a section, a row or an entry of a sheet, deleted a map, a document or another thing in a list, or closed a panel under a user in the Admin Panel or in two-factor authentication on your profile, **Tab** started again from the top of the page. It goes on from the next row or the one before, the button that adds one, the list's heading or the button that opened the panel.
 
 - **What opens under a row of the Admin Panel fits a phone.** A temporary password and its **Copy** button, the reset and delete panels of a user and the list of campaigns to move a file to ran off to the right. They now stay in the screen while the table scrolls sideways.
 

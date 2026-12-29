@@ -53,6 +53,14 @@ export function moveInMenu(e: KeyboardEvent, menu: HTMLElement | null, opener: H
 
 const nowhere = () => document.activeElement === null || document.activeElement === document.body;
 
+/** The small menus open now, each with the button that opened it. */
+const openMenus = new Map<HTMLElement, HTMLElement>();
+
+/** The button that opened the small menu an item is in, or null for a control in none. */
+export function openerOfMenu(item: Element): HTMLElement | null {
+  return [...openMenus].find(([menu]) => menu.contains(item))?.[1] ?? null;
+}
+
 export interface SmallMenu {
   open: boolean;
   menuRef: RefObject<HTMLElement | null>;
@@ -83,6 +91,7 @@ export function useSmallMenu({ open, menuRef, openerRef, onClose }: SmallMenu): 
     /** Whether a Tab is moving the keyboard now. */
     let byTab = false;
     heldRef.current = inMenu(document.activeElement);
+    if (menu !== null && opener !== null) openMenus.set(menu, opener);
 
     // Heard before the page's own keys: a dialog the menu is in would
     // otherwise close on the same press.
@@ -113,6 +122,7 @@ export function useSmallMenu({ open, menuRef, openerRef, onClose }: SmallMenu): 
     document.addEventListener('focusin', onFocus);
     document.addEventListener('focusout', onBlur);
     return () => {
+      if (menu !== null) openMenus.delete(menu);
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onPress, true);
       document.removeEventListener('focusin', onFocus);

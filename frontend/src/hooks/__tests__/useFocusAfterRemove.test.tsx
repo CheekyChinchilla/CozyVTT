@@ -3,7 +3,7 @@
  * the row, and a browser, as jsdom, then has the focus on nothing.
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import appSource from '@/App?raw';
@@ -15,6 +15,7 @@ import type { Character } from '@/types';
 import { clearInstalledSystems, holdDefinition, holdListedSystems, installedEntry } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import { useFocusAfterRemove } from '../useFocusAfterRemove';
+import { useSmallMenu } from '../useSmallMenu';
 
 vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }) }));
 
@@ -57,20 +58,22 @@ function Lists({ max = 9 }: { max?: number }) {
 }
 
 describe('removing a row with the keyboard', () => {
-  it('goes to the next row, and from the last to the button that adds one', async () => {
+  it('goes to the next row, from the last to the one before, and from the only one to the button that adds one', async () => {
     render(<Lists />);
     await press(button('Remove rope'));
     expect(button('Remove lamp')).toHaveFocus();
     await press(button('Remove tent'));
-    expect(button('+ Add thing')).toHaveFocus();
+    expect(button('Remove lamp')).toHaveFocus();
     await press(button('Remove lamp'));
     expect(button('+ Add thing')).toHaveFocus();
   });
 
   it('goes to an Add that was off while the list was full', async () => {
-    render(<Lists max={3} />);
-    expect(button('+ Add thing')).toBeDisabled();
+    render(<Lists max={1} />);
+    await press(button('Remove rope'));
     await press(button('Remove tent'));
+    expect(button('+ Add thing')).toBeDisabled();
+    await press(button('Remove lamp'));
     expect(button('+ Add thing')).toHaveFocus();
   });
 
@@ -100,6 +103,8 @@ function Asked({ answer, menu = false }: { answer: Promise<void>; menu?: boolean
   const [rows, setRows] = useState(['Cellar', 'Tower']);
   const [asked, setAsked] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [menuRef, openerRef] = [useRef<HTMLDivElement>(null), useRef<HTMLElement | null>(null)];
+  useSmallMenu({ open: open !== null, menuRef, openerRef, onClose: () => setOpen(null) });
   const remove = async () => {
     const row = asked;
     setAsked(null);
@@ -113,9 +118,9 @@ function Asked({ answer, menu = false }: { answer: Promise<void>; menu?: boolean
         {rows.map((row) => (
           <li key={row}>
             {!menu && <button type="button" aria-label={`Delete ${row}`} title="Delete map" onClick={() => setAsked(row)}>x</button>}
-            {menu && <button type="button" aria-label={`Actions for ${row}`} aria-controls={`menu-${row}`} onClick={() => setOpen(row)}>...</button>}
+            {menu && <button type="button" aria-label={`Actions for ${row}`} aria-controls={`menu-${row}`} onClick={(e) => { openerRef.current = e.currentTarget; setOpen(row); }}>...</button>}
             {menu && open === row && (
-              <div id={`menu-${row}`}><button type="button" onClick={() => { setOpen(null); setAsked(row); }}>Delete map</button></div>
+              <div ref={menuRef} id={`menu-${row}`}><button type="button" onClick={() => { setOpen(null); setAsked(row); }}>Delete map</button></div>
             )}
           </li>
         ))}
@@ -124,6 +129,46 @@ function Asked({ answer, menu = false }: { answer: Promise<void>; menu?: boolean
     </AppShell>
   );
 }
+
+/** One row, in a panel of its own, beside another panel with the same buttons. */
+function Panels({ children }: { children?: React.ReactNode }) {
+  const [here, setHere] = useState(true);
+  return (
+    <AppShell>
+      <main>
+        <button type="button" role="tab" id="own-tab">Own</button>
+        <div role="tabpanel" aria-labelledby="own-tab">
+          {children}
+          <div>{here && <div className="row"><button type="button" aria-label="Remove rope" onClick={() => setHere(false)}>x</button></div>}</div>
+        </div>
+        <div role="tabpanel">
+          <button type="button" aria-label="Remove sword">x</button>
+          <button type="button">Add weapon</button>
+        </div>
+      </main>
+    </AppShell>
+  );
+}
+
+describe('where the keyboard goes from a list with nothing left', () => {
+  it('stays in the panel of the list, on its tab', async () => {
+    render(<Panels />);
+    await press(button('Remove rope'));
+    expect(screen.getByRole('tab', { name: 'Own' })).toHaveFocus();
+  });
+
+  it('goes to the heading over the list, past an Add that is off and one that sends a form', async () => {
+    render(
+      <Panels>
+        <h2>Things</h2>
+        <button type="button" disabled>Add a thing</button>
+        <form><button type="submit">Create all</button></form>
+      </Panels>,
+    );
+    await press(button('Remove rope'));
+    expect(screen.getByRole('heading', { name: 'Things' })).toHaveFocus();
+  });
+});
 
 describe('removing a row that asks first', () => {
   /** An answer the test gives, and the question answered with the keyboard on its button. */
@@ -210,6 +255,8 @@ describe('removing a part of a sheet', () => {
     await press(before[0]);
     expect(before[1]).toHaveFocus();
     await press(before[before.length - 1]);
+    expect(removes()[removes().length - 1]).toHaveFocus();
+    while (removes().length > 0) await press(removes()[0]);
     expect(add).toHaveFocus();
   });
 });
