@@ -59,7 +59,7 @@ import { errorMessage } from '../utils/errors';
 import { roleNow } from '../websocket/mapAccess';
 import { changeCampaignAsGm, gmRefusal, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
-import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
+import { getState as getCombatState, setState as setCombatState, removeCombatants, type CombatantEntry } from '../websocket/initiativeState';
 import { orderFollows, resendInitiativeSoon } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
 import { deleteExplored, deleteExploredNow } from '../websocket/handlers/exploration';
@@ -1837,13 +1837,16 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       if (tokens.length >= MAP_LIMITS.maxTokens) {
         return { status: 400, error: 'Limit Exceeded', message: tooManyTokensMessage(tokens.length + 1) };
       }
+      // The token the first of them made keeps its id where it has gone.
+      const id = clientId.data !== undefined && (await hasGoneToAnotherMap(tx, campaignId, mapId, newToken.id)) ? randomUUID() : newToken.id;
       const token = autoPlace
         ? {
             ...newToken,
+            id,
             position: placeWithNoDrop(position, size, layer, fresh, tokens),
             name: numberedName(newToken.name, tokens.map((t) => t.name)),
           }
-        : { ...newToken, position: keepClear ? placeKeptClear(position, size, layer, fresh, tokens) : position };
+        : { ...newToken, id, position: keepClear ? placeKeptClear(position, size, layer, fresh, tokens) : position };
       return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...readJsonArray(fresh.tokens), token]) } }), token } };
     }, { first: labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS }));
     if (!('done' in appended)) return sendRefusal(res, appended);
@@ -2167,6 +2170,22 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
   }
 }));
 
+/**
+ * How long ago another map can have been changed to be looked at for a token
+ * that has gone there: longer than a page sends an add again for (SAME_WISH_MS
+ * in its services/tokenAdds.ts), so that no add reads every map of its campaign.
+ */
+const GONE_AT_MOST_MS = 10 * 60_000;
+
+/** Whether this token has gone to another of the campaign's maps lately. */
+async function hasGoneToAnotherMap(tx: Prisma.TransactionClient, campaignId: string, mapId: string, tokenId: string): Promise<boolean> {
+  const lately = { gte: new Date(Date.now() - GONE_AT_MOST_MS) };
+  const there = await tx.map.findFirst({
+    where: { campaignId, id: { not: mapId }, updatedAt: lately, tokens: { array_contains: [{ id: tokenId }] } }, select: { id: true },
+  });
+  return there !== null;
+}
+
 /** Those of a map's tokens, by their ids. */
 async function tokensOf(where: Prisma.MapWhereUniqueInput, ids: ReadonlySet<string>): Promise<Token[]> {
   const map = await prisma.map.findUnique({ where, select: { tokens: true } });
@@ -2184,9 +2203,11 @@ const MOVE_TARGET_NOT_FOUND = 'Target map not found in this campaign';
  * Each token travels as it is stored, under its own id, to the position the
  * target map takes (tokenOnMap): inside its edges, and on the nearest whole
  * square where it is a map of squares. One with no place keeps its position
- * as it is stored. A copy and a delete per token used to race (tokens lost or
- * doubled), gave the token a new id (a combatant dropped out of the order)
- * and rebuilt it through the create route's defaults.
+ * as it is stored. One whose id a token there has, as an add sent again long
+ * after its token went there can make, gets another, and both are kept. A
+ * copy and a delete per token used to race (tokens lost or doubled), gave the
+ * token a new id (a combatant dropped out of the order) and rebuilt it through
+ * the create route's defaults.
  */
 router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -2224,8 +2245,9 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         return { refused: `Token not found on this map: ${missing.join(', ')}` };
       }
       const left = sourceTokens.filter((t) => wanted.has(t.id));
-      const moved = left.map((t) => tokenOnMap(t, target));
-      const targetTokens = [...withoutTokens(target.tokens, wanted), ...moved];
+      const taken = new Set(readTokens(target.tokens).map(({ id }) => id));
+      const moved = left.map((t) => ({ ...tokenOnMap(t, target), id: taken.has(t.id) ? randomUUID() : t.id }));
+      const targetTokens = [...readJsonArray(target.tokens), ...moved];
       const standing = readTokens(targetTokens).length;
       if (standing > MAP_LIMITS.maxTokens) {
         return { full: standing };
@@ -2239,8 +2261,13 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         data: { tokens: toJson(targetTokens) },
       });
       return {
-        changesOrder: orderFollows(campaignId, { lightingEnabled: source.lightingEnabled || target.lightingEnabled }, moved),
-        news: [{ mapId: sourceId, map: tokenNews(source, left) }, { mapId: targetMapId, map: tokenNews(target, [], tokenIds) }],
+        // By the ids they had, which are those in the order still.
+        changesOrder: orderFollows(campaignId, { lightingEnabled: source.lightingEnabled || target.lightingEnabled }, left),
+        idThere: new Map(left.map((t, i) => [t.id, moved[i].id])),
+        news: [
+          { mapId: sourceId, map: tokenNews(source, left), tokens: tokenIds },
+          { mapId: targetMapId, map: tokenNews(target, [], moved.map(({ id }) => id)), tokens: moved.map(({ id }) => id) },
+        ],
       };
     }, { first: named.length > 0 ? (tx) => lockPackageRows(tx, named) : undefined, timeout: GUARDED_TRANSACTION_MS }));
     if ('status' in outcome) return sendRefusal(res, outcome);
@@ -2250,17 +2277,19 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     if (outcome.full !== undefined) {
       return res.status(400).json({ error: 'Limit Exceeded', message: tooManyTokensMessage(outcome.full) });
     }
-    const { news, changesOrder } = outcome;
+    const { news, changesOrder, idThere } = outcome;
     for (const { mapId } of news) noteSightChange(mapId);
 
     // A combatant follows its token: the order names the map each entry's
     // token is on, and the tracker looks for it there.
     const state = getCombatState(campaignId);
-    const inOrder = state.combatants.some((c) => wanted.has(c.tokenId));
-    if (inOrder) {
+    const hasMoved = (c: CombatantEntry) => c.mapId !== targetMapId && wanted.has(c.tokenId);
+    if (state.combatants.some(hasMoved)) {
+      const { currentTokenId } = state;
       setCombatState(campaignId, {
         ...state,
-        combatants: state.combatants.map((c) => (wanted.has(c.tokenId) ? { ...c, mapId: targetMapId } : c)),
+        currentTokenId: state.combatants.some((c) => c.tokenId === currentTokenId && hasMoved(c)) ? idThere.get(currentTokenId ?? '') ?? currentTokenId : currentTokenId,
+        combatants: state.combatants.map((c) => (hasMoved(c) ? { ...c, tokenId: idThere.get(c.tokenId) ?? c.tokenId, mapId: targetMapId } : c)),
       });
     }
 
@@ -2269,8 +2298,8 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     // their pages are told which tokens left it or came to it.
     try {
       const io = getSocketInstance();
-      for (const { mapId, map } of news) {
-        await tellNews(io, campaignId, mapId, { map, tokens: tokenIds });
+      for (const { mapId, map, tokens } of news) {
+        await tellNews(io, campaignId, mapId, { map, tokens });
       }
       // A player's token too, not only a combatant's: moving their
       // spirit-layer token onto or off the map the table is on moves them
@@ -2281,7 +2310,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       logger.warn('Table not told of a token move', { err: error });
     }
 
-    return res.status(200).json({ message: `${wanted.size} token(s) moved`, moved: await tokensOf(asItsGmNow(req, targetMapId), wanted) });
+    return res.status(200).json({ message: `${wanted.size} token(s) moved`, moved: await tokensOf(asItsGmNow(req, targetMapId), new Set(idThere.values())) });
   } catch (error) {
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);

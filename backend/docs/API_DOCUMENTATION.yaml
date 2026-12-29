@@ -9620,7 +9620,8 @@ paths:
 
         A request sent again with the same `clientId`, because no answer to
         the first came, adds no second token: it is answered with the one the
-        first added, as it is by then, whatever else it holds.
+        first added, as it is by then, whatever else it holds. Where that one
+        has been deleted, or moved to another map, the request adds a token.
 
         A map holds at most 1,000 tokens. Adding one to a full map answers
         400 with `error: Limit Exceeded` and adds nothing; the count is taken
@@ -10065,7 +10066,10 @@ paths:
         the position the target map takes: moved back from the far edge until
         its footprint fits, and on a `square` map put on the nearest whole
         square. One with no place on the map (a stored side of its position
-        that is not a finite number) keeps its position as stored. A
+        that is not a finite number) keeps its position as stored. One whose
+        id a token of the target map has already, which only a token added
+        with a `clientId` that was used before can have, gets a new one, given
+        in `moved`, and both are kept. A
         combatant keeps its place in the initiative order. All named tokens
         move or none does: an id that is not on this map answers 404 (`Token not found on this map:
         <ids>`) and nothing changes, as does a `targetMapId` that is not a map

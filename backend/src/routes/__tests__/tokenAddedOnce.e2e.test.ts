@@ -96,6 +96,22 @@ it('adds sent under two names, under none or to another map are each their own',
   expect((await stored(other))[0].id).not.toBe((await stored())[0].id);
 });
 
+it('an add sent again once its token has gone to another map is a token of its own, and both are kept', async () => {
+  const clientId = randomUUID();
+  const move = (ids: string[], targetMapId: string) => gm.post(`/api/campaigns/${campaignId}/maps/${mapId}/tokens/move`).send({ tokenIds: ids, targetMapId });
+  const other = await newMap();
+  const first = (await add({ clientId, name: 'Reed Warden' })).body.token;
+  expect((await move([first.id], other)).status).toBe(200);
+
+  const again = await add({ clientId, name: 'Reed Warden' });
+  expect(again.status).toBe(201);
+  expect(again.body.token.id).not.toBe(first.id);
+  expect((await stored()).map(({ id }) => id)).toEqual([again.body.token.id]);
+
+  expect((await move([again.body.token.id], other)).status).toBe(200);
+  expect((await stored(other)).map(({ id }) => id)).toEqual([first.id, again.body.token.id]);
+});
+
 it('the id is the server’s own, one a token may have, and not what was sent', async () => {
   const clientId = randomUUID();
   const { body } = await add({ clientId });
