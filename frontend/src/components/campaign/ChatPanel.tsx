@@ -932,7 +932,7 @@ export default function ChatPanel() {
             type="button"
             onClick={() => setError(null)}
             aria-label="Dismiss"
-            className="p-1 rounded-sm text-danger-ink hover:bg-danger/10"
+            className="notice-target rounded-sm text-danger-ink hover:bg-danger/10"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>

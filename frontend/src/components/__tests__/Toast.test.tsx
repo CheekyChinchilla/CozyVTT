@@ -109,8 +109,7 @@ describe('Toast on a touch screen', () => {
   it('has a close button big enough for a finger, with its cross in the middle', () => {
     render(<Toast show message="Saved" onClose={noop} />);
 
-    expect(screen.getByRole('button', { name: 'Close notification' }).className.split(/\s+/))
-      .toEqual(expect.arrayContaining(['touch-target', 'inline-flex', 'items-center', 'justify-center']));
+    expect(screen.getByRole('button', { name: 'Close notification' })).toHaveClass('notice-target');
   });
 });
 

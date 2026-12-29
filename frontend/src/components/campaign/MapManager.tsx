@@ -256,7 +256,7 @@ function Notice({ notice, onDismiss }: { notice: LibraryNotice | null; onDismiss
             type="button"
             onClick={onDismiss}
             aria-label="Dismiss"
-            className="touch-target inline-flex items-center justify-center shrink-0 p-1 -m-1 rounded-sm hover:bg-stone-gray/10 transition-colors"
+            className="notice-target shrink-0 -mr-3 rounded-sm hover:bg-stone-gray/10 transition-colors"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>

@@ -18,7 +18,7 @@ export default function SignInAgain({ notice = false }: { notice?: boolean }) {
     <button
       type="button"
       onClick={() => leavePageToLoad(signInPath(`${window.location.pathname}${window.location.search}`))}
-      className="touch-target font-medium underline"
+      className="notice-target font-medium underline"
     >
       Sign in
     </button>

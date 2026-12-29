@@ -55,8 +55,7 @@ it('gives a card a close button big enough for a finger, with its cross in the m
   render(<ToastProvider><Trigger /><ToastContainer /></ToastProvider>);
   act(() => show('Saved the map', 'success', 5000));
 
-  expect(screen.getByRole('button', { name: 'Dismiss notification' }).className.split(/\s+/))
-    .toEqual(expect.arrayContaining(['touch-target', 'inline-flex', 'items-center', 'justify-center']));
+  expect(screen.getByRole('button', { name: 'Dismiss notification' })).toHaveClass('notice-target');
 });
 
 // Placed 16 px from the right, the stack was as wide as the screen left it, so

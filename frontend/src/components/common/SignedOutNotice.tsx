@@ -9,7 +9,7 @@ export default function SignedOutNotice() {
       <p className="text-sm text-danger-ink font-medium">You&apos;ve been signed out.</p>
       <p className="text-sm text-ink mt-1">
         Your changes are still here, but they can&apos;t be saved until you sign in again.{' '}
-        <a href="/auth/login" target="_blank" rel="noopener noreferrer" className="font-medium underline">
+        <a href="/auth/login" target="_blank" rel="noopener noreferrer" className="notice-target font-medium underline">
           Sign in in a new tab
         </a>
         , then come back and press Save.
