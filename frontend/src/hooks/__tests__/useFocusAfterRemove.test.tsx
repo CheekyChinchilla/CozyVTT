@@ -170,6 +170,30 @@ describe('where the keyboard goes from a list with nothing left', () => {
     await press(button('Remove rope'));
     expect(screen.getByRole('heading', { name: 'Things' })).toHaveFocus();
   });
+
+  it('presses no other button of the rows that are left', async () => {
+    function Stars() {
+      const [rows, setRows] = useState(['moth', 'newt']);
+      const [open, setOpen] = useState('moth');
+      return (
+        <AppShell>
+          <button type="button">Create Custom</button>
+          <div>
+            {rows.map((row) => (
+              <div key={row}>
+                <button type="button" className="name" onClick={() => setOpen(row)}>{row}</button>
+                <button type="button" className="star" aria-label={`Add ${row} to favorites`}>*</button>
+                {open === row && <button type="button" aria-label={`Delete ${row}`} onClick={() => setRows(rows.filter((one) => one !== row))}>x</button>}
+              </div>
+            ))}
+          </div>
+        </AppShell>
+      );
+    }
+    render(<Stars />);
+    await press(button('Delete moth'));
+    expect(button('Create Custom')).toHaveFocus();
+  });
 });
 
 describe('removing a row that asks first', () => {

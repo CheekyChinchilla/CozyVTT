@@ -4,16 +4,21 @@
  * and hidden, so a button of a hidden one is no place for the keyboard, nor is
  * one of another panel.
  */
+import type { ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CampaignRole, TokenLayer, TokenType, type CombatantEntry, type RosterMember, type Token } from '@/types';
+import { CampaignRole, TokenLayer, TokenType, type CombatantEntry, type CreatureTemplate, type RosterMember, type Token } from '@/types';
 import { useFocusAfterRemove } from '@/hooks/useFocusAfterRemove';
 import { useGameStore } from '@/stores/gameStore';
 
 const api = vi.hoisted(() => ({
   getCampaignCharacters: vi.fn(),
   assignCharacterToCampaign: vi.fn(),
+  listCreatures: vi.fn(),
+  getSeedStatus: vi.fn(),
+  listCreatureFavorites: vi.fn(),
+  deleteCreature: vi.fn(),
 }));
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn(), onChatMessage: vi.fn(), emitInitiativeRemove: vi.fn() }));
 const nothing = vi.hoisted(() => () => ({ default: () => null }));
@@ -28,6 +33,7 @@ vi.mock('@/contexts/CampaignContext', () => ({
     currentMap: { id: 'map-1' }, viewedMap: { id: 'map-1' }, userRole: 'GM',
   }),
 }));
+vi.mock('@/components/assets/AssetPicker', nothing);
 vi.mock('../ChatPanel', () => ({ default: () => <textarea aria-label="Message" /> }));
 vi.mock('../DiceRoller', nothing);
 vi.mock('../VibeTracker', nothing);
@@ -36,16 +42,18 @@ vi.mock('../SessionHistory', nothing);
 vi.mock('../PersonalNotes', nothing);
 
 import CampaignRoster from '../CampaignRoster';
+import CreatureLibrary from '../CreatureLibrary';
 import SessionPanels from '../SessionPanels';
 
 /** The page as the app draws it. The style sheet's own class hides a panel. */
-function Table() {
+function Table({ children }: { children?: ReactNode }) {
   useFocusAfterRemove();
   return (
     <main>
       <style>{'.invisible { visibility: hidden; }'}</style>
       <aside><CampaignRoster /></aside>
       <aside><SessionPanels /></aside>
+      {children}
     </main>
   );
 }
@@ -138,5 +146,31 @@ describe('removing a combatant', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Remove Bat from initiative' })).toHaveFocus());
     await remove('Bat', []);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add Combatant' })).toHaveFocus());
+  });
+});
+
+describe('deleting a creature', () => {
+  const creature = (id: string) => ({
+    id, name: id, source: 'custom', challengeRating: '1', imageUrl: null, size: { width: 1, height: 1 }, disposition: 'hostile', displayMode: 'pog', campaignId: 'c1',
+    statBlock: { ac: 12, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } },
+  }) as unknown as CreatureTemplate;
+
+  it("goes to the library's own button, and to no star of another creature", async () => {
+    api.listCreatures.mockResolvedValue({ creatures: ['Moth', 'Newt'].map(creature), total: 2 });
+    api.getSeedStatus.mockResolvedValue({ srdCount: 1 });
+    api.listCreatureFavorites.mockResolvedValue({ favoriteIds: [], creatures: [] });
+    api.deleteCreature.mockResolvedValue({ message: 'ok' });
+    render(<Table><CreatureLibrary isOpen onClose={() => {}} /></Table>);
+    fireEvent.click(await screen.findByText('Moth'));
+    const button = screen.getByRole('button', { name: 'Delete Moth' });
+    act(() => button.focus());
+    fireEvent.click(button);
+    const answer = within(await screen.findByRole('dialog', { name: 'Delete creature' })).getByRole('button', { name: 'Delete' });
+    act(() => answer.focus());
+    fireEvent.click(answer);
+    await waitFor(() => expect(screen.queryByText('Moth')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete creature' })).not.toBeInTheDocument());
+    await waitFor(() => expect(document.body).not.toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create Custom' })).toHaveFocus());
   });
 });

@@ -64,9 +64,14 @@ function nextStop(control: HTMLElement, { within, before, inHead }: Place): HTML
   const from = within.findIndex((around) => around.isConnected);
   if (from < 0) return null;
   const panel = within[from].closest(PANEL);
-  /** In another row, such as an Add that adds a part to it. */
+  /** The row that went, and how another of its list begins. */
+  const row = from === 0 ? control : within[from - 1];
+  const rowStart = row.querySelector('button')?.className;
+  const isRow = (element: Element) =>
+    element.tagName === row.tagName && element.className === row.className && rowStart !== undefined && element.querySelector('button')?.className === rowStart;
   const inARow = (element: Element, around: Element) =>
-    [...around.children].some((child) => child !== element && child.contains(element) && [...child.querySelectorAll(control.tagName)].some((other) => sameAction(other, control)));
+    [...within[from].children].some((child) => child.contains(element) && isRow(child))
+    || [...around.children].some((child) => child !== element && child.contains(element) && [...child.querySelectorAll(control.tagName)].some((other) => sameAction(other, control)));
   const canTake = (button: HTMLElement) => !button.matches(':disabled') && isShown(button);
 
   for (let at = from; at < within.length; at += 1) {
