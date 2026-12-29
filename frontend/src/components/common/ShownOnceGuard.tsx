@@ -9,13 +9,16 @@
  *
  * While one shows, a request refused because the sign-in is over leaves the
  * page where it is, as it does over an editor's unsaved changes. The next
- * one refused after the secret is put away goes to sign in.
+ * one refused after the secret is put away goes to sign in. One refused while
+ * the server still makes it waits for the answer, and where that is a refusal
+ * too the question comes down before the page goes.
  */
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
-import { holdUnsavedWork } from '@/services/unsavedWork';
+import { onceOffTheEntry } from '@/components/campaign/compact/sheetHistory';
+import { holdUnsavedWork, holdWhileMaking } from '@/services/unsavedWork';
 
 interface ShownOnceGuardProps {
   /** Whether the secret is on the page and not yet said to be saved. */
@@ -35,7 +38,22 @@ interface ShownOnce {
 
 export function useShownOnce({ showing, making = false, what }: ShownOnceGuardProps): ShownOnce {
   const leaving = useLeaveQuestion(showing || making);
-  useEffect(() => (showing ? holdUnsavedWork() : undefined), [showing]);
+  /** Ends the wait of a page that has to be left. */
+  const answered = useRef<(() => void) | null>(null);
+  // After the question's own effects, so they are down by the time a page
+  // that waited goes. With the secret made, it holds the page before that.
+  useEffect(() => {
+    if (!making) return undefined;
+    const release = holdWhileMaking();
+    answered.current = release;
+    return () => { onceOffTheEntry(release); };
+  }, [making]);
+  useEffect(() => {
+    if (!showing) return undefined;
+    const release = holdUnsavedWork();
+    answered.current?.();
+    return release;
+  }, [showing]);
   // The button's work, while the question it raised is up.
   const [pressed, setPressed] = useState<(() => void) | null>(null);
 

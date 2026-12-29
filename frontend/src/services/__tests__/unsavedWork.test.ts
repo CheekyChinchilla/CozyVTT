@@ -79,3 +79,45 @@ describe('a refused request', () => {
     expect(heard).toHaveBeenLastCalledWith(false);
   });
 });
+
+describe('a page that has to be left while a secret is being made', () => {
+  it('goes at once with none', () => {
+    const go = vi.fn();
+    work.goOnceAnswered(go);
+    expect(go).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the last answer, and goes once', () => {
+    const goToSignIn = vi.fn();
+    const answered = [work.holdWhileMaking(), work.holdWhileMaking()];
+    work.handleUnauthorized('/profile', goToSignIn);
+    answered[0]();
+    answered[0]();
+    expect(goToSignIn).not.toHaveBeenCalled();
+
+    answered[1]();
+    expect(goToSignIn).toHaveBeenCalledTimes(1);
+    work.holdWhileMaking()();
+    expect(goToSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays with the secret on it', () => {
+    const goToSignIn = vi.fn();
+    const answered = work.holdWhileMaking();
+    work.handleUnauthorized('/profile', goToSignIn);
+    const release = work.holdUnsavedWork();
+    answered();
+    release();
+    expect(goToSignIn).not.toHaveBeenCalled();
+  });
+
+  it('stays where the person has gone meanwhile', () => {
+    const goToSignIn = vi.fn();
+    const answered = work.holdWhileMaking();
+    work.handleUnauthorized('/profile', goToSignIn);
+    window.history.pushState({}, '', '/elsewhere');
+    answered();
+    window.history.pushState({}, '', '/');
+    expect(goToSignIn).not.toHaveBeenCalled();
+  });
+});

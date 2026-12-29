@@ -15,15 +15,18 @@ import AppRouter from '@/AppRouter';
 import { queryClient } from '@/lib/queryClient';
 import { api } from '@/services/api';
 import { registerLeaveGuard } from '@/services/pageLeave';
-import { historySettles } from '@/test/leavingAPage';
+import { historySettles, reloadAsks } from '@/test/leavingAPage';
+import { onSheetEntry } from '@/components/campaign/compact/sheetHistory';
 
 const server = vi.hoisted(() => {
   const root = {
     id: 'me', email: 'root@example.test', displayName: 'Root', platformRole: 'ADMIN', mfaEnabled: false, isApproved: true, avatarUrl: null,
     apiKeysAllowed: false, createdAt: '2026-01-01T00:00:00.000Z', lastLoginAt: null, adminMfaDeadline: '2027-01-01T00:00:00.000Z' as string | null,
   };
-  // `endsAfter` is the request the sign-in ends with, once it is answered.
-  const state = { user: root, signedIn: true, endsAfter: '' };
+  // `endsAfter` is the request the sign-in ends with, once it is answered;
+  // `refused` is one the server answers with this status and code; `held` is
+  // one it answers only once `answer` is called.
+  const state = { user: root, signedIn: true, endsAfter: '', refused: { request: '', status: 0, code: '' }, held: '', answer: () => undefined as void };
   const kim = { ...root, id: 'u-2', email: 'kim@example.test', displayName: 'Kim', platformRole: 'USER', adminMfaDeadline: null };
   const campaign = {
     id: 'c-1', name: 'The Long Road', description: null, status: 'ACTIVE', ownerId: 'me', gmId: 'me', gameSystem: null, currentSession: null,
@@ -64,6 +67,10 @@ const server = vi.hoisted(() => {
     'get /api/assets': { assets: [], pagination: none },
     'get /api/character-templates': { templates: [], pagination: none },
     'get /api/users': { users: [state.user, kim] },
+    'get /api/api-keys': { apiKeys: [] },
+    'get /api/api-keys/permissions': { permissions: [] },
+    'post /api/api-keys': { key: 'SHOWN-ONCE', apiKey: { id: 'k-1', userId: 'me', name: 'Importer', prefix: 'cozy_abc1234', permissions: {}, createdAt: when, lastUsedAt: null, expiresAt: null, expired: false } },
+    'post /api/admin/users': { user: { ...kim, id: 'u-9', email: 'new@example.test', displayName: 'New' }, emailSent: false, temporaryPassword: 'SHOWN-ONCE' },
     'get /api/admin/stats': { assetBreakdown: [{ type: 'MAP', count: 1, sizeBytes: 1024 }], totalStorageBytes: 0 },
     'get /api/admin/health': { status: 'healthy', services: { api: 'ok', database: 'ok', websocket: 'ok' }, connections: 1 },
     'get /api/admin/config': { smtp: { configured: true, host: 'mail.example.test', port: 587, user: null, secure: false }, uploadLimits: { map: 1024 }, sessionTimeoutMs: 1000, rememberMeTimeoutMs: 1000 },
@@ -87,9 +94,12 @@ vi.mock('axios', async (importOriginal) => {
     server.asked.push(request);
     if (request === 'post /api/auth/logout') server.state.signedIn = false;
     const data = server.answers()[request];
-    const status = !server.state.signedIn && request !== 'post /api/auth/logout' && !request.startsWith('get /api/auth/openid') ? 401 : data === undefined ? 404 : 200;
+    const { refused } = server.state;
+    const status = request === refused.request ? refused.status
+      : !server.state.signedIn && request !== 'post /api/auth/logout' && !request.startsWith('get /api/auth/openid') ? 401 : data === undefined ? 404 : 200;
+    if (request === server.state.held) await new Promise<void>((resolve) => { server.state.answer = resolve; });
     if (request === server.state.endsAfter) server.state.signedIn = false;
-    const response = { data: data ?? { error: 'Not Found', message: 'Not here' }, status, statusText: '', headers: {}, config };
+    const response = { data: status === 200 ? data : { error: 'Refused', message: request === refused.request ? 'Refused by the server' : 'Not here', code: refused.code }, status, statusText: '', headers: {}, config };
     if (status !== 200) throw new original.AxiosError('refused', 'ERR', config, undefined, response);
     return response;
   };
@@ -99,7 +109,15 @@ vi.mock('axios', async (importOriginal) => {
 vi.mock('@/services/liveConnectionCheck', () => ({ checkLiveConnection: () => () => undefined }));
 /** Where the page was sent with a full load, as a refused request sends it. */
 const loaded = vi.hoisted(() => [] as string[]);
-vi.mock('@/services/pageLoad', () => ({ loadPage: (url: string) => { loaded.push(url); } }));
+/** What stood in the way of each as it went: the browser's own question, and a history entry about to come off. */
+const inTheWay = vi.hoisted(() => [] as string[]);
+vi.mock('@/services/pageLoad', () => ({
+  loadPage: (url: string) => {
+    loaded.push(url);
+    if (reloadAsks()) inTheWay.push('the question');
+    if (onSheetEntry()) inTheWay.push('the entry');
+  },
+}));
 
 /** Draw the app at `path`, one Back away from another page, once its page is up. */
 async function open(path: string, landmark: string) {
@@ -124,6 +142,9 @@ beforeEach(() => {
   server.state.user = server.root;
   server.state.signedIn = true;
   server.state.endsAfter = '';
+  server.state.refused = { request: '', status: 0, code: '' };
+  server.state.held = '';
+  inTheWay.length = 0;
   server.asked.length = 0;
   loaded.length = 0;
 });
@@ -287,6 +308,60 @@ describe('a secret shown once, and the ways out that used to lose it', () => {
   });
 });
 
+/** The one-time secrets, each with the page it is made on, what asks for it, and the request that makes it. */
+const typePassword = (box: HTMLElement) => fireEvent.change(box, { target: { value: 'MyPassword123!' } });
+const SECRETS = {
+  'an API key': {
+    path: '/profile', landmark: 'Profile & Settings', request: 'post /api/api-keys',
+    ask: async () => {
+      const add = await screen.findByRole('button', { name: 'New key' });
+      await waitFor(() => expect(add).toBeEnabled());
+      fireEvent.click(add);
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Importer' } });
+      typePassword(within(dialog).getByLabelText('Current password'));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create key' }));
+    },
+  },
+  'backup codes': {
+    path: '/profile', landmark: 'Profile & Settings', request: 'post /api/auth/mfa/backup-codes',
+    ask: async () => {
+      press('Backup Codes');
+      typePassword(screen.getByPlaceholderText('Enter your password'));
+      press('Regenerate');
+    },
+  },
+  'the codes of a new set-up': {
+    path: '/auth/mfa-setup', landmark: 'Set Up Two-Factor Authentication', request: 'post /api/auth/mfa/verify',
+    ask: async () => {
+      typePassword(screen.getByLabelText('Current password'));
+      press('Continue');
+      fireEvent.change(await screen.findByLabelText('Verification Code'), { target: { value: '123456' } });
+      press(/Verify/);
+    },
+  },
+  'a temporary password': {
+    path: '/admin', landmark: 'Admin Panel', request: 'post /api/users/u-2/reset-password',
+    ask: async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Users' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Pwd, reset password: Kim' }));
+      press('Generate Temporary Password');
+    },
+  },
+  "a new user's password": {
+    path: '/admin', landmark: 'Admin Panel', request: 'post /api/admin/users',
+    ask: async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Users' }));
+      await screen.findByText('kim@example.test');
+      press('Create User');
+      const dialog = await screen.findByRole('dialog', { name: 'Create User' });
+      fireEvent.change(within(dialog).getByLabelText(/Email/), { target: { value: 'new@example.test' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create User' }));
+    },
+  },
+};
+type Secret = keyof typeof SECRETS;
+
 describe('a secret shown once, with the sign-in over', () => {
   /** What the page does with any request once the sign-in is over: it goes to sign in. */
   const refusedRequest = () => act(async () => { await api.listCampaigns().catch(() => undefined); });
@@ -334,6 +409,23 @@ describe('a secret shown once, with the sign-in over', () => {
     expect(loaded).toEqual(['/auth/login?next=%2Fprofile']);
   });
 
+  it('keeps a new API key until Done', async () => {
+    server.state.user = { ...server.root, apiKeysAllowed: true };
+    server.state.endsAfter = 'post /api/api-keys';
+    await open('/profile', 'Profile & Settings');
+    await SECRETS['an API key'].ask();
+    await screen.findByDisplayValue('SHOWN-ONCE');
+
+    await refusedRequest();
+    expect(screen.getByDisplayValue('SHOWN-ONCE')).toBeInTheDocument();
+    expect(loaded).toEqual([]);
+
+    press('Done');
+    await waitFor(() => expect(screen.queryByDisplayValue('SHOWN-ONCE')).toBeNull());
+    await refusedRequest();
+    expect(loaded).toEqual(['/auth/login?next=%2Fprofile']);
+  });
+
   it('keeps a temporary password', async () => {
     server.state.endsAfter = 'post /api/users/u-2/reset-password';
     await open('/admin', 'Admin Panel');
@@ -345,5 +437,68 @@ describe('a secret shown once, with the sign-in over', () => {
     await refusedRequest();
     expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
     expect(loaded).toEqual([]);
+  });
+});
+
+describe('a secret asked for', () => {
+  /** Opens the page and asks for the secret, whose request waits for `answered`. */
+  const askFor = async (secret: Secret, mfaEnabled = secret === 'backup codes') => {
+    server.state.user = { ...server.root, apiKeysAllowed: true, mfaEnabled };
+    const { path, landmark, request, ask } = SECRETS[secret];
+    server.state.held = request;
+    await open(path, landmark);
+    await ask();
+    await waitFor(() => expect(server.asked).toContain(request));
+    await waitFor(() => expect(reloadAsks()).toBe(true));
+  };
+  const answered = () => act(async () => { server.state.answer(); });
+  const refuse = (secret: Secret, status: number, code = '') => { server.state.refused = { request: SECRETS[secret].request, status, code }; };
+
+  // The page went to sign in while it still said a secret was on its way, so
+  // the browser asked whether to leave.
+  it.each<[Secret, number, string, string]>([
+    ['a temporary password', 401, '', '/auth/login?next=%2Fadmin'],
+    ["a new user's password", 401, '', '/auth/login?next=%2Fadmin'],
+    ['an API key', 403, 'MFA_ENROLMENT_REQUIRED', '/auth/mfa-setup'],
+    ['backup codes', 403, 'PASSWORD_CHANGE_REQUIRED', '/auth/change-password'],
+    ['the codes of a new set-up', 403, 'PASSWORD_CHANGE_REQUIRED', '/auth/change-password'],
+  ])('%s, by a %i %s: the page goes where it sends it with nothing in the way', async (secret, status, code, to) => {
+    refuse(secret, status, code);
+    await askFor(secret);
+    await answered();
+    await waitFor(() => expect(loaded).toEqual([to]));
+    expect(inTheWay).toEqual([]);
+  });
+
+  // These answer 401 for a wrong password or code, so the form says it.
+  it.each<[Secret, number]>([
+    ['an API key', 401], ['backup codes', 401], ['the codes of a new set-up', 401],
+    ['an API key', 500], ['backup codes', 500], ['the codes of a new set-up', 500], ['a temporary password', 500], ["a new user's password", 500],
+  ])('%s, by a %i: the form says so, and nothing asks any more', async (secret, status) => {
+    refuse(secret, status);
+    await askFor(secret);
+    await answered();
+    expect(await screen.findByText('Refused by the server')).toBeInTheDocument();
+    await waitFor(() => expect(reloadAsks()).toBe(false));
+    expect(loaded).toEqual([]);
+  });
+
+  it.each<Secret>(['an API key', 'a temporary password'])('%s on its way stays guarded while another request is refused, and once it has come', async (secret) => {
+    await askFor(secret);
+    refuse(secret, 200);
+    server.state.signedIn = false;
+    await act(async () => { await api.listCampaigns().catch(() => undefined); });
+    expect(loaded).toEqual([]);
+
+    await answered();
+    await waitFor(() => expect(screen.queryByText('SHOWN-ONCE') ?? screen.queryByDisplayValue('SHOWN-ONCE')).toBeInTheDocument());
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 560); }));
+    expect(loaded).toEqual([]);
+    expect(reloadAsks()).toBe(true);
+
+    press(secret === 'an API key' ? 'Done' : 'Close, temporary password: Kim');
+    await waitFor(() => expect(reloadAsks()).toBe(false));
+    await act(async () => { await api.listCampaigns().catch(() => undefined); });
+    await waitFor(() => expect(loaded).toHaveLength(1));
   });
 });

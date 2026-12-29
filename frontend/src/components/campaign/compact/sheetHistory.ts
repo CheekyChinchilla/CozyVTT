@@ -146,6 +146,27 @@ export function onSheetEntry(): boolean {
   return onMarkedEntry();
 }
 
+/** How often, and how many times, a page about to go looks whether the entry has come off. */
+const CHECK_MS = 50;
+const CHECKS = 10;
+
+/**
+ * Runs `go`, which leaves the page, a moment from now: once the entry of
+ * what has just closed is off. It comes off by a Back that lands later, and
+ * would undo a move made before it. A page whose entry stays, held by
+ * another window, goes all the same after half a second. Returns the way to
+ * call it off.
+ */
+export function onceOffTheEntry(go: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const look = (checksLeft: number) => {
+    if (onMarkedEntry() && checksLeft > 0) timer = setTimeout(look, CHECK_MS, checksLeft - 1);
+    else go();
+  };
+  timer = setTimeout(look, CHECK_MS, CHECKS);
+  return () => clearTimeout(timer);
+}
+
 /** How a hold on the entry ends: `leave` goes Back past the page as well; `inPlace` leaves the entry for the page's way out to replace. */
 export type SheetRelease = 'leave' | 'inPlace';
 

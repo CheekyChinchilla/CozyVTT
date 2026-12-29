@@ -8,44 +8,32 @@ import { rememberSignInNotice } from '@/services/signInNotice';
 import { loadPage } from '@/services/pageLoad';
 import { signInPath } from '@/utils/returnTo';
 import { refreshAfterLeavingCampaign } from '@/hooks/queries';
-import { onSheetEntry } from '@/components/campaign/compact/sheetHistory';
+import { onceOffTheEntry } from '@/components/campaign/compact/sheetHistory';
 import type { AccessRevoked } from '@/types';
 
 /** How long the notice of a removal, a leave or a deletion stays up. */
 const NOTICE_MS = 10_000;
 
-/** How often, and how many times, a page about to leave looks whether its history entry has come off. */
-const LEAVE_CHECK_MS = 50;
-const LEAVE_CHECKS = 10;
-
 /**
  * Runs `leave` once nothing on the page is unsaved. An editor lets go only
  * after the server has stored its changes, or the person has discarded them.
- * The history entry it held comes off a moment later (compact/sheetHistory),
- * and that Back would undo a move made before it: a page still on such an
- * entry is given that moment, and leaves anyway when a window that holds
- * nothing keeps it. Returns the way to stop waiting.
+ * Another may hold the page by the time its history entry is off, and is
+ * waited for in turn. Returns the way to stop waiting.
  */
 function onceNothingIsUnsaved(leave: () => void): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const look = (checksLeft: number) => {
-    if (hasUnsavedWork()) return;
-    if (onSheetEntry() && checksLeft > 0) {
-      timer = setTimeout(look, LEAVE_CHECK_MS, checksLeft - 1);
-      return;
-    }
-    stop();
-    leave();
-  };
+  let callOff: (() => void) | undefined;
   const stopHearing = onUnsavedWorkReleased(() => {
-    clearTimeout(timer);
-    timer = setTimeout(look, LEAVE_CHECK_MS, LEAVE_CHECKS);
+    callOff?.();
+    callOff = onceOffTheEntry(() => {
+      if (hasUnsavedWork()) return;
+      stopHearing();
+      leave();
+    });
   });
-  const stop = () => {
+  return () => {
     stopHearing();
-    clearTimeout(timer);
+    callOff?.();
   };
-  return stop;
 }
 
 /**

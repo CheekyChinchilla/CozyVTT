@@ -7,6 +7,10 @@
  * changes the page stays where it is instead: the request still fails, and
  * the editors say the browser was signed out, so the changes can be saved
  * once it signs in again (in another tab; the session cookie is shared).
+ *
+ * While the server is making a secret, a page that has to be left waits for
+ * its answer: refused, nothing is lost and the page goes; made, it is on the
+ * page and holds it there.
  */
 
 import { isPublicPath } from '@/utils/publicRoutes';
@@ -15,6 +19,9 @@ let holders = 0;
 let signedOut = false;
 const listeners = new Set<(signedOut: boolean) => void>();
 const releaseListeners = new Set<() => void>();
+let making = 0;
+/** Leaves the page, once no secret is being made. */
+let waitingToGo: (() => void) | null = null;
 
 function setSignedOut(value: boolean): void {
   if (signedOut === value) return;
@@ -64,6 +71,37 @@ export function hasUnsavedWork(): boolean {
   return holders > 0;
 }
 
+/** Held while the server is asked for a secret shown once. Returns the release, for once it has answered. */
+export function holdWhileMaking(): () => void {
+  making += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    making -= 1;
+    if (making > 0) return;
+    const go = waitingToGo;
+    waitingToGo = null;
+    go?.();
+  };
+}
+
+/**
+ * Leaves the page by `go`: at once, or after the answer with a secret being
+ * made. It then stays with the secret on it, or where the person has gone to
+ * another page meanwhile.
+ */
+export function goOnceAnswered(go: () => void): void {
+  if (making === 0) {
+    go();
+    return;
+  }
+  const from = window.location.pathname;
+  waitingToGo = () => {
+    if (!hasUnsavedWork() && window.location.pathname === from) go();
+  };
+}
+
 export function isSignedOut(): boolean {
   return signedOut;
 }
@@ -98,5 +136,5 @@ export function handleUnauthorized(pathname: string, goToSignIn: () => void): vo
     reportSignedOut();
     return;
   }
-  goToSignIn();
+  goOnceAnswered(goToSignIn);
 }

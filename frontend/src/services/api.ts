@@ -1,5 +1,5 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
-import { handleUnauthorized } from '@/services/unsavedWork';
+import { goOnceAnswered, handleUnauthorized } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { signInPath } from '@/utils/returnTo';
@@ -182,13 +182,13 @@ class ApiClient {
             const code = (data as { code?: string })?.code;
             if (code === 'PASSWORD_CHANGE_REQUIRED') {
               if (window.location.pathname !== '/auth/change-password') {
-                loadPage('/auth/change-password');
+                goOnceAnswered(() => loadPage('/auth/change-password'));
               }
             } else if (code === 'MFA_ENROLMENT_REQUIRED') {
               // An administrator past the two-factor deadline may do nothing
               // else until it is set up.
               if (window.location.pathname !== '/auth/mfa-setup') {
-                loadPage('/auth/mfa-setup');
+                goOnceAnswered(() => loadPage('/auth/mfa-setup'));
               }
             } else {
               console.error('Permission denied:', data.message);
