@@ -324,6 +324,24 @@ describe('a change its owner confirmed with a password that is replaced by the t
   });
 });
 
+it('makes one of two changes of one\'s password that were confirmed with the same one', async () => {
+  const wrong = jest.spyOn(passwordCheckLimiter, 'recordFailure').mockImplementation(() => undefined);
+  const wanted = [NEW_PASSWORD, `${NEW_PASSWORD}2`];
+  const answers = await askedWhileHeld(prisma, {
+    lock: person,
+    ask: () => Promise.all(wanted.map((newPassword) => agents.person.post('/api/auth/change-password').send({ currentPassword: TEST_PASSWORD, newPassword }).then(({ status }) => status))),
+    // Both have been let through with the password the account has by now.
+    meanwhile: async () => {
+      for (let tries = 0; changesWaiting() < 2 && tries < 200; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 20); });
+      expect(changesWaiting()).toBe(2);
+    },
+  });
+  expect([...answers].sort()).toEqual([200, 401]);
+  expect(wrong).toHaveBeenCalledTimes(1);
+  const made = await Promise.all(wanted.map(async (password) => (await request(app).post('/api/auth/login').send({ email: personEmail, password })).status));
+  expect(made).toEqual(answers);
+});
+
 describe('someone who may not change a character template any more once their change of it is made', () => {
   const setEditor = (templateEditor: boolean) => prisma.user.update({ where: { id: ids.guarded }, data: { templateEditor } });
   const CHANGES: [what: string, who: 'guarded' | 'admin', lose: () => Promise<unknown>, asked: (agent: Agent) => request.Test, message: string][] = [

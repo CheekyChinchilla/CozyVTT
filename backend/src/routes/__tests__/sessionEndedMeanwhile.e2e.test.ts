@@ -5,7 +5,9 @@
  * store changes a session that is there and makes none in the place of one
  * that was ended (config/session.ts). Each request that writes one is here,
  * with the sign-in ended while it is under way, and that a sign-in nobody
- * ended is kept, with what was changed of it.
+ * ended is kept, with what was changed of it. A change that waited for more
+ * than a moment is refused where its sign-in has ended, and leaves it ended
+ * like one that is made.
  *
  * The sessions are kept where the server keeps them (config/session.ts). The
  * setup wizard's sign-in is in setupWizard.e2e.test.ts, which runs on a
@@ -24,6 +26,7 @@ import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { rememberMeMaxAge, sessionMaxAge } from '../../config/sessionDurations';
 import * as adminMfaPolicy from '../../services/adminMfaPolicy';
 import { destroyUserLoginSessions } from '../../services/sessionStore';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 import * as systemSettings from '../../services/systemSettings';
 
 jest.setTimeout(30_000);
@@ -81,10 +84,15 @@ const sessionsOf = (id: string) => prisma.$queryRaw<Kept[]>`
 
 const row = (id: string): Parameters<typeof askedWhileHeld>[1]['lock'] => (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR UPDATE`;
 
+/** After how long the sign-in is asked for again, so that what waited is made however slow the machine is, or refused however fast. */
+const MADE = { againAfterMs: 60_000, answered: 200 };
+const REFUSED = { againAfterMs: 0, answered: 401 };
+
 /** Ask for something of the account's that waits for its row, and end its sign-ins meanwhile: they are not there again once it is answered. */
-async function expectEnded({ agent, id }: SignedIn, ask: () => request.Test): Promise<void> {
+async function expectEnded({ agent, id }: SignedIn, ask: () => request.Test, { againAfterMs, answered } = MADE): Promise<void> {
+  jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', againAfterMs);
   const { status } = await askedWhileHeld(prisma, { lock: row(id), ask, meanwhile: () => destroyUserLoginSessions(id) });
-  expect(status).toBe(200);
+  expect(status).toBe(answered);
   expect(await sessionsOf(id)).toEqual([]);
   expect((await agent.get('/api/campaigns')).status).toBe(401);
 }
@@ -117,20 +125,20 @@ describe.each(WAYS_IN)('a sign-in made %s', (_how, signIn) => {
   });
 });
 
-describe('a sign-in ended while a request that writes it was under way', () => {
+describe.each([['made', MADE], ['refused', REFUSED]])('a sign-in ended while a request that writes it was under way, and is %s', (_answer, outcome) => {
   const rename = ({ agent, id }: SignedIn) => () => agent.put(`/api/users/${id}`).send({ displayName: 'Farrier' });
 
   it('stays ended where its owner had confirmed the change at the provider', async () => {
     const signedIn = await withPassword();
     await prisma.user.update({ where: { id: signedIn.id }, data: { passwordHash: null } });
     await prisma.$executeRaw`UPDATE session SET sess = (sess::jsonb || ${JSON.stringify({ identityConfirmedAt: Date.now() })}::jsonb)::json WHERE sess->>'userId' = ${signedIn.id}`;
-    await expectEnded(signedIn, () => signedIn.agent.post('/api/auth/mfa/setup').send({}));
+    await expectEnded(signedIn, () => signedIn.agent.post('/api/auth/mfa/setup').send({}), outcome);
   });
 
   it('stays ended where its administrator had lost the role', async () => {
     const signedIn = await withPassword();
     await prisma.$executeRaw`UPDATE session SET sess = (sess::jsonb || '{"platformRole":"ADMIN"}'::jsonb)::json WHERE sess->>'userId' = ${signedIn.id}`;
-    await expectEnded(signedIn, rename(signedIn));
+    await expectEnded(signedIn, rename(signedIn), outcome);
   });
 
   it('stays ended where it changed the password it had to', async () => {
@@ -139,13 +147,13 @@ describe('a sign-in ended while a request that writes it was under way', () => {
     await prisma.user.update({ where: { id }, data: { mustChangePassword: true } });
     const agent = request.agent(app);
     expect((await signingIn(agent, email)).body.mustChangePassword).toBe(true);
-    await expectEnded({ agent, id }, () => agent.post('/api/auth/change-password').send({ currentPassword: TEST_PASSWORD, newPassword: 'Another1!Password' }));
+    await expectEnded({ agent, id }, () => agent.post('/api/auth/change-password').send({ currentPassword: TEST_PASSWORD, newPassword: 'Another1!Password' }), outcome);
   });
 
   it('stays ended where an earlier version made it', async () => {
     const signedIn = await withPassword();
     await prisma.$executeRaw`UPDATE session SET sess = (sess::jsonb - 'signedInAt' - 'mustChangePassword')::json WHERE sess->>'userId' = ${signedIn.id}`;
-    await expectEnded(signedIn, rename(signedIn));
+    await expectEnded(signedIn, rename(signedIn), outcome);
   });
 });
 
