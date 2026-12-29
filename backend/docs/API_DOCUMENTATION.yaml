@@ -16531,6 +16531,12 @@ paths:
         Universal VTT file. Choose a map picture for it in Edit Map, then
         export it again.`). The picture's bytes are identified before the
         image library reads them.
+
+
+        The file is sent as the picture is read, with its `Content-Length`
+        said first; an export that fails part way is cut off. The map itself
+        is read in one of a few places the server has for maps, and an export
+        that has waited 20 seconds for one answers 503.
       operationId: exportUvttMap
       security:
         - cookieAuth: []
@@ -16605,9 +16611,7 @@ paths:
         '429':
           description: >-
             The caller already has a campaign export, import or preview, or
-            another map export, running. The picture is read whole and encoded
-            in memory, so a map export takes the same one-at-a-time slot as a
-            campaign archive.
+            another map export, running: they take the same one-at-a-time slot.
           content:
             application/json:
               schema:
@@ -16615,6 +16619,17 @@ paths:
               example:
                 error: Too Many Requests
                 message: Another campaign import or export of yours is still running. Wait for it to finish, then try again.
+        '503':
+          description: >-
+            The export waited 20 seconds for the server to have room to read
+            the map, and was given up. There is no `Retry-After`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with other requests, so nothing was done. Try again in a moment.
 
   /api/admin/backups/restore:
     post:

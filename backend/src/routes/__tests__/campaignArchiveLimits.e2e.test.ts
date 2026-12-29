@@ -215,7 +215,7 @@ describe('one archive at a time', () => {
   }, 30_000);
 
   // The slot was given back when the caller hung up, while the picture was
-  // still being read and encoded, so hanging up and asking again ran many.
+  // still being read, so hanging up and asking again ran many.
   it('keeps a map export\'s slot until its work is done, even if the caller hangs up', async () => {
     const { user, cookie } = await signedIn('map-export-hangup');
     const campaignId = (await createTestCampaign(user.id, { name: 'Map export hang-up' })).id;
@@ -236,10 +236,10 @@ describe('one archive at a time', () => {
     const fsp = jest.requireActual<typeof import('fs/promises')>('fs/promises');
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
-    const realRead = fsp.readFile.bind(fsp);
-    const spy = jest.spyOn(fsp, 'readFile').mockImplementation((async (file: never, ...rest: never[]) => {
+    const realOpen = fsp.open.bind(fsp);
+    const spy = jest.spyOn(fsp, 'open').mockImplementation((async (file: never, ...rest: never[]) => {
       if (String(file) === picturePath) await held;
-      return realRead(file, ...rest);
+      return realOpen(file, ...rest);
     }) as never);
     try {
       const route = `/api/campaigns/${campaignId}/maps/${mapId}/export-uvtt`;

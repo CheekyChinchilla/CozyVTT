@@ -295,6 +295,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Uploading many long text documents at once no longer fills the server's memory.** Each was read whole to check that it is text. It is now checked a piece at a time, to its end as before.
 
+- **Exporting a map as a Universal VTT file no longer holds its picture in memory.** The picture was read whole and written out as text beside itself, twice over, so a few large exports at once could stop the backend. It now goes from the disk into the download a piece at a time, and the file is the same.
+
 - **What a program may keep in a campaign's vibe settings is limited.** It could store as much there as one request can carry, and everyone who listed their campaigns was sent it. The limit is far above what the vibe periods take, and a campaign that already holds more keeps it.
 
 - **Only someone signed in can open a connection to the live table.** Anyone could open one before the server looked at their sign-in, and leave long messages half sent on it until the backend ran out of memory. The sign-in is now checked first, and what may wait half sent is limited.

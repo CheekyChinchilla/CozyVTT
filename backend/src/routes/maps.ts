@@ -1,14 +1,14 @@
 import { Router, Response, NextFunction } from 'express';
 import type { Server } from 'socket.io';
 import { randomUUID } from 'crypto';
-import fs from 'fs/promises';
+import fs, { type FileHandle } from 'fs/promises';
 import path from 'path';
 import multer from 'multer';
 import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { NO_TURN, noteSignedIn, oneAfterAnother, signInRefusal, waitLeft, type SignInRefusal } from '../middleware/oneAfterAnother';
+import { answerNoTurn, NO_TURN, noteSignedIn, oneAfterAnother, signInRefusal, waitLeft, type SignInRefusal } from '../middleware/oneAfterAnother';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
@@ -20,7 +20,8 @@ import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
 import { LEFT_OFF, unlessGone } from '../utils/inSteps';
-import { inRoom, isForWantOfPlace } from '../utils/longWork';
+import { inPlaceToRead, inRoom, isForWantOfPlace } from '../utils/longWork';
+import { writeChunk } from '../utils/answerInPieces';
 import { TurnNotInTime } from '../utils/turnQueue';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, SeenMapSchema, fogOperationFits, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
@@ -34,7 +35,7 @@ import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMo
 import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { mapFromUVTT, readUVTT, type UVTTContents } from '../services/uvttParser';
-import { buildUVTT } from '../services/uvttExporter';
+import { buildUVTT, openStoredPicture, pictureAsText, uvttBytes, type OpenPicture, type UVTTText } from '../services/uvttExporter';
 import { fileTypeFromBuffer } from 'file-type';
 import {
   getFilePath,
@@ -848,6 +849,64 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
     }
 }
 
+/** What an export of a map sends, its picture open and for the route to close, or why it has nothing to send. */
+type UvttExport = { name: string; text: UVTTText; picture: OpenPicture } | { refused: { status: 404 | 422; error: string; message: string } };
+
+async function uvttExportOf(req: AuthenticatedRequest): Promise<UvttExport> {
+  const { campaignId, id } = req.params;
+  const cannot = (message: string): UvttExport => ({ refused: { status: 422, error: 'Unprocessable Entity', message } });
+  const map = await prisma.map.findFirst({
+    where: { id, campaignId },
+    select: {
+      name: true,
+      imageUrl: true,
+      width: true,
+      height: true,
+      gridSize: true,
+      gridType: true,
+      imageCellSize: true,
+      imageOffsetX: true,
+      imageOffsetY: true,
+      wallSegments: true,
+      lights: true,
+    },
+  });
+  if (!map) return { refused: { status: 404, error: 'Not Found', message: 'Map not found' } };
+  if (!map.imageUrl) return cannot('Map has no image');
+
+  // The file goes into the download, so the caller must be able to read it.
+  const imagePath = await mapPicturePath(req, map.imageUrl);
+  if (!imagePath) return cannot('Map image asset not found');
+
+  // The picture's size as it is shown, for the file's resolution. A map
+  // stored before its picture had to be a map picture can name any file,
+  // so the bytes are identified first, and only a picture is read.
+  let picture: OpenPicture | null;
+  try {
+    picture = await openStoredPicture(imagePath);
+  } catch (error) {
+    if (!(error instanceof NotAPictureError)) throw error;
+    return cannot(UVTT_EXPORT_NOT_A_PICTURE_MESSAGE);
+  }
+  if (!picture) return cannot('Map image file not found on disk');
+
+  try {
+    const text = buildUVTT({
+      mapWidth: map.width,
+      mapHeight: map.height,
+      gridSizePx: map.gridSize,
+      wallSegments: readWalls(map.wallSegments),
+      lights: readLights(map.lights),
+      picture: picture.size,
+      placement: map,
+    });
+    return { name: map.name, text, picture };
+  } catch (error) {
+    await picture.file.close();
+    throw error;
+  }
+}
+
 /**
  * GET /api/campaigns/:campaignId/maps/:id/export-uvtt
  * Export a map as a Universal VTT (.uvtt) file download.
@@ -858,84 +917,41 @@ router.get(
   '/:id/export-uvtt',
   campaignGM,
   downloadOnly,
-  // The picture is read whole and encoded in memory, so one at a time for
-  // each user, as campaign archives are.
+  // One at a time for each user, as campaign archives are.
   oneCampaignArchiveAtATime,
   async (req: AuthenticatedRequest, res: Response) => {
     // Under the slot until the work is done, even if the caller hangs up,
     // as the campaign export is: the slot is let go on close otherwise.
     await whileHoldingArchiveSlot(res, async () => {
+      let file: FileHandle | null = null;
       try {
-        const { campaignId, id } = req.params;
-
-        const map = await prisma.map.findFirst({
-          where: { id, campaignId },
-          select: {
-            id: true,
-            name: true,
-            imageUrl: true,
-            width: true,
-            height: true,
-            gridSize: true,
-            gridType: true,
-            imageCellSize: true,
-            imageOffsetX: true,
-            imageOffsetY: true,
-            wallSegments: true,
-            lights: true,
-          },
-        });
-        if (!map) {
-          return res.status(404).json({ error: 'Not Found', message: 'Map not found' });
+        // The map is in hand only until its text is made. The picture never
+        // is: it goes from its file into the answer a piece at a time.
+        const made = await inPlaceToRead(req.session.userId!, () => uvttExportOf(req), waitLeft(req));
+        if ('refused' in made) {
+          const { status, ...refusal } = made.refused;
+          return res.status(status).json(refusal);
         }
-        if (!map.imageUrl) {
-          return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map has no image' });
-        }
-
-        // The file goes into the download, so the caller must be able to read it.
-        const imagePath = await mapPicturePath(req, map.imageUrl);
-        if (!imagePath) {
-          return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map image asset not found' });
-        }
-
-        let imageBuffer: Buffer;
-        try {
-          imageBuffer = await fs.readFile(imagePath);
-        } catch {
-          return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map image file not found on disk' });
-        }
-
-        // The picture's size as it is shown, for the file's resolution. A map
-        // stored before its picture had to be a map picture can name any file,
-        // so the bytes are identified first, and only a picture is read.
-        let picture: PictureSize;
-        try {
-          picture = await pictureSize(imageBuffer);
-        } catch (error) {
-          if (!(error instanceof NotAPictureError)) throw error;
-          return res.status(422).json({ error: 'Unprocessable Entity', message: UVTT_EXPORT_NOT_A_PICTURE_MESSAGE });
-        }
-
-        const uvttBuffer = buildUVTT({
-          mapWidth: map.width,
-          mapHeight: map.height,
-          gridSizePx: map.gridSize,
-          wallSegments: readWalls(map.wallSegments),
-          lights: readLights(map.lights),
-          imageBuffer,
-          picture,
-          placement: map,
-        });
+        const { text, picture } = made;
+        ({ file } = picture);
 
         // Sanitize filename for Content-Disposition
-        const safeName = map.name.replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'map';
+        const safeName = made.name.replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'map';
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Content-Disposition', `attachment; filename="${safeName}.uvtt"`);
-        res.setHeader('Content-Length', uvttBuffer.length);
-        return res.send(uvttBuffer);
+        res.setHeader('Content-Length', uvttBytes(text, picture.bytes));
+        await writeChunk(res, text.before);
+        for await (const piece of pictureAsText(file, picture.bytes)) await writeChunk(res, piece);
+        return res.end(text.after);
       } catch (error) {
-        logger.error('Error exporting UVTT file:', error);
+        if (isForWantOfPlace(error)) return answerNoTurn(res);
+        if (res.headersSent && res.destroyed) logger.info('A map export ended part-way: the client went away', { mapId: req.params.id });
+        else logger.error('Error exporting UVTT file:', error);
+        // Part of the file is out already: all that is left is to cut it off.
+        if (res.headersSent) return res.destroy();
         return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to export UVTT file' });
+      } finally {
+        await file?.close().catch((err: unknown) => logger.warn('A picture could not be closed after an export', { err }));
       }
     });
   }

@@ -1480,6 +1480,11 @@ every path, and the map's size is worked out as the map forms do
 (`squaresToHold` in `utils/picturePlacement.ts`, held to the page's by
 `keepInStep.test.ts`).
 
+An export (`services/uvttExporter.ts`) never has the picture in memory. The map
+is read, and all the file says beside its picture made into text, in one of the
+places maps are read in; then the picture goes from its file into the answer as
+base64, 48 KB at a time (`pictureAsText`), as fast as the caller takes it.
+
 ### Asset Scoping
 
 Assets have three scopes:
