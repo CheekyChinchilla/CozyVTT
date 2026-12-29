@@ -426,11 +426,13 @@ function withSkillTotals(form: FifthEditionFormData): FifthEditionFormData {
  */
 function withInitiativeTotal(form: FifthEditionFormData): FifthEditionFormData {
   const read = fifthEditionBackfilledInitiativeBonus(form);
-  const backfilled = read === null ? null : withinBonusRange(read);
-  const bonus = backfilled ?? form.initiativeBonus ?? 0;
+  const bonus = read === null ? (form.initiativeBonus ?? 0) : withinBonusRange(read);
   const total = fifthEditionInitiativeModifier({ ...form, initiativeBonus: bonus });
-  if (backfilled === null && form.initiative === total) return form;
-  return { ...form, ...(backfilled !== null ? { initiativeBonus: bonus } : {}), initiative: total };
+  // The bonus goes in with the total: a total alone would be read back as an
+  // older sheet's the next time this runs. A total of 0 is read as none.
+  const bonusStored = form.initiativeBonus != null || total === 0;
+  if (read === null && bonusStored && form.initiative === total) return form;
+  return { ...form, ...(read === null && bonusStored ? {} : { initiativeBonus: bonus }), initiative: total };
 }
 
 /**
