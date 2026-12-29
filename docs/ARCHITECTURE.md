@@ -392,6 +392,7 @@ src/
 │   ├── socket.ts      Socket.io client wrapper (singleton)
 │   ├── liveConnectionCheck.ts  The Admin Panel status card's check of live connections: a connection of its own, made as socket.ts makes one, that joins no campaign, reports WebSocket, polling only or down, and closes
 │   ├── unsavedWork.ts What a lost session does while an editor has unsaved changes or a secret is shown once
+│   ├── gonePage.ts    Marks the campaign page on screen as one that will not open again, so the move off it leaves no history entry of it
 │   ├── pageLoad.ts    The full page loads the API client sends a page on with (sign in, required pages)
 │   ├── openidErrors.ts  The sentence the sign-in and Profile pages show for each `openid_error` code
 │   ├── identityConfirmed.ts  Tells the tab that asked when another tab has signed in again at the provider
@@ -1041,7 +1042,13 @@ reconnecting after it, the connection badge shows the reason, and
 `hooks/useAccessRevoked.ts` on the campaign page goes to the dashboard with a
 notice, or to the sign-in page, unless an editor holds unsaved changes. After a
 removal, a leave or a deletion it goes once they are saved or discarded
-(`onUnsavedWorkReleased` in `services/unsavedWork.ts`).
+(`onUnsavedWorkReleased` in `services/unsavedWork.ts`). It marks the page as
+gone (`services/gonePage.ts`), as `CampaignContext` does for a campaign the
+server refuses, and `AppRouter` then takes the page out of the history as it
+leaves, whatever sheet is open over it, so one Back never returns there. Each
+move records the page it came from in its history entry (`cameFrom`), so
+someone who came from the dashboard goes back to that entry and does not get a
+second one. A changed role and an archived campaign keep the page.
 
 ### MFA (TOTP)
 

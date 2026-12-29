@@ -221,6 +221,7 @@ export default function CharacterSheetEditorModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="character-sheet-editor-title"
+        data-sheet-window=""
         className={SHEET_SHELL_DIALOG}
       >
         {/* Close button, in flow rather than absolute. It used to be

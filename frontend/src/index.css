@@ -703,3 +703,14 @@
     background-color: color-mix(in srgb, var(--color-accent) 22%, transparent);
   }
 }
+
+/*
+  A character's sheet and its editor have Save, Cancel and Close at their top,
+  where messages come up on the other pages. While one is open the messages
+  stand at the foot of the screen, and at the top again under a question or
+  another window over the sheet, whose buttons are at its foot.
+*/
+body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] {
+  top: auto;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+}

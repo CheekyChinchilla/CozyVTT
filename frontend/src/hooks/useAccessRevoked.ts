@@ -6,6 +6,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { handleUnauthorized, hasUnsavedWork, onUnsavedWorkReleased } from '@/services/unsavedWork';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { loadPage } from '@/services/pageLoad';
+import { markPageGone } from '@/services/gonePage';
 import { signInPath } from '@/utils/returnTo';
 import { refreshAfterLeavingCampaign } from '@/hooks/queries';
 import { onceOffTheEntry } from '@/components/campaign/compact/sheetHistory';
@@ -47,8 +48,11 @@ function onceNothingIsUnsaved(leave: () => void): () => void {
  * page after. Either way an editor holding unsaved
  * changes keeps the page where it is (services/unsavedWork): the removal is
  * said and the changes can still be saved, after which the page says it again
- * and goes, and a lost sign-in is shown in the editor, as any other lost
+ * without them and goes, and a lost sign-in is shown in the editor, as any other lost
  * sign-in is.
+ *
+ * Whichever way the person then goes, Back does not lead to the campaign's
+ * page again (services/gonePage).
  *
  * Returns the same handler, for the page's own Leave Campaign: the tab that
  * leaves is told by the server's answer and by its socket, in either order,
@@ -57,10 +61,16 @@ function onceNothingIsUnsaved(leave: () => void): () => void {
  */
 export function useAccessRevoked(): (revoked: AccessRevoked) => void {
   const navigate = useNavigate();
-  const { showToast } = useToast();
+  const { showToast, dismissToast } = useToast();
   const queryClient = useQueryClient();
   const actedOn = useRef<string | null>(null);
   const stopWaiting = useRef<(() => void) | null>(null);
+  /** The message that changes are still open, which is not true for longer than they are. */
+  const stillOpen = useRef<string | null>(null);
+  const noLongerOpen = useCallback(() => {
+    if (stillOpen.current !== null) dismissToast(stillOpen.current);
+    stillOpen.current = null;
+  }, [dismissToast]);
 
   const onRevoked = useCallback((revoked: AccessRevoked) => {
     if (revoked.reason === 'signed-out') {
@@ -73,24 +83,30 @@ export function useAccessRevoked(): (revoked: AccessRevoked) => void {
     const notice = `${revoked.campaignId ?? ''}|${revoked.reason}`;
     if (actedOn.current === notice) return;
     actedOn.current = notice;
+    markPageGone();
     // The dashboard's lists are kept for 30 seconds: without this one fetched
     // just before would still show the campaign's card.
     refreshAfterLeavingCampaign(queryClient);
     const leave = () => {
+      noLongerOpen();
       showToast(revoked.message, revoked.reason === 'left' ? 'success' : 'warning', NOTICE_MS);
       navigate('/dashboard', { replace: true });
     };
     stopWaiting.current?.();
     if (hasUnsavedWork()) {
-      showToast(`${revoked.message} Your unsaved changes are still open: save them before you leave this page.`, 'warning', NOTICE_MS);
+      noLongerOpen();
+      stillOpen.current = showToast(`${revoked.message} Your unsaved changes are still open: save them before you leave this page.`, 'warning', NOTICE_MS);
       stopWaiting.current = onceNothingIsUnsaved(leave);
       return;
     }
     leave();
-  }, [navigate, showToast, queryClient]);
+  }, [navigate, showToast, noLongerOpen, queryClient]);
 
   // The person has left the page themselves.
-  useEffect(() => () => stopWaiting.current?.(), []);
+  useEffect(() => () => {
+    stopWaiting.current?.();
+    noLongerOpen();
+  }, [noLongerOpen]);
 
   useEffect(() => {
     socketClient.on('campaign.access.revoked', onRevoked);

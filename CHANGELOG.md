@@ -271,7 +271,13 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Back from your profile no longer returns to a two-factor set-up that is over.** One press goes to the page you were on before, after **Done** and after **Cancel**.
 
-- **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered.
+- **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered. The notice that the changes are still open goes with the page.
+
+- **The browser's Back no longer returns to a campaign you are not in any more.** After you left, were removed or the campaign was deleted, Back opened it again, was refused and sent you to the dashboard a second time, or on a phone put away a sheet first. One press now goes to the page before it.
+
+- **Skip to main content works on every page.** The link that comes first with **Tab** led nowhere at the table, in **Documents** and on a character's page, and after it the browser's Back had to be pressed once more on any page. At the table that one more press reopened a campaign you had been removed from.
+
+- **A message no longer covers the buttons at the top of a character sheet.** The messages that come up over the page lay on **Save** and **Cancel** on a phone, and on the right-hand roll buttons on a computer. Over a sheet they now stand at the foot of the screen.
 
 - **The notice telling an administrator to set up two-factor authentication goes once it is set up.** It stayed on every page until you reloaded.
 

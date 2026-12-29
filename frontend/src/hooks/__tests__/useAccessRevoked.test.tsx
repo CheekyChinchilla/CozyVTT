@@ -27,7 +27,7 @@ vi.mock('@/services/socket', () => ({
   },
 }));
 const showToast = vi.fn();
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast, dismissToast: vi.fn() }) }));
 const loadPage = vi.fn();
 vi.mock('@/services/pageLoad', () => ({ loadPage: (url: string) => loadPage(url) }));
 

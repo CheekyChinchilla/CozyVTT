@@ -313,6 +313,7 @@ export default function CharacterSheetViewerModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="character-sheet-viewer-title"
+        data-sheet-window=""
         className={SHEET_SHELL_DIALOG}
       >
         {/* Header. Below sm, Roll mode takes a line of its own under the name

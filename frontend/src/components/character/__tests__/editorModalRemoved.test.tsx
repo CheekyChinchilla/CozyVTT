@@ -20,7 +20,9 @@ const layout = vi.hoisted(() => ({ compact: false }));
 vi.mock('@/contexts/LayoutContext', () => ({ useCompactLayout: () => layout.compact }));
 vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }), refreshAfterLeavingCampaign: vi.fn() }));
 const showToast = vi.hoisted(() => vi.fn());
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
+// The same function at every draw, as the context's is.
+const dismissToast = vi.hoisted(() => vi.fn());
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast, dismissToast }) }));
 vi.mock('@/services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 vi.mock('@/services/sessionKeepAlive', () => ({ keepSessionAlive: vi.fn(async () => undefined), SESSION_KEEPALIVE_MS: 60_000 }));
 const updateCharacter = vi.hoisted(() => vi.fn());

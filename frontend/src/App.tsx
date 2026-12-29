@@ -17,6 +17,7 @@ import { InstalledSystemsBridge } from '@/contexts/InstalledSystemsBridge';
 import { PlatformRole } from '@/types/user.types';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import ErrorBoundary from '@/components/common/ErrorBoundary';
+import SkipToContent from '@/components/common/SkipToContent';
 import ToastContainer from '@/components/common/ToastContainer';
 import RollResetNotices from '@/components/character-sheets/package/RollResetNotices';
 import Button from '@/components/ui/Button';
@@ -84,15 +85,7 @@ function App() {
           <FocusOnArrival />
           {/* The game systems an administrator installed, while signed in */}
           <InstalledSystemsBridge />
-          {/* Skip to main content — WCAG 2.4.1 Bypass Blocks */}
-          <a
-            href="#main-content"
-            className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-9999
-                       focus:px-4 focus:py-2 focus:bg-moss-green focus:text-brand-text focus:rounded-lg
-                       focus:shadow-lg"
-          >
-            Skip to main content
-          </a>
+          <SkipToContent />
           {/* Global toast notifications */}
           <ToastContainer />
           {/* What a roll from the roll picker set back on the character */}

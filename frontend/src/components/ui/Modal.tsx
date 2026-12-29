@@ -109,6 +109,7 @@ export default function Modal({
               role="dialog"
               aria-modal="true"
               aria-labelledby={titleId}
+              data-modal=""
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={dialogExit}

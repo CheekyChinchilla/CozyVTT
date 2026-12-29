@@ -99,9 +99,11 @@ export default function ToastContainer() {
   return (
     // 16 px inside both edges of a narrow screen, such as a phone's, where a
     // card's own 384 px would reach the left edge.
-    // TODO(ui): on a computer the toasts stack over the top right of a window open beneath them, so the message after a roll covers a character sheet's right-hand roll buttons and its Roll mode until it goes; a toast should sit clear of an open window's controls.
+    // With a character's sheet or its editor open they stand at the foot of
+    // the screen (data-toasts in index.css), clear of the buttons at its top.
     <div
       aria-label="Notifications"
+      data-toasts=""
       className="fixed top-4 right-[calc(1rem_+_var(--scroll-lock-gap,0px))] z-9998 max-w-[calc(100vw-2rem)] flex flex-col gap-2 pointer-events-none"
     >
       <AnimatePresence mode="sync">

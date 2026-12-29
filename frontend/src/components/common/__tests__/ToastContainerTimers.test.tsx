@@ -27,7 +27,7 @@ vi.mock('framer-motion', () => {
   };
 });
 
-let show: ReturnType<typeof useToast>['showToast'] = () => {};
+let show: ReturnType<typeof useToast>['showToast'] = () => '';
 function Trigger() {
   show = useToast().showToast;
   return null;
