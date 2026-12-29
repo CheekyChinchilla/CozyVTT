@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { campaignHasCharacter as campaignHasTokenCharacter, canRollTokenCharacter } from '@/utils/tokenCharacter';
 import { tokenTemporaryHp, type TemporaryHpTarget } from '@/utils/temporaryHp';
 import { useTableRoll } from '@/hooks/useTableRoll';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { fromToken, secretRoll } from '@/utils/secretRolls';
 import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, useCharacterHp, useSelectedTokenId } from '@/stores/gameStore';
 import { useMapControls } from '@/hooks/useMapControls';
@@ -800,6 +801,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     role: userRole, userId: user?.id, drawnDrawings: drawingsShown, mapControls, markDirty, drawings: mapDrawings,
     hoverAt: () => hoverMapPxRef.current, hint: (message) => showToast(message, 'info'),
   });
+  // A label's words are held as a chat message's are; the top of the page says so.
+  useUnsavedWorkGuard(drawTool.labelUnsaved, { ofCampaign: true });
 
   // Paint (map/paint/usePaintSurface.ts): the GM painting the picture of a
   // map drawn in CozyVTT, or of a map with no picture, which it gives one.

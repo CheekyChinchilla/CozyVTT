@@ -6,6 +6,7 @@ import { Asset, AssetType, AssetScope, PlatformRole, ListedCampaign } from '../.
 import { useAuth } from '../../contexts/AuthContext';
 import campaignService from '../../services/campaign.service';
 import { Button, Modal } from '@/components/ui';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { apiErrorMessage } from '@/utils/errors';
@@ -350,6 +351,7 @@ export default function AssetUploadModal({
     <Modal open={isOpen} onClose={handleClose} title="Upload Asset" icon={Upload} size="lg" closeDisabled={uploading}>
           {/* Content */}
           <div className="space-y-6">
+            <KeptWhileSignedOut typed={selectedFile !== null || [name, description, tagInput, ...tags].some((text) => text !== '')} then="then come back and press Upload." />
             {/* Locked context banner */}
             {lockedLabel && (
               <div className="flex items-center gap-2 px-3 py-2 bg-moss-green/10 border border-moss-green/20 rounded-lg text-sm text-brand-ink">

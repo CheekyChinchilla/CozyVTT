@@ -14,6 +14,7 @@ import { CheckCircle } from 'lucide-react';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { profileService } from '@/services/profile.service';
 import { apiErrorMessage } from '@/utils/errors';
 import { isValidEmail, MAX_EMAIL_LENGTH } from '@/utils/validation';
@@ -123,6 +124,7 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
 
   const formElement = (
     <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="mt-2 space-y-3 max-w-sm" noValidate>
+      <KeptWhileSignedOut typed={newEmail !== '' || password !== ''} then="then come back and press Change Email." />
       {error && (
         <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}</div>
       )}

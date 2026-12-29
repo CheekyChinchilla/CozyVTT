@@ -19,6 +19,7 @@ import Modal from '@/components/ui/Modal';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { cn } from '@/utils/cn';
 import { formatDate } from '@/utils/format';
 import type { ApiKey, ApiKeyLevel, ApiKeyPermission } from '@/types';
@@ -116,6 +117,8 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
     Object.fromEntries(held.filter(([id]) => offeredIds.has(id)))
   );
   const [expiry, setExpiry] = useState<ExpiryChoice>(editing ? 'keep' : DEFAULT_EXPIRY);
+  const [opened] = useState({ name, granted, expiry });
+  const changed = name !== opened.name || granted !== opened.granted || expiry !== opened.expiry || currentPassword !== '';
 
   const floor = (granted[ALL_PERMISSIONS] ?? 'none') as ApiKeyLevel;
   const setLevel = (id: string, level: ApiKeyLevel) =>
@@ -162,6 +165,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
       {/* The form scrolls between the header and the buttons, which stay in view. The
           padding keeps a focused box's ring inside the scrolling area. */}
       <form id={`${nameId}-form`} onSubmit={submit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain -mx-1 px-1 pb-1 space-y-5">
+        <KeptWhileSignedOut typed={open && changed} then={`then come back and press ${editing ? 'Save changes' : 'Create key'}.`} />
         {error && (
           <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
             {error}

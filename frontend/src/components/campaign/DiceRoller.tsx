@@ -15,6 +15,7 @@ import { diceExpressionProblem } from '@/utils/diceExpression';
 import { CampaignStatus } from '@/types';
 import DiceResult from './DiceResult';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import ErrorBoundary from '@/components/common/ErrorBoundary';
 import Modal from '@/components/ui/Modal';
 import DiceMacroManager from './DiceMacroManager';
@@ -118,6 +119,8 @@ export default function DiceRoller() {
   const [characterName, setCharacterName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [isSecret, setIsSecret] = useState(false);
+  /** Whether a box was typed in since the last roll that was made: a lost sign-in then keeps the page. */
+  const [typed, setTyped] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   /**
@@ -410,6 +413,7 @@ export default function DiceRoller() {
       setIsRolling(true);
       const localResult = rollLocally(expr, user, rollCharacter, rollPurpose);
       setRolls((prev) => [localResult, ...prev]);
+      setTyped(false);
       clearPendingRoll();
       return;
     }
@@ -447,8 +451,13 @@ export default function DiceRoller() {
       })
       .then((answer) => {
         clearPendingRoll();
-        if (answer.ok) return;
+        if (answer.ok) {
+          setTyped(false);
+          return;
+        }
         setError(answer.error);
+        // Pressed again, a secret roll is still one.
+        if (isSecret) setIsSecret(true);
         // The server's flood ceiling: wait it out before rolling again.
         if (answer.error.startsWith('Rate limit exceeded') && !isInCooldown.current) {
           isInCooldown.current = true;
@@ -482,6 +491,7 @@ export default function DiceRoller() {
   };
 
   const handleClear = () => {
+    setTyped(false);
     setExpression('');
     setCharacterName('');
     setPurpose('');
@@ -655,7 +665,7 @@ export default function DiceRoller() {
       id="expression"
       type="text"
       value={expression}
-      onChange={(e) => setExpression(e.target.value)}
+      onChange={(e) => { setExpression(e.target.value); setTyped(true); }}
       onKeyDown={handleKeyDown}
       placeholder="e.g., 2d6+3, 1d20+5, 4d6kh3"
       aria-label="Dice expression"
@@ -673,7 +683,7 @@ export default function DiceRoller() {
         id="characterName"
         type="text"
         value={characterName}
-        onChange={(e) => setCharacterName(e.target.value)}
+        onChange={(e) => { setCharacterName(e.target.value); setTyped(true); }}
         placeholder="Character"
         aria-label="Character name"
         // The longest name and purpose the server stores with a roll.
@@ -689,7 +699,7 @@ export default function DiceRoller() {
         id="purpose"
         type="text"
         value={purpose}
-        onChange={(e) => setPurpose(e.target.value)}
+        onChange={(e) => { setPurpose(e.target.value); setTyped(true); }}
         placeholder="Purpose"
         aria-label="Purpose"
         maxLength={MAX_ROLL_PURPOSE_LENGTH}
@@ -953,6 +963,13 @@ export default function DiceRoller() {
             You are watching this campaign: the dice are the players' to roll.
           </p>
         )}
+        <KeptWhileSignedOut
+          className="mb-2"
+          typed={typed && [expression, characterName, purpose].some((text) => text.trim() !== '')}
+          ofCampaign
+          kept="What you typed is still here, but it can't be rolled until you sign in again."
+          then="then come back and press Roll."
+        />
         {/* Error Message */}
         <AnimatePresence>
           {error && (

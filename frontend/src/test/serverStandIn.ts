@@ -20,6 +20,8 @@ export interface ServerStandIn {
   asked: Asked[];
   /** Whether the browser is signed in. Signed out, every request is answered 401. */
   signedIn: boolean;
+  /** What that 401 says, where it is another than the one for nobody signed in: a wrong password's. */
+  refuseWith?: { error: string; message: string };
   /** The requests of `method` whose path holds `path`. */
   requests: (method: string, path: string) => Asked[];
   restore: () => void;
@@ -39,7 +41,7 @@ export function standInServer(answers: Answers): ServerStandIn {
     const asked: Asked = { method: (config.method ?? 'get').toUpperCase(), path: config.url ?? '', body: typeof config.data === 'string' ? JSON.parse(config.data) : config.data };
     server.asked.push(asked);
     if (!server.signedIn) {
-      const data = { error: 'Unauthorized', message: 'You must be logged in to access this resource' };
+      const data = server.refuseWith ?? { error: 'Unauthorized', message: 'You must be logged in to access this resource' };
       throw new AxiosError('Request failed with status code 401', 'ERR_BAD_REQUEST', config, null, { status: 401, statusText: 'Unauthorized', data, headers: {}, config });
     }
     return { status: 200, statusText: 'OK', data: answers(asked), headers: {}, config };

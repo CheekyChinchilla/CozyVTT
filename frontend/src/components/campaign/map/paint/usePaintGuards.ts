@@ -27,7 +27,8 @@
 // session is kept alive, a lost sign-in keeps the page where it is
 // (useUnsavedWorkGuard), and leaving the page is held: with only a
 // painting left behind, its own question is the one on screen, so the page
-// stays.
+// stays. Words still in the Text tool's box are in no painting yet: a lost
+// sign-in keeps the page for them too, and nothing else asks about them.
 // ============================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -125,7 +126,8 @@ export function usePaintGuards(paint: PaintSurface, { registerViewedMapGuard, ho
   }), [registerViewedMapGuard, ask]);
 
   const holding = paint.unsaved || paint.leftover !== null;
-  const signedOut = useUnsavedWorkGuard(holding);
+  const isWriting = (paint.textBox?.draft ?? '').trim() !== '';
+  const signedOut = useUnsavedWorkGuard(holding || isWriting);
   const askToLeave = useCallback(() => ask('leave'), [ask]);
   useLeaveGuard(holding, askToLeave, { holdBack });
 
@@ -135,7 +137,7 @@ export function usePaintGuards(paint: PaintSurface, { registerViewedMapGuard, ho
     /** Save my painting is under way. */
     answering,
     answer,
-    /** The browser was signed out while there was paint not saved: Save works once it signs in again. */
-    signedOut,
+    /** The browser was signed out while there was paint not saved, or words not painted yet: Save works once it signs in again. */
+    signedOut: signedOut && (paint.unsaved || isWriting),
   };
 }

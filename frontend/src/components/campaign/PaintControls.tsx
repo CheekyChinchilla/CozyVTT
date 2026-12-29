@@ -83,7 +83,7 @@ export interface PaintControlsProps {
   /** Download the picture as it is now, as a PNG, to keep paint that cannot be saved. */
   onDownload: () => void;
   saving: boolean;
-  /** The browser was signed out while there was paint not saved. */
+  /** The browser was signed out while there was paint not saved, or words not painted yet. */
   signedOut?: boolean;
   onClose: () => void;
   /** Select's buttons, shown while Select is chosen: a phone has no Ctrl+C. */
@@ -161,7 +161,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
       {unsaved && !saving && (
         <p className="text-[11px] leading-snug text-amber-200/80">Not saved yet: on your screen only. Done keeps it on the map until you save.</p>
       )}
-      {signedOut && unsaved && <SignedOutNotice />}
+      {signedOut && <SignedOutNotice />}
 
       <div className="flex flex-wrap gap-1">
         {(Object.keys(TOOLS) as PaintTool[]).map((tool) => {

@@ -14,6 +14,7 @@ import { Clock, KeyRound, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucid
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
@@ -290,6 +291,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       >
         {confirming?.action === 'regenerate' && (
           <div className="space-y-2">
+            <KeptWhileSignedOut typed={regeneratePassword !== ''} then="then come back and press Regenerate." />
             {confirmError && (
               <p role="alert" className="text-sm text-danger-ink">
                 {confirmError}

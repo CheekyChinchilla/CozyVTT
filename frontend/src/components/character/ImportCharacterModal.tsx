@@ -13,6 +13,7 @@ import { queryClient } from '@/lib/queryClient';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import type { SystemId } from '@/types';
 import { Button, Modal } from '@/components/ui';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { apiErrorMessage, errorMessage } from '@/utils/errors';
 import type { CharacterData } from '@/types';
 import { canNamePackage } from '@/constants/game-systems';
@@ -278,6 +279,7 @@ export default function ImportCharacterModal({
           </div>
         )}
 
+        <KeptWhileSignedOut typed={previewData !== null && keptOff === null} then={`then come back and press ${isTemplate ? 'Publish as Template' : 'Import Character'}.`} />
         {/* Error Display */}
         {error && (
           <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">

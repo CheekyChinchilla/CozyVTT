@@ -26,6 +26,7 @@ import api from '@/services/api';
 import socketClient from '@/services/socket';
 import { apiErrorMessage } from '@/utils/errors';
 import { isSignedOutSave } from '@/utils/signedOut';
+import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
@@ -37,6 +38,12 @@ const MAX_CONTENT = 100_000;
 
 /** How long to wait after the last keystroke before saving. */
 const SAVE_DEBOUNCE_MS = 1200;
+
+/** How long leaving the page waits for the note to be saved before it asks. */
+const LEAVE_WAIT_MS = 3000;
+
+/** What became of a save: a refusal for want of a sign-in leaves the text nowhere but here. */
+type Saved = 'saved' | 'signedOut' | 'failed';
 
 /** A note at a point in time, tagged with which note it is. */
 interface NoteSnapshot {
@@ -70,6 +77,8 @@ export default function PersonalNotes() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** Whether the last save failed: what is written since it is only here. */
+  const [notSaved, setNotSaved] = useState(false);
 
   /** A note's text at a moment in time — what is in the editor, or what the server has. */
   const [savedSnapshot, setSavedSnapshot] = useState<NoteSnapshot | null>(null);
@@ -119,12 +128,11 @@ export default function PersonalNotes() {
    *
    * Takes what to save rather than reading it from state, because the flush
    * below saves the note being *left behind* — by the time it runs, `selectedId`
-   * may already point at a different note. Answers false where the browser
-   * was signed out: the text is then only here, and stays on screen.
+   * may already point at a different note.
    */
   const save = useCallback(
-    async (snapshot: NoteSnapshot): Promise<boolean> => {
-      if (!campaignId) return true;
+    async (snapshot: NoteSnapshot): Promise<Saved> => {
+      if (!campaignId) return 'saved';
       setSaving(true);
       setError(null);
       try {
@@ -138,6 +146,7 @@ export default function PersonalNotes() {
           ...(trimmedTitle && { title: trimmedTitle }),
         });
         setSavedSnapshot(snapshot);
+        setNotSaved(false);
         setNotes((prev) =>
           prev.map((n) =>
             n.id === snapshot.noteId
@@ -149,10 +158,11 @@ export default function PersonalNotes() {
               : n
           )
         );
-        return true;
+        return 'saved';
       } catch (err) {
         setError(apiErrorMessage(err) ?? 'Could not save. Your text is still here - try again.');
-        return !isSignedOutSave(err);
+        setNotSaved(true);
+        return isSignedOutSave(err) ? 'signedOut' : 'failed';
       } finally {
         setSaving(false);
       }
@@ -161,13 +171,13 @@ export default function PersonalNotes() {
   );
 
   /** Save now, if there is anything the server has not been told about. Answers as `save` does. */
-  const flush = useCallback(async (): Promise<boolean> => {
+  const flush = useCallback(async (): Promise<Saved> => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
     const draft = draftRef.current;
-    if (!isUnsaved(draft, savedRef.current) || !draft) return true;
+    if (!isUnsaved(draft, savedRef.current) || !draft) return 'saved';
     return save(draft);
   }, [save]);
 
@@ -186,7 +196,8 @@ export default function PersonalNotes() {
       try {
         const { note } = await api.getNote(campaignId, noteId);
         // The note being left could not be saved for want of a sign-in: it stays.
-        if (!(await leftSaved)) return;
+        if ((await leftSaved) === 'signedOut') return;
+        setNotSaved(false);
         setSelectedId(note.id);
         setTitle(note.title);
         setContent(note.content);
@@ -248,7 +259,8 @@ export default function PersonalNotes() {
     try {
       const { note } = await api.createNote(campaignId, 'Untitled note', '');
       await loadList();
-      if (!(await leftSaved)) return;
+      if ((await leftSaved) === 'signedOut') return;
+      setNotSaved(false);
       setSelectedId(note.id);
       setTitle(note.title);
       setContent('');
@@ -285,6 +297,7 @@ export default function PersonalNotes() {
       // Drop the draft before clearing the selection, or the flush that runs on
       // the way out would recreate the text of the note just deleted.
       draftRef.current = null;
+      setNotSaved(false);
       setSavedSnapshot(null);
       setSelectedId(null);
       setTitle('');
@@ -307,6 +320,27 @@ export default function PersonalNotes() {
     wasSignedOut.current = signedOut;
   }, [signedOut, flush]);
 
+  // Leaving the page saves the note first, and asks only where it could not be
+  // saved. The browser's Back is held once a save has failed: held for every
+  // pause in typing, it would fill the browser's history.
+  const [leaving, setLeaving] = useState<((leave: boolean) => void) | null>(null);
+  const askToLeave = useCallback(async (): Promise<boolean> => {
+    const waited = new Promise<'failed'>((resolve) => { setTimeout(() => resolve('failed'), LEAVE_WAIT_MS); });
+    if ((await Promise.race([flush(), waited])) === 'saved') return true;
+    return new Promise<boolean>((resolve) => setLeaving(() => resolve));
+  }, [flush]);
+  useLeaveGuard(unsaved, askToLeave, { holdBack: notSaved || signedOut });
+  const answerLeaving = (leave: boolean) => {
+    leaving?.(leave);
+    setLeaving(null);
+  };
+  // Saved with the question up, as signing in again in another tab does: nothing is lost by leaving.
+  useEffect(() => {
+    if (unsaved || leaving === null) return;
+    leaving(true);
+    setLeaving(null);
+  }, [unsaved, leaving]);
+
   if (!campaignId) return null;
 
   const nearLimit = content.length > MAX_CONTENT * 0.9;
@@ -321,6 +355,16 @@ export default function PersonalNotes() {
         variant="danger"
         onConfirm={handleDelete}
         onCancel={() => setConfirmDelete(false)}
+      />
+      <ConfirmDialog
+        isOpen={leaving !== null}
+        title="Leave without your note?"
+        message={`What you wrote in "${title}" could not be saved. Leave this page, and it is lost.`}
+        confirmLabel="Leave"
+        cancelLabel="Stay"
+        variant="warning"
+        onConfirm={() => answerLeaving(true)}
+        onCancel={() => answerLeaving(false)}
       />
 
       <div className="h-full flex flex-col gap-2">

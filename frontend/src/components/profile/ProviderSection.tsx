@@ -13,6 +13,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { api } from '@/services/api';
 import { openidErrorFrom } from '@/services/openidErrors';
 import { loadPage } from '@/services/pageLoad';
@@ -48,6 +49,7 @@ export default function ProviderSection() {
   return (
     <form onSubmit={(e) => void connect(e)} className="space-y-3 max-w-sm">
       <h3 className="text-sm font-semibold text-brand-ink">Sign-in provider</h3>
+      <KeptWhileSignedOut typed={password !== ''} then="then come back and press Connect." />
       {error && <p role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}</p>}
       {user?.providerConnected ? (
         <p className="text-sm text-success-ink flex items-center gap-1.5">

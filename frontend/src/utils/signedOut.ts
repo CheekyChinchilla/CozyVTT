@@ -8,6 +8,9 @@
 
 import { apiErrorStatus } from './errors';
 
+/** What the server's 401 is called when nobody is signed in; a wrong password or code has another name (keepInStep.test.ts holds the two). */
+export const NOT_SIGNED_IN = 'Unauthorized';
+
 export function isSignedOutSave(err: unknown): boolean {
   return apiErrorStatus(err) === 401;
 }

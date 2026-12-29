@@ -1,9 +1,10 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
-import { handleUnauthorized } from '@/services/unsavedWork';
+import { handleUnauthorized, reportSignedOut } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { addedOnce } from '@/services/tokenAdds';
 import { signInPath } from '@/utils/returnTo';
+import { NOT_SIGNED_IN } from '@/utils/signedOut';
 import type { WallSegment, WallsAdded } from '@/types/walls';
 import type {
   User,
@@ -170,7 +171,8 @@ class ApiClient {
           // tokenised links rather than merely redirecting them.
           //
           // A call that checks the current password or a code answers 401 for
-          // a wrong one; that request is marked, and its form says so.
+          // a wrong one, by another name than for nobody signed in; that
+          // request is marked, and its form says so.
           //
           // A sign-in that has reached its 30-day limit says so, and the
           // sign-in page shows that sentence.
@@ -183,6 +185,10 @@ class ApiClient {
               // Back to this page once signed in again.
               loadPage(signInPath(`${window.location.pathname}${window.location.search}`));
             });
+          } else if (status === 401 && data?.error === NOT_SIGNED_IN) {
+            // The marked calls stay on their page, whose form then says how to
+            // sign in again (common/KeptWhileSignedOut).
+            reportSignedOut();
           }
 
           // Forbidden

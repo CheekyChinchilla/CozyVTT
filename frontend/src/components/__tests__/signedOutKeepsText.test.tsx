@@ -148,8 +148,8 @@ describe.each(KINDS)('%s, saved while signed out', (_what, { open, box, save, sa
 
     // Signed in in another tab, and back here.
     server.signedIn = true;
-    act(() => { window.dispatchEvent(new Event('focus')); });
-    await waitFor(() => expect(isSignedOut()).toBe(false));
+    // The page listens for it once it has said so, which is a moment after the words are there.
+    await waitFor(() => { window.dispatchEvent(new Event('focus')); expect(isSignedOut()).toBe(false); });
     expect(screen.queryByRole('link', { name: /sign in/i })).toBeNull();
     expect(boxesHolding(TYPED)).toHaveLength(1);
     save();

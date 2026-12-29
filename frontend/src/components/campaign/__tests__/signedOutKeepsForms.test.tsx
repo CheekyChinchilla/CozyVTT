@@ -10,7 +10,7 @@
  */
 import type { ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { standInServer, type Asked, type ServerStandIn } from '@/test/serverStandIn';
@@ -194,8 +194,8 @@ describe.each(FORMS)('%s, saved while signed out', (_what, { open, box, save, sa
 
     // Signed in in another tab, and back here.
     server.signedIn = true;
-    act(() => { window.dispatchEvent(new Event('focus')); });
-    await waitFor(() => expect(isSignedOut()).toBe(false));
+    // The page listens for it once it has said so, which is a moment after the words are there.
+    await waitFor(() => { window.dispatchEvent(new Event('focus')); expect(isSignedOut()).toBe(false); });
     expect(screen.queryByRole('link', { name: /sign in/i })).toBeNull();
     expect(boxesHolding(TYPED)).toHaveLength(1);
     save();
@@ -220,7 +220,7 @@ describe('a token’s notes, which save themselves', () => {
     expect(notes.value).toBe(TYPED);
 
     server.signedIn = true;
-    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => { window.dispatchEvent(new Event('focus')); expect(isSignedOut()).toBe(false); });
     await waitFor(() => expect(saves()).toHaveLength(2));
     await waitFor(() => expect(onTokenUpdate).toHaveBeenCalled());
     expect(screen.queryByText(/signed out/i)).toBeNull();

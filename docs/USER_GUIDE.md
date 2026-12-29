@@ -1255,11 +1255,13 @@ If the page says "You were removed from this campaign." or "This campaign was de
 
 You can be signed out with a page open: your computer slept for over an hour, you signed out in another tab, or your password was changed on another device. What you were writing stays on the page, and a red box beside it says "You've been signed out."
 
-This covers a character sheet, a new character, a character template, a chat message, a note, a saved roll, a document and your profile. For a GM it also covers a creature, a token and a token template, a session's notes, the campaign's settings and vibe periods, and a new or edited map or campaign. A chat message sent just then is marked **Not sent**.
+This covers a character sheet, a new or imported character, a character template, a chat message, a note, a roll or a saved roll, a label for the map, an upload, a document, and your profile, password, email address and API keys. For a GM it also covers a creature, a token and a token template, an invitation, a session's notes, the campaign's settings and vibe periods, and a new, edited or imported map or campaign; for an administrator, the forms of the Admin Panel. A chat message sent just then is marked **Not sent**. A password stays only in its box: CozyVTT keeps it nowhere else.
 
 1. Click **Sign in in a new tab** in the box, or **Sign in** beside **Signed out** at the top of a campaign page.
 2. Sign in there, then come back to the first tab. The box goes, and a campaign page connects again.
-3. Press **Save**, **Send** or **Retry** as you would have. A note saves itself, and so does what you typed in **Edit Token**.
+3. Press **Save**, **Send** or **Retry** as you would have. A note saves itself, and so do your colours and font, and what you typed in **Edit Token**.
+
+If you go to another page of CozyVTT while a note could not be saved, **Leave without your note?** asks first: **Stay** keeps the page and the note, **Leave** loses what was not saved. Nothing is asked where the note could be saved on the way.
 
 A page with nothing unsaved goes to the sign-in page instead, and signing in brings you back to it. An invitation you were answering is on your dashboard as before.
 
