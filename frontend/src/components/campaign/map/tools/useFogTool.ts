@@ -17,6 +17,7 @@ interface UseFogToolArgs {
   isGM: boolean;
   map: ({ id: string } & DrawnMap) | null | undefined;
   fogMode: FogToolMode;
+  setFogMode: (mode: FogToolMode) => void;
   fogState: FogState | null;
   setFogState: Dispatch<SetStateAction<FogState | null>>;
   socket: ToolSocketSource | null | undefined;
@@ -26,7 +27,7 @@ interface UseFogToolArgs {
   markDirty: (...layers: MapLayer[]) => void;
 }
 
-export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty }: UseFogToolArgs) {
+export function useFogTool({ isGM, map, fogMode, setFogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty }: UseFogToolArgs) {
   const mapId = map?.id;
   // Fog selection drag: anchor is fixed on mousedown, current follows the
   // cursor. Both in map pixels — the fog raster is top-left origin like map
@@ -131,10 +132,14 @@ export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, 
     cancel() {
       cancelFogDrag();
     },
-    // A fog box being dragged is abandoned before any other Escape action
+    // A box being dragged first, then the tool.
     escape() {
-      if (!fogDragAnchorRef.current) return false;
-      cancelFogDrag();
+      if (fogDragAnchorRef.current) {
+        cancelFogDrag();
+        return true;
+      }
+      if (!fogMode) return false;
+      setFogMode(null);
       return true;
     },
   };

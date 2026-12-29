@@ -537,6 +537,8 @@ Distances are in the unit your GM chose for the map: feet, metres, miles or kilo
 
 On a touch screen, which has no cursor, tap the square you want to measure to, or slide one finger to it: the line stays when you lift, and the next tap moves its end. While the ruler is up, one finger measures and two fingers move and zoom the map. A tap on your own token still picks it up and puts the ruler away, and while you hold it a tap puts it down, as it would with the ruler away. A stylus taps the same way.
 
+Press **Esc** to put the ruler away. An end you tapped is dropped first.
+
 **AoE Shape** (the lightning icon): draws a spell area. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in the map's unit or use one of the presets, and move the cursor to position it. The size starts at 4 squares' worth, which is 20 ft at 5 ft a square. The smallest size is one square's worth, or 5 ft on a map in feet with larger squares. A size can hold a decimal, typed with a point or a comma. A cone has your game's shape: in 5E as wide at its far end as it is long, in Fantasy d20 a quarter circle.
 
 For a cone or a line, **click your own token first**. The square you click becomes the pivot (on a hex map, the hex), and moving the cursor swings the shape around it: the point it comes out of slides around the square's edge to follow your aim, so it always leaves that square on the side you're pointing. If your token is wider than one square or hex, click the one on the side you're aiming, or the shape crosses the rest of your token. Keep turning until you can see what the attack catches.

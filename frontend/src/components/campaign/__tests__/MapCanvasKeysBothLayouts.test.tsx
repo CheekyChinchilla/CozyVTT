@@ -168,6 +168,12 @@ import { DRAWN_MAP_TAG } from '@/constants/assetLimits';
 import { MAP_SHORTCUTS } from '../map/keyboard';
 import { PAINT_TOOL_KEYS } from '../map/paint/paintToolKeys';
 import { TOOLS } from '../PaintControls';
+import { TOOLS as DRAW_TOOLS } from '../DrawControls';
+import type { FogToolMode } from '../GmFogControls';
+import type { LightToolMode } from '../GmLightControls';
+import type { WallToolMode } from '../GmWallControls';
+import { DRAW_TOOL_KINDS } from '../map/tools/useDrawTool';
+import type { MeasureToolKind } from '../map/tools/useMeasureTools';
 
 const { recorded } = recordDrawing();
 
@@ -567,5 +573,124 @@ describe.each(LAYOUTS)('with the narrow layout: $compact', (table) => {
     act(() => { useGameStore.getState().setTokens([token('goblin', 3, 10), token('wolf', 6, 10)], 'map-a'); });
 
     await DOES[does](keys, table);
+  });
+});
+
+/** Who a tool is offered to. Draw is a player's while the GM lets players draw, as here. */
+const OFFERED = { everyone: ['GM', 'PLAYER', 'SPECTATOR'], members: ['GM', 'PLAYER'], gm: ['GM'] } as const;
+interface MapTool {
+  to: keyof typeof OFFERED;
+  up: (table: Table) => void | Promise<void>;
+  isUp: (table: Table) => boolean;
+}
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const isPressed = (name: string | RegExp) => screen.queryByRole('button', { name })?.getAttribute('aria-pressed') === 'true';
+/** The rows of the narrow layout's Map controls, open for as long as `look` takes. */
+function inMapControls<T>(look: (sheet: ReturnType<typeof within>) => T): T {
+  fireEvent.click(button('More map controls'));
+  const sheet = screen.getByRole('dialog', { name: 'Map controls' });
+  const seen = look(within(sheet));
+  if (sheet.isConnected) fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+  return seen;
+}
+const measuring = (wide: string, row: string, away: string): MapTool => ({
+  to: 'everyone',
+  up: ({ compact }) => {
+    if (compact) inMapControls((sheet) => fireEvent.click(sheet.getByRole('button', { name: row })));
+    else fireEvent.click(button(wide));
+  },
+  isUp: ({ compact }) => (compact ? inMapControls((sheet) => sheet.queryByRole('button', { name: away }) !== null) : isPressed(wide)),
+});
+/** A tool of one of the GM's panels, whose heading unfolds it. */
+const inPanel = (panel: string, name: string): MapTool => ({
+  to: 'gm',
+  up: ({ compact }) => {
+    if (compact) inMapControls((sheet) => fireEvent.click(sheet.getByRole('button', { name: 'Show tools' })));
+    if (!screen.queryByRole('button', { name })) fireEvent.click(screen.getByText(panel));
+    fireEvent.click(button(name));
+  },
+  isUp: () => isPressed(name),
+});
+const drawing = (name: string): MapTool => ({
+  to: 'members',
+  up: () => {
+    fireEvent.click(button('Draw'));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Drawing tools' })).getByRole('button', { name }));
+  },
+  isUp: () => isPressed('Draw'),
+});
+type Kind = NonNullable<WallToolMode | FogToolMode | LightToolMode> | MeasureToolKind | 'ping' | 'mapmaker';
+/** Every tool of the map. A new mode of any of them has to be added here. */
+const MAP_TOOLS: Record<Kind, MapTool> = {
+  ruler: measuring('Ruler - measure distance', 'Ruler', 'Put the ruler away'),
+  aoe: measuring('AoE Shape - area of effect overlay', 'AoE Shape', 'Put the AoE shape away'),
+  ping: { to: 'everyone', up: () => { fireEvent.click(button('Ping')); }, isUp: () => isPressed('Ping') },
+  mapmaker: { to: 'gm', up: (table) => table.openMapmaker(), isUp: () => screen.queryByRole('region', { name: 'Mapmaker' }) !== null },
+  'fog-reveal': inPanel('Fog of War', 'Fog reveal box'),
+  'fog-hide': inPanel('Fog of War', 'Fog hide box'),
+  'wall-draw': inPanel('Walls', 'Wall draw mode'),
+  'wall-select': inPanel('Walls', 'Wall select mode'),
+  'wall-split': inPanel('Walls', 'Wall split mode'),
+  'wall-erase': inPanel('Walls', 'Wall erase mode'),
+  'wall-polygon': inPanel('Walls', 'Polygon wall mode'),
+  'wall-brush': inPanel('Walls', 'Brush wall mode'),
+  'light-place': inPanel('Lights', 'Place'),
+  'light-select': inPanel('Lights', 'Select'),
+};
+const ALL_TOOLS = [
+  ...Object.entries(MAP_TOOLS),
+  ...DRAW_TOOL_KINDS.map((kind) => [`draw: ${kind}`, drawing(DRAW_TOOLS[kind].label)] as const),
+];
+const EACH_TOOL = LAYOUTS.flatMap((table) => ALL_TOOLS.flatMap(([name, tool]) => OFFERED[tool.to].map((role) => ({ name, role, layout: table.compact ? 'the narrow layout' : 'the wide layout', tool, table }))));
+
+describe('Esc puts a tool away', () => {
+  const draw = async ({ compact }: Table, role: string) => {
+    h.set({ userRole: role, currentMap: { ...drawnMap(), fogEnabled: true } as CampaignMap });
+    render(<LayoutProvider compact={compact}><MapCanvas onShowShortcuts={onShowShortcuts} /></LayoutProvider>);
+    pictures[0]?.load();
+    await act(async () => { await Promise.resolve(); });
+    act(() => { useGameStore.getState().setTokens([token('goblin', 3, 10)], 'map-a'); });
+    select('goblin');
+  };
+
+  it.each(EACH_TOOL)('$name, for a $role in $layout', async ({ tool, role, table }) => {
+    await draw(table, role);
+    await tool.up(table);
+    expect(tool.isUp(table)).toBe(true);
+    const held = selected();
+    await press('Escape');
+    expect(tool.isUp(table)).toBe(false);
+    // It let go of the tool alone.
+    expect(selected()).toBe(held);
+  });
+
+  it.each([['ruler', MAP_TOOLS.ruler], ['AoE shape', MAP_TOOLS.aoe]])('after what is placed with it: the %s', async (_name, tool) => {
+    await draw(LAYOUTS[0], 'GM');
+    await tool.up(LAYOUTS[0]);
+    click(300, 300);
+    await press('Escape');
+    expect(tool.isUp(LAYOUTS[0])).toBe(true);
+    await press('Escape');
+    expect(tool.isUp(LAYOUTS[0])).toBe(false);
+  });
+
+  it('after a fog box being dragged, which it drops', async () => {
+    await draw(LAYOUTS[0], 'GM');
+    act(() => { h.handlers.get('fog:updated')?.forEach((hear) => hear({ mapId: 'map-a', fogState: { fogCols: 20, fogRows: 20, cellPx: 50, revealed: new Array<boolean>(400).fill(false) } } as never)); });
+    await MAP_TOOLS['fog-reveal'].up(LAYOUTS[0]);
+    mouse.down(input(), { clientX: 100, clientY: 100 });
+    mouse.move(input(), { clientX: 300, clientY: 300 }, 1);
+    await press('Escape');
+    mouse.up(input(), { clientX: 300, clientY: 300 });
+    expect(sentOf('fog:operation')).toEqual([]);
+    expect(MAP_TOOLS['fog-reveal'].isUp(LAYOUTS[0])).toBe(true);
+    await press('Escape');
+    expect(MAP_TOOLS['fog-reveal'].isUp(LAYOUTS[0])).toBe(false);
+  });
+
+  it('asks every tool there is', async () => {
+    const files = import.meta.glob<string>(['../map/tools/use*.ts', '../map/paint/usePaintSurface.ts'], { query: '?raw', import: 'default', eager: true });
+    // A door is worked with no tool in hand.
+    expect(Object.entries(files).filter(([, source]) => /const tool: MapTool = /.test(source) && !/\n {4}escape\(\)/.test(source)).map(([path]) => path)).toEqual(['../map/tools/useDoorTool.ts']);
   });
 });

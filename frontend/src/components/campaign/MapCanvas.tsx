@@ -782,7 +782,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
   // The fog boxes (map/tools/useFogTool.ts).
   const { tool: fogTool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag } = useFogTool({
-    isGM, map: currentMap, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty,
+    isGM, map: currentMap, fogMode, setFogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty,
   });
 
   // The map's drawings and the strokes on their way (map/useMapDrawings.ts),
@@ -1888,10 +1888,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         return;
       }
       // The tools are asked in this order. The measuring tools come last on
-      // purpose: the AoE template is not mutually exclusive with the wall
-      // and light tools, so it can sit armed while a wall is half-drawn.
+      // purpose: the ruler and the AoE template are not mutually exclusive with
+      // the wall and light tools, so one can sit armed while a wall is half-drawn.
       // Esc has to cancel the more transient thing first, or it would
-      // quietly close the template instead.
+      // put that away instead.
       for (const tool of [paint.tool, fogTool, wallTool, lightTool, drawTool.tool, measuring]) {
         if (tool.escape?.()) return;
       }
