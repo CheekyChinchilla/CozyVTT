@@ -287,8 +287,8 @@ export const MAX_UVTT_BYTES_ONCE_READ = 20_000_000;
  */
 export function contentsOfUVTT({ text, hasPicture }: UVTTScanned, options: UVTTParseOptions = {}): UVTTContents {
   const json = text.toString('utf-8');
-  // One character past U+00FF makes all of a text two bytes each.
-  const ofText = json.length * (/[\u0100-\uffff]/.test(json) ? 2 : 1);
+  // One character that is not ASCII makes all of a large text two bytes each.
+  const ofText = json.length * (/[\u0080-\uffff]/.test(json) ? 2 : 1);
   if (ofText + bytesOnceRead(json, MAX_UVTT_BYTES_ONCE_READ) > MAX_UVTT_BYTES_ONCE_READ) throw new UVTTRefused(TOO_MUCH_BESIDE_THE_PICTURE);
 
   // Parse the JSON. What it holds is checked field by field below.

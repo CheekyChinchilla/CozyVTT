@@ -194,7 +194,9 @@ export interface UVTTScanned {
  * character is, so the bytes are read as they are.
  */
 export function scanUvtt(picture: PictureTo, maxImageBytes = Infinity): { take(piece: Buffer): void; end(): UVTTScanned } {
-  const kept: Buffer[] = [];
+  // Made once for all of it: it may come in pieces of a few bytes, each of which
+  // would take a hundred, and joining them would take as much again.
+  const kept = Buffer.allocUnsafeSlow(MAX_UVTT_TEXT_BYTES);
   let keptBytes = 0;
   let count = 0;
   let depth = 0;
@@ -210,10 +212,8 @@ export function scanUvtt(picture: PictureTo, maxImageBytes = Infinity): { take(p
   let hasPicture = false;
 
   const keep = (text: Buffer) => {
-    keptBytes += text.length;
-    if (keptBytes > MAX_UVTT_TEXT_BYTES) throw new UVTTRefused(TOO_MUCH_BESIDE_THE_PICTURE);
-    // Its own copy: a slice would keep the whole piece it is of.
-    if (text.length > 0) kept.push(Buffer.from(text));
+    if (keptBytes + text.length > MAX_UVTT_TEXT_BYTES) throw new UVTTRefused(TOO_MUCH_BESIDE_THE_PICTURE);
+    keptBytes += text.copy(kept, keptBytes);
   };
   const countOne = () => {
     count += 1;
@@ -293,7 +293,7 @@ export function scanUvtt(picture: PictureTo, maxImageBytes = Infinity): { take(p
       }
       keep(piece.subarray(keptTo));
     },
-    end: () => ({ text: Buffer.concat(kept), hasPicture }),
+    end: () => ({ text: kept.subarray(0, keptBytes), hasPicture }),
   };
 }
 

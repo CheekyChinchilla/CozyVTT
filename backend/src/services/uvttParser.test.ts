@@ -13,10 +13,11 @@
 
 import { randomUUID } from 'crypto';
 import {
-  LINED_UP_TOO_LARGE_WARNING, NO_SQUARE_SIZE_WARNING, SQUARE_SIZE_DOES_NOT_FIT_WARNING, contentsOfUVTT, mapFromUVTT, type UVTTParseOptions,
+  LINED_UP_TOO_LARGE_WARNING, MAX_UVTT_BYTES_ONCE_READ, NO_SQUARE_SIZE_WARNING, SQUARE_SIZE_DOES_NOT_FIT_WARNING, contentsOfUVTT, mapFromUVTT, type UVTTParseOptions,
 } from './uvttParser';
 import { MAX_UVTT_TEXT_BYTES, scanUvtt, TOO_MUCH_BESIDE_THE_PICTURE } from './uvttScan';
 import { STRETCHED_PICTURE } from '../validators/maps';
+import { collected } from '../__tests__/helpers/heldInMemory';
 import { timeBudget } from '../__tests__/helpers/timeBudget';
 
 // Wrapped so a test can see whether the parser made an id for anything.
@@ -629,6 +630,19 @@ describe('a file with a great deal beside its picture', () => {
     expect(taken).toBeLessThanOrEqual(MAX_UVTT_TEXT_BYTES);
   });
 
+  it('takes no more memory for its text where that comes in many small pieces', async () => {
+    await collected();
+    const before = process.memoryUsage().heapUsed;
+    const scan = scanUvtt({ begin: () => undefined, write: () => undefined });
+    // What is beside each of the pictures is a piece of its own.
+    const pictures = Buffer.from('"image":"",'.repeat(1_000));
+    scan.take(Buffer.from('{'));
+    for (let i = 0; i < 100; i += 1) scan.take(pictures);
+    await collected();
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(2_000_000);
+    expect(scan.end().text).toHaveLength(1 + 100 * pictures.length);
+  });
+
   it('may have a picture of any size within its limit, which is not counted', () => {
     const scan = scanUvtt({ begin: () => undefined, write: () => undefined });
     scan.take(Buffer.from('{"image":"'));
@@ -644,6 +658,14 @@ describe('a file with a great deal beside its picture', () => {
     const file = Buffer.from(`{"line_of_sight":[${'{"x":{}},'.repeat(300_000)}0],"image":"${PNG_BASE64}"}`);
     expect(() => readUVTT(file)).toThrow(TOO_MUCH_BESIDE_THE_PICTURE);
     expect(parse).not.toHaveBeenCalled();
+  });
+
+  it.each([['é'], ['日']])('is counted at two bytes for each character where one of them is %s', (character) => {
+    const ofNotes = (length: number, last: string) => Buffer.from(`{"line_of_sight":[],"resolution":{"map_size":{"x":1,"y":1}},"note":"${'a'.repeat(length)}","format":"${last}","image":"${PNG_BASE64}"}`);
+    // The text and the note read from it come to under the limit at one byte each, and past it at two for the text.
+    const length = MAX_UVTT_BYTES_ONCE_READ * 0.4;
+    expect(readUVTT(ofNotes(length, 'a'))).toMatchObject({ mapSize: { x: 1, y: 1 } });
+    expect(() => readUVTT(ofNotes(length, character))).toThrow(TOO_MUCH_BESIDE_THE_PICTURE);
   });
 
   it('is read where it is the largest a map can hold, with ten times that in furniture', () => {
