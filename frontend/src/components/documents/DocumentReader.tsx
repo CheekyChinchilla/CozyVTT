@@ -28,6 +28,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import api from '@/services/api';
 import '@/styles/note-markdown.css';
 
@@ -191,6 +192,7 @@ export default function DocumentReader({
       setEditing(false);
       onSaved?.(asset.id, asset.fileSize);
     } catch (err) {
+      if (saidByNotice(err)) return;
       // The server's own wording, which says what was wrong with the text.
       setSaveError(apiErrorMessage(err) ?? 'Could not save the document. Your text is still here.');
     } finally {

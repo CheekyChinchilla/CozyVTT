@@ -17,6 +17,7 @@ import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { Button, Modal, Field, Input, Textarea, Select } from '@/components/ui';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
 
 interface CreateCampaignModalProps {
@@ -84,6 +85,7 @@ export default function CreateCampaignModal({
       // Close modal
       onClose();
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) || 'Failed to create campaign');
       // A package refused here may have been disabled since the list was
       // fetched: the list is fetched again, and a package it no longer

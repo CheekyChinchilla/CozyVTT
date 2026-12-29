@@ -36,6 +36,7 @@ import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { CAMPAIGN_ROLE_LABEL, isCampaignOwner } from '@/utils/campaignRoles';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
 
@@ -210,6 +211,7 @@ export default function CampaignSettingsModal({
       setInvitations((prev) => prev.filter((i) => i.id !== invitation.id));
       showToast(`Withdrew the invitation to ${invitation.user.displayName}`, 'success');
     } catch (err) {
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) ?? 'Failed to withdraw the invitation', 'error');
     } finally {
       setWithdrawingId(null);
@@ -234,6 +236,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast('Campaign settings saved', 'success');
     } catch (err) {
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) ?? 'Failed to save settings', 'error');
     } finally {
       setSavingGeneral(false);
@@ -248,6 +251,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast(next ? 'Players may draw on the map now' : 'Only you can draw on the map now', 'success');
     } catch (err) {
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) ?? 'Could not change who may draw on the map', 'error');
     } finally {
       setPlayersMayDrawShown(null);
@@ -264,6 +268,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast('Chat settings saved', 'success');
     } catch (err) {
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) ?? 'Failed to save chat settings', 'error');
     } finally {
       setSavingChat(false);

@@ -18,6 +18,7 @@ import api from '@/services/api';
 import type { Asset, VibePeriod, VibeSettings } from '@/types';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { settableAudioAssets } from '@/utils/audioAssets';
 import { listEveryAsset } from '@/services/assetPages';
@@ -415,6 +416,7 @@ export default function ConfigureVibeModal({ onClose }: ConfigureVibeModalProps)
       setTimeout(onClose, 900);
     } catch (err) {
       console.error('Failed to save vibe settings:', errorSummary(err));
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) || 'Failed to save vibe settings', 'error');
     } finally {
       setIsSaving(false);

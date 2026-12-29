@@ -18,6 +18,7 @@ import { api } from '@/services/api';
 import { openidErrorFrom } from '@/services/openidErrors';
 import { loadPage } from '@/services/pageLoad';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 
 export default function ProviderSection() {
   const { user } = useAuth();
@@ -41,8 +42,9 @@ export default function ProviderSection() {
     try {
       loadPage(await api.connectProvider(password));
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to connect your sign-in provider');
       setWorking(false);
+      if (saidByNotice(err)) return;
+      setError(apiErrorMessage(err) || 'Failed to connect your sign-in provider');
     }
   };
 

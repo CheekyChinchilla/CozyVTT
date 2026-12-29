@@ -22,6 +22,7 @@ import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { savedRollDetail } from '@/utils/savedRolls';
 import { MAX_MACRO_CHARACTER_NAME_LENGTH, MAX_MACRO_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import type { DiceMacro } from '@/types';
@@ -124,6 +125,7 @@ export default function DiceMacroManager({
       setNewCharacter('');
       setNewPurpose('');
     } catch (err) {
+      if (saidByNotice(err)) return;
       // The server's wording explains itself — "Too many dice. Maximum 100 per
       // expression." — so it is shown rather than replaced with something vague.
       setError(apiErrorMessage(err) ?? 'Could not save that macro.');
@@ -158,6 +160,7 @@ export default function DiceMacroManager({
       publish(macros.map((m) => (m.id === macro.id ? macro : m)));
       setEditingId(null);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) ?? 'Could not save that change.');
     } finally {
       setSaving(false);

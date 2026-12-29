@@ -12,6 +12,7 @@ import { campaignHasCharacter as campaignHasTokenCharacter, canRollTokenCharacte
 import { tokenTemporaryHp, type TemporaryHpTarget } from '@/utils/temporaryHp';
 import { useTableRoll } from '@/hooks/useTableRoll';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { fromToken, secretRoll } from '@/utils/secretRolls';
 import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, useCharacterHp, useSelectedTokenId } from '@/stores/gameStore';
 import { useMapControls } from '@/hooks/useMapControls';
@@ -803,7 +804,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     hoverAt: () => hoverMapPxRef.current, hint: (message) => showToast(message, 'info'),
   });
   // A label's words are held as a chat message's are; the top of the page says so.
-  useUnsavedWorkGuard(drawTool.labelUnsaved, { ofCampaign: true });
+  const labelSignedOut = useUnsavedWorkGuard(drawTool.labelUnsaved, { ofCampaign: true });
 
   // Paint (map/paint/usePaintSurface.ts): the GM painting the picture of a
   // map drawn in CozyVTT, or of a map with no picture, which it gives one.
@@ -5088,6 +5089,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             fontFamily: "'Inter', system-ui, sans-serif",
             color: drawSettings.color,
           }}
+        />
+      )}
+
+      {labelSignedOut && drawTool.textBox && currentMap && (
+        <SignedOutNotice
+          className="absolute z-30 top-16 left-1/2 -translate-x-1/2 mb-0 w-[min(28rem,calc(100%-1rem))]"
+          kept="Your label is still here, but it can't be added until you sign in again."
+          then="then come back and press Enter in its box."
         />
       )}
 

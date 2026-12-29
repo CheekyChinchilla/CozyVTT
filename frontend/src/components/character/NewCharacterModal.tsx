@@ -18,6 +18,7 @@ import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
 import Button from '@/components/ui/Button';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 
 /** Set when the character was made and publishing it as a template was not. */
 export interface TemplatePublishFailure {
@@ -216,6 +217,7 @@ export default function NewCharacterModal({
       // Close modal
       onClose();
     } catch (err) {
+      if (saidByNotice(err)) return;
       // Show detailed validation errors if available
       const issues = apiValidationIssues(err);
       if (issues) {

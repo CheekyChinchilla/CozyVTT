@@ -70,8 +70,14 @@ export interface MapDrawings {
   drawings: Drawing[];
   /** The strokes on their way and the laser pointers to show, by key. */
   previews: RefObject<Map<string, ActivePreview>>;
-  /** Draw `drawing` on `mapId`; `previewId` is the stroke's preview it ends. */
-  add(mapId: string, drawing: NewDrawing, previewId?: string): Promise<boolean>;
+  /**
+   * Draw `drawing` on `mapId`; `previewId` is the stroke's preview it ends.
+   * A refusal is told of on the page, or to `refused` where it is given, for a
+   * caller that keeps what it sent and may have another word for it.
+   */
+  add(mapId: string, drawing: NewDrawing, previewId?: string, refused?: (message: string) => void): Promise<boolean>;
+  /** Says on the page why something drawn was not kept. */
+  tellRefused(message: string): void;
   erase(drawing: Drawing): void;
   /** This member's own drawings on the map on screen. */
   clearMine(): void;
@@ -182,7 +188,7 @@ export function useMapDrawings({ socket, mapId, joinedEpoch, role, userId, markD
     if (latest.current.mapId === forMap) socket?.requestDrawings({ mapId: forMap });
   }, [socket]);
 
-  const add = useCallback(async (forMap: string, drawing: NewDrawing, previewId?: string): Promise<boolean> => {
+  const add = useCallback(async (forMap: string, drawing: NewDrawing, previewId?: string, refused?: (message: string) => void): Promise<boolean> => {
     if (!socket) return false;
     const { role: viewer, userId: me } = latest.current;
     const opId = randomId();
@@ -219,9 +225,11 @@ export function useMapDrawings({ socket, mapId, joinedEpoch, role, userId, markD
         preview: { previewId, kind: drawing.kind, color: drawing.color, width: drawing.width, points: [], end: true },
       });
     }
-    latest.current.onRefused(answer.error);
+    (refused ?? latest.current.onRefused)(answer.error);
     return false;
   }, [socket]);
+
+  const tellRefused = useCallback((message: string) => { latest.current.onRefused(message); }, []);
 
   const erase = useCallback((drawing: Drawing) => {
     const forMap = latest.current.mapId;
@@ -286,7 +294,7 @@ export function useMapDrawings({ socket, mapId, joinedEpoch, role, userId, markD
   }, [markDirty]);
 
   return useMemo(
-    () => ({ drawings, previews, add, erase, clearMine, clearAll, clearMember, sendPreview, showPreview, dropPreview }),
-    [drawings, add, erase, clearMine, clearAll, clearMember, sendPreview, showPreview, dropPreview],
+    () => ({ drawings, previews, add, tellRefused, erase, clearMine, clearAll, clearMember, sendPreview, showPreview, dropPreview }),
+    [drawings, add, tellRefused, erase, clearMine, clearAll, clearMember, sendPreview, showPreview, dropPreview],
   );
 }

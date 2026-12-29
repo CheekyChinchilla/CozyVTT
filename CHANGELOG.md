@@ -111,7 +111,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Adding a token again adds it once.** When the server did not answer in time, the token could come onto the map all the same, and trying again put a second one beside it. You now get the one there is.
 
-- **Being signed out no longer loses what you are writing.** A chat message, a note, a document, a roll, a label for the map, your profile, a setting or a form half filled in went with the page when it turned to the sign-in page. It now stays, and you can sign in again in another tab and send or save it. See [I was signed out while I was writing](docs/USER_GUIDE.md#i-was-signed-out-while-i-was-writing).
+- **Being signed out no longer loses what you are writing.** A chat message, a note, a document, a roll, a label for the map, your profile, a setting or a form half filled in went with the page when it turned to the sign-in page. It now stays, and one notice there says how to sign in again in another tab and send or save it. See [I was signed out while I was writing](docs/USER_GUIDE.md#i-was-signed-out-while-i-was-writing).
 
 - **A secret roll that could not be made is still secret when you try again.** The tick in **Secret Roll** was gone by then, so the second try went out for everyone to see.
 

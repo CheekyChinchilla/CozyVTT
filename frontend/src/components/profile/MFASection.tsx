@@ -25,6 +25,7 @@ import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { copyText } from '@/utils/clipboard';
 import { BACKUP_CODE_COUNT } from '@/constants/accountLimits';
 
@@ -68,6 +69,7 @@ function DisableForm({ onClose }: { onClose: () => void }) {
       setSuccess(true);
       setTimeout(onClose, 1500);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) || 'Failed to disable MFA');
     } finally {
       setSubmitting(false);
@@ -167,6 +169,7 @@ function RegenerateForm({ onClose }: { onClose: () => void }) {
       // The count of codes left, shown beside Enabled, starts again.
       void refreshUser();
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) || 'Failed to regenerate backup codes');
     } finally {
       setSubmitting(false);

@@ -20,7 +20,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { adminService } from '@/services/admin.service';
 import { gameSystemName } from '@/constants/game-systems';
 import type { AdminGameSystem, RemovalPreview } from '@/types/adminGameSystems';
-import { isSignedOutSave } from '@/utils/signedOut';
+import { saidByNotice } from '@/utils/signedOut';
 import { readRefusal, type GameSystemRefusal } from './answers';
 import { PackageFilePanel, listIsStale } from './PackageFilePanel';
 import { COUNT_LABELS, RefusalNotice } from './RefusalNotice';
@@ -94,7 +94,7 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
       onChanged(system.id);
     } catch (err) {
       // Signed out with the id typed: the dialog says so and keeps it, to remove once signed in again.
-      if (convert && isSignedOutSave(err)) return;
+      if (convert && saidByNotice(err)) return;
       setRemoval(null);
       setRefusal(readRefusal(err, 'Failed to remove the game system'));
       onChanged(system.id);

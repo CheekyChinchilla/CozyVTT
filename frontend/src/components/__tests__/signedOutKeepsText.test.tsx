@@ -11,6 +11,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { standInServer, type Asked, type ServerStandIn } from '@/test/serverStandIn';
 import { isSignedOut } from '@/services/unsavedWork';
 import { FANTASY_D20_BLANK_SHEET, fantasyD20Character } from '@/components/character-sheets/fantasy-d20/__tests__/fantasyD20Fixture';
@@ -136,11 +137,12 @@ describe.each(KINDS)('%s, saved while signed out', (_what, { open, box, save, sa
   it('stays on screen, and is saved as it is once signed in again', async () => {
     await open();
     write(box(), TYPED);
+    toasts.showToast.mockClear();
+    const before = wordsOnScreen();
     server.signedIn = false;
     save();
 
-    // Said once in the form, or in more than one place of it.
-    expect((await screen.findAllByText(/signed out/i)).length).toBeGreaterThan(0);
+    await expectOnlyTheNotice(before, toasts.showToast);
     const refused = saves().length;
     expect(loadPage).not.toHaveBeenCalled();
     expect(boxesHolding(TYPED)).toHaveLength(1);
@@ -161,6 +163,7 @@ describe.each(KINDS)('%s, saved while signed out', (_what, { open, box, save, sa
 describe('a note, which saves itself', () => {
   const contentBox = () => screen.getByLabelText<HTMLTextAreaElement>('Note content');
   const saves = () => server.requests('PUT', '/notes/n-1').map(({ body }) => (body as { content: string }).content);
+  let before: string[];
 
   beforeEach(async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -170,6 +173,8 @@ describe('a note, which saves itself', () => {
     await waitFor(() => expect(contentBox().value).toBe('As it was'));
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     write(contentBox(), TYPED);
+    before = wordsOnScreen();
+    toasts.showToast.mockClear();
     server.signedIn = false;
     await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
   });
@@ -179,7 +184,7 @@ describe('a note, which saves itself', () => {
     expect(saves()).toEqual([TYPED]);
     expect(loadPage).not.toHaveBeenCalled();
     expect(contentBox().value).toBe(TYPED);
-    expect(screen.getByRole('alert')).toHaveTextContent(/signed out/i);
+    await expectOnlyTheNotice(before, toasts.showToast);
 
     server.signedIn = true;
     act(() => { window.dispatchEvent(new Event('focus')); });

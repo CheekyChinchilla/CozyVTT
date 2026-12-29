@@ -16,6 +16,7 @@ import { render, screen, fireEvent, act, waitFor, within } from '@testing-librar
 import type { CampaignMap, Token } from '@/types';
 import type { Drawing, DrawingAddAck, DrawingAddEvent, DrawingPreview, DrawingPreviewEvent } from '@/types/drawings';
 import { recordDrawing, nextFrame, pictures, type Call } from '@/test/recordingCanvas';
+import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { contact, mouse } from '@/test/pointer';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { hasUnsavedWork, isSignedOut, reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
@@ -855,11 +856,13 @@ describe('each kind of drawing', () => {
         mouse.down(surface(), px(140, 160));
         mouse.up(surface(), px(140, 160));
         fireEvent.change(screen.getByRole('textbox', { name: 'Label' }), { target: { value: 'Ambush' } });
+        const before = wordsOnScreen();
         expect(hasUnsavedWork()).toBe(true);
         fireEvent.keyDown(screen.getByRole('textbox', { name: 'Label' }), { key: 'Enter' });
         expect(hasUnsavedWork()).toBe(true);
         expect(await screen.findByRole('textbox', { name: 'Label' })).toHaveValue('Ambush');
         expect(isSignedOut()).toBe(true);
+        await expectOnlyTheNotice(before);
 
         // Enter, a press elsewhere on the map or a click away sends nothing and takes nothing.
         fireEvent.keyDown(screen.getByRole('textbox', { name: 'Label' }), { key: 'Enter' });

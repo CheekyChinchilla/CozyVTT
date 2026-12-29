@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { standInServer, type Asked, type ServerStandIn } from '@/test/serverStandIn';
 import { api } from '@/services/api';
 import { hasUnsavedWork, isSignedOut } from '@/services/unsavedWork';
@@ -260,12 +261,13 @@ describe.each(KINDS)('%s, sent while signed out', (_what, { open, box, typed, sa
     const sent = () => server.requests(...saved).filter(({ path }) => path.endsWith(saved[1]));
     await open();
     write(box(), typed);
+    toasts.showToast.mockClear();
+    const before = wordsOnScreen();
     server.signedIn = false;
     save();
 
-    const link = await screen.findByRole('link', { name: 'Sign in in a new tab' });
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(screen.getByText(/signed out/i)).toBeInTheDocument();
+    await expectOnlyTheNotice(before, toasts.showToast);
+    expect(screen.getByRole('link', { name: 'Sign in in a new tab' })).toHaveAttribute('target', '_blank');
     expect(sent()).toHaveLength(1);
     expect(loadPage).not.toHaveBeenCalled();
     expect(valueOf(box())).toBe(typed);
@@ -324,9 +326,11 @@ describe('the email address typed to delete an account', () => {
     await openAdmin('Users');
     fireEvent.click((await screen.findAllByRole('button', { name: /Delete/ }))[0]);
     write(await screen.findByPlaceholderText('rowan@example.test'), 'rowan@example.test');
+    toasts.showToast.mockClear();
+    const before = wordsOnScreen();
     server.signedIn = false;
     press('Delete');
-    expect(await screen.findByText(/signed out/i)).toBeInTheDocument();
+    await expectOnlyTheNotice(before, toasts.showToast);
     expect(loadPage).not.toHaveBeenCalled();
     expect(screen.getByDisplayValue('rowan@example.test')).toBeInTheDocument();
   });
@@ -339,10 +343,12 @@ describe('colours and a font, which save themselves', () => {
   it('stay on screen, and are saved by themselves once signed in again', async () => {
     await openProfile();
     await waitFor(() => expect(colour()).toBeInTheDocument());
+    toasts.showToast.mockClear();
     server.signedIn = false;
     write(colour(), '#112233');
+    const before = wordsOnScreen();
 
-    expect(await screen.findByRole('link', { name: 'Sign in in a new tab' })).toBeInTheDocument();
+    await expectOnlyTheNotice(before, toasts.showToast);
     expect(saves()).toEqual(['#112233']);
     expect(loadPage).not.toHaveBeenCalled();
     expect(screen.getAllByDisplayValue('#112233').length).toBeGreaterThan(0);

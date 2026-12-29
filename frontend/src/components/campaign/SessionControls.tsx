@@ -16,6 +16,7 @@ import { CampaignStatus } from '@/types';
 import EndSessionModal from '@/components/campaign/EndSessionModal';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 
 // ============================================
 // Session timer hook
@@ -142,6 +143,7 @@ export default function SessionControls() {
       setIsEndModalOpen(false);
       showToast(`Session ${activeSession.sessionNumber} ended.${saveState ? ' State saved.' : ''}`, 'success');
     } catch (err) {
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) || 'Failed to end session', 'error');
     } finally {
       setIsLoading(false);

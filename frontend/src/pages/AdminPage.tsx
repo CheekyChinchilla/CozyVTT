@@ -89,6 +89,7 @@ import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
 import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers, signInHasEnded } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import Modal from '@/components/ui/Modal';
 import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/ScrollCue';
 import { cn } from '@/utils/cn';
@@ -688,6 +689,7 @@ export default function AdminPage() {
       setDeleteEmail('');
       showToast(`User "${deletedName}" deleted`, 'success');
     } catch (err: unknown) {
+      if (saidByNotice(err)) return;
       setDeleteError(apiErrorMessage(err) ?? 'Failed to delete user');
       setDeleteBlockers(apiDeletionBlockers(err) ?? []);
     } finally {
@@ -778,6 +780,7 @@ export default function AdminPage() {
       }
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
+      if (saidByNotice(err)) return;
       setCreateUserError(
         apiErrorMessage(e) ??
           (createUserMode === 'invite' ? 'Failed to send invitation' : 'Failed to create user')
@@ -987,6 +990,7 @@ export default function AdminPage() {
       void refreshAppearance();
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
+      if (saidByNotice(err)) return;
       setSettingsError(apiErrorMessage(e) ?? 'Failed to save settings');
     } finally {
       setSettingsSaving(false);
@@ -2434,6 +2438,7 @@ export default function AdminPage() {
                     await refreshAppearance();
                     showToast('Appearance saved!', 'success');
                     } catch (err: unknown) {
+                    if (saidByNotice(err)) return;
                     setAppearanceError(apiErrorMessage(err) || 'Failed to save appearance');
                     } finally {
                     setAppearanceSaving(false);

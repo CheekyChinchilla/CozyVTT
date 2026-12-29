@@ -25,6 +25,7 @@ import type { Asset, CreateTokenRequest, Token, TokenDisplayMode } from '@/types
 import { AssetType, AssetScope, TokenLayer, TokenType, TokenDisposition } from '@/types';
 import { gmTokenControls } from '@/utils/gmTokenMenu';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import Button from '@/components/ui/Button';
@@ -269,6 +270,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
       setSightRadius(0);
       setPlaceHidden(tokenType === TokenType.OBJECT);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) || 'Failed to add token to map');
     } finally {
       setIsAdding(false);

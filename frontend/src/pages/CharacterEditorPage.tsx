@@ -29,7 +29,7 @@ import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from '@/components/character/StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
 import { discardKeepsForm, packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
-import { isSignedOutSave, SIGNED_OUT_NOT_SAVED } from '@/utils/signedOut';
+import { isSignedOutSave, saidByNotice } from '@/utils/signedOut';
 import type { CharacterData } from '@/types';
 
 export default function CharacterEditorPage() {
@@ -225,7 +225,7 @@ export default function CharacterEditorPage() {
         // the notice says how to save them.
         if (isSignedOutSave(err)) {
           reportSignedOut();
-          showToast(SIGNED_OUT_NOT_SAVED, 'error');
+          saidByNotice(err);
           throw err;
         }
 

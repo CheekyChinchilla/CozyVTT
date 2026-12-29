@@ -21,6 +21,7 @@ import type { GridDetectionResult } from '@/utils/detectMapGrid';
 import { gridSizeNearest } from '@/utils/mapSize';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { DRAWN_MAP_BACKGROUND, DRAWN_MAP_GRID_SIZE, drawnPictureSize, drawnSizeNote } from './map/paint/drawnMapSize';
 import { blankPicture, pictureToPng, releaseCanvas } from './map/paint/blankPicture';
 import { PAINT_COLOURS, pickedColour } from './map/paint/paintColours';
@@ -206,6 +207,7 @@ export default function CreateMapModal({
           console.warn('[CreateMapModal] Could not delete the picture of a map not made:', errorSummary(cleanup));
         });
       }
+      if (saidByNotice(err)) return;
       setError(err instanceof DrawnPictureRefused ? err.message : apiErrorMessage(err) || 'Failed to create map. Please try again.');
     } finally {
       setIsSubmitting(false);
@@ -238,6 +240,7 @@ export default function CreateMapModal({
       onCreated(map);
       onClose();
     } catch (err: unknown) {
+      if (saidByNotice(err)) return;
       setError(
         (err as { response?: { data?: { message?: string } } }).response?.data?.message ||
           'Failed to create map. Please try again.'

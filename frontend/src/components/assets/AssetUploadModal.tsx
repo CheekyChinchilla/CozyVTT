@@ -10,6 +10,7 @@ import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
 import { ASSET_LIMITS, DRAWN_MAP_TAG, DRAWN_MAP_TAG_REFUSAL } from '@/constants/assetLimits';
 import { assetNameFrom } from '@/utils/assetName';
@@ -298,6 +299,7 @@ export default function AssetUploadModal({
         onClose();
       }, 500);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) || 'Failed to upload asset');
       setUploadProgress(0);
     } finally {

@@ -23,6 +23,7 @@ import { useCampaign } from '@/contexts/CampaignContext';
 import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
@@ -756,6 +757,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
       const { asset } = await api.uploadAsset(formData);
       setImageUrl(asset.id);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setFormError(apiErrorMessage(err) || 'Failed to upload image');
     } finally {
       setIsUploading(false);
@@ -819,6 +821,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
         }
         return;
       }
+      if (saidByNotice(err)) return;
       setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update template' : 'Failed to create template'));
     } finally {
       setIsSubmitting(false);

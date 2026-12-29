@@ -26,6 +26,7 @@ import {
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useToast } from '@/contexts/ToastContext';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { conditionKey, conditionsOffered, effectsOffered } from '@/utils/conditions';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -173,7 +174,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     // an earlier release can hold more than the server now accepts (notes
     // past 5,000 characters, a name past 200), and the reason names the field.
     console.error('NpcQuickEditor: failed to update token', errorSummary(err));
-    answered.current.showToast(apiErrorMessage(err) || 'Could not save that change to the token', 'error');
+    if (!saidByNotice(err)) answered.current.showToast(apiErrorMessage(err) || 'Could not save that change to the token', 'error');
   }, []);
 
   // Each quick control shows the GM's change at once, in place of the

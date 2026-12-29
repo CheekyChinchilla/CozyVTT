@@ -29,6 +29,7 @@ import { useCampaign } from '@/contexts/CampaignContext';
 import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
 import type { CreatureTemplate, NpcStatBlock, Size, TokenDisplayMode } from '@/types';
 import { TokenType, AssetType, TokenDisposition } from '@/types';
@@ -1383,6 +1384,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         }
         return;
       }
+      if (saidByNotice(err)) return;
       setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update creature' : 'Failed to create creature'));
     } finally {
       setIsSubmitting(false);

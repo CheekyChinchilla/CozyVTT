@@ -15,6 +15,7 @@ import type { SystemId } from '@/types';
 import { Button, Modal } from '@/components/ui';
 import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { apiErrorMessage, errorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import type { CharacterData } from '@/types';
 import { canNamePackage } from '@/constants/game-systems';
 import { packageRetiredEntries, packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
@@ -204,6 +205,7 @@ export default function ImportCharacterModal({
       if (kept > 0) setKeptOff(kept);
       else onClose();
     } catch (err: unknown) {
+      if (saidByNotice(err)) return;
       setError(
         apiErrorMessage(err) ||
           errorMessage(err) ||

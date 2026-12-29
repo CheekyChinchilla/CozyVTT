@@ -20,6 +20,7 @@ import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { useAuth } from '@/contexts/AuthContext';
 import { PlatformRole, AssetScope, type Asset } from '@/types';
 import { assetScopeLabel } from '@/utils/assetUrl';
@@ -87,6 +88,7 @@ export default function NewDocumentDialog({
       onCreated(asset);
       onClose();
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) ?? 'Could not create the document.');
     } finally {
       setSaving(false);

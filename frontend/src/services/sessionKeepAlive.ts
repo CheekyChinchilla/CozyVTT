@@ -31,22 +31,23 @@ export async function keepSessionAlive(): Promise<void> {
   }
 }
 
-let asking = false;
+let asking: Promise<void> | null = null;
 
 /**
  * Asks at once whether the browser is signed in again, for a page that stayed
  * where it is with unsaved changes. Asked as the page is come back to, by each
- * editor on it: one question is under way at a time.
+ * editor on it: one question is under way at a time, and all wait for it.
  */
-export async function askWhetherSignedInAgain(): Promise<void> {
-  if (asking) return;
-  asking = true;
-  try {
-    await api.pingSession();
-    reportSignedIn();
-  } catch {
-    // Signed out still, or no answer: asked again the next time.
-  } finally {
-    asking = false;
-  }
+export function askWhetherSignedInAgain(): Promise<void> {
+  asking ??= (async () => {
+    try {
+      await api.pingSession();
+      reportSignedIn();
+    } catch {
+      // Signed out still, or no answer: asked again the next time.
+    } finally {
+      asking = null;
+    }
+  })();
+  return asking;
 }

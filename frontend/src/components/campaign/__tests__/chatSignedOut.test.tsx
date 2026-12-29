@@ -11,6 +11,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { standInServer, type ServerStandIn } from '@/test/serverStandIn';
 
 type Handler = (...args: unknown[]) => void;
@@ -75,6 +76,8 @@ function Table() {
   return <><ConnectionStatus /><ChatPanel /></>;
 }
 
+/** What the header says of the connection, beside the notice. */
+const CONNECTION = ['Signed out', 'Sign in'];
 const REFUSED = { ok: false, error: 'Not authenticated to a campaign' };
 const current = () => sockets[sockets.length - 1];
 const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Chat message' });
@@ -137,11 +140,13 @@ async function comeBackSignedIn() {
 
 it('keeps what is in the box, and sends it once signed in again', async () => {
   type('The bridge is out.');
+  toasts.showToast.mockClear();
+  const before = wordsOnScreen();
   await endSignIn();
 
+  await expectOnlyTheNotice(before, toasts.showToast, CONNECTION);
   expect(loadPage).not.toHaveBeenCalled();
   expect(box().value).toBe('The bridge is out.');
-  expect(screen.getByRole('alert')).toHaveTextContent(/signed out/i);
   expect(screen.getByText('Signed out')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('target', '_blank');
 

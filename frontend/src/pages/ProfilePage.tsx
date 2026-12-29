@@ -43,7 +43,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { SIDEWAYS_QUERY } from '@/constants/layout';
 import { apiErrorMessage } from '@/utils/errors';
-import { isSignedOutSave } from '@/utils/signedOut';
+import { isSignedOutSave, saidByNotice } from '@/utils/signedOut';
 import { isStrongPassword } from '@/utils/validation';
 import { DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 
@@ -479,6 +479,7 @@ export default function ProfilePage() {
       setProfileSuccess('Profile updated!');
       setTimeout(() => { setProfileSuccess(''); setEditingProfile(false); }, 1500);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setProfileError(apiErrorMessage(err) || 'Failed to update profile');
     } finally {
       setProfileSaving(false);
@@ -582,6 +583,7 @@ export default function ProfilePage() {
       setPwConfirm('');
       setTimeout(() => setPwSuccess(''), 4000);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setPwError(apiErrorMessage(err) || 'Failed to change password');
     } finally {
       setPwSaving(false);
@@ -726,6 +728,7 @@ export default function ProfilePage() {
       await logout();
       navigate('/auth/login');
     } catch (err) {
+      if (saidByNotice(err)) return;
       setDeleteError(apiErrorMessage(err) || 'Failed to delete account');
     } finally {
       setDeleting(false);

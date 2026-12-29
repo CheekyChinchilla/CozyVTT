@@ -23,6 +23,7 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import { Input, Textarea, Select } from '@/components/ui/Input';
+import { saidByNotice } from '@/utils/signedOut';
 import { pictureForTemplate, TEMPLATE_PUBLISHED_WITHOUT_PICTURE } from '@/utils/templatePicture';
 
 interface NewCharacterTemplateModalProps {
@@ -102,6 +103,7 @@ export default function NewCharacterTemplateModal({
       }
       onCreated();
     } catch (err) {
+      if (saidByNotice(err)) return;
       const message =
         (err as { response?: { data?: { message?: string } } }).response?.data?.message ??
         'Failed to create the template';

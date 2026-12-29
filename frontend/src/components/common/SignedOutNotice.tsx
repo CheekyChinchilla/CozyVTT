@@ -1,4 +1,7 @@
+import { NOTICE_MARK } from '@/utils/signedOut';
 import { cn } from '@/utils/cn';
+
+const MARK = { [NOTICE_MARK]: '' };
 
 interface SignedOutNoticeProps {
   /** What is kept, and what waits for a sign-in. */
@@ -22,7 +25,7 @@ export default function SignedOutNotice({
   className,
 }: SignedOutNoticeProps) {
   return (
-    <div role="alert" className={cn('mb-4 bg-paper rounded-lg', className)}>
+    <div role="alert" {...MARK} className={cn('mb-4 bg-paper rounded-lg', className)}>
       <div className="bg-danger/10 border border-danger/30 rounded-lg p-4">
         <p className="text-sm text-danger-ink font-medium">You&apos;ve been signed out.</p>
         <p className="text-sm text-ink mt-1">

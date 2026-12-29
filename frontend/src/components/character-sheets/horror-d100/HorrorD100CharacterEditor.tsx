@@ -27,6 +27,7 @@ import { Character } from '../../../types';
 import type { CharacterData } from '../../../types';
 import type { HorrorD100Sheet, HorrorD100SheetAppearance, HorrorD100SheetWealth } from '@/types/game-systems/horrorD100Sheet';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { HORROR_D100_CONDITIONS } from '@/utils/conditions';
 
 /**
@@ -330,7 +331,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           newTokenImageUrl = await uploadTokenPicture(tokenImageFile, formData.characterName || 'Character', character.campaignId);
         } catch (uploadError: unknown) {
           console.error('Error uploading token image:', errorSummary(uploadError));
-          setErrors((prev) => ({ ...prev, tokenImage: apiErrorMessage(uploadError) || 'Failed to upload token image' }));
+          if (!saidByNotice(uploadError)) setErrors((prev) => ({ ...prev, tokenImage: apiErrorMessage(uploadError) || 'Failed to upload token image' }));
           setIsSaving(false);
           return;
         }
@@ -341,7 +342,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
       markClean();
     } catch (error) {
       console.error('Failed to save character:', errorSummary(error));
-      setErrors((prev) => ({ ...prev, submit: 'Failed to save character. Please try again.' }));
+      if (!saidByNotice(error)) setErrors((prev) => ({ ...prev, submit: 'Failed to save character. Please try again.' }));
     } finally {
       setIsSaving(false);
     }

@@ -18,6 +18,7 @@ import type { InvitableUser } from '@/types';
 import { Button, Modal, Field, Input } from '@/components/ui';
 import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { INVITE_SEARCH_MIN_LENGTH, INVITE_SEARCH_MAX_RESULTS } from '@/constants/inviteSearchLimits';
 
 /** How long typing has to pause before a search goes out. */
@@ -126,6 +127,7 @@ export default function InvitePlayerModal({
       onClose();
     } catch (err) {
       console.error('Error sending invitation:', errorSummary(err));
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) || 'Failed to send invitation');
     } finally {
       setSending(false);

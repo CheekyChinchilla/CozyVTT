@@ -18,6 +18,7 @@ import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { cn } from '@/utils/cn';
 import { formatDate } from '@/utils/format';
 import type { ApiKey, ApiKeyPermission } from '@/types';
@@ -96,6 +97,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       }
       setEditing(null);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setEditError(apiErrorMessage(err) || 'Failed to save the API key');
     } finally {
       setSaving(false);
@@ -123,6 +125,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       }
       closeConfirm();
     } catch (err) {
+      if (saidByNotice(err)) return;
       const message = apiErrorMessage(err) || `Failed to ${action} the API key`;
       if (action === 'regenerate') {
         // Kept open, so a mistyped password can be typed again.

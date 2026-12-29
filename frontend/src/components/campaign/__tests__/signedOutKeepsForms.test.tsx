@@ -13,6 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { standInServer, type Asked, type ServerStandIn } from '@/test/serverStandIn';
 import { isSignedOut } from '@/services/unsavedWork';
 import CreateCampaignModal from '@/components/CreateCampaignModal';
@@ -161,7 +162,7 @@ const FORMS: [what: string, form: Form][] = [
     box: () => screen.getByLabelText(/Map Name/), save: () => press('Create Map'), saved: ['POST', '/maps'],
   }],
   ['a map', {
-    open: async () => { show(<EditMapModal isOpen map={map} campaignId="camp-1" onClose={nothing} onUpdated={nothing} />); },
+    open: async () => { show(<EditMapModal isOpen map={map} campaignId="camp-1" onClose={nothing} onUpdated={nothing} />); await screen.findByText('Line the grid up'); },
     box: () => screen.getByLabelText(/Map Name/), save: () => press('Save Changes'), saved: ['PUT', '/maps/map-1'],
   }],
   ['a token being added', {
@@ -183,10 +184,12 @@ describe.each(FORMS)('%s, saved while signed out', (_what, { open, box, save, sa
   it('stays on screen, and is saved as it is once signed in again', async () => {
     await open();
     write(box(), TYPED);
+    toasts.showToast.mockClear();
+    const before = wordsOnScreen();
     server.signedIn = false;
     save();
 
-    expect((await screen.findAllByText(/signed out/i)).length).toBeGreaterThan(0);
+    await expectOnlyTheNotice(before, toasts.showToast);
     await waitFor(() => expect(saves()).toHaveLength(1));
     expect(loadPage).not.toHaveBeenCalled();
     expect(boxesHolding(TYPED)).toHaveLength(1);
@@ -210,11 +213,13 @@ describe('a token’s notes, which save themselves', () => {
     show(<NpcQuickEditor token={token} campaignId="camp-1" mapId="map-1" onClose={nothing} onTokenUpdate={onTokenUpdate} />);
     const notes = screen.getByPlaceholderText<HTMLTextAreaElement>(/Guard post/);
     write(notes, TYPED);
+    toasts.showToast.mockClear();
+    const before = wordsOnScreen();
     server.signedIn = false;
     fireEvent.blur(notes);
     const saves = () => server.requests('PUT', '/tokens/tok-1').filter(({ body }) => JSON.stringify(body).includes(TYPED));
 
-    expect(await screen.findByText(/signed out/i)).toBeInTheDocument();
+    await expectOnlyTheNotice(before, toasts.showToast);
     expect(saves()).toHaveLength(1);
     expect(loadPage).not.toHaveBeenCalled();
     expect(notes.value).toBe(TYPED);

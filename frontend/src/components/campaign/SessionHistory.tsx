@@ -22,6 +22,7 @@ import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { formatDuration } from '@/utils/format';
 import type { SessionSummary } from '@/types';
 
@@ -99,6 +100,7 @@ export default function SessionHistory() {
       setEditingId(null);
       setDraft('');
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) ?? 'Could not save those notes.');
     } finally {
       setSavingNotes(false);

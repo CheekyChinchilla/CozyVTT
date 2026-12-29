@@ -13,6 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { standInServer, type Asked, type ServerStandIn } from '@/test/serverStandIn';
 import { hasUnsavedWork } from '@/services/unsavedWork';
 import { TokenLayer, TokenType, type Token } from '@/types';
@@ -87,6 +88,8 @@ function answers({ path, body }: Asked): unknown {
   return { rolls: [], diceRolls: [] };
 }
 
+/** What the header says of the connection, beside the notice. */
+const CONNECTION = ['Signed out', 'Sign in'];
 const REFUSED = { ok: false, error: 'Not authenticated to a campaign' };
 const current = () => sockets[sockets.length - 1];
 const join = () => act(async () => {
@@ -165,8 +168,11 @@ describe('the Dice panel', () => {
     write(formula(), '4d6kh3+2');
     write(screen.getByLabelText('Character name'), 'Tamsin');
     write(screen.getByLabelText('Purpose'), 'Climbing the weir');
+    toasts.showToast.mockClear();
+    const before = wordsOnScreen();
     await endSignIn();
 
+    await expectOnlyTheNotice(before, toasts.showToast, CONNECTION);
     expect(loadPage).not.toHaveBeenCalled();
     expect(screen.getByRole('link', { name: 'Sign in in a new tab' })).toHaveAttribute('target', '_blank');
     expect(formula().value).toBe('4d6kh3+2');
@@ -232,7 +238,10 @@ describe('a roll typed in a roll menu', () => {
     write(screen.getByPlaceholderText(/^Label/), 'Falling rock');
     roll();
     await waitFor(() => expect(toasts.showToast).toHaveBeenCalledWith(expect.stringContaining('Roll not made'), 'error'));
+    toasts.showToast.mockClear();
+    const before = wordsOnScreen();
     await endSignIn();
+    await expectOnlyTheNotice(before, toasts.showToast, CONNECTION);
     expect(closed).not.toHaveBeenCalled();
     expect(loadPage).not.toHaveBeenCalled();
     expect(formula().value).toBe('3d8+1');

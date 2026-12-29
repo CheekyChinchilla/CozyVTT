@@ -14,6 +14,7 @@ import api from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { apiErrorMessage, apiValidationIssues } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import type { Character, CharacterData, CharacterTemplate } from '@/types';
 import { TEMPLATE_PICTURE_NOT_USED } from '@/utils/templatePicture';
@@ -145,6 +146,7 @@ export default function CharacterTemplateEditorModal({
       // open for them.
       if (!sheetDirty) onClose();
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(
         (err as { response?: { data?: { message?: string } } }).response?.data?.message ??
           'Failed to update the template'
@@ -194,8 +196,8 @@ export default function CharacterTemplateEditorModal({
         carriedOver = true;
       }
     } catch (err) {
-      // The user chose to keep editing; the dialog has said why.
-      if (isOutdatedSave(err)) throw err;
+      // The user chose to keep editing and the dialog has said why, or the notice has.
+      if (isOutdatedSave(err) || saidByNotice(err)) throw err;
       // Name each box the server refused, as the character editors do, so
       // whoever is over a limit knows what to shorten.
       showToast(

@@ -10,8 +10,10 @@
  * So this reads every component for boxes to type in, and asks for each file
  * that has one: a form that holds the page, with how many boxes it has and
  * the test that sends it signed out; a part of such forms; or a reason to go
- * without. A new form, and a new box in one listed, fail until they are
- * looked at. Tick boxes, lists to choose from and sliders are not typed in.
+ * without. That test also holds the form to one message, the notice, with no
+ * other word of the refusal beside it (test/onlyTheNotice). A new form, and
+ * a new box in one listed, fail until they are looked at. Tick boxes, lists to
+ * choose from and sliders are not typed in.
  */
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
@@ -23,10 +25,39 @@ const SOURCES = Object.fromEntries(
 );
 
 /** The tests that send a form signed out, and see its words stay. */
-const SHOWN = Object.values(import.meta.glob<string>(
+const SHOWN = Object.entries(import.meta.glob<string>(
   ['/src/**/*{signedOut,SignedOut}*.test.tsx', '/src/**/MapCanvas{Draw,Paint}.test.tsx'],
   { query: '?raw', import: 'default', eager: true }
-)).join('\n');
+)).map(([file, source]) => ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
+
+/** The test a name is of: the one it names, or, for a row of a table, the one given the table. */
+function testOf(name: ts.Node): ts.Node | null {
+  let table: string | null = null;
+  for (let node = name.parent; node; node = node.parent) {
+    if (ts.isCallExpression(node) && /^(?:it|test|describe)\b/.test(node.expression.getText()) && node.arguments[0] === name) return node;
+    if (ts.isVariableDeclaration(node)) table = node.name.getText();
+  }
+  let given: ts.Node | null = null;
+  const find = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isCallExpression(node.expression) && /\.each$/.test(node.expression.expression.getText()) && node.expression.arguments[0]?.getText() === table) given = node;
+    ts.forEachChild(node, find);
+  };
+  if (table) find(name.getSourceFile());
+  return given;
+}
+
+/** The source of every test of that name. */
+function testsNamed(name: string): string[] {
+  return SHOWN.flatMap((file) => {
+    const found: string[] = [];
+    const find = (node: ts.Node): void => {
+      if (ts.isStringLiteral(node) && node.text === name) found.push(testOf(node)?.getText() ?? '');
+      ts.forEachChild(node, find);
+    };
+    find(file);
+    return found.filter((source) => source !== '');
+  });
+}
 
 /**
  * The forms: how many boxes each has, its parts counted (one drawn for every
@@ -71,7 +102,7 @@ const FORMS: Record<string, [boxes: number, ...shown: string[]]> = {
   'components/profile/MFASection.tsx': [3, 'turning off two-factor authentication', 'new backup codes'],
   'components/profile/ProviderSection.tsx': [1, 'the password a provider is connected with'],
   'pages/AdminPage.tsx': [7, 'the instance’s settings', 'a new account', 'the email address typed to delete an account'],
-  'pages/CharacterEditorPage.tsx': [1, 'saves with the same button once signed in again, and the notice goes'],
+  'pages/CharacterEditorPage.tsx': [1, 'keeps the editor and the edits, and says how to carry on'],
   'pages/ProfilePage.tsx': [8, 'a profile', 'a new password', 'deleting the account', 'colours and a font, which save themselves'],
 };
 
@@ -229,6 +260,13 @@ describe('what is typed in the app', () => {
     expect(HOLDS.test(SOURCES[file]), 'It no longer says that it holds something').toBe(true);
     expect(BOXES.get(file), 'Another box: does the form say it holds something once this one is typed in?').toBe(boxes);
     expect(shown.length).toBeGreaterThan(0);
-    expect(shown.filter((name) => !SHOWN.includes(`'${name}'`))).toEqual([]);
+    expect(shown.filter((name) => testsNamed(name).length === 0)).toEqual([]);
+  });
+
+  it.each(Object.entries(FORMS))('is told once that nobody is signed in, in %s', (_file, [, ...shown]) => {
+    expect(
+      shown.filter((name) => !testsNamed(name).some((source) => source.includes('expectOnlyTheNotice('))),
+      'The refusal is said beside the notice too, or no test looks: utils/signedOut (saidByNotice), test/onlyTheNotice'
+    ).toEqual([]);
   });
 });

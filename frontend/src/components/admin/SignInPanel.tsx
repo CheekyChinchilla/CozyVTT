@@ -10,6 +10,7 @@ import { useEffect, useId, useState } from 'react';
 import { Loader2, LogIn } from 'lucide-react';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import Button from '@/components/ui/Button';
 import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import Field from '@/components/ui/Field';
@@ -101,6 +102,7 @@ export default function SignInPanel() {
     try {
       await work();
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(byLabel(apiErrorMessage(err) ?? '') || failed);
     } finally {
       setWorking(false);
@@ -133,6 +135,7 @@ export default function SignInPanel() {
       setDiscovered({ filled: labels.join(', ') });
       if (ENDPOINT_KEYS.some((key) => key in changed)) setEndpointsOpen(true);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setDiscovered({ failed: byLabel(apiErrorMessage(err) ?? '') || 'Failed to read the provider\'s settings' });
     } finally {
       setWorking(false);

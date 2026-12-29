@@ -25,6 +25,7 @@ import { render, screen, fireEvent, act, waitFor, within } from '@testing-librar
 import { TokenLayer, TokenType, type CampaignMap, type Token } from '@/types';
 import type { WallSegment } from '@/types/walls';
 import { recordDrawing, nextFrame, pictures, type Call } from '@/test/recordingCanvas';
+import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { contact, mouse } from '@/test/pointer';
 import { usePaintStore } from '@/stores/paintStore';
 import { memoryDraftStore, type MemoryDraftStore } from '@/test/memoryDraftStore';
@@ -3224,9 +3225,11 @@ describe('paint not saved through a lost sign-in', () => {
     expect(hasUnsavedWork()).toBe(false);
     const box = screen.getByRole('textbox', { name: 'Text to paint' });
     fireEvent.change(box, { target: { value: 'Crypt' } });
+    const before = wordsOnScreen();
     act(() => { reportSignedOut(); });
     try {
       const panel = screen.getByRole('region', { name: 'Mapmaker' });
+      await expectOnlyTheNotice(before);
       expect(within(panel).getByText('You\'ve been signed out.')).toBeInTheDocument();
       expect(box).toHaveValue('Crypt');
     } finally {

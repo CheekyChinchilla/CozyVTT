@@ -121,7 +121,7 @@ export interface DrawToolOptions {
   drawnDrawings: () => readonly Drawing[];
   mapControls: MapControls;
   markDirty: (...layers: MapLayer[]) => void;
-  drawings: Pick<MapDrawings, 'add' | 'erase' | 'sendPreview' | 'showPreview' | 'dropPreview'>;
+  drawings: Pick<MapDrawings, 'add' | 'tellRefused' | 'erase' | 'sendPreview' | 'showPreview' | 'dropPreview'>;
   /** Where the pointer is over the map, for a polygon's next side. */
   hoverAt: () => { x: number; y: number } | null;
   /** Tells the person why a press did nothing. */
@@ -368,12 +368,16 @@ export function useDrawTool(options: DrawToolOptions) {
     if (!text) return;
     const { settings: look } = latest.current;
     setLabelsSent((n) => n + 1);
-    void drawings.add(box.mapId, { kind: 'text', color: look.color, width: look.width, audience: audience(), points: [box.at], text }).then(async (stored) => {
+    let why = '';
+    void drawings.add(box.mapId, { kind: 'text', color: look.color, width: look.width, audience: audience(), points: [box.at], text }, undefined, (message) => { why = message; }).then(async (stored) => {
       if (!stored) {
         await askWhetherSignedInAgain();
         if (isSignedOut() && textRef.current === null && latest.current.mapId === box.mapId) {
+          // The notice by the box says why.
           textRef.current = box;
           setTextBox({ at: box.at, draft: box.draft });
+        } else {
+          drawings.tellRefused(why);
         }
       }
       setLabelsSent((n) => n - 1);
