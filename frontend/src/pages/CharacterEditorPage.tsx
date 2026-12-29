@@ -23,6 +23,7 @@ import { CharacterSheetRouter } from '@/components/character-sheets/CharacterShe
 import type { Character, Campaign } from '@/types';
 import { isSupportedOrNoSystem } from '@/constants/game-systems';
 import Button from '@/components/ui/Button';
+import { downloadFailure } from '@/utils/downloadFailure';
 import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import { isOutdatedSave } from '@/utils/staleCharacter';
@@ -474,7 +475,7 @@ export default function CharacterEditorPage() {
             <Button
               onClick={() => {
                 characterService.exportCharacterJSON(character).catch((err: unknown) => {
-                  showToast(apiErrorMessage(err) || errorMessage(err) || 'Failed to export the character', 'error');
+                  if (!saidByNotice(err)) showToast(downloadFailure(err, 'export the character'), 'error');
                 });
               }}
               variant="secondary" className="flex items-center gap-2"

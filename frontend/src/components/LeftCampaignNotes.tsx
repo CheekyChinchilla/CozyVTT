@@ -18,7 +18,9 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { api } from '@/services/api';
 import { leftCampaignNoteQuery, useLeftCampaignsQuery } from '@/hooks/queries';
+import { downloadFailure } from '@/utils/downloadFailure';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { downloadTextFile } from '@/utils/download';
 import { leftCampaignFilename, leftCampaignMarkdown } from '@/utils/leftCampaignNotes';
 import { savedRollDetail } from '@/utils/savedRolls';
@@ -105,8 +107,8 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
         'text/markdown'
       );
     } catch (err: unknown) {
-      if (opening.current !== started) return;
-      setDownloadError(apiErrorMessage(err) ?? 'Failed to fetch your notes');
+      if (opening.current !== started || saidByNotice(err)) return;
+      setDownloadError(downloadFailure(err, 'fetch your notes'));
     } finally {
       if (opening.current === started) setDownloading(false);
     }

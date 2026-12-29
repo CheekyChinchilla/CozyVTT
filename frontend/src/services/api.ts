@@ -1363,7 +1363,8 @@ class ApiClient {
       { credentials: 'include' }
     );
     if (!response.ok) throw await refusalFrom(response);
-    saveBlob(fileName, await response.blob());
+    const file = await response.blob().catch(() => { throw new DownloadCutOff(MAP_EXPORT_CUT_OFF); });
+    saveBlob(fileName, file);
   }
 
   /**
@@ -1798,6 +1799,8 @@ interface SaveFilePickerWindow extends Window {
     types: { description: string; accept: Record<string, string[]> }[];
   }) => Promise<FileSystemFileHandle>;
 }
+
+const MAP_EXPORT_CUT_OFF = 'The map stopped coming before all of it had arrived, so nothing was saved. Check your connection, then try again.';
 
 const EXPORT_CUT_OFF =
   'The export stopped before all of it had arrived, so nothing was saved. The server may be busy with other exports, or you may have been signed out. Try again in a moment.';

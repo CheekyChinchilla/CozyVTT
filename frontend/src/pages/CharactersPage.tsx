@@ -21,7 +21,9 @@ import CharacterSheetViewerModal from '@/components/character/CharacterSheetView
 import EmptyState from '@/components/common/EmptyState';
 import type { Character, CharacterSummary, ListedCampaign } from '@/types';
 import Button from '@/components/ui/Button';
+import { downloadFailure } from '@/utils/downloadFailure';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { canEditCharacterIn } from '@/services/permissions';
 import type { CharacterData } from '@/types';
 
@@ -157,7 +159,8 @@ export default function CharactersPage() {
       await characterService.exportCharacterJSON(await characterService.getCharacter(character.id));
       showSuccess(`Exported ${character.name}`);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to export the character', 'error');
+      if (saidByNotice(err)) return;
+      showToast(downloadFailure(err, 'export the character'), 'error');
     }
   };
 

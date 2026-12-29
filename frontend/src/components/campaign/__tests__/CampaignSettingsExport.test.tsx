@@ -47,6 +47,17 @@ describe('Export Campaign', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(reason, 'error'));
   });
 
+  it('says what to do where something other than the server answered', async () => {
+    downloadCampaignExport.mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 502'), { response: { status: 502, data: null } })
+    );
+    render(<CampaignSettingsModal onDeleted={() => undefined} isOpen onClose={() => undefined} />);
+
+    fireEvent.click(exportButton());
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/^Failed to export the campaign\. .*proxy.*\(error 502\)\. Try again in a moment/), 'error'));
+  });
+
   it('says why where the download was cut off', async () => {
     downloadCampaignExport.mockRejectedValue(new DownloadCutOff('The export stopped before all of it had arrived.'));
     render(<CampaignSettingsModal onDeleted={() => undefined} isOpen onClose={() => undefined} />);

@@ -123,6 +123,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **What the server says about something that failed tells you what to do next.** It said only what had failed. It now says to try again, or to look first where the thing may have been made all the same, so that you do not end up with two campaigns or two maps.
 
+- **An export that fails says what to do next.** Where something in front of the server answered in its place, such as a proxy, the page said only that the campaign, the map or the character could not be exported. It now says what happened and what to try.
+
 - **A test email that fails says to check your SMTP settings.** **Settings** in the Admin Panel showed the mail server's own reason and nothing else.
 
 - **A page says plainly when the server did not answer in time.** A slow save showed a technical message with a count of milliseconds. It now tells you to check your connection and try again, and what you typed stays in the form.

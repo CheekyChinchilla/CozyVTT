@@ -35,6 +35,7 @@ import type { AccessRevoked, AssignableCampaignRole, CampaignMembership, Campaig
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
+import { downloadFailure } from '@/utils/downloadFailure';
 import { apiErrorMessage } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
 import { CAMPAIGN_ROLE_LABEL, isCampaignOwner } from '@/utils/campaignRoles';
@@ -371,7 +372,8 @@ export default function CampaignSettingsModal({
       );
       if (outcome === 'saved') showToast('Campaign exported successfully', 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to export campaign', 'error');
+      if (saidByNotice(err)) return;
+      showToast(downloadFailure(err, 'export the campaign'), 'error');
     } finally {
       setExporting(false);
     }
