@@ -73,7 +73,8 @@ export const WAITING_TRANSACTION = { maxWait: 5_000, timeout: 18_000, workMs: 5_
  * database for each lock, which covers the changes that take a moment.
  * `firstPauseMs`: before it asks again, twice as long each time up to
  * `longestPauseMs`. `turnMs`: how long one that asks again may keep the others
- * that wait from asking, which is longer than it asks for its locks.
+ * that wait from asking, which is longer than it asks for its locks. A test
+ * makes the first long, to have each change keep its connection while it waits.
  */
 export const ASKING = { askMs: 20, firstPauseMs: 25, longestPauseMs: 1_000, turnMs: 100 };
 

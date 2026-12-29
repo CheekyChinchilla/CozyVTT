@@ -21,12 +21,14 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import { installPackage, packageOf, uninstallPackage, type PackageFile } from '../../__tests__/helpers/installedPackage';
 import { takeRows } from '../../__tests__/helpers/lockWaits';
 import { restored } from '../../__tests__/helpers/restored';
+import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
 import * as gameSystems from '../../services/installedGameSystems';
 import * as permissions from '../../services/permissions';
 import * as platformAdmins from '../../services/platformAdmins';
 import { RESTORING_MESSAGE } from '../../services/restoreState';
 import * as retiredSheetValues from '../../services/retiredSheetValues';
 import { waitAtMost } from '../../services/changeThatWaits';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { toJson } from '../../utils/prisma-json';
 
 const app = createTestApp();
@@ -36,6 +38,7 @@ const REFUSED = { status: 403, body: { error: 'Forbidden', message: platformAdmi
 const RESTORED = { status: 503, body: { error: 'Service Unavailable', message: RESTORING_MESSAGE } };
 
 let admin: request.Agent;
+let adminEmail = '';
 const ids = { admin: '', owner: '', character: '' };
 
 /** The example package with no motto on its sheet, so that bringing a character to it writes the character. */
@@ -55,6 +58,7 @@ beforeAll(async () => {
   const asker = await createTestUser({ displayName: 'Keeper', role: 'ADMIN' });
   const owner = await createTestUser({ displayName: 'Ferrier' });
   [ids.admin, ids.owner] = [asker.id, owner.id];
+  adminEmail = asker.email;
   admin = request.agent(app);
   expect((await admin.post('/api/auth/login').send({ email: asker.email, password: TEST_PASSWORD })).status).toBe(200);
 });
@@ -83,10 +87,10 @@ afterAll(async () => {
 });
 
 const CHANGES = [
-  ['an update', 'updateGameSystem', () => admin.put(`${ROOT}/${SYSTEM}`).attach('file', file, 'package.json')],
-  ['a restore', 'restoreGameSystem', () => admin.post(`${ROOT}/${SYSTEM}/restore`)],
-  ['a switch', 'setGameSystemEnabled', () => admin.patch(`${ROOT}/${SYSTEM}`).send({ enabled: false })],
-  ['a removal', 'removeGameSystem', () => admin.delete(`${ROOT}/${SYSTEM}`).send({ confirmId: SYSTEM })],
+  ['an update', 'updateGameSystem', (agent = admin) => agent.put(`${ROOT}/${SYSTEM}`).attach('file', file, 'package.json')],
+  ['a restore', 'restoreGameSystem', (agent = admin) => agent.post(`${ROOT}/${SYSTEM}/restore`)],
+  ['a switch', 'setGameSystemEnabled', (agent = admin) => agent.patch(`${ROOT}/${SYSTEM}`).send({ enabled: false })],
+  ['a removal', 'removeGameSystem', (agent = admin) => agent.delete(`${ROOT}/${SYSTEM}`).send({ confirmId: SYSTEM })],
 ] as const;
 
 const theSystem = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "InstalledGameSystem" WHERE id = ${SYSTEM} FOR UPDATE`;
@@ -145,26 +149,35 @@ it.each(CHANGES)('answers %s that the system is in use where someone has the adm
   expect(await stored()).toEqual(was);
 });
 
-/** Takes the administrator's role away, and answers `outcome`. */
-async function demotedMeanwhile<T>(outcome: T): Promise<T> {
-  await role('USER');
+/** What answers `outcome` once `meanwhile` is done. */
+const after = <T>(meanwhile: () => Promise<unknown>, outcome: T) => async (): Promise<T> => {
+  await meanwhile();
   return outcome;
-}
+};
 
 /** Each request that can run out of time, what does the work of it, and what that answers then. */
 const RUNS_OUT = [
-  ['an update', CHANGES[0][2], () => jest.spyOn(gameSystems, 'updateGameSystem').mockImplementationOnce(() => demotedMeanwhile({ kind: 'timedOut' }))],
-  ['a restore', CHANGES[1][2], () => jest.spyOn(gameSystems, 'restoreGameSystem').mockImplementationOnce(() => demotedMeanwhile({ kind: 'timedOut' }))],
-  ['a removal', CHANGES[3][2], () => jest.spyOn(gameSystems, 'removeGameSystem').mockImplementationOnce(() => demotedMeanwhile({ kind: 'timedOut' }))],
-  ['a preview of a restore', () => admin.get(`${ROOT}/${SYSTEM}/restore`), () => jest.spyOn(gameSystems, 'compareWithInstalled').mockImplementationOnce(() => demotedMeanwhile('timedOut'))],
-  ['a preview of a removal', () => admin.get(`${ROOT}/${SYSTEM}/removal`), () => jest.spyOn(gameSystems, 'previewRemoval').mockImplementationOnce(() => demotedMeanwhile('timedOut'))],
+  ['an update', CHANGES[0][2], (meanwhile: () => Promise<unknown>) => jest.spyOn(gameSystems, 'updateGameSystem').mockImplementationOnce(after(meanwhile, { kind: 'timedOut' }))],
+  ['a restore', CHANGES[1][2], (meanwhile: () => Promise<unknown>) => jest.spyOn(gameSystems, 'restoreGameSystem').mockImplementationOnce(after(meanwhile, { kind: 'timedOut' }))],
+  ['a removal', CHANGES[3][2], (meanwhile: () => Promise<unknown>) => jest.spyOn(gameSystems, 'removeGameSystem').mockImplementationOnce(after(meanwhile, { kind: 'timedOut' }))],
+  ['a preview of a restore', (agent = admin) => agent.get(`${ROOT}/${SYSTEM}/restore`), (meanwhile: () => Promise<unknown>) => jest.spyOn(gameSystems, 'compareWithInstalled').mockImplementationOnce(after(meanwhile, 'timedOut'))],
+  ['a preview of a removal', (agent = admin) => agent.get(`${ROOT}/${SYSTEM}/removal`), (meanwhile: () => Promise<unknown>) => jest.spyOn(gameSystems, 'previewRemoval').mockImplementationOnce(after(meanwhile, 'timedOut'))],
 ] as const;
 
 it.each(RUNS_OUT)('names no account to one who is no administrator once %s has run out of time', async (_what, ask, runOut) => {
-  const ranOut = runOut();
+  const ranOut = runOut(() => role('USER'));
   const { status, body } = await ask();
   expect(ranOut).toHaveBeenCalled();
   expect({ status, body: body as unknown }).toEqual(REFUSED);
+});
+
+it.each(RUNS_OUT)('names no account to one who has signed out once %s has run out of time', async (_what, ask, runOut) => {
+  jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+  const { agent, signOut } = await signedIn(app, adminEmail);
+  const ranOut = runOut(signOut);
+  const { status, body } = await ask(agent);
+  expect(ranOut).toHaveBeenCalled();
+  expect({ status, body: body as unknown }).toEqual(NOT_SIGNED_IN);
 });
 
 describe('a removal that ran out of time, asked for by one who still is an administrator', () => {

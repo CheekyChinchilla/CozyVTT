@@ -20,7 +20,7 @@ import type { Prisma } from '@prisma/client';
 import { generateSync } from 'otplib';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { prisma, createTestCampaign, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
@@ -29,6 +29,7 @@ import { prisma as appDb } from '../../config/database';
 import { accountLoginKey, accountLoginLimiter } from '../../middleware/authLimiters';
 import { sendInvitationEmail, sendPasswordResetEmail, sendWelcomeEmail } from '../../services/email';
 import { issueApiKey } from '../../services/apiKeys';
+import * as accountUses from '../../services/assetUsage';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { newTotpSecret } from '../../utils/totp';
 import { FONT_IDS } from '../../validators/appearance';
@@ -210,6 +211,28 @@ it.each(CHANGES)('%s is done for one who is signed in still', async (what, chang
   const { status } = await askedMeanwhile(change, agent, async () => undefined);
   expect({ what, status }).toEqual({ what, status: [200, 201, 204].includes(status) ? status : 'done' });
   expect(await stored()).not.toEqual(before);
+});
+
+const DELETIONS: [whose: string, by: () => Person, runs: () => Person, asked: Change['asked']][] = [
+  ['one’s own account', () => owner, () => owner, (agent) => agent.delete('/api/auth/account').send(password)],
+  ['somebody else’s account', () => admin, () => target, (agent) => agent.delete(`/api/users/${target.id}`)],
+];
+it.each(DELETIONS)('the refusal to delete %s names no campaign to one who signed out while it waited', async (_whose, by, runs, asked) => {
+  const [{ id: ownerId }, { agent, signOut }] = [runs(), await signedIn(app, by().email)];
+  const { id: campaignId } = await createTestCampaign(ownerId, { name: 'The Quiet Forge' });
+  try {
+    await prisma.campaignMembership.create({ data: { userId: ownerId, campaignId, role: 'GM', characterIds: [] } });
+    const find = accountUses.findUsesOfEach;
+    await prisma.asset.create({ data: { name: 'Map', filename: 'map.png', originalName: 'map.png', type: 'OTHER', scope: 'USER', filePath: '/none', mimeType: 'image/png', fileSize: 1, uploadedById: ownerId } });
+    // What uses the account's files is looked up first, which takes long where there are many.
+    jest.spyOn(accountUses, 'findUsesOfEach').mockImplementationOnce(async (...args) => { await signOut(); return find(...args); });
+    const { status, body } = await asked(agent);
+    expect({ status, body: body as unknown }).toEqual(NOT_SIGNED_IN);
+    expect(await prisma.user.count({ where: { id: ownerId } })).toBe(1);
+  } finally {
+    await prisma.asset.deleteMany({ where: { uploadedById: ownerId } });
+    await prisma.campaign.delete({ where: { id: campaignId } });
+  }
 });
 
 it('a sign-in lock stays for an administrator who signed out while it was looked up', async () => {

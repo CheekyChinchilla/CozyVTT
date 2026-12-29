@@ -53,6 +53,7 @@ import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
 import { refuseWhereARestoreOvertook } from './changeThatWaits';
+import { signInRefusalOf } from '../middleware/oneAfterAnother';
 import { isAdminNow } from './permissions';
 import { changeAsAdmin, holdToAdmin, type Asker } from './platformAdmins';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
@@ -705,19 +706,22 @@ export interface HeavyAccount {
  * HEAVIEST_ACCOUNTS_QUERY_MS; null when it cannot be counted in that time.
  *
  * It names accounts by their email, up to a minute after they were asked for,
- * so `adminId`, who asked, is first asked for their role again: 'notAnAdmin'
- * where they are none. Where that cannot be read it is null too, and logged.
+ * so `admin`, who asked, is first asked for their role again, 'notAnAdmin'
+ * where they are none, and then for their sign-in: what `stillSentBy` throws
+ * is thrown on. Where either cannot be read it is null too, and logged.
  */
-export async function heaviestAccountsOn(id: string, adminId: string): Promise<HeavyAccount[] | 'notAnAdmin' | null> {
-  // What the reading found: nothing yet, or whether they are one.
-  const asked: { admin: boolean | null } = { admin: null };
+export async function heaviestAccountsOn(id: string, admin: Asker): Promise<HeavyAccount[] | 'notAnAdmin' | null> {
+  // What the reading found: nothing yet, or whether they are one, and then that they are signed in.
+  const asked: { admin: boolean | null; signedIn: boolean } = { admin: null, signedIn: false };
   try {
     return await prisma.$transaction(async (tx) => {
       const until = Date.now() + HEAVIEST_ACCOUNTS_QUERY_MS;
       const endStatementsAfter = (ms: number) => tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${ms}ms'`);
       await endStatementsAfter(HEAVIEST_ACCOUNTS_QUERY_MS);
-      asked.admin = await isAdminNow(tx, adminId, true);
+      asked.admin = await isAdminNow(tx, admin.id, true);
       if (!asked.admin) return 'notAnAdmin';
+      await admin.stillSentBy(tx);
+      asked.signedIn = true;
       const left = until - Date.now();
       if (left <= 0) return null;
       await endStatementsAfter(left);
@@ -738,7 +742,8 @@ export async function heaviestAccountsOn(id: string, adminId: string): Promise<H
     }, HEAVIEST_ACCOUNTS_TRANSACTION);
   } catch (error) {
     if (asked.admin === false) return 'notAnAdmin';
-    if (asked.admin === null) logger.error('Could not read whether someone still is an administrator, so an answer names no accounts', { userId: adminId, err: error });
+    if (signInRefusalOf(error)) throw error;
+    if (!asked.signedIn) logger.error('Could not read whether someone still is an administrator and signed in, so an answer names no accounts', { userId: admin.id, err: error });
     return null;
   }
 }

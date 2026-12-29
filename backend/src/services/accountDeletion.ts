@@ -144,7 +144,7 @@ async function personalUploadUses(userId: string, until: number): Promise<Map<st
  * ACCOUNT_DELETION's limit, with nothing changed. One its owner confirmed
  * (`confirmed`) needs the account to have the same password still
  * (holdToPassword). Whether `by` may still send it is asked once the rows are
- * deleted, which it undoes where they may not.
+ * deleted, which it undoes where they may not, or once it is refused.
  */
 export async function deleteAccount(userId: string, by: Asker, confirmed?: ConfirmedAccount): Promise<AccountDeletion> {
   type Inside =
@@ -152,7 +152,7 @@ export async function deleteAccount(userId: string, by: Asker, confirmed?: Confi
     | (Extract<AccountDeletion, { deleted: true }> & { email: string; leftPersonal: LeftPersonal[] });
   const until = Date.now() + ACCOUNT_DELETION.timeout;
   const usesRead = await personalUploadUses(userId, until);
-  return changeThatWaits(by.id, async (tx, waitForTheRest): Promise<Inside> => {
+  const deletion = async (tx: Prisma.TransactionClient, waitForTheRest: () => Promise<void>): Promise<Inside> => {
     if (confirmed) await holdToPassword(tx, confirmed);
     const account = await tx.user.findUnique({ where: { id: userId }, select: { platformRole: true, email: true } });
     if (account?.platformRole === 'ADMIN' && (await isOnlyAdmin(userId, tx))) {
@@ -261,12 +261,17 @@ export async function deleteAccount(userId: string, by: Asker, confirmed?: Confi
     // theirs writes its session's row as it is answered, on a connection of
     // the session store's, and would wait there for what the row waited for.
     await destroyUserLoginSessions(userId, undefined, tx);
+    return { deleted: true, campaignIds, personal, leftPersonal, email: account?.email ?? '' };
+  };
+  return changeThatWaits(by.id, async (tx, waitForTheRest) => {
+    const outcome = await deletion(tx, waitForTheRest);
     // An administrator who deletes someone else's account still is one, and
     // whoever asked is signed in still, asked last so that nothing of theirs
-    // waits for what the deletion waits for.
+    // waits for what the deletion waits for. Asked of one that is refused too:
+    // its answer names campaigns and who is in them.
     if (by.id === userId) await by.stillSentBy(tx, { bySnapshot: true });
     else await holdToAdmin(tx, by, { bySnapshot: true });
-    return { deleted: true, campaignIds, personal, leftPersonal, email: account?.email ?? '' };
+    return outcome;
   }, { ...ACCOUNT_DELETION, until, serializable: true }).then(async (result) => {
     if (!result.deleted) return result;
     // They could still sign in while the deletion waited, which it did not see.

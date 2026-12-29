@@ -15513,7 +15513,7 @@ paths:
                   heaviestAccounts:
                     type: array
                     maxItems: 10
-                    description: Sent with the conversion's timeout alone, when they could be counted, to one who still is an administrator.
+                    description: Sent with the conversion's timeout alone, when they could be counted, to one who still is an administrator and signed in.
                     items:
                       $ref: '#/components/schemas/GameSystemHeavyAccount'
               example:
@@ -19390,9 +19390,10 @@ components:
         as an update, restore, removal or preview that ran out of time names
         it in `heaviestAccounts` (up to 10, the largest first; left out when
         they could not be counted within 2.5 seconds). It is sent only to one
-        who still is an administrator, which is asked again in the same
-        time. One who is none by then is answered 403 with no account named;
-        where that cannot be read, it is left out of the answer.
+        who still is an administrator and signed in, which is asked again in
+        the same time. One who is none by then is answered 403, and one who
+        has signed out 401, with no account named; where that cannot be read,
+        it is left out of the answer.
       required: [displayName, email, sheets, bytes]
       properties:
         displayName:
@@ -20042,7 +20043,7 @@ components:
               heaviestAccounts:
                 type: array
                 maxItems: 10
-                description: Sent with the timeout alone, when they could be counted, to one who still is an administrator.
+                description: Sent with the timeout alone, when they could be counted, to one who still is an administrator and signed in.
                 items:
                   $ref: '#/components/schemas/GameSystemHeavyAccount'
           example:

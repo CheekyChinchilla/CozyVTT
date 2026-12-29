@@ -32,7 +32,7 @@ const IN_NO_ORDER = {
     'routes/campaigns.ts GET /:campaignId/invitable-users: campaignInvitation',
     'routes/campaigns.ts GET /:campaignId/invitable-users: campaignMembership',
     'routes/maps.ts POST /:id/tokens/move: map',
-    'services/accountDeletion.ts deleteAccount: campaignDocument',
+    'services/accountDeletion.ts deletion: campaignDocument',
     'services/accountDeletion.ts personalUploadUses: asset',
     'services/assetRemoval.ts mayRemoveAsset: campaignMembership',
     'services/assetUsage.ts assetUsageFor: campaignMembership',
