@@ -759,15 +759,23 @@ describe('who is told', () => {
   const at = () => ({ width: 20, height: 10, gridSize: 70, imageUrl: small, baseLayerUrl: small, imageCellSize: 70, fogEnabled: false });
   const move = { imageOffsetX: 26, imageOffsetY: 60 };
 
+  // On a map with dynamic lighting, since a player hears of no light of any
+  // other: the scout is theirs, in its light.
   it('every member at the table, once, of everything where it now stands', async () => {
-    const mapId = await newMap(at(), { tokens: [token('ash', 3, 7), token('hidden', 0, 0, { visible: false })] });
+    const mapId = await newMap({ ...at(), lightingEnabled: true, globalIllumination: true }, {
+      lights: [light('l', 1000, 400)], tokens: [token('ash', 3, 7), token('hidden', 0, 0, { visible: false }), token('scout', 14, 4, { controlledBy: playerId })],
+    });
     await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
     const { toGm, toPlayer } = await sentWhile(async () => { expect((await edit(mapId, move)).status).toBe(200); });
-    for (const [sent, tokens] of [[toGm, { ash: [4, 7], hidden: [1, 0] }], [toPlayer, { ash: [4, 7] }]] as const) {
-      expect(named(sent)).toEqual(['drawings:state', 'lights:replaced', 'map.changed', 'walls:replaced']);
+    const moved = light('l', 1044, 410);
+    for (const [sent, tokens, lights, asSent] of [
+      [toGm, { ash: [4, 7], hidden: [1, 0], scout: [15, 4] }, 'lights:replaced', { lights: [moved] }],
+      [toPlayer, { ash: [4, 7], scout: [15, 4] }, 'light:updated', { light: moved }],
+    ] as const) {
+      expect(named(sent)).toEqual(['drawings:state', lights, 'map.changed', 'walls:replaced']);
       const told = Object.fromEntries(sent) as Record<string, Record<string, unknown>>;
       expect(told['walls:replaced']).toMatchObject({ mapId, segments: [wall('w', 1044, 1010, 44, 10)] });
-      expect(told['lights:replaced']).toMatchObject({ mapId, lights: [light('l', 1044, 1010)] });
+      expect(told[lights]).toMatchObject({ mapId, ...asSent });
       expect(told['drawings:state']).toMatchObject({ mapId, drawings: [{ points: [[1044, 1010], [44, 10]] }] });
       const map = told['map.changed'].mapData as { tokens: { id: string; position: Point }[] };
       expect(map).toMatchObject({ id: mapId, imageCellSize: 70, ...move });

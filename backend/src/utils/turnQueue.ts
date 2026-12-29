@@ -1,3 +1,5 @@
+import { NotInTime } from './within';
+
 /**
  * Turns in this process, by key. A caller waits here for the one before it,
  * holding nothing, and only then opens its transaction: a database lock waits
@@ -19,14 +21,46 @@
  * no more than that ahead of them the order is the one they came in.
  */
 export interface TurnQueue {
-  /** Wait for this key's turn as one of `sender`'s, or of the server's own where nobody sent it; the returned function hands it on. `goesAhead` for the GM of the table it is of. */
-  turnFor(key: string, sender?: string, goesAhead?: boolean): Promise<() => void>;
-  /** The same for one that may stop waiting: `giveUp` takes it out of the line, or hands on a turn it has already. */
+  /** Wait for this key's turn; the returned function hands it on. Fails with TurnNotInTime once it has waited `atMostMs`, or as long as anyone does (TURN_WAITED), and those behind it go on without it. */
+  turnFor(key: string, atMostMs?: number): Promise<() => void>;
+  /** The same as one of `sender`'s, or of the server's own where nobody sent it, for as long as whoever asks sees fit: `giveUp` takes it out of the line, or hands on a turn it has already. `goesAhead` for the GM of the table it is of. */
   askFor(key: string, sender?: string, goesAhead?: boolean): { turn: Promise<() => void>; giveUp: () => void };
   /** How many callers are waiting their turn for a key, not counting the one whose turn it is. */
   waitingFor(key: string): number;
   /** Whether a key's turn is someone's, so that the next caller would wait. */
   isTaken(key: string): boolean;
+}
+
+/**
+ * How long one of a member's requests or events keeps their next waiting at
+ * most, where its work waits for the database: a read that never comes back
+ * holds them up for a while and not until the server restarts.
+ */
+export const TURN_KEPT = { atMostMs: 60_000 };
+
+/** How many of one member's requests may wait for the one before them, and how many of their events. A page has a few at most. */
+export const WAITING_AT_MOST = 20;
+
+/**
+ * How long anyone waits for a turn, where the queue has no limit of its own.
+ * Each turn before it ends in a while (MAP_TURN_LIMITS and its like), and
+ * there may be many: what waits is given up on, so that a line that is not
+ * moving does not grow for as long as the server runs.
+ */
+export const TURN_WAITED = { atMostMs: 5 * 60_000 };
+
+/**
+ * How long whoever asks for something of a map waits before anything is done of
+ * it, in milliseconds. Shorter than they wait for the answer, which is 30
+ * seconds for the app's page and a minute for the bundled proxy, so that they
+ * hear that nothing was done, and what they have given up on is not done after
+ * all (keepInStep.test.ts).
+ */
+export const WAITED_AT_MOST_MS = 20_000;
+
+/** What a wait for a turn fails with once it has taken too long: nothing was done. */
+export class TurnNotInTime extends NotInTime {
+  constructor(ms: number) { super(`Waiting for its turn took longer than ${ms / 1000} seconds`); }
 }
 
 /** The places of one sender in a line, where it is not given another number. */
@@ -143,7 +177,19 @@ export function createTurnQueue(places = PLACES_IN_A_LINE): TurnQueue {
 
   return {
     askFor,
-    turnFor: (key, sender, goesAhead) => askFor(key, sender, goesAhead).turn,
+    async turnFor(key, atMostMs = Infinity) {
+      const waits = Math.min(atMostMs, TURN_WAITED.atMostMs);
+      const { turn, giveUp } = askFor(key);
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        return await Promise.race([turn, new Promise<never>((_, reject) => { timer = setTimeout(() => { reject(new TurnNotInTime(waits)); }, waits); })]);
+      } catch (error) {
+        giveUp();
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     waitingFor: (key) => {
       const line = lines.get(key);
       return line ? [...line.beyond.values()].reduce((all, theirs) => all + theirs.length, line.next.length) : 0;

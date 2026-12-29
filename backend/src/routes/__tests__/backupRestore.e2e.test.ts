@@ -55,7 +55,6 @@ import { createApp } from '../../app';
 import { sessionConfig, sessionPool } from '../../config/session';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent } from '../../__tests__/helpers/websocket-test-server';
-import { io as ioc } from 'socket.io-client';
 import * as archive from '../../utils/archive';
 import { databaseBeingReplaced, removeLeftoverRestoreUploads, restoreRunning } from '../../services/restoreState';
 import { expectFileMode, expectModeBits } from '../../__tests__/helpers/fileModes';
@@ -1331,13 +1330,9 @@ describe('while a restore runs', () => {
         await new Promise((resolve) => setTimeout(resolve, 50));
         expect(dropped).toBe(true);
 
-        const late = ioc(ws.url, { extraHeaders: { cookie }, transports: ['websocket'], reconnection: false });
-        try {
-          const told = await waitForEvent<{ message: string }>(late, 'error');
-          expect(told.message).toMatch(/being restored/);
-        } finally {
-          late.close();
-        }
+        const late = await ws.attempt(cookie);
+        expect(late.isIn).toBe(false);
+        expect(late.message).toMatch(/being restored/);
 
         const api = await user.get('/api/auth/me');
         expect(api.status).toBe(503);

@@ -37,7 +37,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-const sender = () => ({ campaignId, userId: gmId, role: 'GM' });
+const sender = () => ({ campaignId, userId: gmId, role: 'GM', isSignedIn: null });
 const never = () => new Promise<never>(() => undefined);
 const failure = (work: Promise<unknown>) => work.then(() => 'made', (error: unknown) => error);
 const description = async () => (await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } })).description;

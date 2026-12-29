@@ -14,11 +14,16 @@ import {
   stateRequestAllowed, withinCeiling, refuseOncePerNotice, MAX_SOCKETS_PER_USER, TOO_MANY_SOCKETS,
   withinSocketBudget, TOO_MANY_SOCKET_EVENTS, REJOIN_EVENTS, type EventBudget,
 } from './shared';
+import { NOT_SIGNED_IN } from './handshake';
+import { countMessagesUnderWay } from './messagesUnderWay';
 import { boundOutgoingQueue } from './outgoingQueue';
 import { roleIn } from './mapAccess';
 import { registerTokenHandlers } from './handlers/tokens';
 import { registerDiceHandlers } from './handlers/dice';
 import { registerChatHandlers } from './handlers/chat';
+import { tellGmsOfCutSights, tellGmWhoJoined } from './cutSights';
+import { forgetLights } from './lightsHeld';
+import { pageJoined } from './readAgain';
 import { registerSpiritHandlers } from './handlers/spirit';
 import { registerVibeHandlers } from './handlers/vibe';
 import { registerMapHandlers } from './handlers/maps';
@@ -47,6 +52,8 @@ import { registerDrawingHandlers } from './handlers/drawings';
  * @param io - Socket.io server instance
  */
 export function registerEventHandlers(io: Server): void {
+  tellGmsOfCutSights(io);
+
   io.on('connection', async (socket: AuthenticatedSocket) => {
     logger.debug('ws connection attempt', { socketId: socket.id });
 
@@ -61,12 +68,13 @@ export function registerEventHandlers(io: Server): void {
       return;
     }
 
-    // CRITICAL: Authenticate the socket connection
+    // CRITICAL: Authenticate the socket connection. Whether it may open was
+    // asked already (handshake.ts), some seconds ago at most.
     const authenticated = await authenticateSocket(socket);
 
     if (!authenticated) {
       logger.warn('ws unauthenticated connection rejected', { socketId: socket.id });
-      socket.emit('error', { message: 'Unauthorized' });
+      socket.emit('error', { message: NOT_SIGNED_IN });
       socket.disconnect(true);
       return;
     }
@@ -112,6 +120,9 @@ export function registerEventHandlers(io: Server): void {
       refuseOncePerNotice(socket, ackFrom(args[args.length - 1]), 'nul', NUL_REFUSAL);
     });
 
+    // What each event was sent with is kept until it has been handled.
+    countMessagesUnderWay(socket);
+
     // Send connection acknowledgment
     socket.emit('connected', {
       userId: socket.userId,
@@ -129,10 +140,12 @@ export function registerEventHandlers(io: Server): void {
     // next.
     //
     // Counted before it is queued, so a flood cannot grow the chain.
-    socket.on('authenticate', (data: { campaignId: string }) => {
+    socket.on('authenticate', async (data: { campaignId: string }) => {
       if (!withinCeiling(socket, 'authenticate')) return;
       const campaignId = typeof data?.campaignId === 'string' ? data.campaignId : '';
-      socket.authenticating = (socket.authenticating ?? Promise.resolve()).then(() => authenticateInto(campaignId));
+      const joined = (socket.authenticating ?? Promise.resolve()).then(() => authenticateInto(campaignId));
+      socket.authenticating = joined;
+      await joined;
     });
 
     async function authenticateInto(campaignId: string): Promise<void> {
@@ -148,7 +161,7 @@ export function registerEventHandlers(io: Server): void {
         // same answer a refused handshake gets, then the connection ends; the
         // client then asks the server whether it is still signed in.
         if (!(await socketSessionIsLive(socket))) {
-          socket.emit('error', { message: 'Unauthorized' });
+          socket.emit('error', { message: NOT_SIGNED_IN });
           socket.disconnect(true);
           return;
         }
@@ -196,6 +209,7 @@ export function registerEventHandlers(io: Server): void {
         socket.join(campaignId);
         socket.campaignId = campaignId;
         socket.role = result.role;
+        if (!rejoined && socket.userId) pageJoined(campaignId, socket.userId, socket.id);
         // A token carried in the campaign this socket has left goes back
         // where it stands there: its put-down would go to this campaign now.
         if (previous && previous !== campaignId) socket.releaseHeldTokens?.(previous);
@@ -217,6 +231,7 @@ export function registerEventHandlers(io: Server): void {
           role: socket.role,
           timestamp: new Date().toISOString(),
         });
+        if (socket.role === 'GM') tellGmWhoJoined(io, socket, campaignId);
 
         if (rejoined) {
           socket.emit('presence.state', { campaignId, onlineUserIds: await getOnlineUserIds(campaignId) });
@@ -348,6 +363,7 @@ export function registerEventHandlers(io: Server): void {
     // ============================================
     socket.on('disconnect', async (reason: string) => {
       logger.debug('ws disconnected', { socketId: socket.id, reason });
+      forgetLights(socket);
 
       // Notify campaign members if user was in a campaign
       if (socket.campaignId) {

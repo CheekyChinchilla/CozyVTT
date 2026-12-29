@@ -144,7 +144,9 @@ may open or close an unlocked door and nothing else, the segment's position
 and size they send being ignored, on a lit map only a door one of their
 tokens can see, and under manual fog only one beside a square revealed to
 them, or the answer is "You cannot see that door"). Anyone but the
-GM is sent a locked door as `door-closed`, and no light that is off.
+GM is sent a locked door as `door-closed`, and of the lights only those that
+light ground one of their own tokens sees on a lit map, out of the fog
+(`lightsSentTo`).
 Chat is a socket event (`chat.message`)
 and spectators may send it, whispers included (see
 [Who may read a whisper](#who-may-read-a-whisper)). `character.hp.update`, `character.hp.temporary`,
@@ -229,6 +231,13 @@ its campaign's, so whoever writes one is asked once it is written: a GM's with
 `writeAsGm`, a member's note or macro with `writeAsMember` (both in
 `services/gmNow.ts`), a roll with `storeRoll` (`websocket/tokenRolls.ts`) and a
 message in its handler.
+
+After a wait of more than a second both ask whether the sender is signed in
+still, and refuse the change otherwise. A socket event's sender is made by
+`sentOn` before the handler's first `await`, and `roleNow` and `roleSince` read
+their session. The connection is not asked, since the last move of a player who
+closed the tab is made. Where the session store cannot be read, the change is
+refused.
 
 The spectator clause matters: `controlledBy` is set once and is not cleared when
 someone is demoted, so a spectator can still hold a token from their time as a player.
@@ -661,7 +670,7 @@ include only the asset files their caller may read. A map's use counts
 for a player only while it is the campaign's current map (`canReadMap`): the
 artwork and token art of a prepared map stay the GM's until they switch to it.
 On the current map a token's picture counts for a player or a spectator only
-while they are sent a token that has it (`tokensSentTo`), or their initiative
+while they are sent a token that has it (`tokensAndLightsSentTo`), or their initiative
 order lists one (`listedInOrder`); one a drag's frame has just given them may
 be fetched for ten minutes more (`utils/carriedPictures.ts`), since the token
 is stored where it was picked up until it is put down. So asking for a picture
@@ -1162,8 +1171,9 @@ password-change gate allows (`change-password`, `logout`, `me`, `ping`,
 from the database into the session. A database error lets the request
 through, so a passing fault does not lock every admin out. The live
 connection applies the same deadline (`pastAdminMfaDeadline`): the socket
-handshake and every `authenticate` (`websocket/auth.ts`) refuse such an admin
-with `Unauthorized` and close the connection, and a database error while the
+handshake (`websocket/handshake.ts`) and every `authenticate`
+(`websocket/auth.ts`) refuse such an admin with `Unauthorized`, the first
+before the connection opens and the second by closing it, and a database error while the
 deadline is checked lets the connection through there too.
 
 The admin reset routes, `POST /api/users/:id/reset-password` and
@@ -1295,7 +1305,7 @@ written:
 | `POST /api/campaigns/:id/leave` | The same, with reason `left` |
 | `DELETE /api/campaigns/:id` | `clearDeletedCampaignFromLiveSockets(campaignId)` for every socket in the room, then the combat state is cleared |
 
-The routes below end a sign-in's live sockets along with it, through `endLiveSockets(userId, reason, { exceptSessionId?, onlySessionId? })` (`websocket/utils.ts`), beside `destroyUserLoginSessions`; a restore ends every socket on the instance through `endEveryLiveSocket`. Two other things end them. A guarded request or `GET /api/auth/me` that finds a sign-in past `REMEMBER_ME_MAX_AGE` ends that sign-in's sockets with it (`withinSignInLimitOr401` in `middleware/auth.ts`). And a sweep (`websocket/signInSweep.ts`) runs every minute: it ends each socket whose sign-in is past the limit, and every fifth minute it also reads each socket's session from the store and ends those whose session is gone, leaving a socket connected when the store cannot be read. A socket's sign-in is also checked against the session store when it connects and again on every `authenticate` (`socketSessionIsLive` in `websocket/auth.ts`), which refuses with `Unauthorized` and closes the connection once the sign-in has ended or its administrator is past the two-factor deadline. So a session that expires from inactivity keeps its open socket until the next store check, at most about five minutes.
+The routes below end a sign-in's live sockets along with it, through `endLiveSockets(userId, reason, { exceptSessionId?, onlySessionId? })` (`websocket/utils.ts`), beside `destroyUserLoginSessions`; a restore ends every socket on the instance through `endEveryLiveSocket`. Two other things end them. A guarded request or `GET /api/auth/me` that finds a sign-in past `REMEMBER_ME_MAX_AGE` ends that sign-in's sockets with it (`withinSignInLimitOr401` in `middleware/auth.ts`). And a sweep (`websocket/signInSweep.ts`) runs every minute: it ends each socket whose sign-in is past the limit, and every fifth minute it also reads each socket's session from the store and ends those whose session is gone, leaving a socket connected when the store cannot be read. A socket's sign-in is also checked against the session store when it connects and again on every `authenticate` (`socketSessionIsLive` in `websocket/auth.ts`), which refuses with `Unauthorized` and closes the connection once the sign-in has ended or its administrator is past the two-factor deadline. An event that has waited more than a second to be made asks it too (`sentOn` in `websocket/mapAccess.ts`). So a session that expires from inactivity keeps its open socket until the next store check, at most about five minutes.
 
 | Route | Which sockets end |
 |---|---|

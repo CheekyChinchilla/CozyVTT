@@ -33,7 +33,7 @@ import {
   canReadAsset, type AssetAccessFacts, canPlaceAssetAtScope, type ScopeDecision, mayChangeAsset, mapPictureAssetIdsHiddenFrom,
   assetChangeFactsFor, isAdminNow,
 } from '../services/permissions';
-import { within } from '../utils/mapTokens';
+import { within } from '../utils/within';
 import { FILE_SAVE_LIMITS, saveInTurn } from '../services/fileSaves';
 import { changeThatWaits } from '../services/changeThatWaits';
 import { refusalOf } from '../services/gmNow';

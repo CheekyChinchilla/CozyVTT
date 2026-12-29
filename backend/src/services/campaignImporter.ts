@@ -37,6 +37,7 @@ import path from 'path';
 import { shortenFileName, MAX_ORIGINAL_NAME_LENGTH } from '../validators/assets';
 import { ASSET_LIMITS } from '../validators/assetLimits';
 import { cutText } from '../utils/cutText';
+import { bytesOnceRead } from '../utils/bytesOnceRead';
 import { jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../utils/jsonDepth';
 import { removeNulCharacters } from '../validators/nulCharacter';
 import fs from 'fs';
@@ -201,7 +202,10 @@ async function readEntryText(archivePath: string, entry: ArchiveEntry, total: Un
   // Checked on the text, before parsing: nothing that walks the parsed data
   // later, the validation or the database's own encoder, then meets more
   // levels than an export ever writes.
-  if (jsonNestsDeeperThan(text, IMPORT_LIMITS.MAX_JSON_DEPTH)) throw new NestedTooDeepError(entry.path);
+  if (jsonNestsDeeperThan(text, IMPORT_LIMITS.MAX_JSON_DEPTH)) throw new LeftUnreadError(entry.path, NESTS_TOO_DEEP);
+  if (bytesOnceRead(text, IMPORT_LIMITS.MAX_JSON_BYTES_ONCE_READ) > IMPORT_LIMITS.MAX_JSON_BYTES_ONCE_READ) {
+    throw new LeftUnreadError(entry.path, HOLDS_TOO_MUCH);
+  }
   return text;
 }
 
@@ -234,21 +238,21 @@ async function readJsonEntry(archivePath: string, entry: ArchiveEntry, total: Un
   return parseEntryText(await readEntryText(archivePath, entry, total), entry, report);
 }
 
-/** Why an item whose data nests too deeply is left out. */
-const NESTED_TOO_DEEP_REASON = `Its data nests more than ${IMPORT_LIMITS.MAX_JSON_DEPTH} levels deep, far deeper than CozyVTT ever writes.`;
+/** What is wrong with a data file that is not read, in words that follow its name. */
+const NESTS_TOO_DEEP = `nests more than ${IMPORT_LIMITS.MAX_JSON_DEPTH} levels deep, far deeper than CozyVTT ever writes`;
+const HOLDS_TOO_MUCH = 'holds far more than CozyVTT ever writes in one file';
 
 /**
- * A data file nests deeper than an export ever writes. Refuses the archive,
- * unless the file holds one map, or the creatures or templates, which are
- * then left out.
+ * A data file nests deeper than an export ever writes, or would come to more
+ * in memory. Refuses the archive, unless the file holds one map, or the
+ * creatures or templates, which are then left out, with `reason`.
  */
-class NestedTooDeepError extends ArchiveRefusedError {
-  constructor(file: string) {
-    super(
-      `${file} in the archive nests more than ${IMPORT_LIMITS.MAX_JSON_DEPTH} levels deep, far deeper than CozyVTT ever writes. ` +
-        'It may be damaged, or not a CozyVTT export.'
-    );
-    this.name = 'NestedTooDeepError';
+class LeftUnreadError extends ArchiveRefusedError {
+  readonly reason: string;
+  constructor(file: string, what: string) {
+    super(`${file} in the archive ${what}. It may be damaged, or not a CozyVTT export.`);
+    this.name = 'LeftUnreadError';
+    this.reason = `Its data ${what}.`;
   }
 }
 
@@ -301,7 +305,7 @@ export function jsonListCut(text: string, max: number): { items: number; cutAt: 
 
 /**
  * Read the archive's creatures or templates, or nothing, listed as left
- * out, when the file nests deeper than an export ever writes. Only the first
+ * out, when the file is left unread (LeftUnreadError). Only the first
  * `max` items are parsed; the rest are listed as left out.
  */
 async function readListEntry(
@@ -317,8 +321,8 @@ async function readListEntry(
   try {
     text = await readEntryText(archivePath, entry, total);
   } catch (error) {
-    if (!(error instanceof NestedTooDeepError)) throw error;
-    report.skip(kind, `${what} in the archive`, NESTED_TOO_DEEP_REASON);
+    if (!(error instanceof LeftUnreadError)) throw error;
+    report.skip(kind, `${what} in the archive`, error.reason);
     return [];
   }
   const cut = jsonListCut(text, limit.max);
@@ -968,8 +972,8 @@ export async function importCampaign(
               }
               mapRaw = parseEntryText(mapText, mapEntry, report);
             } catch (error) {
-              if (!(error instanceof NestedTooDeepError)) throw error;
-              report.skip('map', `Map ${i + 1}`, NESTED_TOO_DEEP_REASON);
+              if (!(error instanceof LeftUnreadError)) throw error;
+              report.skip('map', `Map ${i + 1}`, error.reason);
               continue;
             }
             const prepared = prepareMap(mapRaw, { index: i, importTokens, remapAsset, isMapPicture, isTokenPicture, report, carriedPackage, campaignSystem: gameSystem });

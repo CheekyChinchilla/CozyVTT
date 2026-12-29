@@ -125,7 +125,7 @@ info:
     one was not made: try again in a moment.` One that need not wait is made.
     The changes one account has waiting may also take 8 MB of the server's
     memory between them, by what they were sent with, and those of all
-    accounts 32 MB; one alone is taken whatever its size. One past either
+    accounts 16 MB; one alone is taken whatever its size. One past either
     answers 503 `This change is too large to wait for others just now, so it
     was not made. Try again in a moment.`, and so does the largest change of
     whoever keeps the most where all of it is taken and a change comes from
@@ -304,7 +304,9 @@ info:
     `{ error: "Too Many Requests", message }` and no `Retry-After`. The
     `RateLimit-*` headers on them are another limit's: the global API
     limit's on an archive route, and the upload limit's on a Universal VTT
-    import.
+    import. So does the refusal of a change where its sender has too much
+    under way (below), whose `RateLimit-*` headers, where it has them, are the
+    global API limit's.
 
     ## Responses every route can give
     These are not repeated on each operation:
@@ -331,6 +333,32 @@ info:
       charset or `Content-Encoding` the server cannot read, such as
       `Content-Type: application/json; charset=foo` (`message`
       `unsupported charset "FOO"`).
+    - **408** `{ error: 'Request Timeout', message: 'The request took too long
+      to arrive, so nothing was done with it. Try again.' }` for a JSON body
+      that has not all arrived within a minute, and the connection is closed.
+      So is one that has come in more than 10,000 pieces, and one that is still
+      arriving when all such bodies together come to more than 8 MB: of the
+      address with the most arriving, the one that has been arriving longest.
+    - **429** `{ error: 'Too Many Requests', message: 'You have too many
+      changes waiting already. This one was not made: try again in a moment.' }`
+      from any `/api` route that is no `GET`, with no `Retry-After`. The server
+      keeps what each change was sent with until it is answered, one whose
+      connection has closed included. What one user has under way, live events
+      included, may come to 8 MB as the server holds it, with the checked copy
+      a change is made from: four to six times the length of the JSON for text,
+      a sheet or a list of walls, and up to fifty times for a list of empty
+      objects. Everybody's together may come to 16 MB, of which one user has at
+      most half of what the others leave, with 6 MB besides for those who have
+      no more than 256 KB under way. Changes sent one after another never come
+      to it. A JSON body is counted once it has arrived. Until the server has
+      looked up who sent it, it counts towards the 8 MB of its address (of its
+      network, for IPv6). This refusal can therefore come ahead of the sign-in,
+      the global API limit (and then without `RateLimit-*` headers) and the
+      route's own checks. Requests from somebody not signed in count apart, by
+      address: 2 MB together, and 1 MB besides for an address with no more than
+      40 KB. A JSON body sent with a `GET` is counted too, and that `GET`
+      refused with `You have too many requests waiting already. Try again in a
+      moment.`
     - **500** `{ error, message }` on an unexpected error, whatever a route
       throws. In production the message does not describe the failure. A
       route that fails after its answer has started, such as a download part
@@ -341,6 +369,23 @@ info:
       and again once the file is here for one that sent a file: one that began
       before the restore replaced the database keeps nothing of it.
       `/health` is not refused.
+
+    ## Changes of a map
+    A change of a map, its tokens, walls, lights and fog waits for the changes
+    of that map ahead of it, for 7 seconds at most (see Changes that wait). An
+    edit of a token also waits for its sender's own before it, and for the
+    server to work out what its sender sees, 20 seconds at most in all, and
+    past that answers 503 (`The server is busy with other requests, so nothing
+    was done. Try again in a moment.`). Neither has a `Retry-After`, and
+    nothing is changed. After a wait of more than a second its sender's
+    sign-in, or what their key may do, is asked again, and their role each
+    time: one who is signed out, has left or is not the GM any more is answered
+    401 or 403 as at any other time, and nothing is changed.
+
+    A change that is made answers so, whatever has become of its sender or of
+    the map before the answer. Where they may not be sent the map any more, or
+    it has been deleted, the answer holds null in its place (an empty `moved`
+    for moved tokens).
 
     ## Forced password changes
     Accounts an admin created, or whose password an admin reset, are flagged
@@ -3841,7 +3886,9 @@ paths:
         `campaign.role.changed` (`{ campaignId, userId, role }`) goes to
         everyone in the campaign so open pages follow it, with a
         `roster.updated`; the initiative order, the map on screen and its
-        drawings (`drawings:state`) are sent again as the new role sees them.
+        drawings (`drawings:state`) are sent again as the new role sees them,
+        and the member is sent the map's walls (`walls:replaced`) and lights
+        (`lights:replaced`).
       operationId: changeMemberRole
       security:
         - cookieAuth: []
@@ -3908,7 +3955,9 @@ paths:
         and a `roster.updated` for each go to the campaign, and the initiative
         order, the map on screen and its drawings (`drawings:state`) are sent
         again as each new role sees them, so a drawing for the GM alone goes
-        with the seat.
+        with the seat. Both members are sent the map's walls
+        (`walls:replaced`) and lights (`lights:replaced`) too, as the locks
+        of doors and the lights that are off are the GM's.
         The caller need not be a member when they own the campaign or are an
         admin, so the route answers for itself: a campaign that does not exist,
         or one the caller is neither a member of, its owner nor an admin,
@@ -9164,7 +9213,8 @@ paths:
         lighting off only those whose centre is on a revealed square plus
         their own), each cut down to the fields they may see; `spiritLayerUrl` null unless the spirit layer is visible to them;
         `fogData` always null; every wall, with a `door-locked` door sent as
-        `door-closed`; and only the lights whose `enabled` is true.
+        `door-closed`; and only the lights that light ground one of their own
+        tokens sees, on a lit map (see `listLights`).
 
 
         A player or spectator may fetch only the campaign's current map; any
@@ -9172,6 +9222,17 @@ paths:
         under it (walls, lights). A map of another campaign answers 404 for
         everyone. Both are answered `Map not found`, as an id that names
         nothing is, on every map route.
+
+
+        One user's requests here and to `listLights` are answered one after
+        another, in the order they came, whichever maps they name. Up to 20
+        may wait. Whether the caller is signed in still, or their key may
+        still do this, is asked again after each wait of more than a second.
+
+
+        Where the lights a player or a spectator is sent change while this is
+        answered, the live table sends their own connections `lights:replaced`
+        with the lights as they are.
       operationId: getMapById
       security:
         - cookieAuth: []
@@ -9210,6 +9271,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/MapRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/MapNotRead'
 
     put:
       tags:
@@ -9492,13 +9557,19 @@ paths:
                 type: object
                 properties:
                   map:
-                    $ref: '#/components/schemas/Map'
+                    allOf:
+                      - $ref: '#/components/schemas/Map'
+                    type: object
+                    nullable: true
+                    description: The map as it is as this is answered, with later changes in it. Null where it has been deleted meanwhile, or the caller is not its GM any more.
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
     delete:
       tags:
@@ -9634,6 +9705,10 @@ paths:
         `keepClear: true` it keeps `position` unless another token is in the
         way there, and the name as sent.
 
+        A request sent again with the same `clientId`, because no answer to
+        the first came, adds no second token: it is answered with the one the
+        first added, as it is by then, whatever else it holds.
+
         A map holds at most 1,000 tokens. Adding one to a full map answers
         400 with `error: Limit Exceeded` and adds nothing; the count is taken
         under the map's lock, so two adds at once cannot both take the last
@@ -9714,6 +9789,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/StatBlockGameSystemChanged'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/tokens/{tokenId}:
     put:
@@ -9793,7 +9870,11 @@ paths:
         that they may see (see the Token schema), and `token` is null when the
         map would not send them the updated token (hidden, or on the other plane); `fogData` is null for them, and
         `spiritLayerUrl` too unless they can see the spirit layer (crossed over, or
-        revealed campaign-wide).
+        revealed campaign-wide). It is made from the map as it is once what the
+        caller sees of it is worked out. `token` and `map` are both null where
+        the change is made and the map cannot be sent with it: the caller has
+        signed out or left the campaign by then, their table has gone to
+        another map, or the map could not be read in time.
 
         A request carrying `layer`, `visible` or `controlledBy` can move a
         token's controller between planes, or change what they see. So for a
@@ -9804,6 +9885,13 @@ paths:
         in the order, whether or not this token is a combatant. Any other
         update sends the order again only if this token is in it. The order
         is sent once the update is answered, which does not wait for it.
+
+        One user's requests here are answered one after another, in the order
+        they came, whichever maps and tokens they name. Up to 20 may wait.
+        Whether the caller is signed in still, or their key may still do
+        this, is asked again after each wait of more than a second. Before the
+        change is made they are answered 401 or 403 where they may not, and
+        nothing is changed.
       operationId: updateToken
       security:
         - cookieAuth: []
@@ -9964,9 +10052,13 @@ paths:
                       - $ref: '#/components/schemas/Token'
                     type: object
                     nullable: true
-                    description: Null when the map would not send the caller this token (hidden from them, or on the other plane).
+                    description: Null when the map would not send the caller this token (hidden from them, or on the other plane), and where `map` is null.
                   map:
-                    $ref: '#/components/schemas/Map'
+                    allOf:
+                      - $ref: '#/components/schemas/Map'
+                    type: object
+                    nullable: true
+                    description: Null where the change is made and the map cannot be sent with it.
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -9975,6 +10067,17 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/StatBlockGameSystemChanged'
+        '429':
+          description: >-
+            20 of the caller's changes of a token are waiting already (`You
+            have too many changes waiting already. This one was not made: try
+            again in a moment.`). There is no `Retry-After`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
     delete:
       tags:
@@ -10030,6 +10133,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   # ============================================
   # WALLS, LIGHTS, & FOG
@@ -10116,6 +10221,7 @@ paths:
                     type: string
                   moved:
                     type: array
+                    description: The tokens as they stand on the target map as this is answered, without any deleted or moved on meanwhile. Empty where the caller is not the GM any more.
                     items:
                       $ref: '#/components/schemas/Token'
         '400':
@@ -10126,6 +10232,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/GameSystemBusy'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/walls:
     parameters:
@@ -10227,6 +10335,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     post:
       tags:
         - Walls & Lighting
@@ -10287,6 +10397,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/walls/batch:
     parameters:
@@ -10400,6 +10512,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/walls/{sid}:
     parameters:
@@ -10432,6 +10546,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     patch:
       tags:
         - Walls & Lighting
@@ -10483,6 +10599,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/drawings:
     parameters:
@@ -10535,7 +10653,46 @@ paths:
       tags:
         - Walls & Lighting
       summary: List light sources
-      description: Returns all placed lights on the map. Available to the GM for any map, and to other members for the campaign's current map only (404 otherwise). Anyone but the GM is sent only the lights whose `enabled` is true.
+      description: |
+        Returns the lights on the map: every one to the GM, for any map, and
+        to other members, for the campaign's current map only (404
+        otherwise), the ones they are sent of it.
+
+
+        A player is sent, on a map with `lightingEnabled` on, each light that
+        is on and lights ground that a token they control, and are sent, has
+        in its line of sight: what the light reaches, stopped by walls and
+        closed doors and ending at its `dimRadius`, shares ground with what
+        that token looks out on. On a map with `fogEnabled` on, some of that
+        ground has to be on a revealed square, or on one a token they are
+        sent covers any of. It is sent whole, however little of its reach is
+        in their sight. A spectator, a player with no such token,
+        and anyone but the GM on a map with `lightingEnabled` off get an
+        empty list. The same lights are in `lights` of the map wherever it is
+        sent, and are the ones the light events tell them of.
+
+
+        What a player's tokens see is looked at up to a limit, which only a
+        player with many tokens on a map with thousands of walls comes to.
+        Their tokens are looked through in the order `tokens` has them, at
+        least the first 6 and more than a hundred on most maps; another token
+        or a light that only the later ones see is not sent, here or anywhere.
+        One token's look, and one light's reach, have a limit too: a token or
+        a light with thousands of walls heaped on one spot near it, or on a
+        map where thousands of them each run from one side to the other, sees
+        or lights nothing. The GM's connections are told which tokens and lights
+        either limit leaves out by the socket event `sight:limited`.
+
+
+        One user's requests here are answered one after another with those to
+        `getMapById`, in the order they came. Up to 20 may wait. Whether the
+        caller is signed in still, or their key may still do this, is asked
+        again after each wait of more than a second.
+
+
+        Where the lights a player or a spectator is sent change while this is
+        answered, the live table sends their own connections `lights:replaced`
+        with the lights as they are.
       operationId: listLights
       security:
         - cookieAuth: []
@@ -10544,7 +10701,7 @@ paths:
       x-api-key-level: read
       responses:
         '200':
-          description: All lights on the map.
+          description: The lights on the map, as the caller is sent them.
           content:
             application/json:
               schema:
@@ -10558,8 +10715,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/MapRequestsWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapNotRead'
     put:
       tags:
         - Walls & Lighting
@@ -10581,15 +10742,16 @@ paths:
         Each light route tells connected clients of the change with the event
         the matching socket edit sends (`lights:replaced`, `light:added`,
         `light:updated`, `light:removed`): to every member for the map the
-        campaign is showing, and to the GM's connections for any other. On a
-        lit map that the campaign is showing, each player is then sent
-        `map.changed` with the map as they can now see it, since lights decide
-        which tokens a player is sent. Anyone but the GM is sent
-        `lights:replaced` from this route only when the lights that are on
-        change: a list that differs only in lights that are off, such as an
-        empty list replacing lights that are all off, sends them nothing. A
-        change that sends players no event, such as adding, changing or
-        deleting a light that is off, sends them no `map.changed` either.
+        campaign is showing, and to the GM's connections for any other.
+        Anyone but the GM is told what became of the lights they are sent
+        (`listLights`), whichever route changed them: `light:added`,
+        `light:updated` or `light:removed` where one is another,
+        `lights:replaced` with their whole list where more are, and nothing
+        where they are the same, as after a change of lights in a room none of
+        their tokens sees into, or of lights that are off. Each player it told
+        anything is then sent `map.changed` with the map as they can now see
+        it, since lights decide which tokens a player is sent, and nobody else
+        is.
       operationId: replaceLights
       security:
         - cookieAuth: []
@@ -10629,6 +10791,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     post:
       tags:
         - Walls & Lighting
@@ -10639,9 +10803,9 @@ paths:
         map (400 otherwise). `dimRadius` must be
         at least `brightRadius`, and the position is held to the bounds
         `replaceLights` describes. A map holds at most 200 lights; adding to a
-        full map answers 400 with `error: Limit Exceeded`. GM only. Connected
-        clients are sent `light:added` (see `replaceLights`); anyone but the
-        GM only when the light is on, and for one that is off nothing at all.
+        full map answers 400 with `error: Limit Exceeded`. GM only. The GM's
+        connections are sent `light:added` (see `replaceLights`), and anyone
+        else only where it is a light they are sent (`listLights`).
       operationId: addLight
       security:
         - cookieAuth: []
@@ -10692,6 +10856,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/lights/{lightId}:
     parameters:
@@ -10713,10 +10879,10 @@ paths:
         must be >= brightRadius`) and changes nothing. A new position is held
         to the bounds `replaceLights` describes. GM only. The GM's
         connections are sent `light:updated` (see `replaceLights`). Anyone
-        else, who is sent only the lights that are on, is sent `light:added`
-        for a light turned on, `light:removed` for one turned off,
-        `light:updated` for one that stays on, and nothing at all for one
-        that stays off.
+        else is sent `light:added` where it becomes a light they are sent
+        (`listLights`), turned on or moved to where they see its light,
+        `light:removed` where it no longer is one, `light:updated` where it
+        stays one, and nothing at all where it was none and is none.
       operationId: updateLight
       security:
         - cookieAuth: []
@@ -10758,11 +10924,13 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     delete:
       tags:
         - Walls & Lighting
       summary: Delete a light source
-      description: Remove a light. GM only. Connected clients are sent `light:removed` (see `replaceLights`); anyone but the GM only when the light was on, since they are never sent one that is off, and for one that was off nothing at all.
+      description: Remove a light. GM only. The GM's connections are sent `light:removed` (see `replaceLights`), and anyone else only where it was a light they were sent (`listLights`).
       operationId: deleteLight
       security:
         - cookieAuth: []
@@ -10784,6 +10952,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/fog:
     parameters:
@@ -10851,7 +11021,9 @@ paths:
         GM, and `fog:cells` with the revealed cells to every other member,
         for the map the campaign is showing; for any other map, only the GM's
         connections are told. On the map the campaign is showing, every other
-        member is then sent `token:appeared` for each token the operation
+        member is sent, ahead of the fog, `light:added`, `light:removed` or
+        `lights:replaced` where the operation makes the lights they are sent
+        others (`listLights`), and after it `token:appeared` for each token it
         uncovered, of those they may have (on a lit map, in their sight), and
         `token:disappeared` for each it covered that they had, their own
         apart. When it uncovers or covers a combatant, lit map
@@ -10928,7 +11100,11 @@ paths:
                 type: object
                 properties:
                   fogState:
-                    $ref: '#/components/schemas/FogState'
+                    allOf:
+                      - $ref: '#/components/schemas/FogState'
+                    type: object
+                    nullable: true
+                    description: The fog as it is as this is answered, with later changes in it. Null where the map has been deleted meanwhile, or the caller is not its GM any more.
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -10949,6 +11125,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/lighting:
     parameters:
@@ -11011,6 +11189,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   # ============================================
   # CREATURE LIBRARY
@@ -12188,8 +12368,12 @@ paths:
         sizes, the JSON files and the ZIP's own overhead are added up, and an
         archive over the `campaignExportSizeLimit` setting (500 MB, and never
         more than the import accepts) is refused with 422. A failure after
-        the first bytes have been sent cuts the response off. It
-        holds only the asset files the caller may read; a picture the campaign
+        the first bytes have been sent cuts the response off. A map is read
+        again when its turn to be written comes, so one changed while the
+        archive is sent goes as it is by then, and one deleted meanwhile is
+        left out. The campaign's data (everything but the asset files) has
+        to be taken within 5 minutes, or the response is cut off; the asset
+        files may take as long as they need. It holds only the asset files the caller may read; a picture the campaign
         names that the caller cannot read, or that no longer exists, is left
         out, and the map, token, creature or template that used it is imported
         without a picture. Each asset's entry in `assets/asset-manifest.json`
@@ -12284,7 +12468,10 @@ paths:
             leaving out audio would bring it under), more than 1,000 files (one
             for each map and each picture or sound file), more than 2,000 custom
             creatures or 2,000 token templates, or with a data file
-            over 10 MB (all the creatures, say).
+            over 10 MB (all the creatures, say) or of more entries than an
+            import reads. Where the maps, creatures and
+            templates alone pass the size setting, the message says that and
+            gives no size.
           content:
             application/json:
               schema:
@@ -12319,6 +12506,18 @@ paths:
               example:
                 error: Export Failed
                 message: Failed to export campaign. Please try again.
+        '503':
+          description: >-
+            The server is at as many exports as it takes at once, and stayed so
+            while this one waited: two are at their campaign's data and 10 under
+            way in all. Nothing was sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with other exports, so nothing was exported. Try again in a moment.
 
   /api/campaigns/import/preview:
     post:
@@ -12394,6 +12593,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: >-
+            The server reads one campaign archive at a time, whoever sent it,
+            and this one's turn did not come within two minutes. Nothing was
+            read or kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.
         '413':
           description: >-
             The file is over 500 MB (`File Too Large`). A proxy in front of
@@ -12501,6 +12712,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: >-
+            The server reads one campaign archive at a time, whoever sent it,
+            and this one's turn did not come within two minutes. Nothing was
+            read or kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.
         '413':
           description: The file is over 500 MB (`File Too Large`), as on the preview route.
           content:
@@ -12718,8 +12941,10 @@ paths:
         unreleased game system `warnings` says `The archive's game system is
         no longer supported, so the campaign has none.`, or `Creature
         "<name>": its game system is no longer supported, so it was imported
-        with none.`; for any other, that it is not one this server knows. A data file nested more than 32 levels deep leaves out its map,
-        or its creatures or templates, and refuses the import when it is the
+        with none.`; for any other, that it is not one this server knows. A data file nested more than 32 levels deep, or one that
+        would come to more than 40 MB in the server's memory once it is read
+        (10 MB of nothing but brackets would; the largest an export writes comes to
+        about 30 MB), leaves out its map, or its creatures or templates, and refuses the import when it is the
         manifest, campaign settings or asset manifest. Tokens are moved until
         their footprint is on the map, and on a `square` map to whole
         squares. Walls and lights get new ids. Each item the app
@@ -12903,6 +13128,18 @@ paths:
               example:
                 error: Import Failed
                 message: The campaign could not be saved, so nothing was imported. The server log has the details.
+        '503':
+          description: >-
+            The server reads one campaign archive at a time, whoever sent it,
+            and this one's turn did not come within two minutes. Nothing was
+            read or kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.
         '413':
           description: The file is over 500 MB (`File Too Large`), as on the preview route.
           content:
@@ -17790,9 +18027,9 @@ components:
           items:
             $ref: '#/components/schemas/LightSource'
           description: >
-            Every light for the GM; for anyone else, only those with `enabled`
-            true. A stored entry that is no object is no light, as for
-            `wallSegments`.
+            Every light for the GM; for anyone else, those `listLights` gives
+            them, which on a map with `lightingEnabled` off is none. A stored
+            entry that is no object is no light, as for `wallSegments`.
         fogData:
           allOf:
             - $ref: '#/components/schemas/FogState'
@@ -18062,6 +18299,15 @@ components:
             the other, as with `autoPlace`. With no such place, the token goes
             at `position`. The name is kept as sent. Anything but a boolean
             is refused (400). With `autoPlace: true` too, that decides.
+        clientId:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: >
+            Only on adding a token (`POST`): a name of your choosing for this
+            add, so that sending it again adds it once. It counts for the same
+            user and the same map, for as long as the token is on that map.
+            Anything else is refused (400, `clientId must be 1 to 64 letters,
+            digits, hyphens or underscores`).
         sightRadius:
           type: number
           minimum: 0
@@ -18822,7 +19068,9 @@ components:
           type: number
           minimum: 0.5
           maximum: 100
-          description: Dim-light radius in grid squares (must be ≥ brightRadius)
+          description: |
+            Dim-light radius in grid squares (must be ≥ brightRadius). One
+            stored as 0, or not at all, is sent as the `brightRadius`.
           example: 8
         color:
           type: string
@@ -19809,6 +20057,50 @@ components:
           example:
             error: Rate Limited
             message: Too many password checks from your address at once. Please try again in a moment.
+
+    MapRequestsWaiting:
+      description: >-
+        Too Many Requests - 20 of the caller's requests for a map or its
+        lights are waiting already, over all of their sign-ins and keys. There
+        is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Too Many Requests
+            message: You have too many requests waiting already. Try again in a moment.
+
+    MapTurnNotInTime:
+      description: >-
+        Service Unavailable - The change waited for the map for 7 seconds,
+        or could not wait, and was given up. An edit of a token is also given
+        up after 20 seconds in all, its sender's own before it and the working
+        out of what they see included: `The server is busy with other
+        requests, so nothing was done. Try again in a moment.` Nothing was
+        changed. There is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Service Unavailable
+            message: Someone else is changing this, so your change was not made. Try again in a moment.
+
+    MapNotRead:
+      description: >-
+        Service Unavailable - The map could not be read in time, or the
+        campaign's table, which is the map it is on, the members' roles and who
+        sees the spirit plane, changed each time the server read it. Changes of
+        the map itself, however many, do not lead to it. Ask again after a
+        second.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Service Unavailable
+            message: The map could not be read just then. Try again in a moment.
 
     ServerBusy:
       description: >-

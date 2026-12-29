@@ -46,13 +46,18 @@ const entry = (tokenId: string, initiative: number): CombatantEntry => ({
   tokenId, mapId, name: tokenId, imageUrl: '', initiative, hp: null, type: 'npc', disposition: null, characterId: null,
 });
 
-/** What the map holds at the start of every test, with one drawing (below). Its fog is all revealed, so its tokens are the table's to see. */
-const MAP_CONTENTS = {
-  tokens: toJson([token(tokenA), token(tokenB), token(tokenC)]),
+/**
+ * What the map holds at the start of every test, with one drawing (below).
+ * Its fog is all revealed, so its tokens are the table's to see, and one of
+ * them is the player's, so its light is one they are sent.
+ */
+const mapContents = () => ({
+  tokens: toJson([{ ...token(tokenA), controlledBy: userIds[1] }, token(tokenB), token(tokenC)]),
+  lightingEnabled: true,
   wallSegments: toJson([wall]),
   lights: toJson([light]),
   fogData: toJson({ fogCols: 20, fogRows: 20, cellPx: 50, revealed: Array.from({ length: 400 }, () => true) }),
-};
+});
 
 /** One payload per GM-only event, naming things that exist. */
 const PAYLOADS: Record<string, () => unknown> = {
@@ -72,7 +77,8 @@ const PAYLOADS: Record<string, () => unknown> = {
   'light:add': () => ({ mapId, light: { ...light, id: randomUUID() } }),
   'light:remove': () => ({ mapId, lightId }),
   'light:update': () => ({ mapId, light: { ...light, brightRadius: 3, dimRadius: 6 } }),
-  'lights:replace': () => ({ mapId, lights: [] }),
+  // Two others: a player is told of one light that changed by its own event.
+  'lights:replace': () => ({ mapId, lights: [{ ...light, id: randomUUID() }, { ...light, id: randomUUID() }] }),
   'map.change': () => ({ mapId }),
   'spirit_layer.style_change': () => ({ style: 'ethereal' }),
   'spirit_layer.toggle': () => ({ visible: true }),
@@ -162,7 +168,7 @@ beforeAll(async () => {
     data: {
       campaignId, name: 'GM only', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
       width: 20, height: 20, gridSize: 50, annotations: [], fogEnabled: true,
-      ...MAP_CONTENTS,
+      ...mapContents(),
     },
   })).id;
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
@@ -172,7 +178,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await prisma.map.update({ where: { id: mapId }, data: MAP_CONTENTS });
+  await prisma.map.update({ where: { id: mapId }, data: mapContents() });
   // Everyone on the material plane, as the tokens are.
   await prisma.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: false } });
   // One drawing for everyone, which only the GM may clear.
@@ -270,6 +276,8 @@ describe('the GM, sending the same payloads', () => {
 
 describe('ping', () => {
   it('is answered to the socket that sent it, and to nobody else', async () => {
+    // A light changed by an earlier test sends the lit map again a moment later.
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
     const gm = await server.connectAndAuth(cookies.GM, campaignId);
     const player = await server.connectAndAuth(cookies.PLAYER, campaignId);
     const heardByGm = record(gm);

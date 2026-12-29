@@ -9,11 +9,11 @@ import { scaleInStep } from '../utils/rules/mapGrid';
 import { changeThatWaits } from '../services/changeThatWaits';
 import { changeCampaignAsGm, refusalOf, holdToGm, senderOf, writeAsGm, writeAsMember } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
-import { resendInitiative } from '../websocket/handlers/initiative';
+import { resendInitiativeSoon } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
 import { takeMemberOut, tellTableMemberLeft, type TakeOutRefusal } from '../services/campaignMembers';
-import { broadcastMapData, resendDrawings } from '../websocket/shared';
+import { tellNews } from '../websocket/shared';
 import { clearState as clearCombatState } from '../websocket/initiativeState';
 import { beforeAnEmail, isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
@@ -21,6 +21,8 @@ import { firstIssueMessage, issueMessages } from '../validators/issueMessages';
 import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal } from '../services/vibeSave';
 import { waitAMomentFor } from '../utils/backgroundWork';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
+import { inTurnToRead } from '../services/importsAtOnce';
+import { isForWantOfPlace } from '../utils/longWork';
 import { CAMPAIGN_ARCHIVE_MAX_BYTES, megabytes } from '../utils/campaignArchiveSize';
 import { previewCampaignImport, importCampaign, importTempDirectory, packageFileOfArchive, CampaignImportFailedError, CampaignSystemChangedError, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
 import { GAME_SYSTEM_CHANGED } from '../services/gameSystemAccess';
@@ -1163,18 +1165,19 @@ router.post('/:campaignId/leave', campaignMember, async (req: AuthenticatedReque
  * already applied to their live connections: the roster panel regroups
  * (it groups by role from its own list), and each copy of the initiative
  * order, of the map the table is on and of its drawings is sent again as
- * the new roles see it. A spectator on a lit map is sent no tokens, a player their own and
- * what they see, a GM every hidden creature and its notes.
+ * the new roles see it, and those members its walls and lights, which a page
+ * takes from nothing else once it has the map. A spectator on a lit map is
+ * sent no tokens, a player their own and what they see, a GM every hidden
+ * creature and its notes.
  */
 async function followNewRoles(campaignId: string, userIds: string[]): Promise<void> {
   for (const userId of userIds) announceRosterChange(userId, [campaignId], 'member.role');
-  await resendInitiative(campaignId);
+  resendInitiativeSoon(campaignId);
   const shown = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
   if (!shown?.currentMapId) return;
-  await broadcastMapData(getSocketInstance(), campaignId, shown.currentMapId);
   // A drawing for the GM alone goes with the seat: the new GM's page is sent
   // it, and the old GM's page is sent the list without it.
-  await resendDrawings(campaignId, shown.currentMapId);
+  await tellNews(getSocketInstance(), campaignId, shown.currentMapId, { map: 'everyone', newRoles: userIds, drawings: true });
 }
 
 /**
@@ -2316,6 +2319,12 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
 // Campaign Export / Import
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** The answer to an export there was no place for: the server was at others, or at maps, for as long as one waits. */
+const NO_EXPORT_PLACE = {
+  error: 'Service Unavailable',
+  message: 'The server is busy with other exports, so nothing was exported. Try again in a moment.',
+};
+
 /**
  * GET /api/campaigns/:campaignId/export
  * Export campaign as a .cozyvtt ZIP archive.
@@ -2323,7 +2332,8 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
  *   includeAudio (boolean, default false)
  *   includeTokens (boolean, default true)
  * Requires: Campaign GM role. Per user: CAMPAIGN_ARCHIVE_RATE_LIMIT an hour
- * (20 by default), and one archive operation at a time.
+ * (20 by default), and one archive operation at a time. 503 where the server
+ * is at as many exports as it takes at once (services/exportsAtOnce.ts).
  */
 router.get('/:campaignId/export', campaignGM, downloadOnly, oneCampaignArchiveAtATime, campaignExportLimiter, async (req: AuthenticatedRequest, res: Response) => {
   await whileHoldingArchiveSlot(res, async () => {
@@ -2338,12 +2348,13 @@ router.get('/:campaignId/export', campaignGM, downloadOnly, oneCampaignArchiveAt
       prepared = await prepareCampaignExport(
         campaignId,
         { userId: req.session.userId!, isAdmin: req.session.platformRole === 'ADMIN' },
-        { includeAudio, includeTokens }
+        { includeAudio, includeTokens, isGone: () => res.destroyed }
       );
     } catch (error: unknown) {
       if (error instanceof ExportTooLargeError) {
         return res.status(422).json({ error: 'Export Too Large', message: error.message });
       }
+      if (isForWantOfPlace(error)) return res.status(503).json(NO_EXPORT_PLACE);
       logger.error('Campaign export failed', { campaignId, error: errorMessage(error) });
       if (errorMessage(error) === 'Campaign not found') {
         return res.status(404).json({ error: 'Not Found', message: 'Campaign not found' });
@@ -2360,6 +2371,11 @@ router.get('/:campaignId/export', campaignGM, downloadOnly, oneCampaignArchiveAt
     try {
       await prepared.writeTo(res);
     } catch (error: unknown) {
+      if (isForWantOfPlace(error) && !res.headersSent) {
+        res.removeHeader('Content-Type');
+        res.removeHeader('Content-Disposition');
+        return res.status(503).json(NO_EXPORT_PLACE);
+      }
       // Part of the archive may be on its way already, so there is no status
       // left to send. The response is cut off, which the browser reports as a
       // failed download, never as a finished but short one.
@@ -2399,9 +2415,16 @@ interface ImportReply {
   body: Record<string, unknown>;
 }
 
+/** The answer to an archive whose turn to be read did not come. */
+const NOT_READ: ImportReply = {
+  status: 503,
+  body: { error: 'Service Unavailable', message: 'The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.' },
+};
+
 /**
- * Answer an import route with what `work` decides, once the uploaded archive
- * has been removed, so nothing of it is left by the time the caller hears back.
+ * Answer an import route with what `work` decides, in the archive's turn to be
+ * read (services/importsAtOnce.ts), once the uploaded archive has been
+ * removed, so nothing of it is left by the time the caller hears back.
  */
 async function answerAfterRemovingArchive(
   req: AuthenticatedRequest,
@@ -2412,12 +2435,15 @@ async function answerAfterRemovingArchive(
   try {
     const file = req.file;
     reply = file
-      ? await whileHoldingArchiveSlot(res, () => work(file.path))
+      ? await whileHoldingArchiveSlot(res, () => inTurnToRead(req.session.userId ?? '', async () => (res.destroyed ? undefined : work(file.path))))
       : { status: 400, body: { error: 'Validation Error', message: 'No file uploaded.' } };
+  } catch (error) {
+    if (!isForWantOfPlace(error)) throw error;
+    reply = NOT_READ;
   } finally {
     await removeUploadedArchive(req.file);
   }
-  // Undefined when the caller hung up before the work could start.
+  // Undefined when the caller hung up before the work could start: nobody is there to be told.
   if (reply) res.status(reply.status).json(reply.body);
 }
 

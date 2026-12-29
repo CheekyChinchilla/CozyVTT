@@ -52,6 +52,28 @@ describe('a refused save in the in-page editor', () => {
   });
 });
 
+describe('a save that did not reach the server in time, or came while too much was not answered yet', () => {
+  it.each<[string, unknown, string]>([
+    ['408', { response: { status: 408, data: { message: 'The request took too long to arrive, so nothing was done with it. Try again.' } } }, 'The request took too long to arrive, so nothing was done with it. Try again.'],
+    ['429', { response: { status: 429, data: { message: 'You have too many changes waiting already. This one was not made: try again in a moment.' } } }, 'You have too many changes waiting already. This one was not made: try again in a moment.'],
+    ['no answer', new Error('The server did not answer in time. Check your connection, then try again.'), 'Failed to save character. Please try again.'],
+  ])('keeps the edits after %s, says so, and stores them with the next save', async (_answer, refused, said) => {
+    updateCharacter.mockReset().mockRejectedValueOnce(refused).mockResolvedValueOnce({ character: fantasyD20Character() });
+    render(<CharacterSheetEditorModal character={fantasyD20Character()} onClose={vi.fn()} />);
+    await waitForDialogFocus();
+
+    await userEvent.type(screen.getByPlaceholderText('Deity'), 'The Quiet Forge');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(said, 'error'));
+    expect(screen.getByPlaceholderText('Deity')).toHaveValue('The Quiet Forge');
+    expect(updateCharacter).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateCharacter).toHaveBeenCalledTimes(2));
+    expect(updateCharacter.mock.calls[1][1]).toMatchObject({ data: { deity: 'The Quiet Forge' } });
+  });
+});
+
 describe('what the in-page editor says about a refused save', () => {
   const refusal = (issues: Array<{ path: string; message: string }>) => ({
     response: {

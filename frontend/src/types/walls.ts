@@ -63,3 +63,15 @@ export interface LightSource {
   color: string;        // hex color e.g. '#ffcc66' (warm amber default)
   enabled: boolean;     // toggle without deleting (extinguished torch)
 }
+
+/**
+ * `sight:limited`, to the GM alone: the players' tokens on a map that see
+ * nothing, and the lights that light nothing, because casting their rays costs
+ * more than the server spends on one (SIGHT_LIMITS). All of them as the map
+ * stands, so it takes the place of the one before.
+ */
+export interface SightLimitedBroadcast {
+  mapId: string;
+  tokens: Array<{ id: string; name: string }>;
+  lights: Array<Pick<LightSource, 'id' | 'x' | 'y'>>;
+}

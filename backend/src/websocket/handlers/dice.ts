@@ -16,7 +16,7 @@ import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { DiceRollSchema } from '../../validators/dice';
 import { ackFrom, refuseRequest } from '../ack';
 import { MayNotRollNow, playersToldOfRoll, storedForTold, storeRoll } from '../tokenRolls';
-import { NOT_IN_CAMPAIGN, refusalFor, roleIn } from '../mapAccess';
+import { isRefused, NOT_IN_CAMPAIGN, oneForMember, refusalFor, roleIn, sentOn } from '../mapAccess';
 import { firstIssueMessage } from '../../validators/issueMessages';
 
 const CLEAR_GM_ONLY = 'Only the GM can clear roll history';
@@ -39,6 +39,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         refuse(NOT_IN_CAMPAIGN);
         return;
       }
+      const sender = sentOn(socket, { campaignId, role });
 
       // Counted before anything else is checked, so a flood of rolls that
       // would be refused (malformed, or from a spectator) is held to the
@@ -98,14 +99,18 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       // over while it waits still rolled for a creature a player may not see.
       const asksSecret = parsed.data.secret === true;
       const fromToken = role === 'GM' && !asksSecret && tokenId !== undefined && mapId !== undefined
-        ? await playersToldOfRoll(campaignId, mapId, tokenId)
+        ? await oneForMember(userId, () => playersToldOfRoll(campaignId, mapId, tokenId))
         : null;
+      if (isRefused(fromToken)) {
+        refuse(fromToken.refused);
+        return;
+      }
       const visibility = fromToken ? storedForTold(fromToken) : { secret: asksSecret };
       const { secret } = visibility;
 
       // SECURITY: Save ALL rolls to database (including secret rolls for audit)
       // Secret rolls are marked but still saved for GM oversight and dispute resolution
-      const diceRoll = await storeRoll({ campaignId, userId, role }, {
+      const diceRoll = await storeRoll(sender, {
         expression,
         result: rollResult.total,
         breakdown: toJson(rollResult), // Store full RollResult
@@ -222,7 +227,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       // A watermark, not a delete: secret rolls are stored deliberately for
       // audit, and clearing the panel should not destroy that record.
       const { campaignId, userId, role } = socket;
-      await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
+      await changeCampaignAsGm(sentOn(socket, { campaignId, role }), (tx) =>
         tx.campaign.update({ where: { id: campaignId }, data: { rollHistoryClearedAt: new Date() } }), LIVE_CHANGE);
 
       // Broadcast to all campaign members (including GM)

@@ -46,9 +46,11 @@ beforeAll(async () => {
       { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] },
     ],
   });
+  // The player's own, where each test puts its light.
+  const scout = { id: randomUUID(), name: 'Scout', imageUrl: '', position: { x: 0, y: 3 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: playerId };
   const base = {
     campaignId, imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x', width: 4, height: 4, gridSize: 50,
-    tokens: [], annotations: [], fogEnabled: true, lightingEnabled: true, explorationEnabled: true,
+    tokens: [scout], annotations: [], fogEnabled: true, lightingEnabled: true, explorationEnabled: true,
   };
   shownId = (await prisma.map.create({ data: { ...base, name: 'Shown' } })).id;
   preparedId = (await prisma.map.create({ data: { ...base, name: 'Prepared' } })).id;
@@ -121,7 +123,7 @@ const SOURCES: Array<[string, string, string, (mapId: string) => Promise<unknown
     const light = await withLight(mapId, lightFor());
     gm.emit('light:remove', { mapId, lightId: light.id });
   }],
-  ['lights:replace', 'lights:replaced', 'GM', (mapId) => { gm.emit('lights:replace', { mapId, lights: [lightFor()] }); }],
+  ['lights:replace', 'lights:replaced', 'GM', (mapId) => { gm.emit('lights:replace', { mapId, lights: [lightFor(), lightFor()] }); }],
   ['PUT walls', 'walls:replaced', 'GM', (mapId) => rest.put(`${maps(mapId)}/walls`).send({ segments: [wallFor()] })],
   ['POST walls', 'wall:added', 'GM', (mapId) => rest.post(`${maps(mapId)}/walls`).send(wallFor())],
   ['POST walls/batch', 'walls:replaced', 'GM', (mapId) => rest.post(`${maps(mapId)}/walls/batch`).send({ segments: [wallFor()] })],

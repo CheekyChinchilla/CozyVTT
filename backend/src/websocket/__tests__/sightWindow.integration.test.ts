@@ -8,7 +8,7 @@
  */
 
 import { foggedTable, LATER_MS, sightSentLater, soon, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
-import { sightIsToTell } from '../sightChanges';
+import { mapsWithSightToTell } from '../sightChanges';
 
 jest.setTimeout(30000);
 
@@ -124,7 +124,7 @@ it('a player who keeps opening and closing a door does not keep the map from bei
   await soon(() => turned() >= turns);
   // The map sent for it, which waits as long as that one's does.
   await pause(LATER_MS);
-  await soon(() => !sightIsToTell(table.mapId));
+  await soon(() => !mapsWithSightToTell().includes(table.mapId));
   await table.settled();
   // The last one is the map with the door as it was left: open.
   expect(table.player.holds(GOBLIN)).toBe(true);

@@ -1431,7 +1431,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireCampaignMember",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1481,7 +1481,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireCampaignMember",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1581,7 +1581,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireCampaignMember",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1841,7 +1841,7 @@
       "route": false
     },
     {
-      "name": "jsonParser",
+      "name": "readJson",
       "path": "",
       "route": false
     },
@@ -1852,6 +1852,11 @@
     },
     {
       "name": "emptyBodyWhenNone",
+      "path": "",
+      "route": false
+    },
+    {
+      "name": "countBodyRead",
       "path": "",
       "route": false
     },
@@ -1901,6 +1906,11 @@
     },
     {
       "name": "requireAdminMfa",
+      "path": "/api",
+      "route": false
+    },
+    {
+      "name": "countChangesUnderWay",
       "path": "/api",
       "route": false
     },

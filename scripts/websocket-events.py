@@ -64,7 +64,7 @@ CALLS = (
     (r"\.emit\(", r"\.emit\(\s*" + NAME),
     (r"\bbroadcastTo(?:Campaign|User)\(", r"broadcastTo(?:Campaign|User)\(\s*[^,]+,\s*" + NAME),
     (r"\b(?:emitToMapReaders|tellMapReadersAs)\(", r"(?:emitToMapReaders|tellMapReadersAs)\(\s*[^'\"()]*" + NAME),
-    (r"\btellingChange\(", r"tellingChange\(\s*[^'\"()]*" + NAME),
+    (r"\b(?:tellingChange|tellingLights)\(", r"(?:tellingChange|tellingLights)\(\s*[^'\"()]*" + NAME),
     # A whole state, sent to one socket so that only the newest waits for it
     # (websocket/outgoingQueue.ts): the socket first, then the event.
     (r"\bemitNewestState\(", r"emitNewestState\(\s*[^,()]+,\s*" + NAME),
@@ -75,7 +75,7 @@ CALLS = (
 # a declaration this table misses.
 FORWARDERS = ('broadcastToCampaign', 'broadcastToUser',
               'emitToMapReaders', 'sendToReadersAmong', 'tellMapReadersAs', 'tellingChange',
-              'emitNewestState')
+              'tellingLights', 'emitNewestState')
 
 
 def sources():
@@ -390,6 +390,7 @@ HELPER_RECIPIENTS = {
     'emitToMapReaders': 'map readers',
     'tellMapReadersAs': 'map readers, as their role sees it',
     'tellingChange': 'map readers, as their role sees it',
+    'tellingLights': 'map readers, as each may see it',
 }
 MAP_READERS = ('_Sent to: map readers are every member while the map is the one the campaign '
                "is showing, and only the GM's sockets for any other map. Members the handler "

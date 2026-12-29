@@ -33,6 +33,12 @@ import { sightRadiusInCells } from '../utils/storedGeometry';
 // files used to refuse or cut archives a campaign could export.)
 export const IMPORT_LIMITS = {
   MAX_JSON_SIZE_BYTES: 10 * 1024 * 1024, // 10 MB per JSON file
+  // What one data file may come to in the server's memory once it is read,
+  // counted on its text before it is (utils/bytesOnceRead.ts): 10 MB of
+  // brackets comes to 270 MB. The largest file an export writes, of a map
+  // with all the fog, walls, drawing and stat blocks 10 MB holds, counts for
+  // about 30 MB.
+  MAX_JSON_BYTES_ONCE_READ: 40 * 1000 * 1000,
   MAX_FILE_COUNT: 1000,
   MAX_CREATURES: 2000,
   MAX_TOKEN_TEMPLATES: 2000,

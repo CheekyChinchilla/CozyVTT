@@ -23,7 +23,7 @@ import path from 'path';
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-import-shapes-'));
 process.env.UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 
-import { importCampaign, jsonListCut } from '../campaignImporter';
+import { importCampaign, jsonListCut, previewCampaignImport } from '../campaignImporter';
 import { NpcStatBlockSchema } from '../../validators/statBlock';
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
 import { writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
@@ -222,6 +222,41 @@ describe('data nested deeper than an export ever writes', () => {
     await expect(
       importCampaign(await archive({ campaign: { vibeSettings: { periods: [], extra: nested(40) } } }), userId)
     ).rejects.toThrow('campaign.json in the archive nests more than 32 levels deep, far deeper than CozyVTT ever writes. It may be damaged, or not a CozyVTT export.');
+  });
+});
+
+// Ten megabytes of these come to 270 MB once they are read, more than the
+// server has, from an archive of a few kilobytes.
+describe('a data file that would come to more in memory than an export ever writes', () => {
+  const brackets = `[${Array.from({ length: 160_000 }, () => `${'['.repeat(28)}${']'.repeat(28)}`).join()}]`;
+  const REFUSED = 'holds far more than CozyVTT ever writes in one file';
+
+  it('is not read: a map is left out, with the reason, and the others imported', async () => {
+    const parsed = jest.spyOn(JSON, 'parse');
+    try {
+      const result = await importCampaign(
+        await archive({ maps: [map({ name: 'Brackets' }), map({ name: 'Plain' })], raw: { 'maps/map-0.json': `{"name":"Brackets","width":10,"annotations":${brackets}}` } }),
+        userId
+      );
+      expect(result.mapCount).toBe(1);
+      expect(result.skipped).toEqual([{ kind: 'map', name: 'Map 1', reason: `Its data ${REFUSED}.` }]);
+      expect(Math.max(...parsed.mock.calls.map(([text]) => String(text).length))).toBeLessThan(100_000);
+    } finally {
+      parsed.mockRestore();
+    }
+  });
+
+  it('is not read: the creatures are left out, with the reason', async () => {
+    const result = await importCampaign(await archive({ maps: [map()], raw: { 'creatures/creatures.json': brackets } }), userId);
+    expect(result.creatureCount).toBe(0);
+    expect(result.skipped).toEqual([{ kind: 'creature', name: 'Creatures in the archive', reason: `Its data ${REFUSED}.` }]);
+  });
+
+  it.each(['manifest.json', 'campaign.json', 'assets/asset-manifest.json'])('is not read, and the archive refused, where it is %s', async (name) => {
+    const refused = `${name} in the archive ${REFUSED}. It may be damaged, or not a CozyVTT export.`;
+    const file = await archive({ maps: [map()], raw: { [name]: brackets } });
+    await expect(importCampaign(file, userId)).rejects.toThrow(refused);
+    if (name === 'manifest.json') await expect(previewCampaignImport(file)).rejects.toThrow(refused);
   });
 });
 

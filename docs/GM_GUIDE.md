@@ -1014,9 +1014,9 @@ Export your campaign as a portable `.cozyvtt` archive and import it on another C
 4. Click **Export Campaign**
 5. In Chrome and Edge, choose where to save the file; the archive is written there as it arrives. Other browsers download it as they would any file, and save it once it has all arrived
 
-A large campaign takes as long to export as your connection needs; nothing gives up after a set time. Choose where to save within a minute or so: on a large campaign, the web proxy that comes with CozyVTT gives up on a download that nothing has taken for longer than that, and the export has to be started again.
+A large campaign's pictures and sounds take as long to export as your connection needs. Its maps, creatures and templates come first, and a connection too slow for them to arrive within five minutes ends the download. When several people on the server export at once, you may be told that the server is busy with other exports: try again in a moment. Choose where to save within a minute or so: on a large campaign, the web proxy that comes with CozyVTT gives up on a download that nothing has taken for longer than that, and the export has to be started again.
 
-**Size limit.** A campaign archive can hold up to **500 MB** of pictures, sound and campaign data, which is the most an import accepts. If the campaign's files add up to more, **Export Campaign** says how large they are instead of making an archive no server could import. If leaving out audio would bring it under the limit, the message says so; otherwise remove maps or pictures the campaign no longer uses and export again. Each person can export 20 campaigns an hour, one at a time.
+**Size limit.** A campaign archive can hold up to **500 MB** of pictures, sound and campaign data, which is the most an import accepts. If the campaign's files add up to more, **Export Campaign** says so instead of making an archive no server could import. If leaving out audio would bring it under the limit, the message says so; otherwise remove maps or pictures the campaign no longer uses and export again. Each person can export 20 campaigns an hour, one at a time.
 
 **What's included:**
 - All maps (images, grid settings, wall segments, fog, lighting, and the drawings, those for you alone included)
@@ -1099,7 +1099,7 @@ Imported archives are validated at multiple levels:
 - An archive listing more than 1,000 files is refused before it is opened
 - An archive with a file name longer than 1,024 bytes is refused before any file in it is read. An export from this version never writes one: a picture's name in the archive is its ID and its extension
 - Each picture and sound file must be, by its content, a format the upload window accepts for its kind (a map picture is PNG, JPEG or WebP; a token picture PNG, JPEG, WebP or GIF; a sound file MP3, Ogg or WAV), and is stored as what it really is, whatever the archive calls it. Anything else is left out of the import
-- All JSON data is validated against strict schemas with size limits, the same ones the app applies when you make or edit a map, token, creature or template. Data built more than 32 levels deep, far deeper than any export writes, leaves out the map holding it, or every creature or every template when it is in their file, and stops the import when it is in the campaign's own files
+- All JSON data is validated against strict schemas with size limits, the same ones the app applies when you make or edit a map, token, creature or template. Data built more than 32 levels deep, or holding far more in one file than any export writes, leaves out the map holding it, or every creature or every template when it is in their file, and stops the import when it is in the campaign's own files
 - New UUIDs are generated for all entities — nothing from the archive can reference existing data
 
 ---
@@ -1556,7 +1556,7 @@ Click **End combat** (the circled ✕ beside **Next Turn**) and confirm with **E
 
 Fog of war covers your map and lets you reveal it a piece at a time, so players discover a dungeon room by room instead of seeing the whole floor plan at once. You control it by hand — nothing is revealed until you say so.
 
-**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. A token under fog stays out of their browsers too, with dynamic lighting or without, and a creature there is not in their initiative tracker. The rest is sent, and only not drawn. [What players' browsers receive](#what-players-browsers-receive) below says exactly what reaches them.
+**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. A token under fog stays out of their browsers too, with dynamic lighting or without, and a creature there is not in their initiative tracker. So does a light whose glow they would see only under fog. The rest is sent, and only not drawn. [What players' browsers receive](#what-players-browsers-receive) below says exactly what reaches them.
 
 > 💡 **Fog of war and dynamic lighting are two different things.** Fog is manual: you decide what has been revealed, and it stays revealed. Dynamic lighting (the next section) is automatic and depends on where each character is standing and what walls block their view. You can use either on its own, or both together.
 
@@ -1613,7 +1613,7 @@ A **hidden** token is never sent to anyone but you, whatever is revealed.
 
 ### What players' browsers receive
 
-Fog is drawn over the map in each player's browser, so the picture, the walls, the lights and the drawings under it have already arrived there. A determined player can read what their browser was sent, with the browser's developer tools, even where their screen shows nothing. For the map you are showing, each player and spectator receives:
+Fog is drawn over the map in each player's browser, so the picture, the walls and the drawings under it have already arrived there. A determined player can read what their browser was sent, with the browser's developer tools, even where their screen shows nothing. For the map you are showing, each player and spectator receives:
 
 | What | What they receive |
 |---|---|
@@ -1623,18 +1623,18 @@ Fog is drawn over the map in each player's browser, so the picture, the walls, t
 | **The initiative order** | Every combatant on this map and on the plane they are on that is not **hidden** or under fog, even one out of their sight in the dark: its name, picture, disposition and place in the order, and its hit points only when its HP bar is on. An obscured one is listed as an unknown creature. Their own token is always listed, unless you hide it. While nobody in the fight is listed for them, they receive no fight. |
 | **Your dice rolls** | Every roll you make in the **Dice** tab without **Secret Roll** ticked, and from the **Campaign Roster**. One you make from a token only while they receive that token, or it is listed in their initiative order. |
 | **Walls, windows and doors** | Every one, because their browser works out what their characters can see from them. Each door arrives open or closed. A **locked** door arrives as an ordinary closed door, so the lock is not given away, and locking or unlocking a closed door sends them nothing at all, whether you change one door or a whole selection with **Change type**; a player who tries it is told it is locked. |
-| **Lights** | Every light that is on: where it is, how far it reaches and its colour. A light you have switched off is not sent until you switch it on, and adding, moving or deleting one that is off sends them nothing at all, **Clear All** included when every light left is off. |
+| **Lights** | With dynamic lighting on, each light whose glow falls on ground one of their own characters can see and no fog covers: where it is, how far it reaches and its colour, all of it even when only the edge of the glow is in view. Any other light is not sent until a character comes to see its glow, and neither is one you have switched off, so adding, moving, changing or deleting one sends them nothing at all. Without dynamic lighting, none, and none to a spectator or to a player with no token on the map. |
 | **Fog** | Only which squares are revealed to them. |
 | **Drawings** | Every drawing for everyone on the map, wherever it is, fog or no fog. A drawing made with **Only I can see this** is never sent. |
 | **Whether something uses a picture they uploaded** | A player who deletes a picture from their **Personal** library while nothing they can see uses it is told "Somewhere you cannot see" if something of yours does, never what or where. A picture they added to the campaign cannot be deleted or moved out by them while something of anyone else's uses it, and saying so tells them that something does. For a surprise, use a picture a player did not upload. |
 
-With dynamic lighting on, a change to a wall, door or light also sends each player the tokens their characters can now see. A change that sends them nothing in the table above, such as locking a closed door, does not, so nothing reaches their browser to say that anything happened.
+With dynamic lighting on, a change to a wall, a door or the fog also sends each player the lights and the tokens their characters can now see, and so does a change to a light for the players who see its glow. A change that sends them nothing in the table above, such as locking a closed door or moving a light in a room they cannot see into, does not, so nothing reaches their browser to say that anything happened.
 
 A map you have prepared but not switched to sends them nothing at all. So, for anything that must stay secret:
 
 - a creature or object: set its token **hidden**;
 - a whole area: keep it on a separate map until the party gets there, since a map's picture arrives whole;
-- a lit room: switch its lights off until it matters.
+- a lit room: turn dynamic lighting on, and keep its door closed with no gap in its walls, or fog over it. Its lights reach nobody until a character sees their glow.
 
 ---
 
@@ -1888,8 +1888,9 @@ When two dim zones from different light sources overlap, the combined area is tr
 
 A light shows a player something only where their own character could already
 have seen it. Walls block sight as well as light, so a lamp burning inside a
-closed room reveals nothing to someone standing outside it, and the creatures in
-that room are not sent to their browser at all until they can see in. This is how
+closed room reveals nothing to someone standing outside it, and neither the lamp
+nor the creatures in that room are sent to their browser at all until they can
+see in. This is how
 dynamic lighting works in every virtual tabletop that has it, and it is what lets
 you light a building in advance without spoiling what is inside.
 
@@ -1912,6 +1913,25 @@ Three practical consequences when you are building a map:
   players'. One on the map's edge or past it lights nothing. A light that lights
   nothing has no glow on your players' map either. Put a lamp that hangs on a
   wall a little to the side it should light.
+
+A player who controls very many tokens on a map with thousands of walls sees by
+the first of them. The server looks through at least 6 of one player's tokens,
+in the order they were put on the map, and through more than a hundred on most
+maps. The others stay on that player's screen and move as before, but a creature
+or a lamp that only they could see is missing there. You still see all of it,
+and a line over your map names the tokens left out. Fewer, longer walls let the
+server look through more of them, and so does giving some to another player.
+
+**If a line over your map says that a token sees nothing, or a light lights
+nothing,** too many walls lie close together there, as on a map whose walls were
+traced in very short pieces or drawn over each other many times. Or thousands of
+walls each cross the map from one side to the other, or one player has too many
+tokens, as above. The player who controls the token sees nothing by it, and
+**Preview Player View** shows you the same. Only you are told. Delete the walls
+there and draw fewer, longer ones, or move the token or the light. Where the
+walls cross the whole map, moving does not help: delete some of them. The line
+goes by itself some seconds after the token sees again; **Dismiss** puts it away
+until the server has another to name.
 
 > Maps made before 1.5.0 have **Global Illumination** on, so a lit room is
 > visible to everyone with line of sight into it, as it always was. Untick it

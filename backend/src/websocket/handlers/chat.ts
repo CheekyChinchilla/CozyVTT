@@ -11,7 +11,7 @@ import { foreignKeyConstraint } from '../../utils/errors';
 import { chatMessageLimiter, toldNotMade, withinCeiling } from '../shared';
 import { campaignSockets } from '../utils';
 import { ackFrom, refuseRequest } from '../ack';
-import { NOT_IN_CAMPAIGN, roleNow } from '../mapAccess';
+import { NOT_IN_CAMPAIGN, roleNow, sentOn } from '../mapAccess';
 import { ChatMessageSchema, CHAT_CONTENT_REFUSAL, WHISPER_RECIPIENT_REFUSAL, WHISPER_SELF_REFUSAL } from '../../validators/chat';
 import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { whisperRecipient } from '../../services/permissions';
@@ -82,11 +82,12 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
     const refuse = (message: string) => refuseRequest(socket, ack, message);
     let rememberedKey: string | null = null;
     try {
-      const { campaignId, userId, role: sentAs } = socket;
+      const { campaignId, role } = socket;
       if (!campaignId) {
         refuse(NOT_IN_CAMPAIGN);
         return;
       }
+      const sender = sentOn(socket, { campaignId, role });
 
       if (!withinCeiling(socket, 'chat.message', ack)) return;
 
@@ -159,12 +160,12 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         const typeFrom = (role: string | undefined): 'PLAYER' | 'GM' | 'WHISPER' => (whisperTo ? 'WHISPER' : role === 'GM' ? (askedType ?? 'GM') : 'PLAYER');
         const message = await changeThatWaits(socket.userId, async (tx) => {
           const stored = await tx.message.create({
-            data: { campaignId, userId: socket.userId!, type: typeFrom(sentAs), content, recipientId: whisperTo?.id ?? null },
+            data: { campaignId, userId: socket.userId!, type: typeFrom(sender.role), content, recipientId: whisperTo?.id ?? null },
           });
           // Asked once it is written, which it may have waited for.
-          const role = await roleNow(tx, { campaignId, userId, role: sentAs });
+          const role = await roleNow(tx, sender);
           if (role === undefined) throw new LeftCampaignError();
-          if (whisperTo && !(await whisperRecipient(campaignId, userId!, whisperTo.id, tx))) throw new RecipientGoneError();
+          if (whisperTo && !(await whisperRecipient(campaignId, sender.userId!, whisperTo.id, tx))) throw new RecipientGoneError();
           return stored.type === typeFrom(role) ? stored : tx.message.update({ where: { id: stored.id }, data: { type: typeFrom(role) } });
         }, { ...LIVE_CHANGE, line: `chat:${campaignId}` });
         return { user, message };

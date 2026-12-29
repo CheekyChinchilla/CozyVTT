@@ -102,7 +102,7 @@ async function answerWhile(agent: Agent, asked: Request, meanwhile: () => Promis
   let letGo!: () => void;
   const free = new Promise<void>((resolve) => { letGo = resolve; });
   let holding!: Promise<void>;
-  await new Promise<void>((resolve) => { holding = tellInMapTurn(mapId, { tell: () => { resolve(); return free; }, missed: () => undefined }); });
+  await new Promise<void>((resolve) => { holding = tellInMapTurn(mapId, { campaignId, tell: () => { resolve(); return free; }, missed: () => undefined }); });
   try {
     const answer = answerOf(agent, asked);
     for (let tries = 0; writersWaitingFor(mapId) === 0; tries += 1) {

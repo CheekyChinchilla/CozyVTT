@@ -2,6 +2,7 @@ import { Fragment, useState, useEffect, useEffectEvent, useLayoutEffect, useRef,
 import { motion, AnimatePresence } from 'framer-motion';
 import { Dices, Send, AlertCircle, RotateCcw, Trash2, EyeOff, Eye, Plus, ChevronDown } from 'lucide-react';
 import { useWebSocket } from '@/contexts/WebSocketContext';
+import { useOnRejoin } from '@/hooks/useOnRejoin';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCampaign } from '@/contexts/CampaignContext';
@@ -93,8 +94,9 @@ const SPECIAL_ROLLS = [
  */
 export default function DiceRoller() {
   const { socket, joinedEpoch, status } = useWebSocket();
-  // Joins after the first; see the history load below.
-  const rejoins = Math.max(0, joinedEpoch - 1);
+  // Joins since the history was first read; see its load below.
+  const [rejoins, setRejoins] = useState(0);
+  useOnRejoin(joinedEpoch, () => setRejoins((n) => n + 1));
   const { user } = useAuth();
   const { userRole, campaign } = useCampaign();
   const isPaused = campaign?.status === CampaignStatus.PAUSED && userRole !== 'GM';
@@ -196,8 +198,8 @@ export default function DiceRoller() {
 
   /**
    * Load roll history from the server on mount, and again after the page
-   * rejoins the campaign: not on the transport's reconnect, which comes
-   * before the socket is back in the room, so a roll sent in that gap would
+   * joins the campaign (useOnRejoin): not on the transport's reconnect, which
+   * comes before the socket is in the room, so a roll sent in that gap would
    * be missed by a read made then.
    *
    * Rolls have always been stored server-side; nothing read them back, so this

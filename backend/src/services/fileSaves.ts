@@ -12,7 +12,7 @@
 
 import type { WrittenBeside } from '../utils/fileUtils';
 import logger from '../utils/logger';
-import { within } from '../utils/mapTokens';
+import { within } from '../utils/within';
 import { createTurnQueue } from '../utils/turnQueue';
 import { longestChange, turnThatIsWaitedFor } from './changeThatWaits';
 

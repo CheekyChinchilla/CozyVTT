@@ -6,6 +6,7 @@ import { Server } from 'socket.io';
 import { AuthenticatedSocket } from '../auth';
 import logger from '../../utils/logger';
 import { setCampaignAmbientAudio, setCampaignAtmosphereEffect } from '../../services/atmosphereAudio';
+import { sentOn } from '../mapAccess';
 import { toldNotMade, withinCeiling } from '../shared';
 import { gmEventRefusal } from '../../services/gmNow';
 import { ackFrom, refuseRequest } from '../ack';
@@ -34,7 +35,7 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
         : null;
 
       const { campaignId, userId, role } = socket;
-      await setCampaignAtmosphereEffect({ campaignId, userId, role }, effect);
+      await setCampaignAtmosphereEffect(sentOn(socket, { campaignId, role }), effect);
 
       io.to(campaignId).emit('atmosphere.effect.updated', {
         effect,
@@ -82,7 +83,7 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
 
       const { campaignId, userId, role } = socket;
       const result = await setCampaignAmbientAudio(io, campaignId, userId, data.assetId ?? null, {
-        sender: { campaignId, userId, role },
+        sender: sentOn(socket, { campaignId, role }),
         volume: data.volume,
         loop: data.loop,
       });

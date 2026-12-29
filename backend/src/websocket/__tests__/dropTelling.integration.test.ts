@@ -182,7 +182,7 @@ describe('one player on several devices', () => {
   it('has what they see after a drop worked out once', async () => {
     await lit();
     const [gm, ...pages] = [await joins(gmId), await joins(playerId), await joins(playerId), await joins(playerId)];
-    const sight = jest.spyOn(spiritLayer, 'tokensSentTo');
+    const sight = jest.spyOn(spiritLayer, 'tokensAndLightsSentTo');
     const told = Promise.all(pages.map((page) => waitForEvent(page, 'token.moved')));
     drop(gm);
     await told;
@@ -218,7 +218,7 @@ describe('while something has the map', () => {
     let letGo!: () => void;
     const free = new Promise<void>((resolve) => { letGo = resolve; });
     let holding!: Promise<void>;
-    await new Promise<void>((resolve) => { holding = tellInMapTurn(mapId, { tell: () => { resolve(); return free; }, missed: () => undefined }); });
+    await new Promise<void>((resolve) => { holding = tellInMapTurn(mapId, { campaignId, tell: () => { resolve(); return free; }, missed: () => undefined }); });
     return async () => { letGo(); await holding; };
   }
 

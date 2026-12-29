@@ -12,8 +12,8 @@ import type { LightSource } from '@/types/walls';
 import type { LightToolMode, LightPlacementDefaults } from '@/components/campaign/GmLightControls';
 import { randomId } from '@/utils/uuid';
 import { TOO_MANY_LIGHTS_MESSAGE } from '@/constants/mapLimits';
-import type { OwnEdits } from '../ownEdits';
-import { answeredWithin, atLightCap, refusalIn, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
+import type { MapEdits } from '../useMapEdits';
+import { atLightCap } from '../wallLightCaps';
 import { HeldByServer, REFUSED } from '../heldByServer';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapControls, MapTool, PointerAt, ToolSocketSource } from './types';
@@ -30,7 +30,7 @@ interface UseLightToolArgs {
   /** The lights as they are now, for the release that ends a drag. */
   lightSourcesRef: RefObject<LightSource[]>;
   socket: ToolSocketSource | null | undefined;
-  ownEdits: OwnEdits;
+  edits: MapEdits;
   mapControls: MapControls;
   /** Set while the right button pans the map under a GM tool. */
   rightPanActiveRef: RefObject<boolean>;
@@ -55,7 +55,7 @@ function withLightsAsHeld(lights: LightSource[], held: ReadonlyMap<string, Light
 
 export function useLightTool({
   isGM, previewing, mapId, lightMode, setLightMode, lightSources, setLightSources, lightSourcesRef,
-  socket, ownEdits, mapControls, rightPanActiveRef, markDirty, refuse,
+  socket, edits, mapControls, rightPanActiveRef, markDirty, refuse,
 }: UseLightToolArgs) {
   const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
   const [lightPlacementDefaults, setLightPlacementDefaults] = useState<LightPlacementDefaults>({
@@ -79,15 +79,14 @@ export function useLightTool({
 
   /**
    * Send a change of lights that is drawn already. If the server refuses it,
-   * each light is put back as the server has it, and the GM is told why.
+   * each light is put back as the server has it, and the GM is told why. The
+   * lights as they are stored are asked for then too, but where one was added.
    */
   const send = useCallback((event: string, payload: object, changes: LightChange[]) => {
-    const socketInstance = socket?.getSocket();
-    if (!socketInstance || !mapId) return;
+    if (!socket?.getSocket() || !mapId) return;
     for (const { id, before } of changes) heldLights.sent(id, before);
-    socketInstance.emit(event, ownEdits.tag({ mapId, ...payload }), answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
-      if (mapIdRef.current !== mapId) return;
-      const why = refusalIn(reply);
+    edits.send('lights', event, { mapId, ...payload }, (why) => {
+      if (mapIdRef.current !== mapId) return true;
       const held = new Map<string, LightSource | null>();
       for (const { id, after } of changes) {
         const now = heldLights.answered(id, why === null ? after : REFUSED);
@@ -97,9 +96,11 @@ export function useLightTool({
         setLightSources((prev) => withLightsAsHeld(prev, held));
         setSelectedLightId((selected) => (selected !== null && held.get(selected) === null ? null : selected));
       }
-      if (why !== null) refuse(why);
-    }));
-  }, [socket, mapId, ownEdits, heldLights, setLightSources, refuse]);
+      if (why === null) return true;
+      refuse(why);
+      return changes.every(({ before }) => before === null) || 'told';
+    });
+  }, [socket, mapId, edits, heldLights, setLightSources, refuse]);
 
   /** Someone else changed a light, or took it away (null): a change refused after that, or a cancelled drag, leaves it as they did. */
   const hearLight = useCallback((id: string, now: LightSource | null) => {

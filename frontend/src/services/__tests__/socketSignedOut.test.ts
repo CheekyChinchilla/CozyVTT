@@ -33,7 +33,10 @@ class FakeSocket {
   }
   disconnect() {
     this.connected = false;
+    this.isStopped = true;
   }
+  /** Told to stop: socket.io tries no more by itself. */
+  isStopped = false;
   emit() {
     /* outbound, irrelevant here */
   }
@@ -53,10 +56,15 @@ vi.mock('socket.io-client', () => ({
 }));
 
 const listCampaigns = vi.fn();
-vi.mock('@/services/api', () => ({
-  api: { listCampaigns: () => listCampaigns() },
-  default: { listCampaigns: () => listCampaigns() },
-}));
+const pingSession = vi.fn();
+vi.mock('@/services/api', () => {
+  const api = { listCampaigns: () => listCampaigns(), pingSession: () => pingSession() };
+  return { api, default: api };
+});
+
+/** What the page is given of a connection the server refused to open. */
+const refusedToOpen = (message: string, status = 403) =>
+  Object.assign(new Error('xhr poll error'), { description: status, context: { responseText: JSON.stringify({ code: 4, message }) } });
 
 const current = () => sockets[sockets.length - 1];
 
@@ -88,6 +96,7 @@ describe('the socket client when the server stops accepting its sign-in', () => 
     vi.useFakeTimers();
     sockets.length = 0;
     listCampaigns.mockReset();
+    pingSession.mockReset().mockResolvedValue(undefined);
     vi.resetModules();
     client = (await import('@/services/socket')).default;
   });
@@ -222,5 +231,66 @@ describe('the socket client when the server stops accepting its sign-in', () => 
     // takes), and at most five retries of sockets refused before joining,
     // however long it goes on.
     expect(sockets.length).toBeLessThanOrEqual(7);
+  });
+
+  // The server refuses a sign-in that has ended as the connection opens, so
+  // there is no `error` event and no disconnect: only a failure to connect.
+  it('asks the REST API where the connection was refused as it opened, and tries no more', async () => {
+    listCampaigns.mockRejectedValue(Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } }));
+    await joined(client);
+
+    current().fire('connect_error', refusedToOpen('Unauthorized'));
+    expect(current().isStopped).toBe(true);
+    expect(await nextSocket()).toBe(false);
+
+    expect(listCampaigns).toHaveBeenCalledTimes(1);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('does so for the page’s first connection too, whose connect fails', async () => {
+    listCampaigns.mockRejectedValue(Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } }));
+    const pending = client.connect('campaign-1');
+    const failed = expect(pending).rejects.toThrow('xhr poll error');
+    current().fire('connect_error', refusedToOpen('Unauthorized'));
+    await failed;
+
+    expect(listCampaigns).toHaveBeenCalledTimes(1);
+    expect(await nextSocket()).toBe(false);
+  });
+
+  it('connects again where the sign-in it was refused for is good, a few times', async () => {
+    listCampaigns.mockResolvedValue({ campaigns: [] });
+    await joined(client);
+
+    current().fire('connect_error', refusedToOpen('Unauthorized'));
+    expect(await nextSocket()).toBe(true);
+    for (let i = 0; i < 20; i++) {
+      current().fire('connect_error', refusedToOpen('Unauthorized'));
+      if (!(await nextSocket())) break;
+    }
+
+    expect(sockets).toHaveLength(6);
+  });
+
+  // Over WebSocket alone, or past a proxy that answers for itself, a page is
+  // not told why: socket.io goes on trying, and an ended sign-in still has to
+  // lead to the sign-in page.
+  it.each([
+    ['no reason', Object.assign(new Error('websocket error'), { description: {} })],
+    ['another reason', refusedToOpen('The instance is being restored from a backup.')],
+    ['a proxy’s page', Object.assign(new Error('xhr poll error'), { description: 403, context: { responseText: '<html>Forbidden</html>' } })],
+    ['a server that failed', refusedToOpen('Unauthorized', 502)],
+  ])('leaves it to socket.io where a connection fails for %s, and asks about the sign-in once a minute', async (_why, failure) => {
+    await joined(client);
+
+    for (let second = 0; second < 90; second += 10) {
+      current().fire('connect_error', failure);
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+
+    expect(pingSession).toHaveBeenCalledTimes(2);
+    expect(current().isStopped).toBe(false);
+    expect(listCampaigns).not.toHaveBeenCalled();
+    expect(sockets).toHaveLength(1);
   });
 });

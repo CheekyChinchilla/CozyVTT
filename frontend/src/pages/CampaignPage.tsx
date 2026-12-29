@@ -29,6 +29,8 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 // Campaign components
 import CampaignInfo from '@/components/campaign/CampaignInfo';
 import PreparingBanner from '@/components/campaign/PreparingBanner';
+import MapLoadNotice from '@/components/campaign/MapLoadNotice';
+import SightLimitedNotice from '@/components/campaign/SightLimitedNotice';
 import CampaignRoster from '@/components/campaign/CampaignRoster';
 // Lazy-loaded — MapCanvas is by far the largest component in the app; splitting
 // it into its own chunk keeps the CampaignPage shell fast to load and paints
@@ -90,14 +92,14 @@ function CampaignPageContent() {
   // and held, so the table answers for it as the registry does.
   useCampaignSystem(campaign?.gameSystem);
 
-  // After a WebSocket reconnect, catch up via REST. The real-time stream
-  // only pushes deltas; moves, wall edits and fog ops, a pause or an end, a
-  // member's new role and a switch to another map that broadcast while this
-  // client was offline are not replayed, so without this the page stays on
-  // its pre-disconnect state until the next live event arrives (or a hard
-  // refresh). Once the connection has joined the campaign again, so nothing
-  // sent while the read is in flight is missed.
-  useOnRejoin(joinedEpoch, catchUpAfterReconnect);
+  // Once the connection has joined the campaign, catch up via REST. The
+  // real-time stream only pushes deltas; moves, wall edits and fog ops, a pause
+  // or an end, a member's new role and a switch to another map that broadcast
+  // while this client was offline, or was reading the campaign and had not
+  // joined it yet, are not replayed, so without this the page stays on what it
+  // read before them until the next live event arrives (or a hard refresh).
+  // After the join, so nothing sent while the read is in flight is missed.
+  useOnRejoin(joinedEpoch, catchUpAfterReconnect, !loading && campaign !== null);
 
   // Removed from the campaign, left it, the campaign deleted, or the sign-in
   // ended elsewhere: say why and leave the table. Leave Campaign, in the
@@ -256,9 +258,12 @@ function CampaignPageContent() {
   // arrangement remounts none of them.
   const tableParts: Record<TablePart, ReactNode> = {
     map: (
-      // The banner over a map the GM is preparing, then the map below it.
+      // The banner over a map the GM is preparing, and that the map could not
+      // be loaded or that sight on it was given up on, then the map below them.
       <div className="flex h-full w-full flex-col">
         <PreparingBanner />
+        <MapLoadNotice />
+        <SightLimitedNotice />
         <div className="min-h-0 flex-1">
           <Suspense
             fallback={

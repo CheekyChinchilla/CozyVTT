@@ -22,8 +22,9 @@ import request from 'supertest';
 import { bytesWaiting, changesWaiting } from '../services/changeThatWaits';
 import * as uvttParser from '../services/uvttParser';
 import { getCharacterTemplate } from '../utils/character-templates';
-import { bytesOf } from '../utils/keptMeanwhile';
+import { bytesHeld } from '../utils/bytesHeld';
 import { toJson } from '../utils/prisma-json';
+import { bytesUnderWay } from '../utils/underWay';
 import { TEST_PASSWORD, cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser, prisma } from './helpers/db';
 import { takeRows } from './helpers/lockWaits';
 import { createTestApp } from './helpers/test-app';
@@ -39,7 +40,7 @@ type Lock = (tx: Prisma.TransactionClient) => Promise<unknown>;
 
 const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const UNREAD = Array.from({ length: 300 }, () => ({}));
-const UNREAD_BYTES = bytesOf(UNREAD);
+const UNREAD_BYTES = bytesHeld(UNREAD);
 const ids = { gm: '', campaign: '', other: '', map: '', token: randomUUID(), character: '', creature: '', template: '', characterTemplate: '' };
 const SHEET = getCharacterTemplate('HORROR_D100', 'blank')?.data as Record<string, unknown>;
 /** Each with what nothing reads inside of it, where its schema looks. */
@@ -152,6 +153,8 @@ it.each(WRITES)('%s keeps nothing unread while it waits, and is counted by what 
     for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await pause(10);
     expect(changesWaiting()).toBe(1);
     if (!what.startsWith('a copy')) expect(bytesWaiting()).toBeGreaterThan(UNREAD_BYTES);
+    // Under way still, so what waits is no more than that (memoryLimits.test.ts).
+    expect(bytesUnderWay()).toBeGreaterThanOrEqual(bytesWaiting());
     expect(unread).not.toEqual([]);
     for (let tries = 0; isKept() && tries < 6; tries += 1) {
       await pause(20);
@@ -247,8 +250,8 @@ it('an import of a campaign is counted by what it read out of the archive, and k
       collect();
     }
     expect(isKept()).toBe(false);
-    expect(bytesWaiting()).toBeGreaterThan(bytesOf(description));
-    expect(bytesWaiting()).toBeLessThan(bytesOf(description) + UNREAD_BYTES);
+    expect(bytesWaiting()).toBeGreaterThan(bytesHeld(description));
+    expect(bytesWaiting()).toBeLessThan(bytesHeld(description) + UNREAD_BYTES);
   } finally {
     await hold.letGo();
     await answered;
@@ -268,7 +271,7 @@ it('an import of a game system is counted by what its file holds', async () => {
   try {
     for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await pause(10);
     expect(changesWaiting()).toBe(1);
-    expect(bytesWaiting()).toBeGreaterThanOrEqual(bytesOf(definition) + file.length);
+    expect(bytesWaiting()).toBeGreaterThanOrEqual(bytesHeld(definition) + file.length);
   } finally {
     await hold.letGo();
     await answered;

@@ -117,6 +117,7 @@ import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
 import { ownReach, placeOf, tokenCentre } from '@/utils/tokenCentre';
 import { createOwnEdits } from './map/ownEdits';
+import { useMapEdits } from './map/useMapEdits';
 import mapService from '@/services/map.service';
 import { isHexColor, isSafeVibeFilter, parseSpiritStyle } from '@/utils/styleAllowlists';
 import { isSeen, type Viewer, type Lit, type InsideFn } from '@/utils/visibilityRule';
@@ -586,8 +587,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // Right-mouse button panning while a GM tool is active (left-click is reserved for tools)
   const rightPanActiveRef = useRef(false);
   const { toast, showToast, hideToast } = useToast();
-  // Why a wall or light tool drew nothing, or took back what the server refused.
+  // Why a wall, light or fog edit was not drawn, or was not made.
   const refuseMapEdit = useCallback((message: string) => showToast(message, 'error'), [showToast]);
+  const mapEdits = useMapEdits({ socket, mapId: currentMap?.id, fogEnabled, ownEdits, refuse: refuseMapEdit });
   /** GM "Preview player view" toggle — when true, GM sees lighting as players do. */
   const [gmPreviewPlayerView, setGmPreviewPlayerView] = useState(false);
   const [previewSelection, setPreviewSelection] = useState<PreviewSelection | null>(null);
@@ -749,12 +751,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     draggingLightRef,
   } = useLightTool({
     isGM, previewing, mapId: currentMap?.id, lightMode, setLightMode, lightSources, setLightSources, lightSourcesRef,
-    socket, ownEdits, mapControls, rightPanActiveRef, markDirty, refuse: refuseMapEdit,
+    socket, edits: mapEdits, mapControls, rightPanActiveRef, markDirty, refuse: refuseMapEdit,
   });
 
   // The fog boxes (map/tools/useFogTool.ts).
   const { tool: fogTool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag, fogWholeMap } = useFogTool({
-    isGM, map: currentMap, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty, refuse: refuseMapEdit,
+    isGM, map: currentMap, fogMode, fogState, setFogState, edits: mapEdits, mapControls, rightPanActiveRef, markDirty,
   });
 
   // The map's drawings and the strokes on their way (map/useMapDrawings.ts),
@@ -991,7 +993,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   } = useWallTool({
     isGM, currentMap, wallMode, setWallMode, wallSegments,
     pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
-    socket, ownEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement: shownPlacement, markDirty, refuse: refuseMapEdit,
+    socket, edits: mapEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement: shownPlacement, markDirty, refuse: refuseMapEdit,
   });
 
   // Player's own token on the current map — used as ruler origin for non-GM users
@@ -1630,6 +1632,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       // The full stored list, from another page, the API or walls:request.
       heldWalls.heardAll(data.segments);
       carryIncoming(() => data.segments);
+      mapEdits.tookWhole('walls');
     };
 
     const handleFogUpdated = (data: { mapId: string; fogState: FogState }) => {
@@ -1645,6 +1648,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         }
         return data.fogState;
       });
+      mapEdits.tookWhole('fog');
     };
 
     const handleFogCells = (data: { mapId: string; revealedCells: number[] }) => {
@@ -1657,6 +1661,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         });
         return newSet;
       });
+      mapEdits.tookWhole('fog');
     };
 
     // A token came into this player's sight or out of the fog (or moved while
@@ -1732,6 +1737,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (!currentMapId || data.mapId !== currentMapId) return;
       hearLights(data.lights);
       setLightSources(data.lights);
+      mapEdits.tookWhole('lights');
     };
 
     socketInstance.on('wall:added', handleWallAdded);
@@ -1760,7 +1766,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       socketInstance.off('light:updated', handleLightUpdated);
       socketInstance.off('lights:replaced', handleLightsReplaced);
     };
-  }, [socket, currentMapId, joinedEpoch, ownEdits, updateMap, carryWallHistory, carryIntoDrags, heldWalls, hearLight, hearLights, revealOpacityRef, tokenTurns]);
+  }, [socket, currentMapId, joinedEpoch, ownEdits, mapEdits, updateMap, carryWallHistory, carryIntoDrags, heldWalls, hearLight, hearLights, revealOpacityRef, tokenTurns]);
 
   // ============================================
   // Map pings — receive, name, and expire

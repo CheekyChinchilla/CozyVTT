@@ -21,10 +21,12 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 import { backgroundWork } from '../../utils/backgroundWork';
+import { bytesHeld } from '../../utils/bytesHeld';
 import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
-import { toJson } from '../../utils/prisma-json';
+import { readLights, toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
-import { keepNews, mapsWithUntoldNews } from '../../websocket/shared';
+import type { LightSource } from '../../types/walls';
+import { keepNews, mapsWithUntoldNews, untoldKept, UNTOLD_KEPT } from '../../websocket/shared';
 import { applyRoleToLiveSockets } from '../../websocket/utils';
 
 jest.setTimeout(20000);
@@ -42,7 +44,7 @@ let player: Socket;
 
 const WALL = { id: randomUUID(), x1: 100, y1: 100, x2: 200, y2: 100, type: 'wall' };
 const DOOR = { id: randomUUID(), x1: 200, y1: 100, x2: 250, y2: 100, type: 'door-closed' };
-const LIGHT = { id: randomUUID(), x: 100, y: 100, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
+const LIGHT = { id: randomUUID(), x: 100, y: 60, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
 const TOKEN = { id: randomUUID(), name: 'Rook', position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: null };
 const [NEW_WALL, NEW_LIGHT] = [{ ...WALL, id: randomUUID(), y1: 300 }, { ...LIGHT, id: randomUUID(), x: 300 }];
 const LINE = { kind: 'line', color: '#3d8bd9', width: 4, points: [[100, 100], [200, 200]] };
@@ -105,6 +107,11 @@ const tableIsOn = (id: string | null) => prisma.campaign.update({ where: { id: c
 const address = () => `/api/campaigns/${campaignId}/maps/${mapId}`;
 const ok = (res: { status: number }) => expect(res.status).toBeLessThan(300);
 const stored = () => prisma.map.findUniqueOrThrow({ where: { id: mapId } });
+/** Light the map, with a token of the player's by its light, so what becomes of its lights is theirs to hear. */
+const lightItForThePlayer = async (): Promise<void> => {
+  const scout = { id: randomUUID(), name: 'Scout', position: { x: 3, y: 8 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: playerId };
+  await prisma.map.update({ where: { id: mapId }, data: { lightingEnabled: true, tokens: toJson([TOKEN, scout]) } });
+};
 /** Players are told of a token wherever it is put. */
 const withoutFog = () => prisma.map.update({ where: { id: mapId }, data: { fogEnabled: false } });
 /** Once every event sent to a page so far has arrived. */
@@ -136,10 +143,22 @@ function eventsOf(socket: Socket): Array<[string, Record<string, unknown>]> {
 const names = (events: ReturnType<typeof eventsOf>) => events.map(([name]) => name);
 const last = (events: ReturnType<typeof eventsOf>, name: string) => events.filter(([event]) => event === name).at(-1)?.[1];
 
+const byId = (lights: LightSource[]) => [...lights].sort((a, b) => a.id.localeCompare(b.id));
+/** The lights a page has that held the map's first one, once it has taken these events. */
+function lightsAfter(events: ReturnType<typeof eventsOf>): LightSource[] {
+  return events.reduce<LightSource[]>((held, [name, data]) => {
+    if (name === 'lights:replaced') return readLights(data.lights);
+    if (name === 'light:removed') return held.filter(({ id }) => id !== data.lightId);
+    if (name !== 'light:added' && name !== 'light:updated') return held;
+    const [light] = readLights([data.light]);
+    return [...held.filter(({ id }) => id !== light.id), light];
+  }, readLights([LIGHT]));
+}
+
 describe('a change whose reads for telling the pages fail', () => {
   const ids = (list: unknown) => (list as Array<{ id: string }>).map(({ id }) => id).sort();
   const wallsAreStored = async (events: ReturnType<typeof eventsOf>) => expect(ids(last(events, 'walls:replaced')?.segments)).toEqual(ids((await stored()).wallSegments));
-  const lightsAreStored = async (events: ReturnType<typeof eventsOf>) => expect(ids(last(events, 'lights:replaced')?.lights)).toEqual(ids((await stored()).lights));
+  const lightsAreStored = async (events: ReturnType<typeof eventsOf>) => expect(byId(lightsAfter(events))).toEqual(byId(readLights((await stored()).lights)));
   const drawingsAreStored = async (events: ReturnType<typeof eventsOf>) => (
     expect(ids(last(events, 'drawings:state')?.drawings)).toEqual(ids(await prisma.mapDrawing.findMany({ where: { mapId } })))
   );
@@ -151,9 +170,9 @@ describe('a change whose reads for telling the pages fail', () => {
     ['every wall replaced', () => sendAndSave('walls:replace', { segments: [NEW_WALL] }), 'walls:replaced', 'walls:replaced', wallsAreStored],
     ['a wall added over REST', () => agent.post(`${address()}/walls`).send(NEW_WALL).then(ok), 'wall:added', 'walls:replaced', wallsAreStored],
     ['a wall removed over REST', () => agent.delete(`${address()}/walls/${WALL.id}`).then(ok), 'wall:removed', 'walls:replaced', wallsAreStored],
-    ['a light added over the socket', () => sendAndSave('light:add', { light: NEW_LIGHT }), 'light:added', 'lights:replaced', lightsAreStored],
-    ['a light removed over the socket', () => sendAndSave('light:remove', { lightId: LIGHT.id }), 'light:removed', 'lights:replaced', lightsAreStored],
-    ['a light changed over REST', () => agent.patch(`${address()}/lights/${LIGHT.id}`).send({ dimRadius: 6 }).then(ok), 'light:updated', 'lights:replaced', lightsAreStored],
+    ['a light added over the socket', () => lightItForThePlayer().then(() => sendAndSave('light:add', { light: NEW_LIGHT })), 'light:added', 'light:added', lightsAreStored],
+    ['a light removed over the socket', () => lightItForThePlayer().then(() => sendAndSave('light:remove', { lightId: LIGHT.id })), 'light:removed', 'light:removed', lightsAreStored],
+    ['a light changed over REST', () => lightItForThePlayer().then(() => agent.patch(`${address()}/lights/${LIGHT.id}`).send({ dimRadius: 6 })).then(ok), 'light:updated', 'light:updated', lightsAreStored],
     ['a drawing added', () => sendAndSave('drawing:add', { drawing: LINE }), 'drawing:added', 'drawings:state', drawingsAreStored],
     ['the drawings cleared', () => sendAndSave('drawing:clear', { layer: 'MARKUP' }), 'drawings:cleared', 'drawings:state', drawingsAreStored],
     ['a fog operation over the socket', () => sendAndSave('fog:operation', { operation: { op: 'reveal', cells: [3] } }), 'fog:cells', 'fog:cells', async (events) => {
@@ -233,6 +252,28 @@ describe('news that is kept', () => {
       .toEqual([{ userId: null, cells: [] }, { userId: playerId, cells: [5] }]);
   });
 
+  it('keeps so many bytes of what was before and no more, of one map and in all, and its lights are then sent whole', async () => {
+    jest.replaceProperty(UNTOLD_KEPT, 'ofMap', 40_000);
+    jest.replaceProperty(UNTOLD_KEPT, 'inAll', 100_000);
+    await lightItForThePlayer();
+    const toPlayer = eventsOf(player);
+    const lights = (count: number) => Array.from({ length: count }, () => ({ ...LIGHT, id: randomUUID() }));
+    const [small, large] = [bytesHeld(lights(50)), bytesHeld(lights(200))];
+    expect([small < 40_000, large > 40_000]).toEqual([true, true]);
+    // Maps nobody has: what is missed of them is dropped once it is looked for.
+    const others = Array.from({ length: 10 }, () => randomUUID());
+    for (const other of others) keepNews(server.io, campaignId, other, { lights: { before: lights(50) } });
+    expect(untoldKept()).toBeGreaterThan(2 * small);
+    expect(untoldKept()).toBeLessThan(100_000 + 10 * 1_000);
+    for (const other of others) keepNews(server.io, campaignId, other, { deleted: true });
+    // More than is kept of one map: whether its lights are other to a player is not known any more.
+    keepNews(server.io, campaignId, mapId, { lights: { before: lights(200) } });
+    expect(untoldKept()).toBeLessThan(100_000 + 10 * 1_000);
+    await until('its lights', () => names(toPlayer).includes('lights:replaced'));
+    await until('all told', () => mapsWithUntoldNews().length === 0);
+    expect(untoldKept()).toBe(0);
+  });
+
   it('is tried again later each time, and is one entry of its map', async () => {
     const at: number[] = [];
     whenPagesAreRead(() => { at.push(Date.now()); return Promise.reject(new Error('the database is down')); });
@@ -270,7 +311,8 @@ describe('news that is kept', () => {
     let letGo!: () => void;
     const free = new Promise<void>((resolve) => { letGo = resolve; });
     const reads = whenPagesAreRead(async (read) => { const row = await read(); await free; return row; }, 1);
-    const edited = agent.put(address()).send({ name: 'Renamed' }).then(ok);
+    // Answered as made, with the map as it is by then, and there is none.
+    const edited = agent.put(address()).send({ name: 'Renamed' }).then((res) => expect([res.status, res.body]).toEqual([200, { map: null }]));
     await until('its read', () => reads.calls === 1);
     const deleted = agent.delete(address()).then(ok);
     // Long enough for a delete that did not wait for the pages to be told.
@@ -282,6 +324,30 @@ describe('news that is kept', () => {
     await backgroundWork.finished();
     await everythingArrived(otherGm);
     expect(names(toGm).at(-1)).toBe('map.deleted');
+  });
+
+  it.each([
+    ['an edit of the map', () => agent.put(address()).send({ name: 'Renamed' }), { map: null }],
+    ['a fog operation', () => agent.post(`${address()}/fog/operation`).send({ op: 'reveal_all' }), { fogState: null }],
+    ['a move of a token', async () => {
+      const target = await prisma.map.create({ data: { campaignId, name: 'Below', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: [], annotations: [] } });
+      return agent.post(`${address()}/tokens/move`).send({ tokenIds: [TOKEN.id], targetMapId: target.id });
+    }, { message: '1 token(s) moved', moved: [] }],
+  ])('%s is answered as made, with nothing of the map, to one who is not its GM any more once the pages are told', async (_what, change, answer) => {
+    let letGo!: () => void;
+    const free = new Promise<void>((resolve) => { letGo = resolve; });
+    const reads = whenPagesAreRead(async (read) => { const row = await read(); await free; return row; }, 1);
+    const seat = { userId_campaignId: { userId: gmId, campaignId } };
+    const answered = change().then((res) => [res.status, res.body]);
+    try {
+      await until('its read', () => reads.calls === 1);
+      await prisma.campaignMembership.update({ where: seat, data: { role: 'PLAYER' } });
+      letGo();
+      expect(await answered).toEqual([200, answer]);
+    } finally {
+      letGo();
+      await prisma.campaignMembership.update({ where: seat, data: { role: 'GM' } });
+    }
   });
 
   it('that came while the pages were told is not dropped with what they were told', async () => {
@@ -334,11 +400,24 @@ describe('news that is kept', () => {
       expect((last(toPlayer, 'walls:replaced')?.segments as Array<{ id: string }>).map(({ id }) => id)).toEqual([WALL.id, DOOR.id]);
     });
 
-    it('reaches a page that read the map between them: a light that came and went', async () => {
-      const { toPlayer } = await missedAround(
-        () => sendAndSave('light:add', { light: NEW_LIGHT }), ['lights:request', 'lights:replaced'], () => sendAndSave('light:remove', { lightId: NEW_LIGHT.id })
-      );
-      expect((last(toPlayer, 'lights:replaced')?.lights as Array<{ id: string }>).map(({ id }) => id)).toEqual([LIGHT.id]);
+    it('answers a page that asked for the lights between them, once it can: without a light that came and went', async () => {
+      await lightItForThePlayer();
+      const failing = failReadsOfTellings();
+      const toPlayer = eventsOf(player);
+      await sendAndSave('light:add', { light: NEW_LIGHT });
+      await lineIsFree();
+      player.emit('lights:request', { mapId });
+      await everythingArrived(player);
+      await sendAndSave('light:remove', { lightId: NEW_LIGHT.id });
+      await lineIsFree();
+      expect(toPlayer).toEqual([]);
+      failing.mend();
+      await until('the answer', () => names(toPlayer).includes('lights:replaced'));
+      await backgroundWork.finished();
+      await everythingArrived(player);
+      // And the map, whose tokens may be others by those lights.
+      expect(names(toPlayer)).toEqual(['lights:replaced', 'map.changed']);
+      expect(last(toPlayer, 'lights:replaced')?.lights).toEqual([LIGHT]);
     });
 
     it('says nothing to players of a door locked and unlocked', async () => {
@@ -423,6 +502,7 @@ describe('news that is kept', () => {
   });
 
   it('is told without a part that cannot be worked out', async () => {
+    await lightItForThePlayer();
     const [toGm, toPlayer] = [eventsOf(otherGm), eventsOf(player)];
     const { filterMapData } = spiritLayer;
     jest.spyOn(spiritLayer, 'filterMapData').mockImplementation((...args) => {
@@ -433,7 +513,7 @@ describe('news that is kept', () => {
     await until('the map', () => names(toGm).includes('map.changed'));
     await backgroundWork.finished();
     await everythingArrived(player);
-    expect(names(toPlayer)).toEqual(['fog:cells', 'walls:replaced', 'lights:replaced', 'drawings:state', 'exploration:state']);
+    expect(names(toPlayer)).toEqual(['fog:cells', 'walls:replaced', 'light:updated', 'drawings:state', 'exploration:state']);
     expect(mapsWithUntoldNews()).not.toContain(mapId);
   });
 });

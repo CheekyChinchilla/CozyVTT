@@ -39,6 +39,7 @@ import { databaseCameTo, keptWhileItWaits } from '../utils/keptMeanwhile';
 import logger from '../utils/logger';
 import { inSerializableTransaction, isSerializationFailure } from '../utils/serializable';
 import type { TurnQueue } from '../utils/turnQueue';
+import { UNDER_WAY } from '../utils/underWay';
 import { by, createWaitingRoom, TooManyWaiting, type WaitingRoom } from '../utils/waitingRoom';
 import { databaseReplacedSince, RESTORING_MESSAGE } from './restoreState';
 
@@ -110,11 +111,12 @@ export const gaveUp = (why: string): WaitedTooLong => {
 
 /**
  * How much memory the changes that wait may keep, in bytes: one sender's, and
- * everyone's. The largest a page sends, ten thousand walls, keeps about three
- * million, and a GM may send two or three of those one after another. The
- * server may have 512 in all, for everything it does.
+ * everyone's. As much as all that is under way may (utils/underWay.ts), which
+ * most of them count in as well: these limits are for what does not, a change
+ * that goes on waiting once its request is answered and what one reads out of
+ * a file it sent (keepsToo).
  */
-export const KEPT_AT_ONCE = { eachBytes: 8 * 1024 * 1024, allBytes: 32 * 1024 * 1024 };
+export const KEPT_AT_ONCE = { eachBytes: UNDER_WAY.ofOne, allBytes: UNDER_WAY.inAll };
 
 /**
  * How many changes may wait at once: of one sender, and of all of them, shared

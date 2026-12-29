@@ -9,9 +9,9 @@ import type { FogOperation, FogState } from '@/types/walls';
 import type { FogToolMode } from '@/components/campaign/GmFogControls';
 import { fogRectFromDrag, fogCellsInRect, type FogRect } from '../fogSelection';
 import { fogOperationsForBox } from '../fogSends';
-import { answeredWithin, refusalIn, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
 import type { MapLayer } from '../useRenderLoop';
-import type { MapControls, MapTool, PointerAt, ToolSocketSource } from './types';
+import type { MapControls, MapTool, PointerAt } from './types';
+import type { MapEdits } from '../useMapEdits';
 import { drawnMapOf, type DrawnMap } from '../picturePlacement';
 
 interface UseFogToolArgs {
@@ -20,16 +20,14 @@ interface UseFogToolArgs {
   fogMode: FogToolMode;
   fogState: FogState | null;
   setFogState: Dispatch<SetStateAction<FogState | null>>;
-  socket: ToolSocketSource | null | undefined;
+  edits: MapEdits;
   mapControls: MapControls;
   /** True while the right button pans the map under a GM tool (MapCanvas starts it). */
   rightPanActiveRef: RefObject<boolean>;
   markDirty: (...layers: MapLayer[]) => void;
-  /** Tell the GM why the fog was not changed. */
-  refuse: (message: string) => void;
 }
 
-export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty, refuse }: UseFogToolArgs) {
+export function useFogTool({ isGM, map, fogMode, fogState, setFogState, edits, mapControls, rightPanActiveRef, markDirty }: UseFogToolArgs) {
   const mapId = map?.id;
   // Fog selection drag: anchor is fixed on mousedown, current follows the
   // cursor. Both in map pixels — the fog raster is top-left origin like map
@@ -45,37 +43,25 @@ export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, 
     setFogDragCurrentState(point);
   }, []);
 
-  /** The operations sent on this map that are not answered, and why the server refused one of them. */
-  const sentRef = useRef<{ unanswered: number; refusal: string | null }>({ unanswered: 0, refusal: null });
-  useEffect(() => {
-    sentRef.current = { unanswered: 0, refusal: null };
-  }, [mapId]);
+  // A refusal is told of only while its map is on screen.
+  const mapIdRef = useRef(mapId);
+  mapIdRef.current = mapId;
 
   /**
    * Send operations that are drawn already, of the fog as it is held here.
    * If the server refuses one, the fog is asked for again once all are
    * answered, as those before and after it may have been stored, and the GM
-   * is told why.
+   * is told why (useMapEdits.ts).
    */
   const sendFog = useCallback((operations: FogOperation[], grid?: { width: number; height: number }) => {
-    const sock = socket?.getSocket();
-    if (!sock || !map) return;
+    if (!map) return;
     // The squares are numbered on the grid held here. The server drops them
     // when the map has another, or its picture has moved, since.
     const drawn = { ...drawnMapOf(map), ...grid };
-    const sent = sentRef.current;
     for (const operation of operations) {
-      sent.unanswered += 1;
-      sock.emit('fog:operation', { mapId: map.id, operation, ...drawn }, answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
-        sent.unanswered -= 1;
-        sent.refusal = refusalIn(reply) ?? sent.refusal;
-        if (sent.unanswered > 0 || sent.refusal === null || sentRef.current !== sent) return;
-        sock.emit('fog:request_state', { mapId: map.id });
-        refuse(sent.refusal);
-        sent.refusal = null;
-      }));
+      edits.send('fog', 'fog:operation', { mapId: map.id, operation, ...drawn }, () => mapIdRef.current !== map.id);
     }
-  }, [map, socket, refuse]);
+  }, [map, edits]);
 
   /** Reveal or hide every square of the map. */
   const fogWholeMap = useCallback((reveal: boolean) => {

@@ -249,7 +249,7 @@ import { sessionSecretProblem } from '../config/sessionSecret';
 import { OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
 import { RESTORING_MESSAGE } from '../services/restoreState';
 import { SOCKET_CEILINGS, SOCKET_EVENTS_PER_SECOND, type CeilingWindow } from '../websocket/shared';
-import { MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER } from '../websocket/outgoingQueue';
+import { MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER, QUEUED_IN_ALL } from '../websocket/outgoingQueue';
 import { REVEALS_PER_SECOND } from '../websocket/handlers/exploration';
 import { THEME_IDS, FONT_IDS } from '../validators/appearance';
 import { sheetTypeMismatches } from './helpers/sheetTypeParity';
@@ -302,7 +302,9 @@ import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
 import { GUARDED_TRANSACTION_MS, PACKAGE_ROW_WAIT_MS } from '../services/statBlockInCampaign';
+import { REQUEST_WAITS } from '../middleware/oneAfterAnother';
 import { ANSWER_BY_MS } from '../utils/backgroundWork';
+import { LONG_WORK_LIMITS } from '../utils/longWork';
 import { MAP_TURN_LIMITS } from '../utils/mapTokens';
 
 const root = path.resolve(__dirname, '../../..');
@@ -1005,6 +1007,7 @@ describe('the socket flood ceilings in the WebSocket guide', () => {
       `more than ${MAX_QUEUED_PACKETS.toLocaleString('en-US')} packets, or ${MAX_QUEUED_BYTES / (1024 * 1024)} MiB of them, wait`
     );
     expect(guide).toContain(`more than ${MAX_QUEUED_BYTES_PER_USER / (1024 * 1024)} MiB waiting over all its connections`);
+    expect(guide).toContain(`more than ${QUEUED_IN_ALL.atMostBytes / (1024 * 1024)} MiB wait for everybody together`);
   });
 });
 
@@ -2057,6 +2060,24 @@ describe('a change that waits for what someone else has', () => {
 describe('a save over a document or a drawn picture that has to wait', () => {
   it.each(['/api/assets/documents/d1/content', '/api/assets/a1/picture'])('%s is answered at least five seconds before nginx stops waiting', (route) => {
     expect(longestSave() + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
+  });
+});
+
+describe('what waits for a map', () => {
+  /** What a change takes at most once its turn has come: its sender asked for again, its transaction and that undone. */
+  const MADE_MS = GUARDED_TRANSACTION_MS + 2 * MAP_TURN_LIMITS.saveMs;
+  const page = Number(/\btimeout: (\d+),\n\s*\/\/ What a page shows/.exec(read('frontend/src/services/api.ts'))?.[1]);
+
+  it.each([
+    ['a change, for its turn', MAP_TURN_LIMITS.waitMs],
+    ['a read, for its place', LONG_WORK_LIMITS.waitMs],
+    ['a request, for everything together', REQUEST_WAITS.inAllMs],
+  ])('is told that nothing was done while it is still waited for: %s', (_what, waitMs) => {
+    expect(page).toBe(30_000);
+    expect(waitMs + 5_000).toBeLessThanOrEqual(page);
+    for (const route of ['/api/campaigns/c1/maps/m1', '/api/campaigns/c1/maps/m1/tokens/t1']) {
+      expect(waitMs + MADE_MS + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
+    }
   });
 });
 

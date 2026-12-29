@@ -20,13 +20,19 @@ function unhookedReads() {
  * the map, a drop or a token put back is sent from: the map or the campaign,
  * with who sees the spirit plane. It is given the read itself, to answer
  * late, after a change made meanwhile, or never. The first `times` of them;
- * the rest are answered as they are. A test undoes it with
+ * the rest are answered as they are, and so are `answers` before them, which
+ * whoever makes a change is answered from. A test undoes it with
  * jest.restoreAllMocks.
  */
-export function whenPagesAreRead(then: (read: () => Promise<unknown>) => Promise<unknown>, times = Infinity): HookedReads {
+export function whenPagesAreRead(then: (read: () => Promise<unknown>) => Promise<unknown>, times = Infinity, answers = 0): HookedReads {
   const hooked: HookedReads = { calls: 0 };
+  let left = answers;
   const instead = (ask: (args: never) => unknown) => (args: never) => {
     if (!asksWhoSeesSpirits(args) || hooked.calls >= times) return ask(args);
+    if (left > 0) {
+      left -= 1;
+      return ask(args);
+    }
     hooked.calls += 1;
     return then(async () => ask(args));
   };

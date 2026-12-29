@@ -2,6 +2,7 @@ import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'ax
 import { handleUnauthorized } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
 import { rememberSignInNotice } from '@/services/signInNotice';
+import { addedOnce } from '@/services/tokenAdds';
 import { apiErrorMessage } from '@/utils/errors';
 import { signInPath } from '@/utils/returnTo';
 import type { WallSegment, WallsAdded } from '@/types/walls';
@@ -133,6 +134,11 @@ type LastSrdSeed = { endedMsAgo: number } & (({ ok: true } & SrdSeedResult) | { 
 /** How often an import whose answer never came is asked after, and how many times in a row the server may not answer that. */
 const SEED_ASKED_AFTER = { everyMs: 3_000, unanswered: 5 };
 
+/** How long after each 503 a map is asked for again, in milliseconds. */
+const MAP_ASKED_AGAIN_AFTER_MS = [1000, 2000, 4000] as const;
+
+/** Whether a request failed with nothing said of what became of it: no answer came, or one of a proxy that gave up or a server that failed. */
+const gotNoAnswer = (error: unknown): boolean => axios.isAxiosError(error) && (error.response === undefined || error.response.status >= 500);
 class ApiClient {
   private client: AxiosInstance;
 
@@ -140,6 +146,8 @@ class ApiClient {
     this.client = axios.create({
       baseURL: API_BASE_URL,
       timeout: 30000,
+      // What a page shows for one that got no answer: the library's own counts milliseconds.
+      timeoutErrorMessage: 'The server did not answer in time. Check your connection, then try again.',
       withCredentials: true, // Important: sends cookies with requests
       headers: {
         'Content-Type': 'application/json',
@@ -1304,12 +1312,24 @@ class ApiClient {
     return response.data;
   }
 
-  async getMap(campaignId: string, mapId: string): Promise<{ map: CampaignMap; spiritVisible?: boolean }> {
-    const response = await this.client.get<{ map: CampaignMap; spiritVisible?: boolean }>(`/api/campaigns/${campaignId}/maps/${mapId}`);
-    return response.data;
+  /**
+   * A map as this member is sent it. The server answers 503 where the map kept
+   * changing while it was read, and is asked again after each of `waits`: a
+   * load given up on leaves the page without the map's tokens.
+   */
+  async getMap(campaignId: string, mapId: string, waits: readonly number[] = MAP_ASKED_AGAIN_AFTER_MS): Promise<{ map: CampaignMap; spiritVisible?: boolean }> {
+    try {
+      const response = await this.client.get<{ map: CampaignMap; spiritVisible?: boolean }>(`/api/campaigns/${campaignId}/maps/${mapId}`);
+      return response.data;
+    } catch (error) {
+      const [wait, ...later] = waits;
+      if (wait === undefined || !axios.isAxiosError(error) || error.response?.status !== 503) throw error;
+      await new Promise((resolve) => { setTimeout(resolve, wait); });
+      return this.getMap(campaignId, mapId, later);
+    }
   }
 
-  async updateMap(campaignId: string, mapId: string, data: UpdateMapRequest): Promise<{ map: CampaignMap }> {
+  async updateMap(campaignId: string, mapId: string, data: UpdateMapRequest): Promise<{ map: CampaignMap | null }> {
     const response = await this.client.put(`/api/campaigns/${campaignId}/maps/${mapId}`, data);
     return response.data;
   }
@@ -1386,9 +1406,12 @@ class ApiClient {
     return response.data;
   }
 
-  async addToken(campaignId: string, mapId: string, data: CreateTokenRequest): Promise<{ message: string; token: Token }> {
-    const response = await this.client.post(`/api/campaigns/${campaignId}/maps/${mapId}/tokens`, data);
-    return response.data;
+  /** Adding a token again, where the last try got no answer, adds it once (tokenAdds.ts). */
+  addToken(campaignId: string, mapId: string, data: CreateTokenRequest): Promise<{ message: string; token: Token }> {
+    return addedOnce(mapId, data, async (named) => {
+      const response = await this.client.post<{ message: string; token: Token }>(`/api/campaigns/${campaignId}/maps/${mapId}/tokens`, named);
+      return response.data;
+    }, gotNoAnswer);
   }
 
   /** `token` is null when the caller is not sent the token, e.g. a player's own token the GM has hidden. */

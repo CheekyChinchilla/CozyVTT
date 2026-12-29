@@ -81,18 +81,19 @@ export function sightRadiusInCells(stored: unknown): number {
 
 /**
  * A light as everything reads it: its place and its radii as numbers. With no
- * dim radius stored it reaches as far as its bright one, and with neither
- * DEFAULT_DIM_RADIUS cells. A side of its place that gives no number stays as
- * it is stored. It is on only where that is stored as true. The light itself
- * where nothing differs.
+ * dim radius stored, or one of 0, it reaches as far as its bright one, and with
+ * neither stored DEFAULT_DIM_RADIUS cells. A side of its place that gives no
+ * number stays as it is stored. It is on only where that is stored as true. The
+ * light itself where nothing differs.
  */
 export function lightAsRead(light: LightSource): LightSource {
   const bright = radiusAsRead(light.brightRadius);
+  const dim = radiusAsRead(light.dimRadius) ?? (bright === null ? DEFAULT_DIM_RADIUS : 0);
   const read = {
     x: coordinateAsRead(light.x),
     y: coordinateAsRead(light.y),
     brightRadius: bright ?? 0,
-    dimRadius: radiusAsRead(light.dimRadius) ?? bright ?? DEFAULT_DIM_RADIUS,
+    dimRadius: dim || (bright ?? 0),
     enabled: light.enabled === true,
   };
   return read.x === light.x && read.y === light.y && read.brightRadius === light.brightRadius && read.dimRadius === light.dimRadius

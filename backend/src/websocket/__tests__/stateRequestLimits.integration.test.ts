@@ -21,6 +21,7 @@ import { prisma } from '../../config/database';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { clearState } from '../initiativeState';
 import * as outgoingQueue from '../outgoingQueue';
+import { stateRequestLimiter } from '../shared';
 
 jest.setTimeout(30000);
 
@@ -131,10 +132,14 @@ describe.each([
     // replaces it (outgoingQueue.ts), so the page may receive fewer: the
     // answers are counted as the server sends them.
     const sent = jest.spyOn(outgoingQueue, 'emitNewestState');
+    const limited = jest.spyOn(stateRequestLimiter, 'check');
     const received = await flood(player, request, reply, 20);
     const answered = Math.max(received, sent.mock.calls.filter(([, event]) => event === reply).length);
     expect(received).toBeGreaterThan(0);
-    expect(answered).toBe(5);
+    expect(limited.mock.results.filter(({ value }) => value === true)).toHaveLength(5);
+    // Those for the lights that come before one of them is answered have one answer between them.
+    if (request === 'lights:request') expect(answered).toBeLessThanOrEqual(5);
+    else expect(answered).toBe(5);
     await denial;
     player.disconnect();
   });

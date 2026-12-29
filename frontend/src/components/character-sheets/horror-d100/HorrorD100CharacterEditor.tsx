@@ -73,6 +73,7 @@ import { HORROR_D100_VALUE_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
 import PortraitPicker from '../PortraitPicker';
+import { listed } from '@/utils/format';
 import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { COLOR_PRESETS } from './colorPresets';
@@ -97,9 +98,6 @@ type TabId = 'overview' | 'skills' | 'combat' | 'possessions' | 'story';
 
 /** The required names Save checks, whose old messages a new check replaces. */
 const REQUIRED_NAMES_CHECKED = { profession: true, era: true, characteristics: true };
-
-/** "STR, CON and POW". */
-const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 /** Where Save keeps what is wrong with a list's names: "weapons.2.name". */
 const LIST_NAME_ERROR = /^(weapons|armor)\.(\d+)\.name$/;

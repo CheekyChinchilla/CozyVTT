@@ -15,7 +15,6 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { io as ioc, type Socket as ClientSocket } from 'socket.io-client';
 import { prisma as serverPrisma } from '../../config/database';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
@@ -28,24 +27,6 @@ const DAY = 24 * 60 * 60 * 1000;
 let server: WsTestServer;
 const users: string[] = [];
 const campaigns: string[] = [];
-const clients: ClientSocket[] = [];
-
-/** How a connection attempt ended: accepted, or refused with a message. */
-function attempt(cookie: string): Promise<{ accepted: boolean; message?: string }> {
-  return new Promise((resolve, reject) => {
-    const client = ioc(server.url, { transports: ['websocket'], extraHeaders: { cookie }, forceNew: true, reconnection: false });
-    clients.push(client);
-    const timer = setTimeout(() => reject(new Error('no answer to the connection within 5s')), 5000);
-    client.once('connected', () => {
-      clearTimeout(timer);
-      resolve({ accepted: true });
-    });
-    client.once('error', (err: { message: string }) => {
-      clearTimeout(timer);
-      resolve({ accepted: false, message: err.message });
-    });
-  });
-}
 
 /** Make the account `ageDays` old, which puts its deadline that many days less 7 behind it. */
 function age(userId: string, ageDays: number) {
@@ -78,7 +59,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const client of clients) client.disconnect();
   await server.close();
   await cleanupCampaigns(campaigns);
   await cleanupUsers(users);
@@ -88,7 +68,7 @@ afterAll(async () => {
 it('refuses the connection to an administrator past the deadline', async () => {
   const { cookie } = await admin(10);
 
-  expect(await attempt(cookie)).toEqual({ accepted: false, message: 'Unauthorized' });
+  expect(await server.attempt(cookie)).toEqual({ isIn: false, hasOpened: false, message: 'Unauthorized' });
 });
 
 // A connection opened within the 7 days stays open after them; the next

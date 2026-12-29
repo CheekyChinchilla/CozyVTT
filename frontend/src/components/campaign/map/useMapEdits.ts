@@ -1,0 +1,79 @@
+// ============================================
+// Sending the page's edits of a map's walls, lights and fog. Every tool and
+// panel that changes one sends it here, so that each is answered, and one that
+// is not made is told of and put right (editsUnderWay.ts).
+// ============================================
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { EditsUnderWay } from './editsUnderWay';
+import type { OwnEdits } from './ownEdits';
+import type { ToolSocketSource } from './tools/types';
+import { answeredWithin, NO_ANSWER_MESSAGE, refusalIn, WALL_LIGHT_ANSWER_TIMEOUT_MS } from './wallLightCaps';
+
+/** What of a map is edited, and the event that asks for it as it is stored. */
+const STORED = { walls: 'walls:request', lights: 'lights:request', fog: 'fog:request_state' } as const;
+export type EditedOfMap = keyof typeof STORED;
+
+export interface MapEdits {
+  /**
+   * Send an edit the page has drawn. A refusal, or no answer, is told of, and
+   * what is stored is asked for. `answered`, where it is given, is called with
+   * the refusal or null, and says whether the page has seen to a refusal
+   * itself: it has told of it and taken the edit back. One that got no answer
+   * may be made yet, so that is asked about all the same, and so is one the
+   * page has only 'told' of: what it put back is what the server had as far as
+   * the page has heard.
+   */
+  send<T extends { mapId: string }>(of: EditedOfMap, event: string, edit: T, answered?: (refusal: string | null) => boolean | 'told'): void;
+  /** The page has taken all the walls, lights or fog there is, from the server and not from its own edit. */
+  tookWhole(of: EditedOfMap): void;
+}
+
+interface MapEditsOf {
+  socket: ToolSocketSource | null | undefined;
+  mapId: string | undefined;
+  fogEnabled: boolean;
+  ownEdits: OwnEdits;
+  /** Tell whoever made it why an edit was not made. */
+  refuse: (message: string) => void;
+}
+
+export function useMapEdits({ socket, mapId, fogEnabled, ownEdits, refuse }: MapEditsOf): MapEdits {
+  const latest = useRef({ socket, mapId, fogEnabled, refuse });
+  useLayoutEffect(() => {
+    latest.current = { socket, mapId, fogEnabled, refuse };
+  });
+  const [{ edits, underWay }] = useState(() => {
+    const underWayOf = (of: EditedOfMap) => new EditsUnderWay(() => {
+      const now = latest.current;
+      const connection = now.socket?.getSocket();
+      // Each rejoin asks for all of them; no fog is drawn, and none sent, where it is off.
+      if (!connection || connection.connected === false || !now.mapId || (of === 'fog' && !now.fogEnabled)) return false;
+      connection.emit(STORED[of], { mapId: now.mapId });
+      return true;
+    }, of === 'fog');
+    const each = { walls: underWayOf('walls'), lights: underWayOf('lights'), fog: underWayOf('fog') };
+    const made: MapEdits = {
+      send(of, event, edit, answered) {
+        const connection = latest.current.socket?.getSocket();
+        if (!connection) return;
+        // The server's news of the fog is taken whoever changed it, so an edit of it needs no name.
+        const tagged = of === 'fog' ? null : ownEdits.tag(edit);
+        const over = each[of].sent();
+        connection.emit(event, tagged ?? edit, answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
+          const why = refusalIn(reply);
+          // Made after all, it is news to this page like anybody else's.
+          if (why !== null && tagged) ownEdits.forget(tagged);
+          const seenTo = answered?.(why) ?? false;
+          over(why === null || (seenTo === true && why !== NO_ANSWER_MESSAGE));
+          if (why !== null && seenTo === false) latest.current.refuse(why);
+        }));
+      },
+      tookWhole: (of) => { each[of].tookWhole(); },
+    };
+    return { edits: made, underWay: Object.values(each) };
+  });
+
+  useEffect(() => () => { for (const each of underWay) each.reset(); }, [underWay, mapId]);
+  return edits;
+}

@@ -23,6 +23,7 @@ import { refuseNulCharacters } from './middleware/nulCharacter';
 import { originCheck } from './middleware/originCheck';
 import { errorHandler } from './middleware/errorHandler';
 import { refuseWhileDatabaseIsReplaced } from './middleware/restoreGate';
+import { countBodyRead, countChangesUnderWay } from './middleware/changesUnderWay';
 import { authenticateApiKey, installApiKeyRouteGate, recordRouterMounts, registerApiKeyRoutes, skipSessionForApiKeys } from './middleware/apiKeys';
 import setupRoutes from './routes/setup';
 import authRoutes from './routes/auth';
@@ -125,8 +126,12 @@ export function createApp(options: AppOptions): express.Express {
   // BODY PARSING
   // ============================================
 
-  // See middleware/bodyParsers.ts for why the limit is what it is.
+  // See middleware/bodyParsers.ts for why the limit is what it is. A body is
+  // in memory while it arrives and while its sender's session is looked up
+  // below, so it is counted from its first piece (middleware/bodiesArriving.ts),
+  // and as its address's once it is read (middleware/changesUnderWay.ts).
   app.use(bodyParsers());
+  app.use(countBodyRead);
 
   // A request holding U+0000, which PostgreSQL cannot store, is refused
   // here, whichever route it is for (middleware/nulCharacter.ts).
@@ -200,6 +205,10 @@ export function createApp(options: AppOptions): express.Express {
   // Administrators must use two-factor authentication: past the deadline an
   // admin without it can do nothing but set it up (middleware/adminMfa.ts).
   app.use('/api', requireAdminMfa);
+
+  // What every change was sent with is kept until it is made, so from here on
+  // it is counted as whose it is (middleware/changesUnderWay.ts).
+  app.use('/api', countChangesUnderWay);
 
   // Setup wizard (accessible before setup is complete)
   app.use('/api/setup', setupRoutes);

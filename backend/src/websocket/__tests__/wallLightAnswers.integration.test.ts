@@ -15,6 +15,8 @@
 import { randomUUID } from 'crypto';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
+import { NOT_MADE } from '../../services/changeThatWaits';
+import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
@@ -419,6 +421,93 @@ describe.each([
     const { limit } = SOCKET_CEILINGS[event].windows[0];
     const answers = await burst(page, limit + 1, event, refused);
     expect(answers.filter((a) => !a.ok && a.error === SOCKET_CEILINGS[event].refusal)).toHaveLength(1);
+    page.disconnect();
+  });
+});
+
+describe('the edits that change or remove one, and those of the fog', () => {
+  const [WALL, DOOR, LIGHT] = [wall(), { ...wall(), type: 'door-closed' }, light()];
+  /** A map with a wall, a door, a light and its fog on, which the table is on. */
+  async function laidOut(): Promise<string> {
+    const mapId = await mapOf(false);
+    await prisma.map.update({ where: { id: mapId }, data: { wallSegments: toJson([WALL, DOOR]), lights: toJson([LIGHT]), fogEnabled: true, fogData: undefined } });
+    return mapId;
+  }
+  /** Each edit: its event, what it is sent with, and what another member is refused with, who may toggle a door. */
+  const EDITS: Array<[string, object, string | null]> = [
+    ['wall:remove', { segmentId: WALL.id }, 'Only GMs can remove wall segments'],
+    ['wall:update', { segment: { ...DOOR, type: 'door-open' } }, null],
+    ['light:remove', { lightId: LIGHT.id }, 'Only GMs can remove light sources'],
+    ['light:update', { light: { ...LIGHT, x: 600 } }, 'Only GMs can update light sources'],
+    ['lights:replace', { lights: [] }, 'Only GMs can replace light sources'],
+    ['fog:operation', { operation: { op: 'reveal_all' } }, 'Only GMs can modify fog of war'],
+  ];
+
+  it.each(EDITS)('%s is answered once it is stored, and with why it is not', async (event, edit, toAPlayer) => {
+    const mapId = await laidOut();
+    const before = await stored(mapId);
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+
+    expect(await asked(page, event, { mapId: randomUUID(), ...edit })).toEqual({ ok: false, error: 'Map not found' });
+    expect(await stored(mapId)).toEqual(before);
+    expect(await asked(page, event, { mapId, ...edit })).toEqual({ ok: true });
+    expect(await stored(mapId)).not.toEqual(before);
+    page.disconnect();
+
+    if (toAPlayer === null) return;
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    expect(await asked(player, event, { mapId, ...edit })).toEqual({ ok: false, error: toAPlayer });
+    player.disconnect();
+  });
+
+  it.each(EDITS)('%s that did not get its turn in time is refused, and stores nothing', async (event, edit) => {
+    const mapId = await laidOut();
+    const before = await stored(mapId);
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+    let letGo = () => { /* set below */ };
+    const held = new Promise<void>((resolve) => { letGo = resolve; });
+    const turn = withMapsLocked([mapId], () => held);
+    jest.replaceProperty(MAP_TURN_LIMITS, 'waitMs', 200);
+    try {
+      expect(await asked(page, event, { mapId, ...edit })).toEqual({ ok: false, error: NOT_MADE.tooLong });
+    } finally {
+      jest.restoreAllMocks();
+      letGo();
+      await turn;
+    }
+    expect(await stored(mapId)).toEqual(before);
+    page.disconnect();
+  });
+
+  it('a player who tries a door they may not open is answered, and sent it as it stands', async () => {
+    const mapId = await laidOut();
+    await prisma.map.update({ where: { id: mapId }, data: { fogEnabled: false, wallSegments: toJson([{ ...DOOR, type: 'door-locked' }]) } });
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    const asItStands = waitForEvent<{ segment: object }>(player, 'wall:updated');
+    expect(await asked(player, 'wall:update', { mapId, segment: { ...DOOR, type: 'door-open' } })).toEqual({ ok: false, error: 'That door is locked' });
+    // As the player is sent any locked door: closed, and not that it is locked.
+    expect((await asItStands).segment).toEqual(DOOR);
+    player.disconnect();
+  });
+
+  it('the fog past its ceiling is answered, where it was dropped without a word', async () => {
+    const mapId = await laidOut();
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+    const answers = await Promise.all(Array.from({ length: 11 }, () =>
+      new Promise<Answer>((resolve) => { page.emit('fog:operation', { mapId, operation: { op: 'hide_all' } }, resolve); })));
+    expect(answers.filter(({ ok }) => ok)).toHaveLength(10);
+    expect(answers.filter(({ ok }) => !ok)).toEqual([{ ok: false, error: TOO_MANY_FOG_OPERATIONS_MESSAGE }]);
+    page.disconnect();
+  });
+
+  it('a box of fog drawn on the map as it was before an edit of it is answered as not made', async () => {
+    const mapId = await laidOut();
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+    const before = await stored(mapId);
+    const drawnOn = { width: 10, height: 20, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 };
+    expect(await asked(page, 'fog:operation', { mapId, operation: { op: 'hide', cells: [0, 1] }, ...drawnOn }))
+      .toEqual({ ok: false, error: FOG_OF_ANOTHER_MAP_MESSAGE });
+    expect(await stored(mapId)).toEqual(before);
     page.disconnect();
   });
 });

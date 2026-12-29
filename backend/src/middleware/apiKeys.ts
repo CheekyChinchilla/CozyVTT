@@ -49,7 +49,7 @@ import {
   isExpired,
   storedPermissions,
 } from '../services/apiKeys';
-import { PERMISSIONS, grantedLevel, hasLevel, routeAccess, type PermissionSpec } from '../services/apiKeyPermissions';
+import { PERMISSIONS, grantedLevel, hasLevel, routeAccess, type KeyPermissions, type PermissionSpec } from '../services/apiKeyPermissions';
 
 /** The 403 for a route keys may not use. */
 export const KEY_ROUTE_REFUSED = 'API keys cannot be used for this endpoint';
@@ -148,44 +148,45 @@ function sameHash(a: string, b: string): boolean {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
+/** Why a request may not go on with the key it sends. */
+export interface KeyRefusal { status: 401 | 403; error: string; message: string }
+const wrongKey = (message: string): KeyRefusal => ({ status: 401, error: 'Unauthorized', message });
+const forbidden = (message: string): KeyRefusal => ({ status: 403, error: 'Forbidden', message });
+
+/** The key a request sends, as it is stored now with its owner, or why it is no good. */
+async function keySentWith(req: Request, now: Date) {
+  const raw = req.headers[API_KEY_HEADER];
+  // Sent twice, Node joins the two with a comma, which matches no key.
+  const presented = typeof raw === 'string' ? raw.trim() : '';
+  if (!(await apiKeysEnabledOnInstance())) return { refused: forbidden('API keys are turned off on this server') };
+  if (presented === '' || presented.length > MAX_PRESENTED_LENGTH) return { refused: wrongKey('Invalid API key') };
+  const presentedHash = hashApiKey(presented);
+  const row = await prisma.apiKey.findUnique({
+    where: { keyHash: presentedHash },
+    include: {
+      user: { select: { id: true, platformRole: true, apiKeysEnabled: true, isApproved: true, mustChangePassword: true } },
+    },
+  });
+  if (!row || !sameHash(row.keyHash, presentedHash)) return { refused: wrongKey('Invalid API key') };
+  if (isExpired(row.expiresAt, now)) return { refused: wrongKey('API key has expired') };
+  // Read on every request, so taking keys away from an account, or demoting
+  // it, applies to its keys at once.
+  if (!accountMayHoldKeys(row.user)) return { refused: forbidden('API keys are not enabled for your account') };
+  return { row };
+}
+
 /** Check the key a request sends, and make the request its owner's. */
 export async function authenticateApiKey(req: Request, res: Response, next: NextFunction): Promise<void> {
   if (!presentsApiKey(req)) {
     next();
     return;
   }
-  const raw = req.headers[API_KEY_HEADER];
-  // Sent twice, Node joins the two with a comma, which matches no key.
-  const presented = typeof raw === 'string' ? raw.trim() : '';
   try {
-    if (!(await apiKeysEnabledOnInstance())) {
-      res.status(403).json({ error: 'Forbidden', message: 'API keys are turned off on this server' });
-      return;
-    }
-    if (presented === '' || presented.length > MAX_PRESENTED_LENGTH) {
-      refuseKey(req, res, 'Invalid API key');
-      return;
-    }
-    const presentedHash = hashApiKey(presented);
-    const row = await prisma.apiKey.findUnique({
-      where: { keyHash: presentedHash },
-      include: {
-        user: { select: { id: true, platformRole: true, apiKeysEnabled: true, isApproved: true, mustChangePassword: true } },
-      },
-    });
-    if (!row || !sameHash(row.keyHash, presentedHash)) {
-      refuseKey(req, res, 'Invalid API key');
-      return;
-    }
     const now = new Date();
-    if (isExpired(row.expiresAt, now)) {
-      refuseKey(req, res, 'API key has expired');
-      return;
-    }
-    // Read on every request, so taking keys away from an account, or demoting
-    // it, applies to its keys at once.
-    if (!accountMayHoldKeys(row.user)) {
-      res.status(403).json({ error: 'Forbidden', message: 'API keys are not enabled for your account' });
+    const { row, refused } = await keySentWith(req, now);
+    if (refused) {
+      if (refused.status === 401) refuseKey(req, res, refused.message);
+      else res.status(refused.status).json({ error: refused.error, message: refused.message });
       return;
     }
 
@@ -301,6 +302,19 @@ function refuseRoute(res: Response, message = KEY_ROUTE_REFUSED): void {
   res.status(403).json({ error: 'Forbidden', message });
 }
 
+/** What the gate says of a route: the permission it needs, which these have, or why they may not use it. */
+function routeFor(permissions: KeyPermissions, route: ExpressRoute, req: Request): { permission: keyof typeof PERMISSIONS } | { refused: string } {
+  const path = routeTables.get(req.app as Express)?.get(route);
+  if (path === undefined) return { refused: KEY_ROUTE_REFUSED };
+  const access = routeAccess(req.method, path);
+  if (access.kind === 'excluded') return { refused: KEY_ROUTE_REFUSED };
+  if (!hasLevel(permissions, access.permission, access.level)) {
+    const granted = grantedLevel(permissions, access.permission);
+    return { refused: `This API key needs ${access.level} access to ${access.permission} (it has ${granted})` };
+  }
+  return { permission: access.permission };
+}
+
 /** The gate itself: whether a key request may go on to `route`'s handlers. */
 function keyMayUseRoute(route: ExpressRoute, req: Request, res: Response): boolean {
   const key = req.apiKey;
@@ -310,19 +324,9 @@ function keyMayUseRoute(route: ExpressRoute, req: Request, res: Response): boole
     refuseRoute(res);
     return false;
   }
-  const path = routeTables.get(req.app as Express)?.get(route);
-  if (path === undefined) {
-    refuseRoute(res);
-    return false;
-  }
-  const access = routeAccess(req.method, path);
-  if (access.kind === 'excluded') {
-    refuseRoute(res);
-    return false;
-  }
-  if (!hasLevel(key.permissions, access.permission, access.level)) {
-    const granted = grantedLevel(key.permissions, access.permission);
-    refuseRoute(res, `This API key needs ${access.level} access to ${access.permission} (it has ${granted})`);
+  const access = routeFor(key.permissions, route, req);
+  if ('refused' in access) {
+    refuseRoute(res, access.refused);
     return false;
   }
   // Outside the administration areas a key is an ordinary user's, whatever
@@ -333,6 +337,26 @@ function keyMayUseRoute(route: ExpressRoute, req: Request, res: Response): boole
   const spec: PermissionSpec = PERMISSIONS[access.permission];
   if (!spec.adminOnly) req.session.platformRole = 'USER';
   return true;
+}
+
+/**
+ * Whether a request made with a key may still be answered once it has waited
+ * on its route: the key is checked again, and the gate again by what the key
+ * may do now, which also holds the request as an ordinary user's again, since
+ * the check gives it its owner's own role. Answers it otherwise.
+ */
+export async function keyMayStillUseRoute(req: Request, res: Response): Promise<boolean> {
+  let isGood = false;
+  await authenticateApiKey(req, res, () => { isGood = true; });
+  return isGood && keyMayUseRoute(req.route as ExpressRoute, req, res);
+}
+
+/** The same question, asked without answering the request or changing it: why it may not go on, or null where it may. */
+export async function keyRefusalNow(req: Request): Promise<KeyRefusal | null> {
+  const { row, refused } = await keySentWith(req, new Date());
+  if (refused) return refused;
+  const access = routeFor(storedPermissions(row.permissions), req.route as ExpressRoute, req);
+  return 'refused' in access ? forbidden(access.refused) : null;
 }
 
 const GATED = Symbol.for('cozyvtt.apiKeyRouteGate');

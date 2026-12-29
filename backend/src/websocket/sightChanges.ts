@@ -20,26 +20,37 @@ export function noteSightChange(mapId: string): void {
   sightChanges.set(mapId, sightChangesOf(mapId) + 1);
 }
 
-/**
- * By a map's id, how many re-sends of it are on their way for a change of its
- * walls or lights (sightResend.ts), from the change until the map has gone
- * out. Until then a player may not have a token that change let them see, and
- * nothing here can tell: the map takes it from those who have it, and nobody
- * else is told that it has gone.
- */
-const sightsToTell = new Map<string, number>();
+/** Whom a map is on its way to: the connections named, or every player's. */
+export type SightAudience = ReadonlySet<string> | 'players';
 
-export function sightIsToTell(mapId: string): boolean {
-  return sightsToTell.has(mapId);
+/**
+ * By a map's id, whom each re-send of it on its way for a change of its walls
+ * or lights (sightResend.ts) goes to, from the change until the map has gone
+ * out. Until then a player it goes to may not have a token that change let
+ * them see, and nothing here can tell: the map takes it from those who have
+ * it, and nobody else is told that it has gone.
+ */
+const sightsToTell = new Map<string, Set<{ to: SightAudience }>>();
+
+/** Whether one is on its way to this connection. */
+export function sightIsToTell(mapId: string, connection: string): boolean {
+  return [...(sightsToTell.get(mapId) ?? [])].some(({ to }) => to === 'players' || to.has(connection));
+}
+
+/** The maps with one on its way to anyone, for the tests. */
+export function mapsWithSightToTell(): string[] {
+  return [...sightsToTell.keys()];
 }
 
 /** One is on its way. Returns what to call once it has gone out. */
-export function sightToTell(mapId: string): () => void {
-  sightsToTell.set(mapId, (sightsToTell.get(mapId) ?? 0) + 1);
+export function sightToTell(mapId: string, to: SightAudience): () => void {
+  const onTheirWay = sightsToTell.get(mapId) ?? new Set();
+  sightsToTell.set(mapId, onTheirWay);
+  const one = { to };
+  onTheirWay.add(one);
   return () => {
-    const left = (sightsToTell.get(mapId) ?? 1) - 1;
-    if (left > 0) sightsToTell.set(mapId, left);
-    else sightsToTell.delete(mapId);
+    onTheirWay.delete(one);
+    if (onTheirWay.size === 0 && sightsToTell.get(mapId) === onTheirWay) sightsToTell.delete(mapId);
   };
 }
 

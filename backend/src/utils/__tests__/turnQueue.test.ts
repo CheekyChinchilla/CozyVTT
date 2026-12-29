@@ -8,8 +8,8 @@ import { createTurnQueue, type TurnQueue } from '../turnQueue';
 /** Has each of `senders` ask for the turn of a key someone has, the GM as such, and says in what order they had it. */
 async function orderOf(turns: TurnQueue, senders: string[]): Promise<string[]> {
   const had: string[] = [];
-  const release = await turns.turnFor('map', 'before');
-  const all = senders.map((sender, n) => turns.turnFor('map', sender, sender === 'gm').then((letGo) => { had.push(`${sender} ${n}`); letGo(); }));
+  const release = await turns.askFor('map', 'before').turn;
+  const all = senders.map((sender, n) => turns.askFor('map', sender, sender === 'gm').turn.then((letGo) => { had.push(`${sender} ${n}`); letGo(); }));
   expect(turns.waitingFor('map')).toBe(senders.length);
   release();
   await Promise.all(all);
@@ -44,9 +44,9 @@ it('is had by the GM after three turns of others at most, however many of them w
 it('is had by one who goes ahead after any other who does, and with what they sent before as nobody who does', async () => {
   const turns = createTurnQueue(3);
   const had: string[] = [];
-  const release = await turns.turnFor('map', 'before');
+  const release = await turns.askFor('map', 'before').turn;
   const all = [['ada', false], ['gm', false], ['ada', false], ['bo', false], ['bo', false], ['gm', false], ['gm', true], ['next gm', true], ['next gm', true]] as const;
-  const waiting = all.map(([sender, goesAhead], n) => turns.turnFor('map', sender, goesAhead).then((letGo) => { had.push(`${sender} ${n}`); letGo(); }));
+  const waiting = all.map(([sender, goesAhead], n) => turns.askFor('map', sender, goesAhead).turn.then((letGo) => { had.push(`${sender} ${n}`); letGo(); }));
   release();
   await Promise.all(waiting);
   expect(had).toEqual(['ada 0', 'gm 1', 'ada 2', 'gm 5', 'gm 6', 'next gm 7', 'next gm 8', 'bo 3', 'bo 4']);
@@ -55,7 +55,7 @@ it('is had by one who goes ahead after any other who does, and with what they se
 it('goes to the next of a sender\'s who has many as one of theirs leaves the line', async () => {
   const turns = createTurnQueue(2);
   const had: number[] = [];
-  const release = await turns.turnFor('map', 'gm');
+  const release = await turns.askFor('map', 'gm').turn;
   const asked = [0, 1, 2, 3].map((n) => {
     const { turn, giveUp } = turns.askFor('map', 'player');
     void turn.then((letGo) => { had.push(n); letGo(); });
@@ -79,13 +79,13 @@ it('is had by one sender after another where each may have one ahead, their own 
 
 it.each([1, 3])('comes after %i of theirs at most to a sender who goes on asking, however many one other has waiting', async (few) => {
   const turns = createTurnQueue(few);
-  const release = await turns.turnFor('map', 'player');
+  const release = await turns.askFor('map', 'player').turn;
   let [ahead, most] = [0, 0];
-  const flood = Array.from({ length: 100 }, () => turns.turnFor('map', 'player').then((letGo) => { ahead += 1; letGo(); }));
+  const flood = Array.from({ length: 100 }, () => turns.askFor('map', 'player').turn.then((letGo) => { ahead += 1; letGo(); }));
   const gm = (async () => {
     for (let n = 0; n < 20; n += 1) {
       ahead = 0;
-      const letGo = await turns.turnFor('map', 'gm');
+      const letGo = await turns.askFor('map', 'gm').turn;
       most = Math.max(most, ahead);
       letGo();
     }
@@ -106,7 +106,7 @@ it('is each key\'s own', async () => {
 
 it('goes to the next as one that is not waited for any more leaves the line, or has it', async () => {
   const turns = createTurnQueue();
-  const release = await turns.turnFor('map', 'gm');
+  const release = await turns.askFor('map', 'gm').turn;
   const [one, two, three] = ['player', 'player', 'other'].map((sender) => turns.askFor('map', sender));
   one.giveUp();
   expect(turns.waitingFor('map')).toBe(2);

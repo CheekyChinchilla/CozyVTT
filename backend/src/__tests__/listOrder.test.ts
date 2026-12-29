@@ -61,7 +61,6 @@ const IN_NO_ORDER = {
     'services/permissions.ts tablesOf: campaign',
     'services/permissions.ts tablesOf: campaignMembership',
     'services/permissions.ts tablesOf: map',
-    'services/permissions.ts tokenPicturesSentTo: map',
     'services/retiredSheetValues.ts retireStoredSheets: user',
     'services/sharedDocumentPictures.ts namedByUnread: asset',
     'services/sharedDocumentPictures.ts picturesInSharedDocuments: asset',
@@ -80,6 +79,10 @@ const IN_NO_ORDER = {
   sortedOnceRead: [
     'routes/leftCampaigns.ts getLeftCampaignNotes: personalNote',
     'services/assetUsage.ts documentsThatMayShow: asset',
+    'services/campaignArchiveAssets.ts addThose: asset',
+    'services/campaignArchiveAssets.ts assetsForArchive: asset',
+    'services/campaignArchiveData.ts creaturesFile: creatureTemplate',
+    'services/campaignArchiveData.ts tokenTemplatesFile: tokenTemplate',
     'websocket/handlers/exploration.ts deleteExplored: mapExploration',
   ],
   // The query can find one row and no more.

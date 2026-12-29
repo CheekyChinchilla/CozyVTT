@@ -216,8 +216,8 @@ describe('the sight check and the map\'s lock', () => {
       if (locked) underLock.push('the player\'s plane');
       return plane(campaign, user);
     });
-    const raycast = spiritLayer.playerSightOnLitMap;
-    const sight = jest.spyOn(spiritLayer, 'playerSightOnLitMap').mockImplementation((...args) => {
+    const raycast = spiritLayer.playerSightInSteps;
+    const sight = jest.spyOn(spiritLayer, 'playerSightInSteps').mockImplementation((...args) => {
       if (locked) underLock.push('line of sight');
       return raycast(...args);
     });

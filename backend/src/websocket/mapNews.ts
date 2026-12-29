@@ -4,6 +4,7 @@
 // ============================================
 
 import type { Map as MapRow, Prisma } from '@prisma/client';
+import { atOnce } from '../utils/inSteps';
 import { filterMapData } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
 import type { AuthenticatedSocket } from './auth';
@@ -66,7 +67,7 @@ export async function sendMapToGm(tx: Prisma.TransactionClient, socket: Authenti
     if (!map || roleIn(socket, campaignId) !== 'GM') return;
     // map.changed puts the page onto the map it carries, so only the table's.
     if (map.campaign.currentMapId === mapId) {
-      emitNewestState(socket, 'map.changed', { mapId, mapData: filterMapData(map, 'GM', true, socket.userId), spiritVisible: true }, mapId);
+      emitNewestState(socket, 'map.changed', { mapId, mapData: atOnce(filterMapData(map, 'GM', true, socket.userId)), spiritVisible: true }, mapId);
     } else {
       emitNewestState(socket, 'map:settings:updated', preparedMapSettings(mapId, map), mapId);
     }

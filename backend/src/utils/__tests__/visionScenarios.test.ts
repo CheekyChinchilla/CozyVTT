@@ -9,7 +9,8 @@
 
 import { readFileSync } from 'fs';
 import path from 'path';
-import { filterTokensByLighting } from '../spirit-layer';
+import { atOnce } from '../inSteps';
+import { tokensAndLightsSentTo } from '../spirit-layer';
 import type { Token } from '../../websocket/shared';
 
 interface ScenarioToken { id: string; x: number; y: number; controlledBy?: string; sightRadius?: number; size?: { width: number; height: number } }
@@ -37,9 +38,10 @@ function toToken(t: ScenarioToken): Token {
 describe('vision scenarios (server: which tokens are sent)', () => {
   it.each(fixture.scenarios.map((s) => [s.name, s] as const))('%s', (_name, s) => {
     const { width, height, gridSize } = fixture.map;
-    const sent = filterTokensByLighting(
-      s.tokens.map(toToken), fixture.viewer, s.walls, width, height, gridSize, true, s.lights, s.globalIllumination
-    );
+    const { tokens: sent } = atOnce(tokensAndLightsSentTo({
+      id: 'map', width, height, gridSize, tokens: s.tokens.map(toToken), wallSegments: s.walls, lights: s.lights,
+      fogEnabled: false, fogData: null, lightingEnabled: true, globalIllumination: s.globalIllumination,
+    }, 'PLAYER', false, fixture.viewer));
     expect(sent.map((t) => t.id).sort()).toEqual([...s.expectVisible].sort());
   });
 });

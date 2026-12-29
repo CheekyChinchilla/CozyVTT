@@ -11,6 +11,9 @@ import type express from 'express';
 import { STATUS_CODES } from 'http';
 import logger from '../utils/logger';
 
+/** What a body past its limit answers, with 413, and one that would take more than there is ever room for (utils/underWay.ts). */
+export const TOO_LARGE_MESSAGE = 'That is too large to send in one request.';
+
 /**
  * Anything a route throws or rejects with reaches this, an Error or not:
  * Express 5 passes a rejected promise on too, and code may throw a string.
@@ -71,7 +74,7 @@ export function errorHandler(
   if (tooLarge) {
     res.status(413).json({
       error: 'Payload Too Large',
-      message: 'That is too large to send in one request.',
+      message: TOO_LARGE_MESSAGE,
     });
     return;
   }

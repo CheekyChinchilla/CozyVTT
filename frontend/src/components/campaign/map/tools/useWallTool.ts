@@ -18,8 +18,8 @@ import { useWallSelection } from '../useWallSelection';
 import { cornersApartPx, gridExtentPx, hasGridLines, isHex, mapGrid, snapPx, wholePx } from '../coords';
 import { pictureArea, sizeOfPicture, type PicturePlacement } from '../picturePlacement';
 import { distToSegment, translateWallSegments, gridSquaresToPx } from '../mapGeometry';
-import type { OwnEdits } from '../ownEdits';
-import { answeredWithin, pastWallCap, refusalIn, WallSendLog, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
+import type { MapEdits } from '../useMapEdits';
+import { pastWallCap, WallSendLog } from '../wallLightCaps';
 import { HeldByServer, REFUSED } from '../heldByServer';
 import { lineAsItStands, type LinePoint } from '../lineInProgress';
 import type { MapLayer } from '../useRenderLoop';
@@ -44,7 +44,7 @@ interface UseWallToolArgs {
   canUndoWalls: boolean;
   canRedoWalls: boolean;
   socket: ToolSocketSource | null | undefined;
-  ownEdits: OwnEdits;
+  edits: MapEdits;
   mapControls: MapControls;
   /** Set while the right button pans the map under a GM tool. */
   rightPanActiveRef: RefObject<boolean>;
@@ -121,7 +121,7 @@ interface WallChange { id: string; before: WallSegment | null; after: WallSegmen
 export function useWallTool({
   isGM, currentMap, wallMode, setWallMode, wallSegments,
   pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
-  socket, ownEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement, markDirty, refuse,
+  socket, edits, mapControls, rightPanActiveRef, mapImage, picturePlacement, markDirty, refuse,
 }: UseWallToolArgs) {
   // Wall tool state (GM only)
   const [wallType, setWallType] = useState<WallType>('wall');
@@ -184,43 +184,41 @@ export function useWallTool({
    * since, so the next Ctrl+Z tries again.
    */
   const sendWalls = useCallback((segments: WallSegment[], before: WallSegment[], step?: { from: number; to: number }) => {
-    const socketInstance = socket?.getSocket();
-    if (!socketInstance || !currentMap) return;
+    if (!socket?.getSocket() || !currentMap) return;
     const mapId = currentMap.id;
     const seq = sendLog.sent(true);
-    socketInstance.emit('walls:replace', ownEdits.tag({ mapId, segments }), answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
-      if (mapIdRef.current !== mapId) return;
-      const why = refusalIn(reply);
+    edits.send('walls', 'walls:replace', { mapId, segments }, (why) => {
+      if (mapIdRef.current !== mapId) return true;
       if (why === null) {
         // It carried every wall changed before it.
         heldWalls.heardAll(segments);
         sendLog.stored(seq);
-        return;
+        return true;
       }
       sendLog.refused(seq, () => {
         if (step && historyIndexRef.current === step.from) stepWallHistoryBack(step.from, step.to);
         else takeBackRef.current((walls) => carryChange(segments, before, walls));
         refuse(why);
       });
-    }));
-  }, [socket, currentMap, ownEdits, refuse, sendLog, heldWalls, stepWallHistoryBack]);
+      return true;
+    });
+  }, [socket, currentMap, edits, refuse, sendLog, heldWalls, stepWallHistoryBack]);
 
   /**
    * Send, as one event, a change of walls that is drawn already. `changes`
    * is each wall it changes, as it was and as it is, null for not there. If
    * the server refuses it, each is put back as the server has it and whoever
-   * sent it is told why, as for a list.
+   * sent it is told why, as for a list. The walls as they are stored are asked
+   * for then too, but where all it did was add some.
    */
   const sendChange = useCallback((event: string, payload: object, changes: readonly WallChange[]) => {
-    const socketInstance = socket?.getSocket();
-    if (!socketInstance || !currentMap) return;
+    if (!socket?.getSocket() || !currentMap) return;
     const mapId = currentMap.id;
     const seq = sendLog.sent(false);
     const was = wallsRef.current;
     for (const { id, before } of changes) heldWalls.sent(id, before);
-    socketInstance.emit(event, ownEdits.tag({ mapId, ...payload }), answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
-      if (mapIdRef.current !== mapId) return;
-      const why = refusalIn(reply);
+    edits.send('walls', event, { mapId, ...payload }, (why) => {
+      if (mapIdRef.current !== mapId) return true;
       const held = changes.flatMap(({ id, after }) => {
         const now = heldWalls.answered(id, why === null ? after : REFUSED);
         return now === undefined ? [] : [{ id, now }];
@@ -231,14 +229,15 @@ export function useWallTool({
       if (why === null) {
         sendLog.stored(seq);
         putRight();
-        return;
+        return true;
       }
       sendLog.refused(seq, () => {
         putRight();
         refuse(why);
       });
-    }));
-  }, [socket, currentMap, ownEdits, refuse, sendLog, heldWalls]);
+      return changes.every(({ before }) => before === null) || 'told';
+    });
+  }, [socket, currentMap, edits, refuse, sendLog, heldWalls]);
 
   /** Send a new wall, or a door opened, closed or locked (sendChange). */
   const sendWall = useCallback((before: WallSegment | null, after: WallSegment) => {

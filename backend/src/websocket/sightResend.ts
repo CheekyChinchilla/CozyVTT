@@ -8,10 +8,12 @@
  * (tokensForOrder). Only for the map the table is on, since players are sent
  * no other.
  *
- * Callers ask for it only after a change to the walls or lights players are
- * sent (wallChangeReachesPlayers, lightReachesPlayers and the like in
- * utils/spirit-layer.ts). A closed door locked or unlocked, or a light that
- * is off and stays off, changes nothing a player can see, and the map
+ * After a change of its lights the map goes to the connections it changed
+ * anything for (`to`, tellingLights in lightNews.ts), and nowhere where there
+ * are none. After one of its walls, which every player has, it goes to every
+ * player, and callers ask for it only where that change reaches them
+ * (wallChangeReachesPlayers and the like in utils/spirit-layer.ts): a closed
+ * door locked or unlocked changes nothing a player can see, and the map
  * arriving would tell them that something had just changed.
  *
  * Changes come in bursts (a wall drawn as two segments, a replace after a
@@ -29,18 +31,25 @@ import logger from '../utils/logger';
 import { resendInitiativeState } from './handlers/initiative';
 import { getState as getCombatState } from './initiativeState';
 import { broadcastMapData } from './shared';
-import { noteSightChange, sightToTell } from './sightChanges';
+import { noteSightChange, sightToTell, type SightAudience } from './sightChanges';
 
 const SIGHT_RESEND_MS = 150;
-/** The maps with a re-send waiting for its time. */
-const pendingSightResends = new Set<string>();
+/** The re-sends waiting for their time, by campaign and map: whom each goes to so far, and what to call once it has gone out. */
+const pendingSightResends = new Map<string, { audiences: SightAudience[]; told: Array<() => void> }>();
 
-export function resendSightAfterChange(io: Server, campaignId: string, mapId: string): void {
+export function resendSightAfterChange(io: Server, campaignId: string, mapId: string, to: SightAudience = 'players'): void {
   noteSightChange(mapId);
+  if (to !== 'players' && to.size === 0) return;
   const key = `${campaignId}:${mapId}`;
-  if (pendingSightResends.has(key)) return;
-  pendingSightResends.add(key);
-  const told = sightToTell(mapId);
+  const told = sightToTell(mapId, to);
+  const waiting = pendingSightResends.get(key);
+  if (waiting) {
+    waiting.audiences.push(to);
+    waiting.told.push(told);
+    return;
+  }
+  const pending = { audiences: [to], told: [told] };
+  pendingSightResends.set(key, pending);
   inBackgroundAfter('sight re-sent after a light or wall change', SIGHT_RESEND_MS, async () => {
     pendingSightResends.delete(key);
     try {
@@ -50,9 +59,10 @@ export function resendSightAfterChange(io: Server, campaignId: string, mapId: st
         return { lightingEnabled: true };
       });
       if (!map?.lightingEnabled) return;
-      await broadcastMapData(io, campaignId, mapId, 'players');
+      const pages = new Set(pending.audiences.flatMap((audience) => (audience === 'players' ? [] : [...audience])));
+      await broadcastMapData(io, campaignId, mapId, pending.audiences.includes('players') ? 'players' : { gm: false, tokens: [], pages });
     } finally {
-      told();
+      for (const gone of pending.told) gone();
     }
     if (getCombatState(campaignId).combatants.some((c) => c.mapId === mapId)) await resendInitiativeState(io, campaignId);
   });

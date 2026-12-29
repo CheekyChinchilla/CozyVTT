@@ -5,11 +5,10 @@ import session from 'express-session';
 import { sessionConfig } from '../config/session';
 import { registerEventHandlers } from './events';
 import { setSocketInstance } from './utils';
+import { countConnections, HANDSHAKE, hearErrorsWhileOpening } from './handshake';
 import { startSignInSweep } from './signInSweep';
 import logger from '../utils/logger';
-import { socketAllowRequest } from '../middleware/originCheck';
 import { securityHeaders } from '../middleware/securityHeaders';
-import { MAX_SOCKET_MESSAGE_BYTES } from '../validators/mapLimits';
 
 /**
  * WebSocket Infrastructure Setup
@@ -61,14 +60,11 @@ export function initializeWebSocket(httpServer: HTTPServer): Server {
     pingTimeout: 60000, // Disconnect if no pong within 60 seconds
     // Connection settings
     transports: ['websocket', 'polling'], // Prefer WebSocket, fallback to polling
-    // The longest message read; the web client sends a longer fog operation
-    // or explored-ground report in parts under it.
-    maxHttpBufferSize: MAX_SOCKET_MESSAGE_BYTES,
-    // A handshake a browser makes from another site is refused, as the API
-    // refuses its requests: the socket acts as whoever is signed in.
-    allowRequest: socketAllowRequest,
+    // Who may open a connection, and what may arrive on one (handshake.ts).
+    ...HANDSHAKE,
   });
 
+  hearErrorsWhileOpening(httpServer);
   sendSecurityHeaders(httpServer, io);
 
   // Share Express session with Socket.io
@@ -82,6 +78,7 @@ export function initializeWebSocket(httpServer: HTTPServer): Server {
   io.engine.use((req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => {
     sessionMiddleware(req as Request, res as Response, next);
   });
+  countConnections(io);
 
   // Store the Socket.io instance for utility functions
   setSocketInstance(io);

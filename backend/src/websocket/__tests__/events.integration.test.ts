@@ -13,7 +13,6 @@
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { io as ioc } from 'socket.io-client';
 import { prisma } from '../../config/database';
 import { Prisma } from '@prisma/client';
 import { toJson, readTokens } from '../../utils/prisma-json';
@@ -94,6 +93,7 @@ async function resetGameState() {
       wallSegments: toJson(seedWalls()),
       fogData: Prisma.JsonNull,
       fogEnabled: false,
+      lightingEnabled: false,
       lights: toJson([]),
     },
   });
@@ -183,25 +183,7 @@ beforeEach(async () => {
 
 describe('connection & authentication', () => {
   it('rejects a socket with no session', async () => {
-    const rejection = await new Promise<{ message: string }>((resolve, reject) => {
-      const client = ioc(server.url, {
-        transports: ['websocket'],
-        forceNew: true,
-        reconnection: false,
-      });
-      const timer = setTimeout(() => reject(new Error('no rejection received')), 5000);
-      client.on('error', (err: { message: string }) => {
-        clearTimeout(timer);
-        client.disconnect();
-        resolve(err);
-      });
-      client.on('connected', () => {
-        clearTimeout(timer);
-        client.disconnect();
-        reject(new Error('unauthenticated socket received "connected"'));
-      });
-    });
-    expect(rejection.message).toBe('Unauthorized');
+    expect(await server.attempt()).toEqual({ isIn: false, hasOpened: false, message: 'Unauthorized' });
   });
 
   it('rejects campaign authentication for a non-member', async () => {
@@ -489,7 +471,8 @@ describe('lights', () => {
     enabled: true,
   });
 
-  it('GM can add a light: broadcast + persisted', async () => {
+  it('GM can add a light: broadcast to a player who sees it + persisted', async () => {
+    await prisma.map.update({ where: { id: mapId }, data: { lightingEnabled: true } });
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(player1Cookie, campaignId);
 

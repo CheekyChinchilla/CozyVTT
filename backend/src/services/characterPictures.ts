@@ -16,7 +16,8 @@ import { AsyncResource } from 'node:async_hooks';
 import { prisma } from '../config/database';
 import { inBackground } from '../utils/backgroundWork';
 import logger from '../utils/logger';
-import { MAP_TURN_LIMITS, within, withMapsLocked } from '../utils/mapTokens';
+import { MAP_TURN_LIMITS, withMapsLocked } from '../utils/mapTokens';
+import { within } from '../utils/within';
 import { changeTokens, toJson } from '../utils/prisma-json';
 import { tokenNews } from '../websocket/fogTokens';
 import { resendInitiativeSoon } from '../websocket/handlers/initiative';
@@ -167,7 +168,7 @@ async function repaintMap(map: BoundMap, roles: Map<string, string | undefined>,
   const repainted = await withMapsLocked([map.id], async (tx): Promise<TokenNews | null> => {
     // Asked again of who they are by then: another change of the map may have been ahead of this one.
     // What they are is kept for the campaign's other maps, which one taken out does not wait for.
-    const now = await roleNow(tx, { campaignId: map.campaignId, userId, role });
+    const now = await roleNow(tx, { campaignId: map.campaignId, userId, role, isSignedIn: null });
     roles.set(map.campaignId, now);
     if (!mayRepaint(now, change)) return null;
     const fresh = await tx.map.findUnique({

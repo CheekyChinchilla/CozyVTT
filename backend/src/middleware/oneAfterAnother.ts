@@ -1,0 +1,165 @@
+import type { Request, Response } from 'express';
+import { NOT_MADE } from '../services/changeThatWaits';
+import { agedOutMessage, notSignedInMessage, sessionHasAgedOut, sessionIsSignedIn, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
+import { createTurnQueue, TurnNotInTime, TURN_KEPT, WAITED_AT_MOST_MS, WAITING_AT_MOST } from '../utils/turnQueue';
+import { keyMayStillUseRoute, keyRefusalNow, type KeyRefusal } from './apiKeys';
+import { SIGN_IN_EXPIRED, withinSignInLimitOr401 } from './auth';
+import type { AuthenticatedRequest } from './rbac';
+
+/** A member's requests in line, by their id and whether they read or change, so that a change of theirs is not kept waiting by a map they are loading. */
+const requests = createTurnQueue();
+
+/** What a member is answered who has too many waiting. */
+export const TOO_MANY = {
+  read: 'You have too many requests waiting already. Try again in a moment.',
+  change: NOT_MADE.yours,
+};
+
+/** What a request is answered whose turn did not come in the time it could wait: a change was not made. */
+export const NO_TURN = {
+  status: 503,
+  error: 'Service Unavailable',
+  message: 'The server is busy with other requests, so nothing was done. Try again in a moment.',
+} as const;
+
+/**
+ * How long a request waits before its work is begun, in milliseconds, all its
+ * waits together: for its sender's requests before it, for a place to read a
+ * map in and for the map's turn. Each of those has the same limit alone, and
+ * three in a row would outlast whoever waits for the answer.
+ */
+export const REQUEST_WAITS = { inAllMs: WAITED_AT_MOST_MS };
+
+/** When each request that may wait was asked, by `performance.now()`. */
+const askedAt = new WeakMap<Request, number>();
+
+/** How much longer a request can wait, in milliseconds, from when this was first asked of it. */
+export function waitLeft(req: Request): number {
+  const since = askedAt.get(req) ?? performance.now();
+  askedAt.set(req, since);
+  return Math.max(0, REQUEST_WAITS.inAllMs - (performance.now() - since));
+}
+
+/**
+ * Whether whoever sent a request that has waited may still send one, asked of
+ * what was asked as it came: their sign-in may have ended meanwhile, or their
+ * key been taken away or given less. Answers it otherwise.
+ */
+async function isStillSignedIn(req: AuthenticatedRequest, res: Response): Promise<boolean> {
+  if (req.apiKey) return keyMayStillUseRoute(req, res);
+  const stored = await storedSession(req.sessionStore, req.sessionID);
+  if (!sessionIsSignedIn(stored) || stored.userId !== req.session.userId) {
+    res.status(401).json({ error: 'Unauthorized', message: notSignedInMessage(stored) });
+    return false;
+  }
+  return withinSignInLimitOr401(req, res);
+}
+
+/** When each request's sender was last found to be signed in, once it has waited: by `performance.now()`. */
+const foundAt = new WeakMap<Request, number>();
+
+/** Whether that is so long ago that it is asked again. */
+const isToBeAskedAgain = (req: Request): boolean => performance.now() - (foundAt.get(req) ?? -Infinity) >= SIGN_IN_ASKED.againAfterMs;
+
+/** Note, before a request waits for something, that its guards have just found its sender signed in. */
+export function noteSignedIn(req: Request): void {
+  if (!foundAt.has(req)) foundAt.set(req, performance.now());
+}
+
+/** What a request is answered whose sender may not send it any more. */
+export type SignInRefusal = KeyRefusal & { code?: string };
+
+/**
+ * Why whoever sent a request that has waited may not send it any more, or null
+ * where they may: what isStillSignedIn asks, with nothing answered, for a
+ * change that is refused with its route's other refusals and for a request
+ * whose change is made already.
+ */
+export async function signInRefusal(req: AuthenticatedRequest): Promise<SignInRefusal | null> {
+  if (!isToBeAskedAgain(req)) return null;
+  const refused = req.apiKey ? await keyRefusalNow(req) : await sessionRefusalNow(req);
+  if (refused === null) foundAt.set(req, performance.now());
+  return refused;
+}
+
+async function sessionRefusalNow(req: AuthenticatedRequest): Promise<SignInRefusal | null> {
+  const stored = await storedSession(req.sessionStore, req.sessionID);
+  if (!sessionIsSignedIn(stored) || stored.userId !== req.session.userId) {
+    return { status: 401, error: 'Unauthorized', message: notSignedInMessage(stored) };
+  }
+  if (!sessionHasAgedOut(stored)) return null;
+  return { status: 401, error: 'Unauthorized', code: SIGN_IN_EXPIRED, message: agedOutMessage() };
+}
+
+/**
+ * Whether the request's sender may have it answered still. What they are sent
+ * may wait long for other tables' work: a handler asks this after that,
+ * before it changes anything or answers. It has answered them where it says no.
+ */
+export interface MayStill {
+  (): Promise<boolean>;
+  /** The same of a request whose change is made, which is answered as one that is whoever sent it: nothing is answered here. */
+  unanswered(): Promise<boolean>;
+}
+
+type Handler = (req: AuthenticatedRequest, res: Response, mayStill: MayStill) => Promise<unknown>;
+
+/**
+ * A route's handler, run for each member's requests one after another: one
+ * that reads waits for the one before that reads, and one that changes for the
+ * one before that changes.
+ *
+ * For routes whose answer is worked out from a whole map and may wait for
+ * the work of other tables (givingWay in utils/inSteps.ts): each keeps the map
+ * it read until then, some megabytes of a large one, so whoever sends three
+ * hundred at once would fill the server's memory with them. Past
+ * WAITING_AT_MOST they are refused.
+ *
+ * It stands last on the route, behind its guards. What those found may be
+ * another by the time a request has waited: its sign-in is asked for again
+ * here, and by the handler after each long wait of its own (MayStill), and the
+ * handler reads the member's role itself.
+ */
+export function oneAfterAnother(handler: Handler): (req: AuthenticatedRequest, res: Response) => Promise<void> {
+  return async function inTheirTurn(req, res) {
+    const isRead = req.method === 'GET' || req.method === 'HEAD';
+    const line = `${isRead ? 'read' : req.method} ${req.session.userId}`;
+    if (requests.waitingFor(line) >= WAITING_AT_MOST) {
+      res.status(429).json({ error: 'Too Many Requests', message: isRead ? TOO_MANY.read : TOO_MANY.change });
+      return;
+    }
+    const waits = requests.isTaken(line);
+    foundAt.set(req, performance.now());
+    const ask = async () => {
+      const isIn = await isStillSignedIn(req, res);
+      foundAt.set(req, performance.now());
+      return isIn;
+    };
+    const mayStill = Object.assign(
+      async () => !isToBeAskedAgain(req) || await ask(),
+      { unanswered: async () => (await signInRefusal(req)) === null },
+    );
+    let release: () => void;
+    try {
+      release = await requests.turnFor(line, waitLeft(req));
+    } catch (error) {
+      if (!(error instanceof TurnNotInTime)) throw error;
+      const { status, ...answer } = NO_TURN;
+      res.status(status).json(answer);
+      return;
+    }
+    // Counted until the answer is taken: whoever reads theirs slowly holds up their own next for so long and no longer.
+    const overdue = setTimeout(release, TURN_KEPT.atMostMs);
+    const isOver = () => { clearTimeout(overdue); release(); };
+    try {
+      // Nobody is there to read it. A change was asked for all the same.
+      if (isRead && res.destroyed) return;
+      if (waits && !(await ask())) return;
+      await handler(req, res, mayStill);
+    } finally {
+      // An answer is megabytes too, kept until they have taken it or gone.
+      if (res.writableEnded && !res.destroyed) res.once('close', isOver);
+      else isOver();
+    }
+  };
+}

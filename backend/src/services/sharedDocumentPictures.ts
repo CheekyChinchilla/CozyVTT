@@ -67,8 +67,8 @@ import path from 'path';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
-import { within } from '../utils/mapTokens';
 import { storedFilePath } from '../utils/storedPath';
+import { within } from '../utils/within';
 import { refuseWhereARestoreOvertook, RowHeld } from './changeThatWaits';
 
 /** How much of a document is read for addresses: far more than any handout, so a picture's address past it does not count. */

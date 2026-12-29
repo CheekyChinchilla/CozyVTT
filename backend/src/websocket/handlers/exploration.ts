@@ -10,7 +10,7 @@
 // The server NEVER reads MapExploration when deciding which tokens to send:
 // exploration only greys in map artwork every client already holds. A forged
 // reveal can therefore show a player nothing they were not already given.
-// See filterTokensByLighting.
+// See tokensAndLightsSentTo.
 // ============================================
 
 import { Server } from 'socket.io';
@@ -26,7 +26,7 @@ import { explorationRevealLimiter, limiterKey, stateRequestAllowed, toldNotMade,
 import { emitNewestState } from '../outgoingQueue';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
-import { roleIn, roleSince } from '../mapAccess';
+import { roleIn, roleSince, sentOn } from '../mapAccess';
 import { changeThatWaits, LIVE_CHANGE, notMade } from '../../services/changeThatWaits';
 import { gmEventRefusal, holdToGm } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
@@ -288,6 +288,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
       }
       const { mapId, cells, userId: named, ...seen } = parsed.data;
       const { campaignId, userId: senderId, role } = socket;
+      const sender = sentOn(socket, { campaignId, role });
       const isGM = role === 'GM';
       // The page reports as the GM only for the player Player Preview shows,
       // so a report of the GM's own memory comes from no page; each would
@@ -333,7 +334,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         userId = named;
       }
       // Asked again of a member whose role or campaign changed meanwhile.
-      const roleByNow = await roleSince(socket, { campaignId, userId: senderId, role });
+      const roleByNow = await roleSince(socket, sender);
       if (roleByNow === undefined || (isGM && roleByNow !== 'GM')) return;
       queueReveal(io, campaignId, mapId, userId, cells, map);
     } catch (error) {
@@ -403,15 +404,16 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         socket.emit('error', { message: 'mapId required' });
         return;
       }
-      const { campaignId, userId, role } = socket;
+      const { campaignId, role } = socket;
+      const sender = sentOn(socket, { campaignId, role });
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { campaignId: true } });
       if (!map || map.campaignId !== campaignId) {
         socket.emit('error', { message: 'Map not found' });
         return;
       }
       // It waits for the reports being written (deleteExplored).
-      await deleteExploredNow(userId, mapId, async (tx) => {
-        await holdToGm(tx, { campaignId, userId, role });
+      await deleteExploredNow(sender.userId, mapId, async (tx) => {
+        await holdToGm(tx, sender);
         return true;
       });
       // In the map's turn, after any telling that read them before this.

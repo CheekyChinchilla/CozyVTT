@@ -2,7 +2,9 @@ import { CampaignRole, PlatformRole, AssetType, AssetScope } from '@prisma/clien
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { tokenPictures } from '../utils/prisma-json';
-import { getSpiritVisibility, getSpiritVisibilityAcrossCampaigns, listedInOrder, planesOn, TOKEN_SIGHT_SELECT, tokensSentTo, type MapSeen } from '../utils/spirit-layer';
+import { getSpiritVisibility, getSpiritVisibilityAcrossCampaigns, listedInOrder, planesOn, TOKEN_SIGHT_SELECT, tokensAndLightsSentTo, type MapSeen } from '../utils/spirit-layer';
+import type { InSteps } from '../utils/inSteps';
+import { inRoom } from '../utils/longWork';
 import { wasCarriedPicture } from '../utils/carriedPictures';
 import { oneReadAtATime } from '../utils/oneReadAtATime';
 import { getState as getCombatState } from '../websocket/initiativeState';
@@ -573,17 +575,18 @@ async function mapPictureHiddenInCampaign(
 
 /**
  * The addresses of the token pictures a member who does not run the campaign
- * is sent of the map its table is on: with the tokens (tokensSentTo), and
+ * is sent of the map its table is on: with the tokens (tokensAndLightsSentTo), and
  * with the initiative order, which lists a combatant out of their sight on a
  * lit map (listedInOrder). Of an obscured token they are sent none.
  */
-function picturesOfTokensSent(map: MapSeen & { campaignId: string }, userId: string): string[] {
+function* picturesOfTokensSent(map: MapSeen & { campaignId: string }, userId: string): InSteps<string[]> {
   const role = map.campaign.memberships.find((m) => m.userId === userId)?.role;
   if (!role) return [];
   const seesSpirits = planesOn(map.tokens, map.campaign)(userId);
   const fighting = new Set(getCombatState(map.campaignId).combatants.map((c) => c.tokenId));
   const listed = fighting.size === 0 ? [] : listedInOrder(map, map.tokens, role, seesSpirits, userId).filter((t) => fighting.has(t.id));
-  return [...listed, ...tokensSentTo(map, role, seesSpirits, userId)].map((t) => t.imageUrl);
+  const { tokens } = yield* tokensAndLightsSentTo(map, role, seesSpirits, userId);
+  return [...listed, ...tokens].map((t) => t.imageUrl);
 }
 
 const readTables = oneReadAtATime<ReadonlySet<string>>();
@@ -592,15 +595,25 @@ const readTables = oneReadAtATime<ReadonlySet<string>>();
  * The pictures of the tokens a member is sent of the maps their tables are
  * on. A map is read whole for it, tokens, fog and walls, and a page asks for
  * every token's picture as it opens one, so what a member asks for at once is
- * answered by one read.
+ * answered by one read, and their maps are read one after another: whoever sits
+ * at many tables would have all of them kept until the last is worked out.
  */
 function tokenPicturesSentTo(mapIds: readonly string[], userId: string): Promise<ReadonlySet<string>> {
   return readTables(JSON.stringify([userId, ...mapIds]), async () => {
-    const tables = await prisma.map.findMany({ where: { id: { in: [...mapIds] } }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true } });
-    return new Set(tables
-      .filter((map) => map.campaign.currentMapId === map.id)
-      .flatMap((map) => picturesOfTokensSent(map, userId))
-      .flatMap((address) => extractAssetId(address) ?? []));
+    const sent = new Set<string>();
+    for (const mapId of mapIds) {
+      const of = await prisma.map.findUnique({ where: { id: mapId }, select: { campaignId: true } });
+      if (!of) continue;
+      const addresses = await inRoom(of.campaignId, async (workOut) => {
+        const map = await prisma.map.findUnique({ where: { id: mapId }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true } });
+        return map?.campaign.currentMapId === mapId ? workOut(picturesOfTokensSent(map, userId)) : [];
+      });
+      for (const address of addresses) {
+        const assetId = extractAssetId(address);
+        if (assetId) sent.add(assetId);
+      }
+    }
+    return sent;
   });
 }
 

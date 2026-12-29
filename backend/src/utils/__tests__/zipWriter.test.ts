@@ -1,8 +1,10 @@
 import { execFileSync } from 'child_process';
+import { randomBytes } from 'crypto';
 import { createWriteStream } from 'fs';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import { Writable } from 'stream';
 import { readZip } from '../../__tests__/helpers/zipFixtures';
 import { writeZipTo, ZipInputError, type ZipEntrySource } from '../zipWriter';
 
@@ -37,6 +39,38 @@ describe('writeZipTo', () => {
     ]);
     expect(entries[1].data.equals(Buffer.alloc(200_000, 7))).toBe(true);
     expect(entries[2].data.toString()).toBe('x'.repeat(10_000));
+  });
+
+  it('makes an entry once the one before it has been taken, and leaves out one there is nothing of', async () => {
+    const made: string[] = [];
+    let isTaken: () => void = () => {};
+    const taken = new Promise<void>((resolve) => { isTaken = resolve; });
+    const chunks: Buffer[] = [];
+    // Takes the first of what comes, and no more until it is told to.
+    const slow = new Writable({
+      highWaterMark: 1,
+      write(chunk: Buffer, _encoding, done) {
+        chunks.push(chunk);
+        void taken.then(() => done());
+      },
+    });
+    // Random, so that it takes as much room packed.
+    const [first, second] = [randomBytes(2_000_000), randomBytes(300_000)];
+    const entry = (name: string, content: Buffer[] | null): ZipEntrySource => ({ name, make: async () => { made.push(name); return content; } });
+    const written = writeZipTo(slow, [entry('first', [first.subarray(0, 5), first.subarray(5)]), entry('nothing', null), entry('second', [second])]);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(made).toEqual(['first']);
+
+    isTaken();
+    const bytes = await written;
+    expect(made).toEqual(['first', 'nothing', 'second']);
+    const file = path.join(root, 'made.zip');
+    await fs.writeFile(file, Buffer.concat(chunks));
+    expect(bytes).toBe((await fs.stat(file)).size);
+    const entries = await readZip(file);
+    expect(entries.map((e) => e.path)).toEqual(['first', 'second']);
+    expect(entries[0].data.equals(first)).toBe(true);
+    expect(entries[1].data.equals(second)).toBe(true);
   });
 
   it('leaves out a file that is gone, or a link in its place, when told it may be', async () => {

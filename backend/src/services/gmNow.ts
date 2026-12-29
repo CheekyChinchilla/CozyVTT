@@ -16,7 +16,7 @@ import { changeInTurn, changeThatWaits, notMadeAnswer, type TimeToWait, type WAI
 
 /** Who sent a request, by the role it came in with (middleware/rbac.ts), for a change that asks it again once it has waited. */
 export const senderOf = (req: AuthenticatedRequest): MapMember => ({
-  campaignId: req.params.campaignId, userId: req.session.userId, role: req.campaignMembership?.role,
+  campaignId: req.params.campaignId, userId: req.session.userId, role: req.campaignMembership?.role, isSignedIn: null,
 });
 
 /** Thrown where the sender is not the GM any more, with the role they have: undefined where they have left the campaign. */

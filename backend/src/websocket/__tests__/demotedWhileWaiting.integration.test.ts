@@ -4,13 +4,15 @@
  * An event waits for the other changes of its map before it writes. The role
  * was asked as it arrived and never again, so a GM who handed the seat over
  * while their edit stood in the line still made it, as the GM. Each such event
- * now ends as the same one from the member they have become.
+ * now ends as the same one from the member they have become. One whose sender
+ * signed out while it stood there is not made at all.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
 
 import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
+import { MemoryStore } from 'express-session';
 import type { Socket } from 'socket.io-client';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
@@ -19,11 +21,12 @@ import { backgroundWork } from '../../utils/backgroundWork';
 import { LIVE_CHANGE, NOT_MADE } from '../../services/changeThatWaits';
 import { MAP_TURN_LIMITS, tellInMapTurn, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { prisma as appPrisma } from '../../config/database';
 import { WHISPER_RECIPIENT_REFUSAL } from '../../validators/chat';
 import { NOT_IN_CAMPAIGN } from '../mapAccess';
 import { getState, clearState, markPlayerRolled, playerHasRolled, setState } from '../initiativeState';
-import { applyRoleToLiveSockets, clearCampaignFromLiveSockets } from '../utils';
+import { applyRoleToLiveSockets, clearCampaignFromLiveSockets, endLiveSockets } from '../utils';
 
 jest.setTimeout(20000);
 
@@ -33,6 +36,7 @@ let playerId: string;
 let campaignId: string;
 let mapId: string;
 let sender: Socket;
+let senderCookie: string;
 let player: Socket;
 
 const WALL = { id: randomUUID(), x1: 100, y1: 100, x2: 200, y2: 100, type: 'wall' };
@@ -52,7 +56,7 @@ beforeAll(async () => {
     data: [{ userId: gmId, campaignId, role: 'GM', characterIds: [] }, { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] }],
   });
   server = await createWsTestServer();
-  sender = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+  await signIn();
   player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
 });
 
@@ -95,13 +99,24 @@ async function become(role: 'GM' | 'PLAYER' | 'SPECTATOR' | null): Promise<void>
   await prisma.campaignMembership.upsert({ where: seat, update: { role }, create: { userId: gmId, campaignId, role, characterIds: [] } });
   if (hasLeft) {
     sender.disconnect();
-    sender = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+    await signIn();
     hasLeft = false;
   }
   await applyRoleToLiveSockets(gmId, campaignId, role);
 }
-/** Whether the sender has been taken out, and their connection is in no campaign. */
+/** Whether the sender has been taken out, or has signed out, and joins on a new connection next. */
 let hasLeft = false;
+
+async function signIn(): Promise<void> {
+  senderCookie = await server.loginAs(gmId);
+  sender = await server.connectAndAuth(senderCookie, campaignId);
+}
+
+/** End the sender's sign-in, and leave their connection open, as where the server has not come to it yet. */
+async function signOut(): Promise<void> {
+  await server.logout(senderCookie);
+  hasLeft = true;
+}
 
 type Event = [event: string, data: object, acknowledged: boolean];
 
@@ -121,7 +136,7 @@ async function answerWhile(socket: Socket, event: Event, meanwhile: () => Promis
   let letGo!: () => void;
   const free = new Promise<void>((resolve) => { letGo = resolve; });
   let holding!: Promise<void>;
-  await new Promise<void>((resolve) => { holding = tellInMapTurn(mapId, { tell: () => { resolve(); return free; }, missed: () => undefined }); });
+  await new Promise<void>((resolve) => { holding = tellInMapTurn(mapId, { campaignId, tell: () => { resolve(); return free; }, missed: () => undefined }); });
   try {
     const answer = answerOf(socket, event);
     for (let tries = 0; writersWaitingFor(mapId) === 0; tries += 1) {
@@ -190,7 +205,7 @@ it.each<Event>([
     limit.restore();
   }
   await backgroundWork.finished();
-  await tellInMapTurn(mapId, { tell: async () => undefined, missed: () => undefined });
+  await tellInMapTurn(mapId, { campaignId, tell: async () => undefined, missed: () => undefined });
   expect(await everything()).toEqual(before);
   // A token that was carried is put back.
   expect(standing).toEqual(name === 'token.move.end' ? [TOKEN.position] : []);
@@ -372,6 +387,95 @@ it.each<Event>([
   expect(await answerWhenDemoted(event, null)).toEqual(acknowledged ? { ok: false, error: NOT_IN_CAMPAIGN } : { message: NOT_IN_CAMPAIGN });
   await backgroundWork.finished();
   expect(await everything()).toEqual(before);
+});
+
+describe('one whose sender has signed out while it waited', () => {
+  const refusal = (acknowledged: boolean) => (acknowledged ? { ok: false, error: NOT_IN_CAMPAIGN } : { message: NOT_IN_CAMPAIGN });
+  const DROP: Event = ['token.move.end', { tokenId: TOKEN.id, x: 5, y: 5 }, false];
+  const placeOfToken = async () => ((await everything()).tokens as Array<{ position: object }>)[0].position;
+  beforeEach(() => { jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0); });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it.each<Event>([...GM_EVENTS, ['drawing:clear_mine', {}, true]])('%s %j is not made', async (...event) => {
+    const before = await everything();
+    expect(await answerWhile(sender, event, signOut)).toEqual(refusal(event[2]));
+    await backgroundWork.finished();
+    expect(await everything()).toEqual(before);
+  });
+
+  it.each<[...Event, (tx: Prisma.TransactionClient) => Promise<unknown>]>([
+    ['spirit_layer.toggle', { visible: true }, false, theCampaign],
+    ['vibe.update', { period: 'dawn' }, false, theCampaign],
+    ['atmosphere.effect.set', { effect: 'rain' }, false, theCampaign],
+    ['atmosphere.audio.set', { assetId: null }, false, theCampaign],
+    ['exploration:reset', {}, false, aReportBeingWritten],
+  ])('%s %j, which waits elsewhere, is not made', async (...[event, data, acknowledged, lock]) => {
+    await prisma.campaign.update({ where: { id: campaignId }, data: { vibeSettings: toJson(VIBES), currentVibe: null, spiritLayerEnabled: false } });
+    await prisma.mapExploration.create({ data: { mapId, userId: playerId, explored: toJson({ fogCols: 10, fogRows: 10, cellPx: 50, revealed: Array.from({ length: 100 }, () => true) }) } });
+    const stored = async () => {
+      const { updatedAt: _updatedAt, ...campaign } = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, include: { messages: true, maps: { include: { explorations: true } } } });
+      return campaign;
+    };
+    const before = await stored();
+    expect(await askedWhileHeld(prisma, { lock, ask: () => answerOf(sender, [event, data, acknowledged]), meanwhile: signOut })).toEqual(refusal(acknowledged));
+    await backgroundWork.finished();
+    expect(await stored()).toEqual(before);
+  });
+
+  it.each<[event: string, data: object]>([
+    ['chat.message', { content: 'The bridge is out.' }],
+    ['dice.roll', { expression: '1d20' }],
+  ])('%s, which waits for no line, is not stored', async (event, data) => {
+    const ask = appPrisma.user.findUnique.bind(appPrisma.user) as (args: never) => Promise<unknown>;
+    const spy = jest.spyOn(appPrisma.user, 'findUnique').mockImplementation((async (args: { where: { id: string } }) => {
+      const row = await ask(args as never);
+      spy.mockRestore();
+      await signOut();
+      return row;
+    }) as never);
+    expect(await sender.timeout(4000).emitWithAck(event, data)).toEqual({ ok: false, error: NOT_IN_CAMPAIGN });
+    expect(await prisma.message.count({ where: { campaignId, type: { not: 'SYSTEM' } } }) + await prisma.diceRoll.count({ where: { campaignId } })).toBe(0);
+  });
+
+  it.each<[string, () => void]>([
+    ['cannot be read', () => { jest.spyOn(MemoryStore.prototype, 'get').mockImplementation((_id, done) => { done(new Error('the store went away')); }); }],
+    ['does not answer', () => {
+      jest.replaceProperty(SIGN_IN_ASKED, 'atMostMs', 50);
+      jest.spyOn(MemoryStore.prototype, 'get').mockImplementation(() => undefined);
+    }],
+  ])('or may have, as their session %s, is not made', async (_what, lose) => {
+    const before = await everything();
+    const answer = await answerWhile(sender, ['wall:add', { segment: { ...WALL, id: randomUUID() } }, true], async () => { lose(); });
+    expect(answer).toEqual({ ok: false, error: 'Failed to add wall segment' });
+    expect(await everything()).toEqual(before);
+  });
+
+  it('is not made either where signing out closed the connection', async () => {
+    await answerWhile(sender, DROP, async () => {
+      await signOut();
+      await endLiveSockets(gmId, 'Signed out');
+    }).catch(() => undefined);
+    await backgroundWork.finished();
+    expect(await placeOfToken()).toEqual(TOKEN.position);
+  });
+
+  it('is made where its sender only closed the page', async () => {
+    hasLeft = true;
+    await answerWhile(sender, DROP, async () => { sender.disconnect(); }).catch(() => undefined);
+    await backgroundWork.finished();
+    expect(await placeOfToken()).toEqual({ x: 5, y: 5 });
+  });
+});
+
+it('asks no session for a change that did not wait, and asks one for a change that waited longer than a second', async () => {
+  const read = jest.spyOn(MemoryStore.prototype, 'get');
+  expect(await answerOf(sender, ['wall:add', { segment: { ...WALL, id: randomUUID() } }, true])).toEqual({ ok: true });
+  expect(read).not.toHaveBeenCalled();
+  read.mockRestore();
+  expect(await answerWhile(sender, ['wall:add', { segment: { ...WALL, id: randomUUID() } }, true], async () => {
+    await signOut();
+    await new Promise((resolve) => setTimeout(resolve, SIGN_IN_ASKED.againAfterMs + 50));
+  })).toEqual({ ok: false, error: NOT_IN_CAMPAIGN });
 });
 
 it('is held to the role it was sent with where its sender may do more by then', async () => {

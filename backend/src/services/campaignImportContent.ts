@@ -532,6 +532,20 @@ function tokenNotes({ tokens, inTraits, cut }: WrittenTokens): string {
   return `${whose} notes${inTraits ? ' and traits' : ''}${cut ? `, as far as ${one ? 'the stat block holds' : 'the stat blocks hold'} them` : ''}`;
 }
 
+/**
+ * The entries of one of a map file's lists, each taken out of it as it comes,
+ * so that what is made of them takes the place of what was read of them. Held
+ * whole beside it, the largest map would take twice its room.
+ */
+function* takenFrom(read: unknown[]): Generator<unknown> {
+  const entries = read.splice(0);
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    entries[i] = undefined;
+    yield entry;
+  }
+}
+
 /** A map's tokens, each held to what the token routes store. */
 function prepareTokens(
   raw: unknown,
@@ -549,11 +563,12 @@ function prepareTokens(
   }
 
   // A map holds as many tokens as the app lets one hold, the first in its list.
-  const listed = raw.slice(0, MAP_LIMITS.maxTokens);
-  if (raw.length > listed.length) {
+  const past = raw.length - MAP_LIMITS.maxTokens;
+  if (past > 0) {
+    raw.length = MAP_LIMITS.maxTokens;
     report.skip(
       'token',
-      `${count(raw.length - listed.length, 'token')} on ${where}`,
+      `${count(past, 'token')} on ${where}`,
       `A map can hold ${MAP_LIMITS.maxTokens.toLocaleString('en-US')} tokens. These were the last in its list.`
     );
   }
@@ -562,7 +577,7 @@ function prepareTokens(
   // Tokens whose values were written as text, by why, and whether any went on into traits or was cut.
   const written = { asText: wroteNone(), noPlace: wroteNone(), partly: wroteNone() };
   const tokens: PlacedToken[] = [];
-  for (const entry of listed) {
+  for (const entry of takenFrom(raw)) {
     const fit = fitWithValues(ImportTokenSchema, entry, ctx.carriedPackage ?? null, ctx.campaignSystem);
     let fitted = fit.fitted;
     if (fit.why !== null) {
@@ -656,7 +671,8 @@ function prepareWalls(raw: unknown, map: MapGeometry, say: (what: string) => voi
   const walls: z.infer<typeof WallSegmentSchema>[] = [];
   let invalid = 0;
   let outside = 0;
-  for (const entry of wallEntriesAsRead(raw)) {
+  for (const stored of takenFrom(raw)) {
+    const [entry] = wallEntriesAsRead([stored]);
     const parsed = WallSegmentSchema.safeParse({ ...(entry !== null && typeof entry === 'object' ? entry : {}), id: randomUUID() });
     if (!parsed.success) invalid++;
     else if (!wallWithinMap(parsed.data, map)) outside++;
@@ -696,12 +712,13 @@ const SHARE_NAMES: Record<MarkupShare, string> = { GM: "the GM's share", PLAYERS
  * drawing is left out and counted.
  */
 function prepareDrawings(sources: Array<[unknown, string]>, map: MapGeometry, say: (what: string) => void): PreparedDrawing[] {
-  const entries: unknown[] = [];
+  const lists: unknown[][] = [];
   for (const [raw, what] of sources) {
     if (raw === undefined || raw === null) continue;
-    if (Array.isArray(raw)) entries.push(...raw);
+    if (Array.isArray(raw)) lists.push(raw);
     else say(`left out its ${what}, which could not be read.`);
   }
+  const entries = (function* () { for (const list of lists) yield* takenFrom(list); })();
   const drawings: PreparedDrawing[] = [];
   const left = { invalid: 0, outside: 0 };
   const shares = {
@@ -754,7 +771,8 @@ function prepareLights(raw: unknown, map: MapGeometry, say: (what: string) => vo
   const lights: z.infer<typeof LightSourceSchema>[] = [];
   let invalid = 0;
   let outside = 0;
-  for (const entry of lightEntriesAsRead(raw)) {
+  for (const stored of takenFrom(raw)) {
+    const [entry] = lightEntriesAsRead([stored]);
     const parsed = LightSourceSchema.safeParse({ ...(entry !== null && typeof entry === 'object' ? entry : {}), id: randomUUID() });
     if (!parsed.success) invalid++;
     else if (!lightWithinMap(parsed.data, map)) outside++;

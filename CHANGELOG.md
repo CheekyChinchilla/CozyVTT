@@ -67,6 +67,10 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The spell area presets follow the map's scale.** At 10 ft a square they are 20 to 120 ft, where they were 10 to 60 ft, and the tool starts at 40 ft instead of 20 ft; at 5 ft a square nothing changes. A size can now hold a decimal, such as 7.5 ft. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
 
+- **A player with very many tokens sees by the first of them.** On a map with dynamic lighting and thousands of walls, the server looks through at least 6 of one player's tokens, and more than a hundred on most maps. What only the others could see is missing for that player, and one token with thousands of walls drawn on one spot by it sees nothing. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
+
+- **The GM is told when a token cannot see for too many walls.** Beside thousands of walls close together, on a map that thousands of them cross, or as one of very many tokens of one player, a token can see nothing, and a light can light nothing. A line over the GM's map names them and says what to do. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
+
 - **Two of your tabs on one map you are preparing show the same thing.** An **Edit Map** save, and a token placed, changed or removed, shows in the other tab at once. You had to open the map again there before. See [Preparing a map while the table plays](docs/GM_GUIDE.md#preparing-a-map-while-the-table-plays).
 
 - **The Map Library and Edit Map keep up with your other tabs.** A map you create, import, rename or delete in one tab shows at once in the others, in an open Map Library too. An open **Edit Map** shows what was saved elsewhere and keeps what you have changed in it. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
@@ -85,7 +89,21 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Fog no longer cuts a creature that is partly in the open.** A player sees all of a large creature once the square its centre is in is revealed, and the map around it stays covered. See [Fog and Tokens](docs/GM_GUIDE.md#fog-and-tokens).
 
+- **A large map with dynamic lighting holds up the rest of the server less.** On a map with thousands of walls, a token put down could keep every other table waiting while the server worked out what each player sees. It now does that a little at a time, and answers everyone else in between.
+
+- **The page says so when it cannot load the map.** It showed the map without its tokens, or as it was before the connection was lost, and gave no sign that anything was missing. It now says so over the map, with a button to try again. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
+
+- **The table is up to date once the page has loaded.** What changed in the moment between the page reading the map and its connection being ready was missed until you reloaded: a creature hidden or moved, fog of war switched on, another map, a message in the chat. It is now read again.
+
+- **A new GM has the locked doors and the lights that are switched off as soon as they take the seat.** Until the page was reloaded, a locked door showed as a closed one and those lights were missing. They stayed on the map of the GM before them.
+
 - **A token moved again straight away keeps up with you.** A second arrow key or drop within a moment of the first could leave the token drawn on its earlier square, before it jumped to the new one. See [Moving Your Token](docs/PLAYER_GUIDE.md#moving-your-token).
+
+- **A token goes back where it was when its move could not be saved.** While the server was too busy, or after many quick moves, your screen could keep it where you dropped it until you reloaded the page. It now returns to its place on every screen, and a message says so.
+
+- **Adding a token again adds it once.** When the server did not answer in time, the token could come onto the map all the same, and trying again put a second one beside it. You now get the one there is.
+
+- **A page says plainly when the server did not answer in time.** A slow save showed a technical message with a count of milliseconds. It now tells you to check your connection and try again, and what you typed stays in the form.
 
 - **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
 
@@ -203,7 +221,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
 
-- **A wall, a door, a light or fog you change goes back to how it was when the change is not made.** Your screen went on showing it until the map was loaded again, and a wall you split or put a door in could be left with a gap. A message now says why, and the initiative order and the ambient sound's volume go back too.
+- **A wall, a door, a light or fog you change goes back to how it was when the change is not made.** Your screen went on showing it, so ground you had covered could still be open to your players, and a wall you split could be left with a gap. A message now says why, and the initiative order and the ambient sound's volume go back too.
 
 - **A wall that could not be added leaves the line you are drawing at once.** It stayed there as a thin line until **Done**, and the next wall started where it ended. The line now goes on from the point before it.
 
@@ -323,6 +341,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A light behind a wall or a closed door no longer glows on your players' side of it.** On a map with dynamic lighting they saw a warm half circle against the wall where it stood. A light now glows only on ground that it lights and they can see. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
 
+- **A light your players' characters cannot see stays out of their browsers.** On a map with dynamic lighting every light that was on was sent, so a lit room behind a closed door was there to find before anyone opened it. A light is now sent once its glow falls on ground one of their characters sees and no fog covers. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+
 - **On a map with dynamic lighting, players no longer hear of a move they do not see.** Putting down a creature out of a player's sight told their browser that it had gone, though it had never been there, and moving their own token named every creature out of its sight.
 
 - **A creature that goes out of your players' sight while it is being dragged is gone for them at once.** For up to a second they could still be sent where it was carried, after you hid the spirit layer, closed a door on it, or put out the light it was in.
@@ -337,9 +357,19 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
 
+- **What one person can have waiting on the server is limited.** Hundreds of large changes sent at once, or large maps kept busy in many campaigns, could stop the backend for want of memory. The limits are far above what playing takes, and a change past them is refused with a message.
+
+- **Exporting a campaign with many large maps no longer fills the server's memory.** An export read all of them at once, which could stop the backend for everybody. It now reads one at a time, and an export may be asked to try again in a moment while others are under way.
+
+- **A small damaged or hand-made campaign archive can no longer stop the server.** A few kilobytes could unpack to more than the server has memory for. Such a file is now left out or refused with the reason, and archives are read one after another, whoever sends them.
+
+- **Only someone signed in can open a connection to the live table.** Anyone could open one before the server looked at their sign-in, and leave long messages half sent on it until the backend ran out of memory. The sign-in is now checked first, and what may wait half sent is limited.
+
+- **A connection to the live table that breaks off as it opens can no longer stop the backend.** One reset while the server was still looking up its sign-in ended the whole process, and every table with it until it had started again. Only that connection ends now.
+
 - **The initiative order lists each combatant once.** A program signed in as the GM could put one creature in it thousands of times, and everyone at the table was sent every copy.
 
-- **A change, a message or a roll is made only if its sender may still make it.** One still waiting when its sender stopped being the GM, was removed from the campaign or lost the right to what it changed or deleted went through all the same. It is now refused, and nothing is changed.
+- **A change, a message or a roll is made only if its sender may still make it.** One still waiting when its sender stopped being the GM, was removed from the campaign, lost the right to what it changed or deleted or, at the live table, signed out went through all the same. It is now refused, and nothing is changed.
 
 - **An administrator who loses the role can no longer finish what they had started.** A restore from a backup, or a change to an account, a game system, the instance's settings, how people sign in or someone else's character template, is now refused if whoever asked for it loses the right to it before it is made. So is a restore whose sign-in has ended, such as by a new password set in another browser, and a refused restore says that nothing was restored.
 

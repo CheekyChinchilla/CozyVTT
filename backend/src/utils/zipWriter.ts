@@ -15,15 +15,15 @@
  * at most, where archiver took about 9 s for 40,000. The event loop was never
  * held for more than about a tenth of a second.
  */
-import { constants, type ReadStream, type Stats } from 'fs';
+import { constants, type Stats } from 'fs';
 import fs, { type FileHandle } from 'fs/promises';
-import { Transform, type Writable } from 'stream';
+import { Readable, Transform, type Writable } from 'stream';
 import { finished, pipeline } from 'stream/promises';
 import { ZipFile } from 'yazl';
 import { errorCode, errorMessage } from './errors';
 import logger from './logger';
 
-/** One entry of an archive: a file on disk, or text made for the archive. */
+/** One entry of an archive: a file on disk, text made for the archive, or what is made of it once its turn comes. */
 export type ZipEntrySource =
   | {
       /** The entry's name in the archive, with forward slashes. */
@@ -38,7 +38,25 @@ export type ZipEntrySource =
        */
       skipIfGone?: boolean;
     }
-  | { name: string; content: string; store?: boolean };
+  | { name: string; content: string; store?: boolean }
+  | {
+      name: string;
+      /**
+       * Makes the entry's content, in pieces, when its turn comes: once the
+       * entry before it has been taken, so no two such entries are in memory
+       * together. Null leaves the entry out.
+       */
+      make: () => Promise<readonly Buffer[] | null>;
+      store?: boolean;
+    };
+
+/** How much of what was made for an entry is given to the archive at a time, so that compressing it holds up nobody. */
+const PIECE_BYTES = 64 * 1024;
+function* inPieces(content: readonly Buffer[]): Generator<Buffer> {
+  for (const part of content) {
+    for (let at = 0; at < part.length; at += PIECE_BYTES) yield part.subarray(at, at + PIECE_BYTES);
+  }
+}
 
 /** A file going into an archive could not be read. */
 export class ZipInputError extends Error {
@@ -96,8 +114,8 @@ export async function writeZipTo(out: Writable, entries: Iterable<ZipEntrySource
       done(null, chunk);
     },
   });
-  /** The file being read into the archive. */
-  let reading: ReadStream | null = null;
+  /** The file, or what was made for an entry, being read into the archive. */
+  let reading: Readable | null = null;
 
   // yazl reports a failure of its own here; it ends the archive like any other.
   zip.on('error', (error) => archive.destroy(error));
@@ -105,14 +123,40 @@ export async function writeZipTo(out: Writable, entries: Iterable<ZipEntrySource
   // When `out` fails, nothing reads the file any more, and it would stay open.
   written.catch(() => reading?.destroy());
 
+  /**
+   * yazl keeps what it is given for each entry until the archive ends, and a
+   * stream kept for every file of a large backup ran the backend out of
+   * memory. It is given a function that lets go of the stream once yazl has
+   * taken it, when the entry's turn comes.
+   */
+  const addStream = (name: string, options: Parameters<ZipFile['addReadStreamLazy']>[1], stream: Readable) => {
+    const handOver: { stream: Readable | null } = { stream };
+    zip.addReadStreamLazy(name, options, (done) => {
+      const taken = handOver.stream;
+      handOver.stream = null;
+      if (taken === null) done(new Error(`yazl asked twice for ${name}`));
+      else done(null, taken);
+    });
+  };
+
   // Settles once every entry is added or the archive has stopped; it never rejects.
   const added = (async () => {
     try {
       for (const entry of entries) {
         if (archive.destroyed) return;
         const options = { compress: !entry.store };
-        if (!('file' in entry)) {
+        if ('content' in entry) {
           zip.addBuffer(Buffer.from(entry.content), entry.name, options);
+          continue;
+        }
+        if ('make' in entry) {
+          const content = await entry.make();
+          if (archive.destroyed) return;
+          if (content === null) continue;
+          reading = Readable.from(inPieces(content), { objectMode: false });
+          addStream(entry.name, options, reading);
+          await finished(reading);
+          reading = null;
           continue;
         }
         const opened = await openRegularFile(entry.file);
@@ -126,17 +170,7 @@ export async function writeZipTo(out: Writable, entries: Iterable<ZipEntrySource
           return;
         }
         reading = opened.handle.createReadStream();
-        // yazl keeps what it is given for each entry until the archive ends,
-        // and a stream kept for every file of a large backup ran the backend
-        // out of memory. It is given a function that lets go of the stream
-        // once yazl has taken it, when the entry's turn comes.
-        const handOver: { stream: ReadStream | null } = { stream: reading };
-        zip.addReadStreamLazy(entry.name, { ...options, mtime: opened.stats.mtime, mode: opened.stats.mode }, (done) => {
-          const stream = handOver.stream;
-          handOver.stream = null;
-          if (stream === null) done(new Error(`yazl asked twice for ${entry.name}`));
-          else done(null, stream);
-        });
+        addStream(entry.name, { ...options, mtime: opened.stats.mtime, mode: opened.stats.mode }, reading);
         // yazl writes one entry at a time, so the next file is opened only
         // once this one has been read.
         await finished(reading).catch((error: unknown) => {
