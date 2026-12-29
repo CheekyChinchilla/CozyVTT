@@ -9,8 +9,8 @@
  * What large work has in hand is counted as the places it is done in
  * (utils/longWork.ts), whatever it is: a map, one of a campaign's as an export
  * writes it, a whole sheet or a campaign's sheets a few at a time, a few entries
- * of a library, and the map a Universal VTT file is made of. What an imported one
- * of those comes to takes all the places a map is read in.
+ * of a library or of a list of campaigns, and the map a Universal VTT file is made
+ * of. What an imported one of those comes to takes all the places a map is read in.
  *
  * In no sum, and so beside all of it when it happens:
  * - the 64 MB of each password being checked, two at a time (HASH_SLOTS in
@@ -19,7 +19,8 @@
  *   as the file, and the text of that for the database, one import at a time;
  * - the map made of a Universal VTT file, a few megabytes, one at a time;
  * - the text of an answer its reader has not taken yet, once its place is given
- *   back: a map, a sheet or a few entries of a library, one of each a person;
+ *   back: a map, a sheet or a few entries of a library or of a list of campaigns,
+ *   one of each a person;
  * - the pieces a file is read or written in, 256 KB at most each: an upload, a
  *   picture sent, an export;
  * - what only an administrator can start: a package read or taken off the server,

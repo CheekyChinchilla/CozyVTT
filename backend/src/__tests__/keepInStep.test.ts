@@ -1907,10 +1907,10 @@ describe('a saved roll as the routes send it', () => {
 // email the server never sent.
 describe('the account fields a campaign membership and a chat message carry', () => {
   it.each([
-    ['MEMBER_USER_SELECT', 'MemberUser'],
-    ['MESSAGE_USER_SELECT', 'MessageUser'],
-  ])('%s in the routes and %s in the frontend name the same fields', (constant, type) => {
-    const select = new RegExp(`export const ${constant} = \\{([^}]*)\\}`).exec(read('backend/src/routes/campaigns.ts'))?.[1] ?? '';
+    ['MEMBER_USER_SELECT', 'MemberUser', 'services/campaignLists.ts'],
+    ['MESSAGE_USER_SELECT', 'MessageUser', 'routes/campaigns.ts'],
+  ])('%s in the backend and %s in the frontend name the same fields', (constant, type, file) => {
+    const select = new RegExp(`export const ${constant} = \\{([^}]*)\\}`).exec(read(`backend/src/${file}`))?.[1] ?? '';
     const selected = [...select.matchAll(/(\w+):\s*true/g)].map((m) => m[1]).sort();
     const pick = new RegExp(`export type ${type} = Pick<User, ([^>]*)>`).exec(read('frontend/src/types/index.ts'))?.[1] ?? '';
     const declared = [...pick.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort();

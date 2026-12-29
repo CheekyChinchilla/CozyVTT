@@ -150,9 +150,10 @@ type Handler = (req: AuthenticatedRequest, res: Response, mayStill: MayStill) =>
 /**
  * What the requests of a line ask for, so that a sheet somebody opens does not
  * wait for the map they are loading: `maps`, `sheets` for what has a whole
- * sheet in hand, and `libraries` for the lists of creatures and templates.
+ * sheet in hand, `libraries` for the lists of creatures and templates, and
+ * `campaigns` for those of campaigns.
  */
-type Line = 'maps' | 'sheets' | 'libraries';
+type Line = 'maps' | 'sheets' | 'libraries' | 'campaigns';
 
 /**
  * A route's handler, run for each member's requests of one line one after

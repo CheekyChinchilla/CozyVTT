@@ -295,6 +295,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Saving large maps and long sheets no longer uses up the server's memory.** The server kept what it had stored in the last hundred or so steps, a whole map's tokens or a whole sheet each time. It now lets go of each once it is stored.
 
+- **A list of very many campaigns no longer fills the server's memory.** The campaigns on your dashboard, and all of a server's in the **Admin Panel**, were read whole with their descriptions and members, however many there were. The server now sends such a list as it reads it.
+
 - **Opening one long character sheet many times at once no longer fills the server's memory.** Each request kept the whole sheet while it waited its turn at the database, and a page of the **Creature Library** was held whole. The server now has a few sheets in hand at a time, and sends a library as it reads it.
 
 - **Updating or removing a game system no longer reads many long sheets at once.** Characters were read twenty together whatever their length, which could stop the backend where their sheets were long. They are now read as many together as their length allows.

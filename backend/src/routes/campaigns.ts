@@ -11,10 +11,12 @@ import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession }
 import { resendInitiativeSoon } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
+import { allCampaigns, campaignsOfMember, MEMBER_USER_SELECT, readAdminsCampaigns, readMembersCampaigns } from '../services/campaignLists';
 import { takeMemberOut, tellTableMemberLeft, type TakeOutRefusal } from '../services/campaignMembers';
 import { tellNews } from '../websocket/shared';
 import { clearState as clearCombatState } from '../websocket/initiativeState';
 import { isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
+import { answerWithRows } from '../services/libraryAnswer';
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
 import { issueMessages } from '../validators/issueMessages';
 import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal, vibeSizeRefusal } from '../services/vibeSave';
@@ -54,7 +56,7 @@ import { standingInvitation, isStanding } from '../utils/invitationState';
 import { CAMPAIGN_LIMITS } from '../validators/campaignLimits';
 import { MAX_CHAT_HISTORY_PAGE } from '../validators/chatLimits';
 import { downloadOnly } from '../middleware/downloadOnly';
-import { holdToSignIn, sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
+import { holdToSignIn, oneAfterAnother, sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { withSheetInHand } from '../middleware/withSheetInHand';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import {
@@ -68,14 +70,6 @@ import { randomUUID } from 'crypto';
 import path from 'path';
 import fsp from 'fs/promises';
 const router = Router();
-
-/**
- * What a campaign member's account carries wherever a membership is sent:
- * the roster, the campaign fetch, the members list and a role change. Never
- * the email address: these go to every member, and a GM must not be able to
- * collect the addresses of the people at their table.
- */
-export const MEMBER_USER_SELECT = { id: true, displayName: true, avatarUrl: true } as const satisfies Prisma.UserSelect;
 
 /** The account fields a chat message carries for its author. */
 export const MESSAGE_USER_SELECT = { id: true, displayName: true } as const satisfies Prisma.UserSelect;
@@ -174,47 +168,11 @@ router.get('/left/:campaignId/notes/:noteId', authenticated, getLeftCampaignNote
  * Get all campaigns the user is a member of
  * Requires: Authentication
  */
-router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/', authenticated, oneAfterAnother(async (req, res) => {
   try {
     const userId = req.session.userId!;
-
-    // Find all campaigns where user is a member.
-    // SECURITY: Do NOT include `email` in any nested user select — these
-    // payloads are returned to non-admin users who can see their fellow
-    // members. Emails are PII and only the owner of an account (via
-    // /auth/me) or platform admins should ever receive them. Same rule
-    // applies to every other endpoint in this file that embeds users.
-    const memberships = await prisma.campaignMembership.findMany({
-      where: { userId },
-      include: {
-        campaign: {
-          // Only the campaign's own page uses them, and gets them from GET /:campaignId.
-          omit: { vibeSettings: true },
-          include: {
-            owner: {
-              select: {
-                id: true,
-                displayName: true,
-                avatarUrl: true,
-              },
-            },
-            memberships: {
-              include: {
-                user: { select: MEMBER_USER_SELECT },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    const campaigns = memberships.map((m) => ({
-      ...m.campaign,
-      userRole: m.role,
-      characterIds: m.characterIds,
-    }));
-
-    return res.status(200).json({ campaigns });
+    await answerWithRows(req, res, { sized: campaignsOfMember(userId), read: (batch) => readMembersCampaigns(userId, batch), name: 'campaigns' });
+    return res;
   } catch (error) {
     logger.error('Error fetching campaigns', { err: error });
     return res.status(500).json({
@@ -222,7 +180,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
       message: 'Failed to fetch campaigns',
     });
   }
-});
+}, 'campaigns'));
 
 /**
  * POST /api/campaigns
@@ -1427,29 +1385,10 @@ router.put('/:campaignId/dm', authenticated, transferGMSeat);
  * Get all campaigns in the system (Admin only)
  * Requires: Admin role
  */
-router.get('/admin/all', adminOnly, async (_req: AuthenticatedRequest, res: Response) => {
+router.get('/admin/all', adminOnly, oneAfterAnother(async (req, res) => {
   try {
-    const campaigns = await prisma.campaign.findMany({
-      omit: { vibeSettings: true },
-      include: {
-        owner: {
-          select: {
-            id: true,
-            displayName: true,
-            email: true,
-          },
-        },
-        _count: {
-          select: {
-            memberships: true,
-            maps: true,
-            characters: true,
-          },
-        },
-      },
-    });
-
-    return res.status(200).json({ campaigns });
+    await answerWithRows(req, res, { sized: allCampaigns(), read: readAdminsCampaigns, name: 'campaigns' });
+    return res;
   } catch (error) {
     logger.error('Error fetching all campaigns', { err: error });
     return res.status(500).json({
@@ -1457,7 +1396,7 @@ router.get('/admin/all', adminOnly, async (_req: AuthenticatedRequest, res: Resp
       message: 'Failed to fetch campaigns',
     });
   }
-});
+}, 'campaigns'));
 
 /**
  * GET /api/campaigns/:campaignId/messages

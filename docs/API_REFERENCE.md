@@ -441,8 +441,10 @@ List all campaigns the authenticated user is a member of.
 fields, its `owner` and every member in `memberships`, and two fields about the
 caller: `userRole` (`GM`, `PLAYER` or `SPECTATOR`; there is no `role` here) and
 `characterIds`, the characters they bring to it. Emails are never included, and
-`vibeSettings` are not in the list; `GET /api/campaigns/:id` has them. The
-example is shortened; the OpenAPI file has the full shapes.
+`vibeSettings` are not in the list; `GET /api/campaigns/:id` has them. They come
+in the order you joined them, all of them, sent as they are read (no
+`Content-Length` or `ETag`). The example is shortened; the OpenAPI file has the
+full shapes.
 
 ```json
 {

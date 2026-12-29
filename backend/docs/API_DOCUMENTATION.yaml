@@ -320,14 +320,16 @@ info:
       checked before the session is read (see `POST /api/admin/backups/restore`).
       `/health` is not refused.
 
-    ## Whole sheets and libraries
+    ## Whole sheets, libraries and lists of campaigns
     A character sheet may be as large as a request may be, so the requests
     that read one whole take turns: `GET`, `PUT`, `.../assign`, `.../copy`,
     `.../validate` and `.../retired/{partId}` of a character, creating one, the
     same of a character template, and a campaign's roster
     (`GET /api/campaigns/{campaignId}/characters`). One user's are answered one
     after another, their reads apart from their changes, and so are their
-    lists of creatures, favorites and token templates, apart from both. Up to
+    lists of creatures, favorites and token templates, apart from both, and
+    their lists of campaigns (`GET /api/campaigns` and
+    `GET /api/campaigns/admin/all`), apart from all of those. Up to
     20 of each may wait, and the next answers 429 with nothing done. The server
     reads a few of everybody's at a time. One that has waited 20 seconds in all
     answers 503 with nothing done. Neither has a `Retry-After`. One whose
@@ -2847,7 +2849,7 @@ paths:
       tags:
         - Campaigns
       summary: List user campaigns
-      description: Get all campaigns the user is a member of, each carrying its owner, full membership list, the caller's own role, and the character ids they have assigned in it. The `vibeSettings` are left out; `GET /api/campaigns/{campaignId}` has them.
+      description: Get all campaigns the user is a member of, in the order they joined them, each carrying its owner, full membership list, the caller's own role, and the character ids they have assigned in it. The `vibeSettings` are left out; `GET /api/campaigns/{campaignId}` has them. The list is unpaged and sent as it is read (see Whole sheets, libraries and lists of campaigns).
       operationId: listCampaigns
       security:
         - cookieAuth: []
@@ -2885,6 +2887,10 @@ paths:
                             characterIds:
                               type: array
                               items: { type: string, format: uuid }
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
     post:
       tags:
@@ -4163,9 +4169,10 @@ paths:
         - Campaigns
       summary: List all campaigns (Admin)
       description: >-
-        Get every campaign on the instance, unpaged and in no particular order
-        (platform admin only). Each carries its owner, email included, and
-        counts of its members, maps and characters, and no `vibeSettings`.
+        Get every campaign on the instance, unpaged and in the order they were
+        made (platform admin only), sent as it is read. Each carries its owner,
+        email included, and counts of its members, maps and characters, and no
+        `vibeSettings`.
       operationId: listAllCampaigns
       security:
         - cookieAuth: []
@@ -4203,6 +4210,10 @@ paths:
                                   description: Characters whose `campaignId` is this campaign.
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
   # ============================================
   # INVITATIONS
@@ -19906,8 +19917,8 @@ components:
     SheetRequestsWaiting:
       description: >-
         Too Many Requests - 20 of the caller's requests of this kind are
-        waiting already (see "Whole sheets and libraries"). There is no
-        `Retry-After`.
+        waiting already (see "Whole sheets, libraries and lists of campaigns").
+        There is no `Retry-After`.
       content:
         application/json:
           schema:
@@ -19919,8 +19930,8 @@ components:
     SheetChangesWaiting:
       description: >-
         Too Many Requests - 20 of the caller's changes of sheets are waiting
-        already (see "Whole sheets and libraries"). Nothing was changed. There
-        is no `Retry-After`.
+        already (see "Whole sheets, libraries and lists of campaigns"). Nothing
+        was changed. There is no `Retry-After`.
       content:
         application/json:
           schema:
@@ -19932,8 +19943,8 @@ components:
     SheetTurnNotInTime:
       description: >-
         Service Unavailable - The request waited 20 seconds, behind its
-        sender's own or for the server to have room for another sheet, and was
-        given up. Nothing was read or changed. There is no `Retry-After`.
+        sender's own or for the server to have room to read it, and was given
+        up. Nothing was read or changed. There is no `Retry-After`.
       content:
         application/json:
           schema:
