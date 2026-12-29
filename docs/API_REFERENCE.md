@@ -2363,6 +2363,7 @@ HTTP responses: an event past its limit is dropped, or answered with one `error`
 event, as the WebSocket guide lists.
 
 One user's requests and live events use at most half of the server's connections
-to its database at a time (five of ten). Many slow requests sent at once wait
-for each other, and one whose query has waited five seconds answers `500`. Send
-them one after another.
+to its database at a time (five of ten), and their changes at most three.
+Everybody's changes together use at most six; the rest are kept for reading and
+for signing in. Many slow requests sent at once wait for each other, and one
+whose query has waited five seconds answers `500`. Send them one after another.

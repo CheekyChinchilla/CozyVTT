@@ -6,7 +6,7 @@
 
 import { asWorkOf } from '../../utils/whoseWork';
 import { createPrismaClient, databaseConnectionSettings } from '../prismaClient';
-import { connectionShares, SharedPool } from '../sharedPool';
+import { connectionShares, onlyReads, SharedPool } from '../sharedPool';
 
 const settings = databaseConnectionSettings(process.env.DATABASE_URL ?? '').pool;
 const WAIT_MS = 150;
@@ -18,18 +18,61 @@ afterEach(() => pool.end());
 /** A connection taken as `person`'s work, or nobody's. */
 const take = (person?: string) => (person === undefined ? pool.connect() : asWorkOf(person, () => pool.connect()));
 
-it.each([[10, 5, 8], [5, 3, 4], [4, 2, 3], [3, 2, 2], [2, 1, 1], [1, 1, 1]])(
-  'of %i connections, gives one person %i and all people %i',
-  (max, ofOwner, inAll) => { expect(connectionShares(max)).toEqual({ ofOwner, inAll }); },
-);
+it.each([
+  [10, { ofOwner: 5, inAll: 8 }, { ofOwner: 3, inAll: 6, forOthers: 2 }],
+  [5, { ofOwner: 3, inAll: 4 }, { ofOwner: 2, inAll: 3, forOthers: 1 }],
+  [4, { ofOwner: 2, inAll: 3 }, { ofOwner: 2, inAll: 2, forOthers: 0 }],
+  [3, { ofOwner: 2, inAll: 2 }, { ofOwner: 2, inAll: 2, forOthers: 0 }],
+  [2, { ofOwner: 1, inAll: 1 }, { ofOwner: 1, inAll: 1, forOthers: 0 }],
+  [1, { ofOwner: 1, inAll: 1 }, { ofOwner: 1, inAll: 1, forOthers: 0 }],
+])('shares %i connections out', (max, all, changes) => { expect(connectionShares(max)).toEqual({ all, changes }); });
 
-it('gives one person half of the connections, everybody together all but one, and what is nobody\'s the rest', async () => {
+it('leaves some of the connections that people have to reading, and the rest to what is nobody\'s', async () => {
+  // A connection asked for by itself is a transaction's, which may change something.
   const taken = [await take('one'), await take('one')];
   await expect(take('one')).rejects.toThrow(/timeout exceeded/);
-  taken.push(await take('two'));
   await expect(take('two')).rejects.toThrow(/timeout exceeded/);
+  await expect(asWorkOf('two', () => pool.query('UPDATE "User" SET bio = bio WHERE false'))).rejects.toThrow(/timeout exceeded/);
+  expect((await asWorkOf('two', () => pool.query('SELECT 1 AS is_read'))).rows).toEqual([{ is_read: 1 }]);
   taken.push(await take());
   for (const client of taken) client.release();
+});
+
+it.each<[sql: string, reads: boolean]>([
+  ['SELECT "public"."User"."id" FROM "public"."User" WHERE "public"."User"."email" = $1 LIMIT $2 OFFSET $3', true],
+  ['\n  select count(*) from "Map" where name = \'for update\'', false],
+  ['SELECT id FROM "Campaign" WHERE id = $1 FOR UPDATE', false],
+  ['SELECT id FROM "Map" WHERE id = $1\n  FOR NO KEY UPDATE', false],
+  ['SELECT id FROM "ApiKey" FOR SHARE SKIP LOCKED', false],
+  ['SELECT id FROM "Campaign" FOR KEY SHARE', false],
+  ['SELECT pg_advisory_xact_lock($1)', false],
+  ['WITH gone AS (DELETE FROM "Message" RETURNING id) SELECT count(*) FROM gone', false],
+  ['UPDATE "User" SET bio = $1', false],
+  ['INSERT INTO "Message" SELECT * FROM "Old"', false],
+  ['BEGIN', false],
+  ['', false],
+])('takes %j for one that only reads: %s', (sql, reads) => { expect(onlyReads(sql)).toBe(reads); });
+
+it('reads a row and what belongs to it with nothing that changes', async () => {
+  const five = new URL(process.env.DATABASE_URL ?? '');
+  five.searchParams.set('connection_limit', '5');
+  const [client, took] = [createPrismaClient(five.toString()), jest.spyOn(SharedPool.prototype, 'connect')];
+  try {
+    const wholes = () => Promise.all([
+      client.campaign.findMany({ take: 1, include: { owner: true, memberships: { include: { user: true } }, _count: { select: { maps: true } } } }),
+      client.campaign.findUnique({ where: { id: 'none' }, include: { memberships: true, maps: true } }),
+      client.message.groupBy({ by: ['campaignId'], _count: true, orderBy: { campaignId: 'asc' }, take: 1 }),
+      client.user.count(),
+    ]);
+    // One person's changes have two of five at most, both in use for as long as this lasts.
+    await asWorkOf('one', () => client.$transaction(async () => {
+      await asWorkOf('one', () => client.$transaction(async () => { expect(await wholes()).toHaveLength(4); }));
+    }));
+    expect(took).toHaveBeenCalled();
+  } finally {
+    took.mockRestore();
+    await client.$disconnect();
+  }
 });
 
 it('gives a connection back to its person\'s next, which waited for it', async () => {

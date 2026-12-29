@@ -311,8 +311,10 @@ info:
       also the answer where a query has waited five seconds for a connection
       to the database. One person's requests and live events use at most half
       of those at a time (five of ten, unless `connection_limit` in
-      `DATABASE_URL` says otherwise), so many slow ones sent at once wait for
-      each other, and for nobody else.
+      `DATABASE_URL` says otherwise), and their changes at most three, so
+      many slow ones sent at once wait for each other. Everybody's changes
+      together use at most six, and the rest are kept for reading and for
+      signing in.
     - **503** `{ error: 'Service Unavailable', message }` with `Retry-After: 60`
       from every `/api` route while a backup restore replaces the database,
       checked before the session is read (see `POST /api/admin/backups/restore`).
