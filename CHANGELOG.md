@@ -299,6 +299,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Importing a Universal VTT file no longer holds the file in memory.** The whole file was read at once with its picture beside it, and one made up of something other than walls could take all the memory the server has. It is now read a piece at a time, and a file with far more in it than any map uses is refused.
 
+- **One person can no longer keep everybody else from the database.** A few changes of one person that all waited for the same thing, such as notes for a campaign being deleted, used every connection the server has to it, and nobody else could load a page or sign in until they were done. One person now uses half of them at most, and some are kept for signing in.
+
 - **Deleting a campaign with many files is over sooner.** The server searched every map on it for each of the files in turn, and whatever was sent to that campaign meanwhile waited. It now searches once for all of them.
 
 - **What a program may keep in a campaign's vibe settings is limited.** It could store as much there as one request can carry, and everyone who listed their campaigns was sent it. The limit is far above what the vibe periods take, and a campaign that already holds more keeps it.

@@ -307,7 +307,12 @@ info:
     - **500** `{ error, message }` on an unexpected error, whatever a route
       throws. In production the message does not describe the failure. A
       route that fails after its answer has started, such as a download part
-      way through, cannot send one: the connection is ended instead.
+      way through, cannot send one: the connection is ended instead. It is
+      also the answer where a query has waited five seconds for a connection
+      to the database. One person's requests and live events use at most half
+      of those at a time (five of ten, unless `connection_limit` in
+      `DATABASE_URL` says otherwise), so many slow ones sent at once wait for
+      each other, and for nobody else.
     - **503** `{ error: 'Service Unavailable', message }` with `Retry-After: 60`
       from every `/api` route while a backup restore replaces the database,
       checked before the session is read (see `POST /api/admin/backups/restore`).

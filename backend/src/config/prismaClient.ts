@@ -6,6 +6,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { PoolConfig } from 'pg';
 import logger from '../utils/logger';
+import { SharedPool } from './sharedPool';
 
 /**
  * Query parameters a Prisma database address may carry that the pg driver
@@ -104,6 +105,18 @@ class MissingDatabaseUrl extends PrismaPg {
   }
 }
 
+/** The driver, on a pool that shares its connections out between people (config/sharedPool.ts). */
+class SharingConnections extends PrismaPg {
+  constructor(private readonly pool: PoolConfig, private readonly settings: ConstructorParameters<typeof PrismaPg>[1]) {
+    super(pool, settings);
+  }
+
+  /** A client that is used again after it has disconnected connects again, on a pool of its own each time. */
+  override connect(): ReturnType<PrismaPg['connect']> {
+    return new PrismaPg(new SharedPool(this.pool, CONNECT_TIMEOUT_MS), { ...this.settings, disposeExternalPool: true }).connect();
+  }
+}
+
 /**
  * PostgreSQL refusing a transaction for overlapping another, as Prisma
  * reports it: 40001 (a serialization failure) or 40P01 (a deadlock) from a
@@ -136,7 +149,7 @@ export function createPrismaClient(url: string | undefined = process.env.DATABAS
   let adapter: PrismaPg;
   if (url) {
     const { pool, schema } = databaseConnectionSettings(url);
-    adapter = new PrismaPg(pool, {
+    adapter = new SharingConnections(pool, {
       schema,
       // An idle connection is dropped whenever PostgreSQL stops or restarts;
       // the pool opens a new one for the next query.
