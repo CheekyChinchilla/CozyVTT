@@ -5,7 +5,7 @@
  */
 
 import { HP_HUES, TEMP_HP_FILL, hpTier, hueColour } from '@/utils/tokenColours';
-import { useState, useEffect, useEffectEvent, useId, useRef } from 'react';
+import { memo, useState, useEffect, useEffectEvent, useId, useRef } from 'react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useGameStore, useCharacterHp, useOnlineUserIds } from '@/stores/gameStore';
@@ -23,12 +23,12 @@ import { api } from '@/services/api';
 import { UNSUPPORTED_SYSTEM_LABEL } from '@/constants/game-systems';
 import { isKnownSystem, systemEntry } from '@/game-systems/registry';
 import { characterHitPointWords, shownWord, temporaryItem } from '@/game-systems/hitPointWords';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { canRollAsCharacter, canEditCharacter, canRemoveCharacterFromCampaign } from '@/services/permissions';
 import { Users, Crown, Gamepad2, Eye, Edit, X, Minus, Plus, Dices, MapPin, GripVertical, ShieldPlus } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { CharacterHpInfo } from '@/utils/characterHp';
 import CharacterSheetViewerModal from '../character/CharacterSheetViewerModal';
 import CharacterSheetEditorModal from '../character/CharacterSheetEditorModal';
 import CharacterContextMenu from './CharacterContextMenu';
@@ -359,20 +359,6 @@ export default function CampaignRoster() {
     }
   };
 
-  // Get role icon
-  const getRoleIcon = (role: CampaignRole) => {
-    switch (role) {
-      case 'GM':
-        return Crown;
-      case 'PLAYER':
-        return Gamepad2;
-      case 'SPECTATOR':
-        return Eye;
-      default:
-        return Users;
-    }
-  };
-
   // On a phone the roster opens on the viewer's own characters, under their
   // own heading, and not again with their role's.
   const own = compact ? roster.find((m) => m.userId === user?.id && m.characters.length > 0) : undefined;
@@ -385,8 +371,13 @@ export default function CampaignRoster() {
     SPECTATOR: others.filter((m) => m.role === 'SPECTATOR'),
   };
 
+  // The same functions at each draw, so a member is drawn again only for a change of their own.
+  const openCharacter = useStableHandler(handleCharacterClick);
+  const openCharacterMenu = useStableHandler(handleCharacterMenu);
+  const changeHp = useStableHandler(handleHpDelta);
+
   const memberCard = (member: RosterMember) => (
-    <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} onCharacterClick={handleCharacterClick} onCharacterMenu={handleCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
+    <MemberCard key={member.userId} member={member} onCharacterClick={openCharacter} onCharacterMenu={openCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} onHpDelta={changeHp} isOnline={onlineUserIds.has(member.userId)} />
   );
 
   return (
@@ -553,9 +544,21 @@ export default function CampaignRoster() {
   );
 }
 
+function getRoleIcon(role: CampaignRole): LucideIcon {
+  switch (role) {
+    case 'GM':
+      return Crown;
+    case 'PLAYER':
+      return Gamepad2;
+    case 'SPECTATOR':
+      return Eye;
+    default:
+      return Users;
+  }
+}
+
 interface MemberCardProps {
   member: RosterMember;
-  getRoleIcon: (role: CampaignRole) => LucideIcon;
   onCharacterClick: (characterId: string) => void;
   /** Open a character's menu at a point: a right-click, or a finger's long-press. */
   onCharacterMenu: (at: CharacterMenuPoint, characterId: string, characterUserId: string) => void;
@@ -565,13 +568,13 @@ interface MemberCardProps {
   currentUserId: string;
   /** The viewer is a player, so may adjust their own characters' hit points; a spectator may not. */
   canAdjustOwn: boolean;
-  characterHpCache: Record<string, CharacterHpInfo>;
   onHpDelta: (characterId: string, delta: number) => void;
   /** Has at least one live connection to this campaign right now. */
   isOnline: boolean;
 }
 
-function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, coarsePointer, isGM, currentUserId, canAdjustOwn, characterHpCache, onHpDelta, isOnline }: MemberCardProps) {
+/** Drawn again only when something of its own changes. */
+const MemberCard = memo(function MemberCard({ member, onCharacterClick, onCharacterMenu, coarsePointer, isGM, currentUserId, canAdjustOwn, onHpDelta, isOnline }: MemberCardProps) {
   const RoleIcon = getRoleIcon(member.role);
 
   return (
@@ -645,88 +648,104 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                 onMenu={(at) => onCharacterMenu(at, character.id, character.userId)}
               />
 
-            {/* HP bar + controls — shown when character has HP data and user can edit */}
-            {(() => {
-              const hp = characterHpCache[character.id] ?? character.hp;
-              const canAdjust = isGM || (canAdjustOwn && character.userId === currentUserId);
-              if (!hp || hp.max === 0) return null;
-              const hpLabel = shownWord(characterHitPointWords(character.gameSystem).short);
-              const pct = Math.max(0, Math.min(1, hp.current / hp.max));
-              // The tiers and colours of the map's HP bars.
-              const barColor = hueColour(HP_HUES[hpTier(pct)]);
-              return (
-                <div className="mt-1 space-y-1" onClick={(e) => e.stopPropagation()}>
-                  {/* HP progress bar */}
-                  <div className="h-1.5 w-full rounded-full bg-black/20 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{ width: `${pct * 100}%`, backgroundColor: barColor }}
-                    />
-                    {hp.temp > 0 && (
-                      <div
-                        className="h-full rounded-full -mt-1.5 ml-auto"
-                        style={{ width: `${Math.min(1, hp.temp / hp.max) * 100}%`, backgroundColor: TEMP_HP_FILL }}
-                      />
-                    )}
-                  </div>
-                  {/* HP controls row */}
-                  {/* On a touch screen the buttons are 44 pixels each, and four
-                      of them do not fit one line of a narrow panel: the row
-                      wraps, keeping each pair together, the plus pair on the
-                      right. */}
-                  {canAdjust && (
-                    <div className="flex items-center gap-1 pointer-coarse:flex-wrap">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => onHpDelta(character.id, -5)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
-                          title={`−5 ${hpLabel}`}
-                          aria-label={`−5 ${hpLabel}: ${character.name}`}
-                        >−5</button>
-                        <button
-                          onClick={() => onHpDelta(character.id, -1)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
-                          title={`−1 ${hpLabel}`}
-                          aria-label={`−1 ${hpLabel}: ${character.name}`}
-                        ><Minus className="w-3 h-3" /></button>
-                      </div>
-                      <span className="flex-1 text-center text-xs font-semibold text-stone-gray">
-                        {hp.current}<span className="font-normal text-warm-gray">/{hp.max}</span>
-                        {hp.temp > 0 && <span className="text-info-ink ml-0.5">+{hp.temp}</span>}
-                      </span>
-                      <div className="flex items-center gap-1 pointer-coarse:ml-auto">
-                        <button
-                          onClick={() => onHpDelta(character.id, 1)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
-                          title={`+1 ${hpLabel}`}
-                          aria-label={`+1 ${hpLabel}: ${character.name}`}
-                        ><Plus className="w-3 h-3" /></button>
-                        <button
-                          onClick={() => onHpDelta(character.id, 5)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
-                          title={`+5 ${hpLabel}`}
-                          aria-label={`+5 ${hpLabel}: ${character.name}`}
-                        >+5</button>
-                      </div>
-                    </div>
-                  )}
-                  {/* A typed amount, sent as the buttons' change is */}
-                  {canAdjust && (
-                    <HpAmountBox label={character.name} words={characterHitPointWords(character.gameSystem)} onApply={(delta) => onHpDelta(character.id, delta)} className="justify-end" />
-                  )}
-                  {/* Read-only HP display for spectators/others who can't adjust */}
-                  {!canAdjust && (
-                    <p className="text-center text-xs font-semibold text-stone-gray">
-                      {hp.current}<span className="font-normal text-warm-gray">/{hp.max}</span>
-                      {hp.temp > 0 && <span className="text-info-ink ml-0.5">+{hp.temp}</span>}
-                    </p>
-                  )}
-                </div>
-              );
-            })()}
+              {/* HP bar + controls, shown when the character has HP data */}
+              <CharacterHitPoints
+                character={character}
+                canAdjust={isGM || (canAdjustOwn && character.userId === currentUserId)}
+                onHpDelta={onHpDelta}
+              />
           </div>
           ); })}
         </div>
+      )}
+    </div>
+  );
+});
+
+interface CharacterHitPointsProps {
+  character: RosterMember['characters'][number];
+  /** The viewer may change them. */
+  canAdjust: boolean;
+  onHpDelta: (characterId: string, delta: number) => void;
+}
+
+/** A character's hit points, as last heard at the table: its own component, so a change to one draws no other. */
+function CharacterHitPoints({ character, canAdjust, onHpDelta }: CharacterHitPointsProps) {
+  const heard = useGameStore((state) => state.characterHp[character.id]);
+  // They are called as an installed package calls them, once its definition has come.
+  useInstalledSystems();
+  const hp = heard ?? character.hp;
+  if (!hp || hp.max === 0) return null;
+  const hpLabel = shownWord(characterHitPointWords(character.gameSystem).short);
+  const pct = Math.max(0, Math.min(1, hp.current / hp.max));
+  // The tiers and colours of the map's HP bars.
+  const barColor = hueColour(HP_HUES[hpTier(pct)]);
+  return (
+    <div className="mt-1 space-y-1" onClick={(e) => e.stopPropagation()}>
+      {/* HP progress bar */}
+      <div className="h-1.5 w-full rounded-full bg-black/20 overflow-hidden">
+        <div
+          className="h-full rounded-full transition-all duration-300"
+          style={{ width: `${pct * 100}%`, backgroundColor: barColor }}
+        />
+        {hp.temp > 0 && (
+          <div
+            className="h-full rounded-full -mt-1.5 ml-auto"
+            style={{ width: `${Math.min(1, hp.temp / hp.max) * 100}%`, backgroundColor: TEMP_HP_FILL }}
+          />
+        )}
+      </div>
+      {/* HP controls row */}
+      {/* On a touch screen the buttons are 44 pixels each, and four
+          of them do not fit one line of a narrow panel: the row
+          wraps, keeping each pair together, the plus pair on the
+          right. */}
+      {canAdjust && (
+        <div className="flex items-center gap-1 pointer-coarse:flex-wrap">
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => onHpDelta(character.id, -5)}
+              className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
+              title={`−5 ${hpLabel}`}
+              aria-label={`−5 ${hpLabel}: ${character.name}`}
+            >−5</button>
+            <button
+              onClick={() => onHpDelta(character.id, -1)}
+              className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
+              title={`−1 ${hpLabel}`}
+              aria-label={`−1 ${hpLabel}: ${character.name}`}
+            ><Minus className="w-3 h-3" /></button>
+          </div>
+          <span className="flex-1 text-center text-xs font-semibold text-stone-gray">
+            {hp.current}<span className="font-normal text-warm-gray">/{hp.max}</span>
+            {hp.temp > 0 && <span className="text-info-ink ml-0.5">+{hp.temp}</span>}
+          </span>
+          <div className="flex items-center gap-1 pointer-coarse:ml-auto">
+            <button
+              onClick={() => onHpDelta(character.id, 1)}
+              className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
+              title={`+1 ${hpLabel}`}
+              aria-label={`+1 ${hpLabel}: ${character.name}`}
+            ><Plus className="w-3 h-3" /></button>
+            <button
+              onClick={() => onHpDelta(character.id, 5)}
+              className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
+              title={`+5 ${hpLabel}`}
+              aria-label={`+5 ${hpLabel}: ${character.name}`}
+            >+5</button>
+          </div>
+        </div>
+      )}
+      {/* A typed amount, sent as the buttons' change is */}
+      {canAdjust && (
+        <HpAmountBox label={character.name} words={characterHitPointWords(character.gameSystem)} onApply={(delta) => onHpDelta(character.id, delta)} className="justify-end" />
+      )}
+      {/* Read-only HP display for spectators/others who can't adjust */}
+      {!canAdjust && (
+        <p className="text-center text-xs font-semibold text-stone-gray">
+          {hp.current}<span className="font-normal text-warm-gray">/{hp.max}</span>
+          {hp.temp > 0 && <span className="text-info-ink ml-0.5">+{hp.temp}</span>}
+        </p>
       )}
     </div>
   );

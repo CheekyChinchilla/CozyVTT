@@ -7,10 +7,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import InitiativeTracker from '../InitiativeTracker';
 import { expectFolds } from '@/test/foldingHeading';
 import { useGameStore } from '@/stores/gameStore';
+import { watchRowDraws } from '@/test/rowDraws';
 import type { CombatantEntry, Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 
@@ -256,4 +257,19 @@ describe('the tracker from the keyboard', () => {
       expect(screen.queryByRole('button', { name: /from initiative$/ })).toBeNull();
     });
   });
+});
+
+// Pointing at a row, or at a token on the map, drew every row again.
+it('draws only the rows it changes again as one is pointed at', () => {
+  seat.role = 'GM';
+  const many = Array.from({ length: 40 }, (_, i) => entry(`t${i}`, `Goblin ${i}`, 40 - i));
+  const drawn = watchRowDraws(many, 'imageUrl');
+  useGameStore.getState().setCombatState({ active: true, round: 1, currentTokenId: 't0', combatants: many });
+  render(<InitiativeTracker />);
+  drawn();
+
+  act(() => useGameStore.getState().setPeekToken('t5', 'map'));
+  expect(drawn()).toBe(1);
+  act(() => useGameStore.getState().setPeekToken('t6', 'map'));
+  expect(drawn()).toBe(2);
 });

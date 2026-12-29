@@ -13,7 +13,7 @@
  *   both readers. Mutations still emit straight from here.
  */
 
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useId } from 'react';
+import React, { memo, useState, useEffect, useLayoutEffect, useRef, useCallback, useId } from 'react';
 import {
   Swords,
   ChevronDown,
@@ -32,6 +32,7 @@ import {
   ArrowUp,
   ArrowDown,
 } from 'lucide-react';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTokenListIgnoringMovement, useCombatState, usePeekTokenId, useGameStore } from '@/stores/gameStore';
@@ -238,7 +239,8 @@ function MoveButtons({ tokenId, name, isFirst, isLast, onMove, className }: Move
   );
 }
 
-function CombatantRow({
+/** Drawn again only when something of its own changes. */
+const CombatantRow = memo(function CombatantRow({
   entry, hpLabel, isActive, isPeeked, isGM, coarsePointer, canRoll, isDragOver, reorderHintId,
   onSetInitiative, onRoll, onRemove,
   onDragStart, onDragOver, onDrop, onDragEnd, onMove, isFirst, isLast,
@@ -524,7 +526,7 @@ function CombatantRow({
       )}
     </div>
   );
-}
+});
 
 // ---------------------------------------------------------------------------
 // Main InitiativeTracker component
@@ -811,6 +813,23 @@ export default function InitiativeTracker() {
     setDragOverTokenId(null);
   }, []);
 
+  // The same functions at each draw, so a row is drawn again only for its own
+  // combatant: pointing at any row, or at a token on the map, draws the panel.
+  const setRowInitiative = useStableHandler(handleSetInitiative);
+  const rollRow = useStableHandler(handleRollForToken);
+  const removeRow = useStableHandler(handleRemove);
+  const dropOnRow = useStableHandler(handleDrop);
+  const moveRow = useStableHandler(moveCombatant);
+  const openRowMenu = useStableHandler((tokenId: string, x: number, y: number, byKeyboard: boolean) => {
+    menuOpenings.current += 1;
+    setMenu({ tokenId, x, y, byKeyboard, opening: menuOpenings.current });
+  });
+  const openRowSheet = useStableHandler((tokenId: string) => {
+    // A double-click on the name: its first click opened the menu.
+    setMenu(null);
+    void openSheet(tokenId);
+  });
+
   // ── Derived ──────────────────────────────────────────────────────────────
 
   const combatantIds = new Set(combatState.combatants.map((c) => c.tokenId));
@@ -906,25 +925,18 @@ export default function InitiativeTracker() {
                     mapId={mapId}
                     isDragOver={isGM && dragOverTokenId === entry.tokenId}
                     reorderHintId={reorderHintId}
-                    onSetInitiative={handleSetInitiative}
-                    onRoll={handleRollForToken}
-                    onRemove={handleRemove}
+                    onSetInitiative={setRowInitiative}
+                    onRoll={rollRow}
+                    onRemove={removeRow}
                     onDragStart={handleDragStart}
                     onDragOver={handleDragOver}
-                    onDrop={handleDrop}
+                    onDrop={dropOnRow}
                     onDragEnd={handleDragEnd}
-                    onMove={moveCombatant}
+                    onMove={moveRow}
                     hasMenu={combatantMenuItems(entry).length > 0}
                     hasSheet={offersSheet(entry)}
-                    onOpenMenu={(tokenId, x, y, byKeyboard) => {
-                      menuOpenings.current += 1;
-                      setMenu({ tokenId, x, y, byKeyboard, opening: menuOpenings.current });
-                    }}
-                    onOpenSheet={(tokenId) => {
-                      // A double-click on the name: its first click opened the menu.
-                      setMenu(null);
-                      void openSheet(tokenId);
-                    }}
+                    onOpenMenu={openRowMenu}
+                    onOpenSheet={openRowSheet}
                   />
                 ))}
               </div>

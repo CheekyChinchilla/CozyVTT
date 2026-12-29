@@ -3,7 +3,7 @@
 // Slide-over panel for GMs to manage campaign maps
 // ============================================
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { memo, useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMotionExit } from '@/utils/motion';
 import {
@@ -19,6 +19,7 @@ import {
   Eye,
   X,
 } from 'lucide-react';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useTableSwitch } from '@/hooks/useTableSwitch';
 import { api } from '@/services/api';
@@ -66,11 +67,14 @@ interface MapCardProps {
   onEdit: (map: CampaignMap) => void;
   onDelete: (map: CampaignMap) => void;
   onExport: (map: CampaignMap) => void;
-  switchingToId: string | null;
-  openingId: string | null;
+  /** The table is being sent to it. */
+  isSwitchingToThis: boolean;
+  /** It is being opened to prepare. */
+  isOpeningThis: boolean;
 }
 
-function MapCard({
+/** Drawn again only when something of its own changes. */
+const MapCard = memo(function MapCard({
   map,
   isActive,
   isPrepared,
@@ -79,12 +83,10 @@ function MapCard({
   onEdit,
   onDelete,
   onExport,
-  switchingToId,
-  openingId,
+  isSwitchingToThis,
+  isOpeningThis,
 }: MapCardProps) {
   const thumbnailId = extractAssetId(map.imageUrl);
-  const isSwitchingToThis = switchingToId === map.id;
-  const isOpeningThis = openingId === map.id;
   const cardExit = useMotionExit({ opacity: 0, scale: 0.95 });
 
   return (
@@ -221,7 +223,7 @@ function MapCard({
       </div>
     </motion.div>
   );
-}
+});
 
 /** As the server lists a campaign's maps. */
 const newestFirst = (maps: readonly CampaignMap[]): CampaignMap[] =>
@@ -533,6 +535,12 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
     }
   };
 
+  // The same functions at each draw, so a card is drawn again only for its own map.
+  const setActive = useStableHandler((target: CampaignMap) => { setError(null); void tableSwitch.requestSwitch(target); });
+  const prepare = useStableHandler((target: CampaignMap) => { void handleOpenToPrepare(target); });
+  const askToDelete = useStableHandler(handleDeleteClick);
+  const exportMap = useStableHandler(handleExport);
+
   if (!campaign) return null;
 
   return (
@@ -641,13 +649,13 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
                       map={map}
                       isActive={map.id === activeMapId}
                       isPrepared={map.id === preparedMapId}
-                      onSetActive={(target) => { setError(null); void tableSwitch.requestSwitch(target); }}
-                      onOpenToPrepare={(target) => { void handleOpenToPrepare(target); }}
+                      onSetActive={setActive}
+                      onOpenToPrepare={prepare}
                       onEdit={setEditingMap}
-                      onDelete={handleDeleteClick}
-                      onExport={handleExport}
-                      switchingToId={tableSwitch.switching ? tableSwitch.pending?.id ?? null : null}
-                      openingId={openingId}
+                      onDelete={askToDelete}
+                      onExport={exportMap}
+                      isSwitchingToThis={tableSwitch.switching && tableSwitch.pending?.id === map.id}
+                      isOpeningThis={openingId === map.id}
                     />
                     {/* Token transfer confirmation (shown under the target card) */}
                     {tableSwitch.pending?.id === map.id && (
