@@ -54,6 +54,7 @@ const TERSE_LET_BE: Record<string, string[]> = {
   // Headings, with what to do in the line and the button under them.
   'components/campaign/MapCanvas.tsx': ['Failed to load map image'],
   'pages/AssetLibraryPage.tsx': ['Failed to load assets'],
+  'pages/CampaignPage.tsx': ['Failed to Load Campaign'],
   'pages/CharacterTemplatesPage.tsx': ['Failed to load templates'],
   'pages/auth/ResetPasswordPage.tsx': ['Invalid link'],
   // Said of the box it is typed in, which is where it is put right.

@@ -322,9 +322,9 @@ export default function CharacterEditorPage() {
       <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 p-4">
         <div role="alert" className="glass-panel p-8 max-w-md w-full text-center">
           <AlertCircle className="w-12 h-12 text-danger-ink mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-brand-ink mb-2">
+          <h1 className="text-2xl font-bold text-brand-ink mb-2">
             Failed to Load Character
-          </h2>
+          </h1>
           <p className="text-stone-gray mb-6">{error || 'Character not found'}</p>
           <Button onClick={() => navigate('/characters')}>
             Back to Characters
@@ -340,9 +340,9 @@ export default function CharacterEditorPage() {
       <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 p-4">
         <div role="alert" className="glass-panel p-8 max-w-md w-full text-center">
           <Lock className="w-12 h-12 text-accent-ink mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-brand-ink mb-2">
+          <h1 className="text-2xl font-bold text-brand-ink mb-2">
             Permission Denied
-          </h2>
+          </h1>
           <p className="text-stone-gray mb-6">{permissionError}</p>
           <Button onClick={() => navigate('/characters')}>
             Back to Characters

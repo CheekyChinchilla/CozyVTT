@@ -7,6 +7,7 @@
  * top. One hook, drawn once by the app, puts it on the page's title, so every
  * page the app has needs one.
  */
+import ts from 'typescript';
 import { lazy, Suspense, type ComponentType } from 'react';
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -14,6 +15,8 @@ import { Navigate, Route, Routes, useNavigate } from 'react-router';
 import AppRouter from '@/AppRouter';
 import { useFocusOnArrival } from '@/hooks/useFocusOnArrival';
 import { historySettles } from '@/test/leavingAPage';
+import { SOURCES } from '@/test/caughtErrors';
+import { parsed } from '@/test/nestedColours';
 import appSource from '@/App.tsx?raw';
 
 const sources = import.meta.glob<string>(['/src/pages/**/*.tsx', '/src/components/campaign/**/*.tsx', '!/src/**/__tests__/**'], { query: '?raw', import: 'default', eager: true });
@@ -114,4 +117,31 @@ it('has a title to go to on every page, and is watched by the app', () => {
     '/src/pages/CampaignPage.tsx': ['/src/components/campaign/DesktopTable.tsx', '/src/components/campaign/compact/CompactHeader.tsx'],
   };
   expect(pages.flatMap((page) => drawnBy[page] ?? [page]).filter((file) => !/<h1\b/.test(sources[file] ?? ''))).toEqual([]);
+});
+
+it('has a title in all that a page may show, a refusal in its place included', () => {
+  const files = Object.entries(SOURCES).filter(([path]) => path.endsWith('.tsx'));
+  /** The files a part of the app is written in, by its name. */
+  const writtenIn = (name: string) => files.filter(([path]) => path.endsWith(`/${name}.tsx`)).map(([, source]) => source);
+  const pages: { at: string; page: string }[] = [];
+  for (const [path, source] of files.filter(([, text]) => text.includes('<main'))) {
+    const file = parsed(source);
+    // The whole of what is drawn with it: a title may stand in the header over it.
+    const look = (node: ts.Node, whole: ts.Node | null): void => {
+      const drawn = whole ?? (ts.isJsxElement(node) || ts.isJsxFragment(node) ? node : null);
+      if (drawn && ts.isJsxOpeningElement(node) && node.tagName.getText(file) === 'main') {
+        pages.push({ at: `${path}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}`, page: drawn.getText(file) });
+      }
+      ts.forEachChild(node, (inner) => look(inner, drawn));
+    };
+    look(file, null);
+  }
+  expect(pages.length).toBeGreaterThan(20);
+  const untitled = pages.filter(({ page }) => {
+    const parts = [...page.matchAll(/<([A-Z]\w+)/g)].flatMap(([, name]) => writtenIn(name));
+    return ![page, ...parts].some((source) => /<h1\b/.test(source));
+  });
+  // Drawn while the page loads: the focus waits for the title that comes after.
+  const isLoading = (page: string) => /Skeleton\b|animate-spin/.test(page) && !page.includes('<button') && !page.includes('<Button');
+  expect(untitled.filter(({ page }) => !isLoading(page)).map(({ at }) => at)).toEqual([]);
 });

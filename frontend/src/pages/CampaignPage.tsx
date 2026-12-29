@@ -222,6 +222,7 @@ function CampaignPageContent() {
     return (
       <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
         <div className="card-cozy max-w-md text-center space-y-4">
+          <h1 className="text-2xl font-bold text-brand-ink">Failed to Load Campaign</h1>
           <p role="alert" className="text-danger-ink font-medium">{error}</p>
           <Button onClick={() => navigate('/dashboard')}>
             <ArrowLeft className="w-4 h-4 inline mr-2" />
@@ -237,7 +238,7 @@ function CampaignPageContent() {
     return (
       <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
         <div className="card-cozy max-w-md text-center space-y-4">
-          <p className="text-stone-gray">Campaign not found</p>
+          <h1 className="text-2xl font-bold text-brand-ink">Campaign not found</h1>
           <Button onClick={() => navigate('/dashboard')}>
             <ArrowLeft className="w-4 h-4 inline mr-2" />
             Back to Dashboard

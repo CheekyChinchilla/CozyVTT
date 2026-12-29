@@ -260,6 +260,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The keyboard starts on a page's title when you go to another page.** A link, a button or being sent somewhere, such as to the dashboard from a campaign you are not in, left it on nothing. A screen reader said nothing of the new page, and **Tab** started from the top of the browser.
 
+- **A character or a campaign that cannot be opened has a title on its page.** Its page had no main heading, so a screen reader's list of headings did not say where you were.
+
 - **Clear search leaves the keyboard in the search box.** Pressed with **Enter**, the cross in the box of the **Asset Library**, **Character Templates** and the Admin Panel's **Assets** tab left it on nothing, and **Tab** started from the top of the page.
 
 - **A button that has nothing left to do passes the keyboard on.** **Next** at the last page and **Previous** at the first turn off, and the keyboard was then on nothing; the page buttons of the **Asset Library** and **Documents** left it so at every page. It goes to the other button. The same goes for the last **Undo**, **Zoom In** at its nearest and moving an entry to the top, and any other goes to the heading above it.
