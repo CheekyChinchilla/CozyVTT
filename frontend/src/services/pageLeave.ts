@@ -70,12 +70,17 @@ export function leavePageWith(go: () => void): void {
   });
 }
 
+/** The page is on its way to a full load. */
+export function beginLoadingAway(): void {
+  loadingAway = true;
+  setTimeout(() => { loadingAway = false; }, LOAD_BEGINS_MS);
+}
+
 /** Leave with a full page load of `url`, asked about as any other move is, and once. An open dialog's history entry comes off first. */
 export function leavePageToLoad(url: string): void {
   leavePageWith(() => {
     offTheSheetEntry(() => {
-      loadingAway = true;
-      setTimeout(() => { loadingAway = false; }, LOAD_BEGINS_MS);
+      beginLoadingAway();
       loadPage(url);
     });
   });

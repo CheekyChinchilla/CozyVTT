@@ -93,11 +93,16 @@ it('stays where the page puts it, and where the person has gone meanwhile', asyn
   expect(document.body).toHaveFocus();
 });
 
-it('is left to the browser on the first page, whichever address led to it', async () => {
-  start('/');
+it('is left to the browser on the page it loaded', async () => {
+  start();
   await screen.findByRole('heading', { name: 'Dashboard' });
   await aWhile();
   expect(document.body).toHaveFocus();
+});
+
+it.each(['/', '/refused'])('is on the title of the page %s sent the person on to, though it drew none itself', async (address) => {
+  start(address);
+  await waitFor(() => expect(title('Dashboard')).toHaveFocus());
 });
 
 it('has a title to go to on every page, and is watched by the app', () => {

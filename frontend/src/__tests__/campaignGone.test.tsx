@@ -9,11 +9,15 @@
  * everything that can be open over it, on both layouts, for a person who came
  * from the dashboard and for one who came by the campaign's address, and after
  * the link past the header, which added an entry of its own.
+ *
+ * It then came back for an address typed over the dashboard, which was in the
+ * history twice: the router knows only the moves it made. So every way to
+ * arrive is tried too, each kind of page load the browser has among them.
  */
 import { useState, type ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Link, Route, Routes } from 'react-router';
+import { Link, Navigate, Route, Routes } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppRouter from '@/AppRouter';
 import SkipToContent from '@/components/common/SkipToContent';
@@ -30,8 +34,12 @@ import { ToastProvider } from '@/contexts/ToastContext';
 import { useAccessRevoked } from '@/hooks/useAccessRevoked';
 import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
+import { forgetGonePages, markPageGone } from '@/services/gonePage';
+import { rememberMove } from '@/services/movedByApp';
+import { browserPage } from '@/services/pageLoad';
 import { useGameStore } from '@/stores/gameStore';
-import { goBack, historySettles } from '@/test/leavingAPage';
+import { openTab, type BrowserTab } from '@/test/browserTab';
+import { historySettles } from '@/test/leavingAPage';
 import { CampaignStatus, type AccessRevoked, type AccessRevokedReason, type Campaign, type CampaignMembership, type Character } from '@/types';
 
 vi.mock('@/contexts/CampaignContext', () => ({ useCampaign: () => ({ userRole: 'GM' }) }));
@@ -93,7 +101,10 @@ function CampaignPage({ compact }: { compact: boolean }) {
   );
 }
 
+let signedIn = true;
+
 function App({ compact }: { compact: boolean }): ReactNode {
+  const [, setSignedIn] = useState(signedIn);
   return (
     <QueryClientProvider client={new QueryClient()}>
       <ToastProvider>
@@ -102,8 +113,9 @@ function App({ compact }: { compact: boolean }): ReactNode {
         <AppRouter>
           <Routes>
             <Route path="/dashboard" element={<><h1>Dashboard</h1><Link to="/campaigns/c1">The Sunken Crown</Link></>} />
-            <Route path="/campaigns/c1" element={<CampaignPage compact={compact} />} />
-            <Route path="*" element={<h1>Elsewhere</h1>} />
+            <Route path="/campaigns/c1" element={signedIn ? <CampaignPage compact={compact} /> : <Navigate to="/auth/login" replace />} />
+            <Route path="/auth/login" element={signedIn ? <Navigate to="/campaigns/c1" replace /> : <button type="button" onClick={() => { signedIn = true; setSignedIn(true); }}>Sign in</button>} />
+            <Route path="*" element={<><h1>Elsewhere</h1><Link to="/campaigns/c1">The Sunken Crown</Link></>} />
           </Routes>
         </AppRouter>
       </ToastProvider>
@@ -111,13 +123,67 @@ function App({ compact }: { compact: boolean }): ReactNode {
   );
 }
 
-const ARRIVALS = ['the dashboard', 'its address'] as const;
-/** The page with /before under the dashboard, or under the campaign itself. */
-function arrive(from: (typeof ARRIVALS)[number], compact: boolean) {
+const CAMPAIGN = '/campaigns/c1';
+let tab: BrowserTab;
+const follow = async (name: string) => {
+  fireEvent.click(screen.getByRole('link', { name }));
+  await settle();
+};
+interface Arrival {
+  come: () => Promise<void>;
+  /** The pages Back then goes to from the dashboard, one press each. */
+  back: string[];
+}
+const BY_LINK: Arrival = { come: async () => { await tab.type('/dashboard'); await follow('The Sunken Crown'); }, back: ['/before'] };
+const BY_ADDRESS: Arrival = { come: () => tab.type(CAMPAIGN), back: ['/before'] };
+/** Every way to be on the page: by the app itself, and by each kind of page load. A new kind has to be added here. */
+const ARRIVALS: Record<NavigationTimingType | 'the app', Record<string, Arrival>> = {
+  'the app': {
+    'a link on the dashboard': BY_LINK,
+    'signing in, its address typed over the dashboard': {
+      come: async () => {
+        await tab.type('/dashboard');
+        signedIn = false;
+        await tab.type(CAMPAIGN);
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+        await settle();
+      },
+      back: ['/before'],
+    },
+    'a link, from the campaign itself by way of the profile': {
+      come: async () => {
+        await BY_LINK.come();
+        await follow('To the profile');
+        await follow('The Sunken Crown');
+      },
+      back: ['/profile', '/dashboard', '/before'],
+    },
+  },
+  navigate: {
+    'its address': BY_ADDRESS,
+    'its address, typed over the dashboard': { come: async () => { await tab.type('/dashboard'); await tab.type(CAMPAIGN); }, back: ['/before'] },
+    'its address, typed over the profile': { come: async () => { await tab.type('/profile'); await tab.type(CAMPAIGN); }, back: ['/profile', '/before'] },
+    'its address, typed twice': {
+      come: async () => { await tab.type('/dashboard'); await tab.type(CAMPAIGN); await tab.type('/profile'); await tab.type(CAMPAIGN); },
+      back: ['/profile', '/dashboard', '/before'],
+    },
+  },
+  reload: {
+    'a reload after the link': { come: async () => { await BY_LINK.come(); await tab.reload(); }, back: ['/before'] },
+    'a reload, its address typed over the dashboard': { come: async () => { await tab.type('/dashboard'); await tab.type(CAMPAIGN); await tab.reload(); }, back: ['/before'] },
+  },
+  back_forward: {
+    'Back, its address typed over the dashboard': {
+      come: async () => { await tab.type('/dashboard'); await tab.type(CAMPAIGN); await tab.type('/profile'); await tab.back(); },
+      back: ['/before'],
+    },
+  },
+};
+/** The page with /before under what the arrival left there. */
+async function arrive({ come }: Arrival, compact: boolean, listsPages = true) {
   window.history.pushState({}, '', '/before');
-  window.history.pushState({}, '', from === 'the dashboard' ? '/dashboard' : '/campaigns/c1');
-  render(<App compact={compact} />);
-  if (from === 'the dashboard') fireEvent.click(screen.getByRole('link', { name: 'The Sunken Crown' }));
+  tab = openTab({ draw: () => render(<App compact={compact} />), listsPages });
+  await come();
   expect(screen.getByText('The table')).toBeInTheDocument();
 }
 
@@ -135,6 +201,11 @@ beforeEach(() => { act(() => { useGameStore.getState().clearGameState(); }); });
 afterEach(async () => {
   cleanup();
   await act(historySettles);
+  tab?.close();
+  signedIn = true;
+  forgetGonePages();
+  sessionStorage.clear();
+  vi.restoreAllMocks();
 });
 
 const LAYOUTS: { layout: string; compact: boolean; open: readonly (CompactTab | Window)[] }[] = [
@@ -143,27 +214,96 @@ const LAYOUTS: { layout: string; compact: boolean; open: readonly (CompactTab | 
 ];
 const CASES = LAYOUTS.flatMap(({ layout, compact, open }) => open.flatMap((what) => REASONS.map((reason) => ({ layout, compact, what, reason }))));
 
-describe.each(ARRIVALS)('come to from %s', (from) => {
+/** Presses Back through `pages`, and finds each once and the campaign never. */
+async function backGoesTo(pages: string[]) {
+  for (const page of pages) {
+    await tab.back();
+    expect(window.location.pathname, tab.history().join(' ')).toBe(page);
+    expect(screen.queryByText('The table')).toBeNull();
+  }
+}
+const ends = async (reason: AccessRevokedReason) => {
+  end(reason);
+  await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument());
+  expect(screen.getByText('The table has ended.')).toBeInTheDocument();
+  await settle();
+};
+
+describe.each([['a link on the dashboard', BY_LINK], ['its address', BY_ADDRESS]] as const)('come to by %s', (_how, arrival) => {
   it.each(CASES)('on $layout with $what open, $reason: one Back is the page before', async ({ compact, what, reason }) => {
-    arrive(from, compact);
+    await arrive(arrival, compact);
     openIt(what, compact);
     await settle();
-
-    end(reason);
-    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(screen.getByText('The table has ended.')).toBeInTheDocument();
-    await settle();
-
-    await act(goBack);
-    expect(window.location.pathname).toBe('/before');
+    await ends(reason);
+    await backGoesTo(arrival.back);
   });
+});
+
+/** What is open, and why the table ends, are all tried above: here nothing and a window, and one reason. */
+const isTriedAgain = ({ what, reason }: (typeof CASES)[number]) => (what === 'map' || what === "a character's sheet") && reason === 'removed';
+const COMING = Object.values(ARRIVALS).flatMap((ways) => Object.entries(ways)).filter(([, arrival]) => arrival !== BY_LINK && arrival !== BY_ADDRESS);
+describe.each(COMING)('come to by %s', (_how, arrival) => {
+  it.each(CASES.filter(isTriedAgain))('on $layout with $what open: Back never shows it', async ({ compact, what, reason }) => {
+    await arrive(arrival, compact);
+    openIt(what, compact);
+    await settle();
+    await ends(reason);
+    await backGoesTo(arrival.back);
+    // Nor does Forward, which comes to the dashboard and stays there.
+    await tab.forward();
+    await tab.forward();
+    await tab.forward();
+    await tab.forward();
+    expect(screen.queryByText('The table')).toBeNull();
+  });
+});
+
+describe('a tab whose pages the browser does not list', () => {
+  it.each([['a link on the dashboard', BY_LINK], ['its address', BY_ADDRESS]] as const)('come to by %s: one Back is the page before', async (_how, arrival) => {
+    await arrive(arrival, true, false);
+    await ends('removed');
+    await backGoesTo(arrival.back);
+  });
+});
+
+describe('a page the browser kept as it was', () => {
+  const shownAgain = () => act(() => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })); });
+
+  it('is loaded afresh where the app sent the person back to it', async () => {
+    await arrive(BY_LINK, false);
+    await tab.type('/dashboard');
+    const reload = vi.spyOn(browserPage, 'reload').mockImplementation(() => undefined);
+    shownAgain();
+    expect(reload).not.toHaveBeenCalled();
+    rememberMove();
+    shownAgain();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('is passed over where it is the campaign', async () => {
+    await arrive(BY_LINK, false);
+    markPageGone();
+    shownAgain();
+    await settle();
+    expect(window.location.pathname).toBe('/dashboard');
+  });
+});
+
+it('opens again by Back once the person is in it again', async () => {
+  await arrive(BY_LINK, false);
+  await ends('removed');
+  await follow('The Sunken Crown');
+  expect(screen.getByText('The table')).toBeInTheDocument();
+  await follow('To the profile');
+  await tab.back();
+  expect(screen.getByText('The table')).toBeInTheDocument();
 });
 
 it.each([
   { layout: 'a desktop', compact: false, open: 'map' }, { layout: 'a phone', compact: true, open: 'map' }, { layout: 'a phone', compact: true, open: 'chat' },
 ] as const)('on $layout with $open open, after the link past the header: one Back is the page before', async ({ compact, open }) => {
-  arrive('the dashboard', compact);
+  await arrive(BY_LINK, compact);
   openIt(open, compact);
   await settle();
   const entries = window.history.length;
@@ -176,14 +316,14 @@ it.each([
   end('removed');
   await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
   await settle();
-  await act(goBack);
+  await tab.back();
   expect(window.location.pathname).toBe('/before');
 });
 
 describe.each(LAYOUTS)('removed with changes unsaved, on $layout', ({ compact }) => {
   const stillOpen = () => screen.queryByText(/Your unsaved changes are still open/);
   const removedWhileHolding = async () => {
-    arrive('the dashboard', compact);
+    await arrive(BY_LINK, compact);
     openIt('party', compact);
     act(() => hold(true));
     await settle();
@@ -198,7 +338,7 @@ describe.each(LAYOUTS)('removed with changes unsaved, on $layout', ({ compact })
     await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
     await waitFor(() => expect(stillOpen()).toBeNull());
     await settle();
-    await act(goBack);
+    await tab.back();
     expect(window.location.pathname).toBe('/before');
   });
 
@@ -210,19 +350,19 @@ describe.each(LAYOUTS)('removed with changes unsaved, on $layout', ({ compact })
       await waitFor(() => expect(window.location.pathname).toBe(to));
       await waitFor(() => expect(stillOpen()).toBeNull());
       await settle();
-      await act(goBack);
+      await tab.back();
       expect(window.location.pathname).toBe(before);
     });
 });
 
 it('comes back to a campaign the person can still open', async () => {
-  arrive('the dashboard', true);
+  await arrive(BY_LINK, true);
   openIt('party', true);
   await settle();
   fireEvent.click(screen.getByRole('link', { name: 'To the profile' }));
   await waitFor(() => expect(window.location.pathname).toBe('/profile'));
   await settle();
-  await act(goBack);
+  await tab.back();
   expect(window.location.pathname).toBe('/campaigns/c1');
 });
 
@@ -233,7 +373,7 @@ it("keeps messages clear of the buttons at the top of a character's sheet", asyn
   style.textContent = `[data-toasts] { top: 1rem; } ${rule}`;
   document.head.append(style);
   try {
-    arrive('its address', false);
+    await arrive(BY_ADDRESS, false);
     const top = () => getComputedStyle(screen.getByLabelText('Notifications')).top;
     expect(top()).toBe('16px');
     openIt("a character's sheet", false);
@@ -256,7 +396,7 @@ describe('the history entries the app adds for itself', () => {
     'a link within the page': { how: /href=(?:["']|\{["'`])#|\bto=(?:["']|\{["'`])[#?]/, in: ['components/common/SkipToContent.tsx'] },
     'an address changed in place': { how: /location\.(?:hash|search) = |\bsetSearchParams\b|\buseSubmit\b|\bnavigate\((?:["'`][#?]|\{)/, in: [] },
     // Any other goes to a full load of another page, or opens a tab of its own.
-    'an address loaded': { how: /location\.href = |location\.assign\(/, in: ['services/api.ts', 'services/pageLoad.ts'] },
+    'an address loaded': { how: /window\.location(?:\.href)? = |location\.(?:assign|replace|reload)\(/, in: ['components/common/ErrorBoundary.tsx', 'services/pageLoad.ts'] },
   };
 
   it.each(Object.entries(WAYS))('%s: only where it is known of', (_way, { how, in: known }) => {

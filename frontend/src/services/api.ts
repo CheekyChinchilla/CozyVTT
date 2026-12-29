@@ -1746,7 +1746,7 @@ async function refusalFrom(response: Response): Promise<Error> {
   }
   if (response.status === 401) {
     handleUnauthorized(window.location.pathname, () => {
-      window.location.href = '/auth/login';
+      loadPage(signInPath(`${window.location.pathname}${window.location.search}`));
     });
   }
   return Object.assign(new Error(`Request failed with status code ${response.status}`), {

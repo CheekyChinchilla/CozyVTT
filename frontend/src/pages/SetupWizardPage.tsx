@@ -221,8 +221,8 @@ export default function SetupWizardPage() {
       // used to hit the route guard and bounce the new admin to the login page.
       adoptSession(user);
 
-      // Redirect to dashboard
-      navigate('/dashboard');
+      // In place of the wizard, which sends anyone who comes back to it on.
+      navigate('/dashboard', { replace: true });
     } catch (err) {
       console.error('Setup error:', errorSummary(err));
 

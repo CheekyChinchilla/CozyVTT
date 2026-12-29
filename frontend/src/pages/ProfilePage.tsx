@@ -424,7 +424,7 @@ export default function ProfilePage() {
 
   // ── Logout ──
   const handleLogout = async () => {
-    if (await logout()) navigate('/auth/login');
+    if (await logout()) navigate('/auth/login', { replace: true });
   };
 
   // ──────────────────────────────────────────
@@ -702,7 +702,7 @@ export default function ProfilePage() {
     try {
       await profileService.deleteAccount(deletePassword);
       await logout({ accountGone: true });
-      navigate('/auth/login');
+      navigate('/auth/login', { replace: true });
     } catch (err) {
       setDeleteError(apiErrorMessage(err) || 'Failed to delete account');
     } finally {

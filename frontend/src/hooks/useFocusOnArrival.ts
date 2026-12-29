@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
+import { wasMovedHere } from '@/services/movedByApp';
 import { isFocusOnNothing, isShown } from '@/utils/focusLost';
 
 /** Long enough for a page that places the focus itself to have done so as it is drawn. */
@@ -16,13 +17,18 @@ const SETTLE_MS = 50;
  * the page's h1 as soon as it is drawn.
  *
  * Nothing moves where the new page, or a window over it, has the focus
- * already, once a key or the pointer is pressed, or on the first page of all,
- * which the browser starts at its top itself.
+ * already, once a key or the pointer is pressed, or on the page the browser
+ * loaded, which it starts at its top itself. A page the app sent the person on
+ * to is another, whether or not the one they asked for was ever drawn, and
+ * across a full load too (services/movedByApp).
  */
 export function useFocusOnArrival(): void {
   const { pathname } = useLocation();
-  const hasShownAPage = useRef(false);
+  /** The page the browser loaded, until another is arrived at. */
+  const loaded = useRef<string | null>(wasMovedHere() ? null : pathname);
   useEffect(() => {
+    if (loaded.current === pathname) return undefined;
+    loaded.current = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const title = () => [...document.querySelectorAll('h1')].find(isShown);
     const look = () => {
@@ -33,12 +39,8 @@ export function useFocusOnArrival(): void {
     const stop = () => {
       observer.disconnect();
       clearTimeout(timer);
-      document.removeEventListener('keydown', onPress, true);
-      document.removeEventListener('pointerdown', onPress, true);
-    };
-    const onPress = () => {
-      hasShownAPage.current = true;
-      stop();
+      document.removeEventListener('keydown', stop, true);
+      document.removeEventListener('pointerdown', stop, true);
     };
     const arrive = () => {
       timer = undefined;
@@ -46,16 +48,14 @@ export function useFocusOnArrival(): void {
       // Drawn and gone again, as a loading page's may be.
       if (!heading) return;
       stop();
-      const isFirst = !hasShownAPage.current;
-      hasShownAPage.current = true;
       const focused = document.activeElement;
-      if (isFirst || !(isFocusOnNothing() || (focused && !isShown(focused)))) return;
+      if (!(isFocusOnNothing() || (focused && !isShown(focused)))) return;
       if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
     };
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
-    document.addEventListener('keydown', onPress, true);
-    document.addEventListener('pointerdown', onPress, true);
+    document.addEventListener('keydown', stop, true);
+    document.addEventListener('pointerdown', stop, true);
     look();
     return stop;
   }, [pathname]);

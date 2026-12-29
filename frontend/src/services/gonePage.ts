@@ -1,26 +1,47 @@
 // ============================================
-// A page whose campaign is gone for the person on it
+// Pages this tab can no longer use
 //
 // Removed from a campaign, left it, or its campaign deleted: Back must not
 // lead to it again. Whoever learns of it says so here, and the app's router
-// (AppRouter.tsx) puts the next page in its place, whichever way it is left.
+// (AppRouter.tsx) puts the next page in its place, whichever way it is left,
+// and passes over any other entry of it further back. Kept with the tab,
+// since its history outlives a full page load.
 // ============================================
 
-let gone: string | null = null;
+import { optionalSessionStorage } from '@/utils/optionalStorage';
+
+const KEY = 'cozyvtt.gonePages';
+
+function kept(): string[] {
+  try {
+    const paths: unknown = JSON.parse(optionalSessionStorage.getItem(KEY) ?? '[]');
+    return Array.isArray(paths) ? paths.filter((path) => typeof path === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+const gone = new Set<string>(kept());
+const keep = () => {
+  if (gone.size === 0) optionalSessionStorage.removeItem(KEY);
+  else optionalSessionStorage.setItem(KEY, JSON.stringify([...gone]));
+};
 
 /** The page the browser is on can no longer be used. */
 export function markPageGone(): void {
-  gone = window.location.pathname;
+  gone.add(window.location.pathname);
+  keep();
 }
 
-/** The page is being read again, so whether it can be used is not known. */
-export function forgetGonePage(): void {
-  gone = null;
+/** The page is being opened or read again, so whether it can be used is not known. */
+export function forgetGonePage(path = window.location.pathname): void {
+  if (gone.delete(path)) keep();
 }
 
-/** Whether the page being left is one of these. Asked once for each: the next page is not. */
-export function takeGonePage(): boolean {
-  const isGone = gone === window.location.pathname;
-  gone = null;
-  return isGone;
+/** Signed out: the next person here may be able to use them all. */
+export function forgetGonePages(): void {
+  gone.clear();
+  keep();
 }
+
+export const isPageGone = (path = window.location.pathname): boolean => gone.has(path);

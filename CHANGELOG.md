@@ -257,7 +257,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The keyboard stays near a row or a panel that goes away.** After you removed a section, a row or an entry of a sheet, deleted a map, a document or another thing in a list, or closed a panel under a user in the Admin Panel or in two-factor authentication on your profile, **Tab** started again from the top of the page. It goes on from the next row or the one before, the button that adds one, the list's heading or the button that opened the panel.
 
-- **The keyboard starts on a page's title when you go to another page.** A link, a button or being sent somewhere, such as to the dashboard after you were removed from a campaign, left it on nothing. A screen reader said nothing of the new page, and **Tab** started from the top of the browser.
+- **The keyboard starts on a page's title when you go to another page.** A link, a button or being sent somewhere, such as to the dashboard from a campaign you are not in, left it on nothing. A screen reader said nothing of the new page, and **Tab** started from the top of the browser.
 
 - **Clear search leaves the keyboard in the search box.** Pressed with **Enter**, the cross in the box of the **Asset Library**, **Character Templates** and the Admin Panel's **Assets** tab left it on nothing, and **Tab** started from the top of the page.
 
@@ -289,7 +289,9 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered. The notice that the changes are still open goes with the page.
 
-- **The browser's Back no longer returns to a campaign you are not in any more.** After you left, were removed or the campaign was deleted, Back opened it again, was refused and sent you to the dashboard a second time, or on a phone put away a sheet first. One press now goes to the page before it.
+- **The browser's Back no longer returns to a campaign you are not in any more.** After you left, were removed or the campaign was deleted, Back opened it again, was refused and sent you to the dashboard a second time, or on a phone put away a sheet first. One press now goes to the page before it, also when you opened the campaign by its address.
+
+- **The browser's Back works at once after CozyVTT sends you to another page.** After a sign-in, a sign-out, the first set-up or an address that leads to the dashboard, the first press could show the same page again, or a page that only sent you on. It now goes to the page you were on before.
 
 - **Skip to main content works on every page.** The link that comes first with **Tab** led nowhere at the table, in **Documents** and on a character's page, and after it the browser's Back had to be pressed once more on any page. At the table that one more press reopened a campaign you had been removed from.
 
