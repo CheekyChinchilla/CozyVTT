@@ -181,6 +181,9 @@ interface ReadyPassword {
 /** The ids of the controls the keyboard goes to as a panel under a row closes. */
 const USER_SEARCH_ID = 'admin-user-search';
 const userControl = (userId: string, control: 'mfa' | 'reset' | 'delete' | 'copy' | 'cancel-reset') => `admin-user-${userId}-${control}`;
+/** What Create User ends on: the Copy of a password shown once, or Done. */
+const CREATED_COPY_ID = 'admin-created-user-copy';
+const CREATED_DONE_ID = 'admin-created-user-done';
 const assetScopeId = (assetId: string) => `admin-asset-${assetId}-scope`;
 
 type Tab = 'dashboard' | 'users' | 'settings' | 'appearance' | 'activity' | 'backups' | 'assets' | 'gameSystems';
@@ -818,12 +821,15 @@ export default function AdminPage() {
 
       if (createUserMode === 'invite') {
         const { user: newUser, expiresInDays } = await adminService.inviteUser(payload);
+        focusNext(CREATED_DONE_ID);
         setCreateUserSuccess(
           `Invitation sent to ${newUser.email}. The link expires in ${counted(expiresInDays, 'day')}.`
         );
         setUsers(prev => [newUser, ...prev]);
       } else {
         const { user: newUser, emailSent, temporaryPassword } = await adminService.createUser(payload);
+        // The form with the keyboard in it goes as the answer comes.
+        focusNext(CREATED_COPY_ID, CREATED_DONE_ID);
         if (emailSent) {
           // The user has their password by email; the admin doesn't need it
           setCreateUserSuccess(`User created. Sign-in details were emailed to ${newUser.email}.`);
@@ -2971,7 +2977,7 @@ export default function AdminPage() {
             <p className="text-xs text-warm-gray">
               They choose their own password, so no one else ever sees it.
             </p>
-            <Button onClick={closeCreateUserModal} className="w-full">
+            <Button id={CREATED_DONE_ID} onClick={closeCreateUserModal} className="w-full">
               Done
             </Button>
           </div>
@@ -2988,6 +2994,7 @@ export default function AdminPage() {
                 {newUserPassword}
               </code>
               <Button
+                id={CREATED_COPY_ID}
                 onClick={() => handleCopyToClipboard(newUserPassword, setNewUserPasswordCopied)}
                 variant="secondary" className="group flex items-center gap-1 text-xs py-2 px-3"
               >

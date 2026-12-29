@@ -253,6 +253,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The keyboard stays near a row or a panel that goes away.** After you removed a section, a row or an entry of a sheet, deleted a map, a document or another thing in a list, or closed a panel under a user in the Admin Panel or in two-factor authentication on your profile, **Tab** started again from the top of the page. It goes on from the next row or the one before, the button that adds one, the list's heading or the button that opened the panel.
 
+- **The keyboard is on Copy as a temporary password or new backup codes show.** After **Create User** and at the end of a two-factor set-up it was on nothing, and **Tab** started from the top of the page. Back on your profile after the set-up, it is on **Backup Codes**.
+
 - **What opens under a row of the Admin Panel fits a phone.** A temporary password and its **Copy** button, the reset and delete panels of a user and the list of campaigns to move a file to ran off to the right. They now stay in the screen while the table scrolls sideways.
 
 - **The panel you asked for last is the one that opens under a user in the Admin Panel.** After **Delete** on one user, **Pwd** or **MFA** on another could leave both panels open, or the wrong one.

@@ -17,6 +17,7 @@ import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import ShownOnceGuard from '@/components/common/ShownOnceGuard';
+import { focusOnReturnTo, useFocusNext } from '@/hooks/useFocusNext';
 import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
 
@@ -41,6 +42,8 @@ export default function MFASetupPage() {
   const [passwordError, setPasswordError] = useState('');
   const [token, setToken] = useState('');
   const codeBoxId = useId();
+  const copyCodesId = useId();
+  const focusNext = useFocusNext();
   const [verifying, setVerifying] = useState(false);
   const [tokenError, setTokenError] = useState('');
   const [secretCopy, setSecretCopy] = useState<CopyState>('idle');
@@ -90,6 +93,8 @@ export default function MFASetupPage() {
     try {
       setVerifying(true);
       const result = await completeMFASetup(token);
+      // The form with the keyboard in it goes as the codes come.
+      focusNext(copyCodesId);
       setBackupCodes(result.backupCodes);
       setStep('backup-codes');
     } catch (err) {
@@ -114,7 +119,10 @@ export default function MFASetupPage() {
   };
 
   // In place of this page: Back from the profile goes to what was before it, and never to a set-up that is over.
-  const backToProfile = () => navigate('/profile', { replace: true });
+  const backToProfile = () => {
+    focusOnReturnTo('two-factor');
+    void navigate('/profile', { replace: true });
+  };
 
   // ============================================
   // Render
@@ -350,6 +358,7 @@ export default function MFASetupPage() {
                   Backup Codes (10 single-use)
                 </p>
                 <button
+                  id={copyCodesId}
                   onClick={copyBackupCodes}
                   className="flex items-center gap-1 text-xs text-brand-ink hover:text-ink transition-colors"
                 >

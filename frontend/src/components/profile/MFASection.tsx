@@ -23,7 +23,7 @@ import {
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
-import { useFocusNext } from '@/hooks/useFocusNext';
+import { useFocusNext, useFocusOnReturn } from '@/hooks/useFocusNext';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import { apiErrorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
@@ -251,6 +251,7 @@ export default function MFASection() {
   const codesShown = newCodes.length > 0;
   const { before, question } = useShownOnce({ showing: codesShown, making: regenerating, what: 'your backup codes' });
   const focusNext = useFocusNext();
+  useFocusOnReturn('two-factor', `${formId}-open-regenerate`, `${formId}-enable`);
   const regenerateOpen = activeForm === 'regenerate' || codesShown;
 
   const regenerate = async (password: string) => {
