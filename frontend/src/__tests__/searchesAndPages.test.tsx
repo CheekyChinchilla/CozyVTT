@@ -61,6 +61,7 @@ const filesWith = (what: RegExp, but = '') => Object.entries(sources).filter(([f
 
 /** Each page with a cross or a pager, and how its list is reached. */
 const PAGES: Record<string, { Page: ComponentType; tab?: string }> = {
+  '/src/components/admin/TableSearchBox.tsx': { Page: AdminPage, tab: 'Assets' },
   '/src/pages/AdminPage.tsx': { Page: AdminPage, tab: 'Assets' },
   '/src/pages/AssetLibraryPage.tsx': { Page: AssetLibraryPage },
   '/src/pages/CharacterTemplatesPage.tsx': { Page: CharacterTemplatesPage },

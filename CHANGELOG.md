@@ -281,7 +281,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Typing and new messages stay quick in a long chat.** Each letter typed in the chat box, and each message that arrived, drew every message on screen again, up to 800 of them. Only what changed is drawn now.
 
-- **Typing stays quick beside a long list.** Each letter typed in the Creature Library, the token templates, the Token Manager, the Dice panel, a past session's notes or the Admin Panel's **Users** tab drew everything listed there again. On a map with many tokens, a change to one drew the whole Token Roster. Only what changed is drawn now.
+- **Typing stays quick beside a long list.** Each letter typed in the Creature Library, the token templates, the Token Manager, the Dice panel, a past session's notes or the Admin Panel's **Users** and **Assets** tabs drew everything listed there again. With many tokens on a map, a change to one drew the whole Token Roster, and a change to one combatant the whole initiative order. Only what changed is drawn now.
 
 - **One week, one month and one unread message are written as one.** Campaign and character cards and the Chat tab's badge used the plural for them.
 

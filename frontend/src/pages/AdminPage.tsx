@@ -8,10 +8,10 @@
 // ============================================
 
 import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
-import { useDebounce } from '@/hooks/useDebounce';
 import { useAssetDelete } from '@/hooks/useAssetDelete';
 import { useLiveConnectionCheck } from '@/hooks/useLiveConnectionCheck';
 import { useFocusNext } from '@/hooks/useFocusNext';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useLeavePage } from '@/hooks/useLeaveGuard';
 import {
   Users,
@@ -37,19 +37,10 @@ import {
   Mail,
   AlertCircle,
   Layers,
-  Globe,
-  FileText,
-  User as UserIcon,
-  MapPin,
-  FileAudio,
-  Image as ImageIcon,
-  ArrowRightLeft,
   Upload,
   RotateCcw,
   Palette,
-  LockOpen,
   Package,
-  KeyRound,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -71,7 +62,7 @@ import type {
   Campaign,
   DeletionBlocker,
 } from '@/types';
-import { PlatformRole, AssetType, AssetScope } from '@/types';
+import { PlatformRole, AssetScope } from '@/types';
 import { api, type RestoreReply } from '@/services/api';
 import { useTheme } from '@/contexts/ThemeContext';
 import {
@@ -82,14 +73,12 @@ import {
 } from '@/themes';
 import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
-import ClearSearch from '@/components/common/ClearSearch';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Pager from '@/components/common/Pager';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import SignInAgain from '@/components/common/SignInAgain';
 import { useOnceSeen } from '@/hooks/useOnceSeen';
 import Button from '@/components/ui/Button';
-import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
 import LoadFailed from '@/components/common/LoadFailed';
 import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers, errorSummary } from '@/utils/errors';
@@ -101,12 +90,15 @@ import PanelUnderRow from '@/components/admin/PanelUnderRow';
 import ConfirmByEmail from '@/components/admin/ConfirmByEmail';
 import DeletionBlockers from '@/components/admin/DeletionBlockers';
 import TemporaryPassword from '@/components/admin/TemporaryPassword';
-import UserSearchBox from '@/components/admin/UserSearchBox';
+import TableSearchBox from '@/components/admin/TableSearchBox';
+import UserRow, { type UserAction } from '@/components/admin/UserRow';
+import AssetRow from '@/components/admin/AssetRow';
+import { ADMIN_SIZES, assetScopeId, formatDate, formatLockTime, userControl } from '@/components/admin/rows';
 import OrphanedFilesPanel from '@/components/admin/OrphanedFilesPanel';
 import ApiKeysPanel from '@/components/admin/ApiKeysPanel';
 import SignInPanel from '@/components/admin/SignInPanel';
 import { LogActor, LogChanges } from '@/components/admin/AdminLogDetails';
-import { counted, formatDuration, formatFileSize, formatRelativeTime, type FileSizeOptions } from '@/utils/format';
+import { counted, formatDuration, formatFileSize, formatRelativeTime } from '@/utils/format';
 import { tabKeyTarget } from '@/utils/tabKeys';
 import { CHOICE, CHOICE_FILLED, CHOICE_ON } from '@/components/common/choice';
 import { bringInto } from '@/utils/focusInView';
@@ -126,9 +118,6 @@ interface AppearanceColors {
 /** How long a new backup's warning that the restore would refuse it stays up: long enough to read. */
 const BACKUP_WARNING_MS = 20_000;
 
-/** How the Admin Panel writes a size: "512.0 B", "1.5 KB", up to TB. */
-const ADMIN_SIZES: FileSizeOptions = { byteDecimals: 1, largest: 'TB' };
-
 /**
  * Body size a reverse proxy must accept: the largest upload limit plus a few MB
  * of multipart overhead (mirrors UPLOAD_OVERHEAD_BYTES in the backend).
@@ -136,20 +125,6 @@ const ADMIN_SIZES: FileSizeOptions = { byteDecimals: 1, largest: 'TB' };
 function requiredProxyBodyMB(uploadLimits: ServerUploadLimits): number {
   const largest = Math.max(...Object.values(uploadLimits));
   return Math.ceil((largest + 5 * 1024 * 1024) / (1024 * 1024));
-}
-
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return '\u2014';
-  return new Date(dateStr).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
-/** The time of day a sign-in lock ends, as the user list shows it. */
-function formatLockTime(dateStr: string): string {
-  return new Date(dateStr).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
 function formatExpiry(dateStr: string | null): string {
@@ -183,13 +158,11 @@ interface ReadyPassword {
   password: string;
 }
 
-/** The ids of the controls the keyboard goes to as a panel under a row closes. */
+/** Where the keyboard goes when a panel closes and its row has gone. */
 const USER_SEARCH_ID = 'admin-user-search';
-const userControl = (userId: string, control: 'mfa' | 'reset' | 'delete' | 'copy' | 'cancel-reset') => `admin-user-${userId}-${control}`;
 /** What Create User ends on: the Copy of a password shown once, or Done. */
 const CREATED_COPY_ID = 'admin-created-user-copy';
 const CREATED_DONE_ID = 'admin-created-user-done';
-const assetScopeId = (assetId: string) => `admin-asset-${assetId}-scope`;
 
 type Tab = 'dashboard' | 'users' | 'settings' | 'appearance' | 'activity' | 'backups' | 'assets' | 'gameSystems';
 
@@ -244,7 +217,7 @@ export default function AdminPage() {
   const [users, setUsers] = useState<AdminListedUser[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState('');
-  // What the search box holds once typing pauses (UserSearchBox).
+  // What the search box holds once typing pauses (TableSearchBox).
   const [userSearch, setUserSearch] = useState('');
 
   // Delete flow
@@ -385,8 +358,8 @@ export default function AdminPage() {
   const [adminAssetsType, setAdminAssetsType] = useState('');
   // 'none': only assets whose uploader's account was deleted.
   const [adminAssetsOwner, setAdminAssetsOwner] = useState('');
+  // What the search box holds once typing pauses (TableSearchBox).
   const [adminAssetsSearch, setAdminAssetsSearch] = useState('');
-  const debouncedAdminAssetsSearch = useDebounce(adminAssetsSearch, 300);
   const [adminCampaigns, setAdminCampaigns] = useState<Campaign[]>([]);
   const [adminCampaignsFailed, setAdminCampaignsFailed] = useState(false);
   // Which asset list request is the newest: an older answer is ignored.
@@ -578,7 +551,7 @@ export default function AdminPage() {
     if (activeTab === 'backups' && backups.length === 0 && !backupsLoading) loadBackups();
     if (activeTab === 'assets') {
       // With the filters the tab still shows, kept from the last visit.
-      loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, debouncedAdminAssetsSearch, adminAssetsOwner);
+      loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, adminAssetsSearch, adminAssetsOwner);
       if (adminCampaigns.length === 0) loadAdminCampaigns();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- loads what a tab needs as it is opened, not as its data arrives
@@ -587,14 +560,14 @@ export default function AdminPage() {
   // Reload assets when filters/page change
   useEffect(() => {
     if (activeTab !== 'assets') return;
-    loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, debouncedAdminAssetsSearch, adminAssetsOwner);
+    loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, adminAssetsSearch, adminAssetsOwner);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- reloads the assets when a filter or the page changes; opening the tab loads them above
-  }, [adminAssetsPage, adminAssetsScope, adminAssetsType, debouncedAdminAssetsSearch, adminAssetsOwner]);
+  }, [adminAssetsPage, adminAssetsScope, adminAssetsType, adminAssetsSearch, adminAssetsOwner]);
 
   // Reset page when filters change
   useEffect(() => {
     setAdminAssetsPage(1);
-  }, [adminAssetsScope, adminAssetsType, debouncedAdminAssetsSearch, adminAssetsOwner]);
+  }, [adminAssetsScope, adminAssetsType, adminAssetsSearch, adminAssetsOwner]);
 
   // ============================================
   // User management actions
@@ -1107,6 +1080,40 @@ export default function AdminPage() {
     />
   );
 
+  // The same functions at each draw, so a row is drawn again only for its own user or asset.
+  const actOnUser = useStableHandler((action: UserAction, u: AdminListedUser) => {
+    const actions: Record<UserAction, () => void> = {
+      role: () => setRoleChangeTarget(u),
+      globalAssets: () => { void handleToggleGlobalAssets(u); },
+      templates: () => { void handleToggleTemplateEditor(u); },
+      apiKeys: () => { void handleToggleApiKeys(u); },
+      invite: () => { void handleResendInvite(u.id); },
+      clearLock: () => setLockToClear(u),
+      approve: () => { void handleApproveUser(u.id); },
+      mfa: () => beforeRowPanel(() => {
+        closeResetModal();
+        closeDeleteModal();
+        closeMfaConfirm();
+        if (resetMfaConfirmId !== u.id) setResetMfaConfirmId(u.id);
+      }),
+      password: () => beforeRowPanel(() => {
+        closeResetModal();
+        closeDeleteModal();
+        closeMfaConfirm();
+        if (resetTarget?.id !== u.id) setResetTarget(u);
+      }),
+      delete: () => beforeRowPanel(() => {
+        if (deletingUser?.id === u.id) closeDeleteModal();
+        else void openDeleteModal(u);
+      }),
+    };
+    actions[action]();
+  });
+  const chooseAssetScope = useStableHandler((asset: Asset, scope: string) => {
+    if (scope === AssetScope.CAMPAIGN) setAssetScopePicker({ assetId: asset.id, campaignId: '' });
+    else if (scope !== asset.scope) void handleAdminAssetScopeChange(asset, scope);
+  });
+
   // ============================================
   // Tab bar config
   // ============================================
@@ -1426,7 +1433,10 @@ export default function AdminPage() {
             )}
 
             {/* Search */}
-            <UserSearchBox id={USER_SEARCH_ID} initial={userSearch} onSearch={setUserSearch} />
+            <TableSearchBox
+              id={USER_SEARCH_ID} label="Search users" placeholder="Search by name or email..."
+              initial={userSearch} onSearch={setUserSearch} className="mb-4 max-w-sm"
+            />
 
             {passwordsNotInList.map(ready => (
               <div key={ready.userId} className="glass-panel p-4 mb-4">{passwordPanel(ready)}</div>
@@ -1461,254 +1471,28 @@ export default function AdminPage() {
                       ) : (
                         filteredUsers.map(u => {
                           const isSelf = u.id === user?.id;
-                          const isRoleChanging = roleChangingId === u.id;
                           const isDeleteExpanded = deletingUser?.id === u.id;
                           const isResetExpanded = resetTarget?.id === u.id;
                           const readyPassword = tempPasswords.find(p => p.userId === u.id);
                           const refusal = deleteRefusal?.userId === u.id ? deleteRefusal : null;
                           const isMfaConfirm = resetMfaConfirmId === u.id;
-                          const isPending = u.isApproved === false;
-                          const isApproving = approvingUserId === u.id;
 
                           return (
                             <React.Fragment key={u.id}>
-                              <tr className="border-b border-warm-gray/10 hover:bg-moss-green/5 transition-colors">
-                                {/* User */}
-                                <td className="px-4 py-3">
-                                  <div className="flex items-center gap-2">
-                                    <div className="w-8 h-8 rounded-full bg-moss-green/15 flex items-center justify-center text-brand-ink font-medium text-xs shrink-0">
-                                      {u.displayName.charAt(0).toUpperCase()}
-                                    </div>
-                                    <span className="font-medium text-stone-gray">{u.displayName}</span>
-                                    {isSelf && (
-                                      <span className="text-xs text-warm-gray">(you)</span>
-                                    )}
-                                    {isPending && (
-                                      <span className="text-xs px-1.5 py-0.5 rounded-full bg-warning/10 text-warning-ink font-medium">Pending</span>
-                                    )}
-                                    {u.signInLockedUntil && (
-                                      <span
-                                        className="text-xs px-1.5 py-0.5 rounded-full bg-danger/10 text-danger-ink font-medium whitespace-nowrap"
-                                        title="Too many wrong passwords or sign-in codes. The account cannot sign in until then, or until the lock is cleared."
-                                      >
-                                        Locked until {formatLockTime(u.signInLockedUntil)}
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                {/* Email */}
-                                <td className="px-4 py-3 text-warm-gray">{u.email}</td>
-                                {/* Role */}
-                                <td className="px-4 py-3">
-                                  {/* On a touch screen the badges are 44 pixels tall and keep one line: the table scrolls sideways. */}
-                                  <div className="flex items-center gap-2 flex-wrap pointer-coarse:flex-nowrap pointer-coarse:whitespace-nowrap">
-                                    <button
-                                      onClick={() => !isSelf && !isRoleChanging && setRoleChangeTarget(u)}
-                                      disabled={isSelf || isRoleChanging}
-                                      aria-label={`Change role of ${u.displayName} (currently ${u.platformRole})`}
-                                      title={isSelf ? 'Cannot change your own role' : 'Change role (asks to confirm)'}
-                                      className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
-                                        u.platformRole === PlatformRole.ADMIN
-                                          ? 'bg-moss-green/15 text-brand-ink enabled:hover:bg-moss-green/20'
-                                          : 'bg-warm-gray/10 text-warm-gray enabled:hover:text-ink enabled:hover:bg-warm-gray/20'
-                                      } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
-                                    >
-                                      {isRoleChanging && <Loader2 className="w-3 h-3 animate-spin" />}
-                                      {u.platformRole}
-                                    </button>
-                                    {/* Global Assets toggle — only for non-admin users */}
-                                    {u.platformRole !== PlatformRole.ADMIN && (
-                                      <button
-                                        onClick={() => !isSelf && togglingGlobalAssets !== u.id && handleToggleGlobalAssets(u)}
-                                        disabled={isSelf || togglingGlobalAssets === u.id}
-                                        title="Can upload and delete global assets"
-                                        aria-label={`Global Assets, ${u.displayName}`}
-                                        aria-pressed={!!u.globalAssetManager}
-                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
-                                          u.globalAssetManager
-                                            ? 'inset-ring inset-ring-accent-ink bg-warm-amber/15 text-accent-ink hover:bg-warm-amber/20'
-                                            : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
-                                      >
-                                        {togglingGlobalAssets === u.id
-                                          ? <Loader2 className="w-3 h-3 animate-spin" />
-                                          : <Globe className="w-3 h-3" />
-                                        }
-                                        Global Assets
-                                      </button>
-                                    )}
-                                    {/* Template editor toggle — only for non-admin users */}
-                                    {u.platformRole !== PlatformRole.ADMIN && (
-                                      <button
-                                        onClick={() => !isSelf && togglingTemplateEditor !== u.id && handleToggleTemplateEditor(u)}
-                                        disabled={isSelf || togglingTemplateEditor === u.id}
-                                        title="Can edit and delete anyone's character template"
-                                        aria-label={`Templates, ${u.displayName}`}
-                                        aria-pressed={!!u.templateEditor}
-                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
-                                          u.templateEditor
-                                            ? 'inset-ring inset-ring-spirit-ink bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/20'
-                                            : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
-                                      >
-                                        {togglingTemplateEditor === u.id
-                                          ? <Loader2 className="w-3 h-3 animate-spin" />
-                                          : <FileText className="w-3 h-3" />
-                                        }
-                                        Templates
-                                      </button>
-                                    )}
-                                    {/* API key toggle — admins hold keys regardless; shown while keys are on */}
-                                    {u.platformRole !== PlatformRole.ADMIN && settings?.apiKeysEnabled !== false && (
-                                      <button
-                                        onClick={() => !isSelf && togglingApiKeys !== u.id && handleToggleApiKeys(u)}
-                                        disabled={isSelf || togglingApiKeys === u.id}
-                                        title="Can make API keys for scripts and other tools"
-                                        aria-label={`API Keys, ${u.displayName}`}
-                                        aria-pressed={!!u.apiKeysEnabled}
-                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
-                                          u.apiKeysEnabled
-                                            ? 'inset-ring inset-ring-brand-ink bg-moss-green/15 text-brand-ink hover:bg-moss-green/20'
-                                            : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
-                                      >
-                                        {togglingApiKeys === u.id
-                                          ? <Loader2 className="w-3 h-3 animate-spin" />
-                                          : <KeyRound className="w-3 h-3" />
-                                        }
-                                        API Keys
-                                      </button>
-                                    )}
-                                  </div>
-                                </td>
-                                {/* MFA */}
-                                <td className="px-4 py-3">
-                                  <span className={`text-xs font-medium ${u.mfaEnabled ? 'text-success-ink' : 'text-warm-gray'}`}>
-                                    {u.mfaEnabled ? 'Enabled' : 'Off'}
-                                  </span>
-                                </td>
-                                {/* Joined */}
-                                <td className="px-4 py-3 text-warm-gray text-xs">{formatDate(u.createdAt)}</td>
-                                {/* Last Login */}
-                                <td className="px-4 py-3 text-warm-gray text-xs">
-                                  {u.lastLoginAt ? (
-                                    formatDate(u.lastLoginAt)
-                                  ) : (
-                                    <span className="inline-flex items-center rounded-full bg-warm-amber/15 text-accent-ink px-2 py-0.5 text-[10px] font-medium">
-                                      Never signed in
-                                    </span>
-                                  )}
-                                </td>
-                                {/* Actions */}
-                                <td className="px-4 py-3">
-                                  <div className="flex items-center justify-end gap-1.5">
-                                    {/* Resend invite: before a first sign-in, for an account with a password to set */}
-                                    {!u.lastLoginAt && u.hasPassword !== false && serverConfig?.smtp.configured && (
-                                      <button
-                                        onClick={() => handleResendInvite(u.id)}
-                                        disabled={resendingInviteId === u.id}
-                                        title="Email a fresh invitation link (invalidates any previous one)"
-                                        aria-label={`Invite ${u.displayName} again`}
-                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/5 transition-colors disabled:opacity-50"
-                                      >
-                                        {resendingInviteId === u.id
-                                          ? <Loader2 className="w-3 h-3 animate-spin" />
-                                          : <Mail className="w-3 h-3" />}
-                                        Invite
-                                      </button>
-                                    )}
-                                    {/* Clear lock: only while the account's sign-in is locked */}
-                                    {u.signInLockedUntil && (
-                                      <button
-                                        onClick={() => setLockToClear(u)}
-                                        title="Let this account sign in again at once (asks to confirm)"
-                                        aria-label={`Clear lock of ${u.displayName}`}
-                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors whitespace-nowrap"
-                                      >
-                                        <LockOpen className="w-3 h-3" />
-                                        Clear lock
-                                      </button>
-                                    )}
-                                    {/* Approve — only when pending */}
-                                    {isPending && (
-                                      <button
-                                        onClick={() => handleApproveUser(u.id)}
-                                        disabled={isApproving}
-                                        title="Approve this account"
-                                        aria-label={`Approve ${u.displayName}`}
-                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-success/30 text-success-ink hover:bg-success/10 transition-colors disabled:opacity-50"
-                                      >
-                                        {isApproving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
-                                        Approve
-                                      </button>
-                                    )}
-                                    {/* Reset MFA — only when MFA enabled */}
-                                    {u.mfaEnabled && (
-                                      <button
-                                        id={userControl(u.id, 'mfa')}
-                                        onClick={() => beforeRowPanel(() => {
-                                          closeResetModal();
-                                          closeDeleteModal();
-                                          closeMfaConfirm();
-                                          if (!isMfaConfirm) setResetMfaConfirmId(u.id);
-                                        })}
-                                        disabled={isSelf}
-                                        title={isSelf ? 'Cannot reset your own MFA here' : 'Reset MFA'}
-                                        aria-label={`MFA, reset: ${u.displayName}`}
-                                        className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
-                                          isSelf
-                                            ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'
-                                            : 'border-warning/30 text-warning-ink hover:bg-warning/10'
-                                        }`}
-                                      >
-                                        <Shield className="w-3 h-3" />
-                                        MFA
-                                      </button>
-                                    )}
-                                    {/* Reset Password */}
-                                    <Button
-                                      id={userControl(u.id, 'reset')}
-                                      onClick={() => beforeRowPanel(() => {
-                                        closeResetModal();
-                                        closeDeleteModal();
-                                        closeMfaConfirm();
-                                        if (!isResetExpanded) setResetTarget(u);
-                                      })}
-                                      disabled={isSelf}
-                                      title={isSelf ? 'Cannot reset your own password here' : 'Reset password'}
-                                      aria-label={`Pwd, reset password: ${u.displayName}`}
-                                      variant="secondary" className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}`}
-                                    >
-                                      <RefreshCw className="w-3 h-3" />
-                                      Pwd
-                                    </Button>
-                                    {/* Delete */}
-                                    <button
-                                      id={userControl(u.id, 'delete')}
-                                      onClick={() => beforeRowPanel(() => {
-                                        if (isDeleteExpanded) {
-                                          closeDeleteModal();
-                                        } else {
-                                          openDeleteModal(u);
-                                        }
-                                      })}
-                                      disabled={isSelf || loadingDeleteWarning === u.id}
-                                      title={isSelf ? 'Cannot delete your own account' : 'Delete user'}
-                                      aria-label={`Delete ${u.displayName}`}
-                                      className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
-                                        isSelf
-                                          ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'
-                                          : 'border-danger/30 text-danger-ink hover:bg-danger/10'
-                                      }`}
-                                    >
-                                      {loadingDeleteWarning === u.id
-                                        ? <Loader2 className="w-3 h-3 animate-spin" />
-                                        : <Trash2 className="w-3 h-3" />
-                                      }
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
+                              <UserRow
+                                user={u}
+                                isSelf={isSelf}
+                                changingRole={roleChangingId === u.id}
+                                changingAssets={togglingGlobalAssets === u.id}
+                                changingTemplates={togglingTemplateEditor === u.id}
+                                changingApiKeys={togglingApiKeys === u.id}
+                                inviting={resendingInviteId === u.id}
+                                approving={approvingUserId === u.id}
+                                countingFiles={loadingDeleteWarning === u.id}
+                                offersApiKeys={settings?.apiKeysEnabled !== false}
+                                sendsEmail={serverConfig?.smtp.configured === true}
+                                onAction={actOnUser}
+                              />
 
                               {/* MFA Reset Inline Confirm */}
                               {isMfaConfirm && (
@@ -1873,7 +1657,7 @@ export default function AdminPage() {
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-xl font-semibold text-brand-ink">Asset Management</h2>
               <Button
-                onClick={() => loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, debouncedAdminAssetsSearch, adminAssetsOwner)}
+                onClick={() => loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, adminAssetsSearch, adminAssetsOwner)}
                 disabled={adminAssetsLoading}
                 variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
               >
@@ -1884,20 +1668,10 @@ export default function AdminPage() {
 
             {/* Filter Bar */}
             <div className="flex flex-wrap items-center gap-3 mb-4">
-              {/* Search */}
-              <div className="relative flex-1 min-w-48">
-                <input
-                  type="text"
-                  placeholder="Search by name…"
-                  value={adminAssetsSearch}
-                  onChange={e => setAdminAssetsSearch(e.target.value)}
-                  className="input-cozy pl-9 w-full"
-                />
-                <SearchIcon className="left-3" />
-                {adminAssetsSearch && (
-                  <ClearSearch onClear={() => setAdminAssetsSearch('')} iconClassName="w-3.5 h-3.5" />
-                )}
-              </div>
+              <TableSearchBox
+                label="Search assets" placeholder="Search by name…"
+                initial={adminAssetsSearch} onSearch={setAdminAssetsSearch} className="flex-1 min-w-48"
+              />
 
               {/* Scope filter */}
               <select
@@ -1973,129 +1747,16 @@ export default function AdminPage() {
                       {adminAssets.map(asset => {
                         const isScopePickerOpen = assetScopePicker?.assetId === asset.id;
                         const isChangingScope = assetScopeChanging === asset.id;
-                        const isDeleting = assetDeleting === asset.id;
-
-                        // Thumb URL
-                        const thumbUrl = asset.type === AssetType.AVATAR
-                          ? (asset.uploadedById ? api.getAssetUrl(asset.uploadedById, 'avatars') : '')
-                          : asset.type === AssetType.MAP
-                            ? api.getAssetUrl(asset.id, 'maps')
-                            : asset.type === AssetType.TOKEN
-                              ? api.getAssetUrl(asset.id, 'tokens')
-                              : null;
 
                         return (
                           <React.Fragment key={asset.id}>
-                            <tr className={`border-b border-warm-gray/10 hover:bg-moss-green/5 transition-colors ${isDeleting ? 'opacity-50' : ''}`}>
-                              {/* Thumb */}
-                              <td className="px-3 py-2">
-                                <div className="w-10 h-10 rounded-sm bg-moss-green/10 overflow-hidden flex items-center justify-center shrink-0">
-                                  {thumbUrl ? (
-                                    <img src={thumbUrl} alt="" className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                                  ) : asset.type === AssetType.AUDIO ? (
-                                    <FileAudio className="w-5 h-5 text-spirit-ink" />
-                                  ) : asset.type === AssetType.DOCUMENT ? (
-                                    <FileText className="w-5 h-5 text-stone-gray/60" />
-                                  ) : (
-                                    <ImageIcon className="w-5 h-5 text-stone-gray/40" />
-                                  )}
-                                </div>
-                              </td>
-                              {/* Name */}
-                              <td className="px-3 py-2 max-w-[180px]">
-                                <p className="font-medium text-stone-gray truncate" title={asset.description ?? asset.name}>
-                                  {asset.name}
-                                </p>
-                                {asset.description && (
-                                  <p className="text-xs text-warm-gray truncate">{asset.description}</p>
-                                )}
-                              </td>
-                              {/* Type */}
-                              <td className="px-3 py-2">
-                                <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-full bg-parchment border border-moss-green/20 text-stone-gray">
-                                  {asset.type === AssetType.MAP && <MapPin className="w-3 h-3 text-accent-ink" />}
-                                  {asset.type === AssetType.TOKEN && <UserIcon className="w-3 h-3 text-brand-ink" />}
-                                  {asset.type === AssetType.AUDIO && <FileAudio className="w-3 h-3 text-spirit-ink" />}
-                                  {asset.type === AssetType.AVATAR && <UserIcon className="w-3 h-3 text-accent-ink" />}
-                                  {asset.type === AssetType.DOCUMENT && <FileText className="w-3 h-3 text-stone-gray" />}
-                                  {asset.type}
-                                </span>
-                              </td>
-                              {/* Scope */}
-                              <td className="px-3 py-2">
-                                <span className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-full font-medium ${
-                                  asset.scope === AssetScope.GLOBAL
-                                    ? 'bg-spirit/10 text-spirit-ink'
-                                    : asset.scope === AssetScope.USER
-                                      ? 'bg-moss-green/15 text-brand-ink'
-                                      : 'bg-warm-amber/15 text-accent-ink'
-                                }`}>
-                                  {asset.scope === AssetScope.GLOBAL && <Globe className="w-3 h-3" />}
-                                  {asset.scope === AssetScope.USER && <UserIcon className="w-3 h-3" />}
-                                  {asset.scope === AssetScope.CAMPAIGN && <Users className="w-3 h-3" />}
-                                  {assetScopeLabel(asset.scope)}
-                                </span>
-                              </td>
-                              {/* Uploader */}
-                              <td className="px-3 py-2 text-warm-gray text-xs">
-                                {asset.uploadedBy?.displayName ?? 'No one'}
-                              </td>
-                              {/* Campaign */}
-                              <td className="px-3 py-2 text-warm-gray text-xs">
-                                {asset.campaign?.name ?? '—'}
-                              </td>
-                              {/* Size */}
-                              <td className="px-3 py-2 text-warm-gray text-xs whitespace-nowrap">
-                                {formatFileSize(asset.fileSize, ADMIN_SIZES)}
-                              </td>
-                              {/* Actions */}
-                              <td className="px-3 py-2">
-                                <div className="flex items-center justify-end gap-1.5">
-                                  {/* Scope change dropdown */}
-                                  <div className="relative">
-                                    <select
-                                      id={assetScopeId(asset.id)}
-                                      value={asset.scope}
-                                      disabled={isChangingScope || isDeleting}
-                                      onChange={e => {
-                                        const newScope = e.target.value;
-                                        if (newScope === AssetScope.CAMPAIGN) {
-                                          setAssetScopePicker({ assetId: asset.id, campaignId: '' });
-                                        } else if (newScope !== asset.scope) {
-                                          handleAdminAssetScopeChange(asset, newScope);
-                                        }
-                                      }}
-                                      className="text-xs py-1 px-2 pr-6 rounded-sm field-edge text-stone-gray bg-paper-white cursor-pointer disabled:opacity-50 appearance-none"
-                                      title="Change scope"
-                                      aria-label={`Change scope: ${asset.name}`}
-                                    >
-                                      <option value={AssetScope.GLOBAL}>Global</option>
-                                      <option value={AssetScope.USER}>Personal</option>
-                                      <option value={AssetScope.CAMPAIGN}>Campaign…</option>
-                                    </select>
-                                    {isChangingScope && (
-                                      <Loader2 className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 animate-spin text-brand-ink pointer-events-none" />
-                                    )}
-                                    {!isChangingScope && (
-                                      <ArrowRightLeft className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-warm-gray pointer-events-none" />
-                                    )}
-                                  </div>
-                                  {/* Delete */}
-                                  <button
-                                    onClick={() => setAssetToDelete(asset)}
-                                    disabled={isDeleting || isChangingScope}
-                                    className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-50"
-                                    title="Delete asset"
-                                    aria-label={`Delete asset ${asset.name}`}
-                                  >
-                                    {isDeleting
-                                      ? <Loader2 className="w-3 h-3 animate-spin" />
-                                      : <Trash2 className="w-3 h-3" />
-                                    }
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
+                            <AssetRow
+                              asset={asset}
+                              changingScope={isChangingScope}
+                              deleting={assetDeleting === asset.id}
+                              onScope={chooseAssetScope}
+                              onDelete={setAssetToDelete}
+                            />
 
                             {/* Campaign picker row */}
                             {isScopePickerOpen && (

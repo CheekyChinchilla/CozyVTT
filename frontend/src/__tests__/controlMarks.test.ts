@@ -310,7 +310,7 @@ it('a button with the second line of a chosen one says that it is chosen', () =>
 
 /** Buttons that look otherwise by a comparison and choose nothing by it, with the reason. */
 const NO_CHOICE: Record<string, string> = {
-  'pages/AdminPage.tsx': "The badge of a user's role, which its label says.",
+  'components/admin/UserRow.tsx': "The badge of a user's role, which its label says.",
   'pages/SetupWizardPage.tsx': 'Back is out of sight on the first step.',
   'components/character-sheets/package/RollButton.tsx': 'It has the size of an icon where it has no words.',
 };

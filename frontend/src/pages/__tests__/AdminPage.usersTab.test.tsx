@@ -107,6 +107,25 @@ it('shows your own role as plainly as anyone else\'s, and does not offer to chan
   expect(own.className).not.toMatch(/\bopacity-/);
 });
 
+// A panel opened under one row, or one badge pressed, drew every account.
+it('draws no account again but the one that is acted on', async () => {
+  const many = Array.from({ length: 30 }, (_, i) => never(`u-${i}`, `Sam ${i}`, true));
+  const drawn = watchRowDraws(many, 'createdAt');
+  adminService.getUsers.mockResolvedValue(many);
+  render(
+    <MemoryRouter>
+      <AdminPage />
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByRole('tab', { name: 'Users' }));
+  await screen.findByText('Sam 29');
+  drawn();
+
+  fireEvent.click(screen.getByRole('button', { name: /reset password: Sam 7$/ }));
+  await screen.findByText(/Reset password for/i);
+  expect(drawn()).toBe(0);
+});
+
 // The list is every account on the instance, and all of them were drawn again at each letter.
 it('draws no account again for a letter in the search box or in the email that confirms a delete', async () => {
   const many = Array.from({ length: 30 }, (_, i) => never(`u-${i}`, `Sam ${i}`, true));

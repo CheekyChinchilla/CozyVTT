@@ -259,6 +259,24 @@ describe('the tracker from the keyboard', () => {
   });
 });
 
+// The server sends every combatant again for a change to one, and each was a new object.
+it('draws only the rows a change is about, though the server sends them all', () => {
+  seat.role = 'GM';
+  const sent = (hurt: number | null) => ({
+    active: true, round: 1, currentTokenId: 't0',
+    combatants: Array.from({ length: 40 }, (_, i) => ({ ...entry(`t${i}`, `Goblin ${i}`, 40 - i), hp: { current: i === hurt ? 3 : 7, max: 7, temp: 0 } })),
+  });
+  useGameStore.getState().setCombatState(sent(null));
+  render(<InitiativeTracker />);
+
+  let drawn = () => 0;
+  act(() => {
+    useGameStore.getState().setCombatState(sent(5));
+    drawn = watchRowDraws(useGameStore.getState().combat.combatants, 'imageUrl');
+  });
+  expect(drawn()).toBe(1);
+});
+
 // Pointing at a row, or at a token on the map, drew every row again.
 it('draws only the rows it changes again as one is pointed at', () => {
   seat.role = 'GM';

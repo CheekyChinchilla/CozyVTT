@@ -382,9 +382,9 @@ src/
 │   ├── common/        Reusable primitives (ToastContainer, ConfirmDialog, EmptyState, etc.)
 │   ├── profile/       The Profile page's sections: API keys, the sign-in provider, and the current
 │   │                  password field, which offers the provider to an account with no password
-│   └── admin/         Parts of the Admin Panel (activity details, deletion blockers, the Users
-│                      search and the email that confirms a delete, each holding what is typed, the
-│                      leftover files panel); the tabs themselves are in pages/AdminPage.tsx,
+│   └── admin/         Parts of the Admin Panel (activity details, deletion blockers, the rows
+│                      of the Users and Assets tables, their search box and the email that confirms a
+│                      delete, each holding what is typed, the leftover files panel); the tabs themselves are in pages/AdminPage.tsx,
 │                      except GameSystemsTab.tsx, loaded when opened, and its parts in
 │                      game-systems/ (a package file's preview draws its blank sheet with
 │                      PackageSheetView, from an entry nothing holds: previewEntry)
@@ -452,7 +452,7 @@ A page that changes a server resource away from the page that lists it updates t
 
 The chat panel keeps its messages itself, at most 400 (`MAX_HELD_MESSAGES` in `ChatPanel.tsx`) while the reader is at the newest message, so a long session does not grow the page; the oldest go as new ones arrive. Scrolled up it keeps up to 800, or more after the reader's own **Load More**. **Load More** asks `GET /api/campaigns/:campaignId/messages` for the page before the oldest held, by the opaque cursor the server returned (`utils/messageCursor.ts`, by `createdAt` and `id`), 50 a page. Nothing is deleted on the server.
 
-The split exists for performance. Live token movement is written to the Zustand store from **outside** React, so a `token.moved` event re-renders only the components subscribed to that token (the map canvas) — the roster, initiative tracker, and side panels don't re-render per movement frame. Characters' hit points live there for the same reason: a hit in a fight redraws that character's row in the roster and the map's health bars only. All three context provider values are memoized so unrelated socket traffic doesn't cascade re-renders through the campaign subtree. After a settings or roster change the campaign is re-read in place (`refreshCampaign`); only the first load shows the page's loading screen.
+The split exists for performance. Live token movement is written to the Zustand store from **outside** React, so a `token.moved` event re-renders only the components subscribed to that token (the map canvas) — the roster, initiative tracker, and side panels don't re-render per movement frame. Characters' hit points live there for the same reason: a hit in a fight redraws that character's row in the roster and the map's health bars only. The server sends the whole initiative order for a change to one combatant, and `setCombatState` keeps the object of each whose data is the same, so only the changed rows are drawn again. All three context provider values are memoized so unrelated socket traffic doesn't cascade re-renders through the campaign subtree. After a settings or roster change the campaign is re-read in place (`refreshCampaign`); only the first load shows the page's loading screen.
 
 ### Theming
 
