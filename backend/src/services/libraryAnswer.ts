@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import type { Prisma } from '@prisma/client';
-import { answerNoTurn, waitLeft } from '../middleware/oneAfterAnother';
+import { answerNoTurn, NotTheirsNow, orStop, waitLeft, type MayStill } from '../middleware/oneAfterAnother';
 import type { AuthenticatedRequest } from '../middleware/rbac';
 import { answerWithList } from '../utils/answerInPieces';
 import logger from '../utils/logger';
@@ -22,16 +22,25 @@ interface RowsInBatches<Row> {
  * Answer with a list that may come to many megabytes, whose rows are read and
  * written some at a time (asTextAsSizesAllow). What fails before anything has
  * been written is thrown; what fails after it cuts the connection off, which
- * the page reports as a failed request.
+ * the page reports as a failed request. Whether its reader may have it still
+ * is asked before each batch, once there is a place to read it in.
  */
-export async function answerWithRows<Row extends { id: string }>(req: AuthenticatedRequest, res: Response, { sized, read, name, before, after }: RowsInBatches<Row>): Promise<void> {
+export async function answerWithRows<Row extends { id: string }>(req: AuthenticatedRequest, res: Response, mayStill: MayStill, { sized, read, name, before, after }: RowsInBatches<Row>): Promise<void> {
   const waitMs = () => (res.headersSent ? WAITED_AT_MOST_MS : waitLeft(req));
+  const readIfTheirs = async (batch: string[]) => {
+    await orStop(mayStill);
+    return read(batch);
+  };
   const pieces = async function* () {
-    for await (const some of sized) yield* asTextAsSizesAllow(req.session.userId!, some, read, waitMs);
+    for await (const some of sized) yield* asTextAsSizesAllow(req.session.userId!, some, readIfTheirs, waitMs);
   };
   try {
     await answerWithList(res, name, pieces(), { before, after });
   } catch (error) {
+    if (error instanceof NotTheirsNow) {
+      logger.info('A list was not sent, or no more of it: its reader may not have it any more', { list: name });
+      return;
+    }
     if (!res.headersSent) {
       if (!isForWantOfPlace(error)) throw error;
       answerNoTurn(res);
@@ -50,6 +59,6 @@ interface Library<Row> extends Omit<RowsInBatches<Row>, 'sized'> {
 }
 
 /** Answer with a list of creatures or templates. Each has a stat block, and a page of a hundred may come to many megabytes. */
-export async function answerWithLibrary<Row extends { id: string }>(req: AuthenticatedRequest, res: Response, { table, ids, ...rows }: Library<Row>): Promise<void> {
-  await answerWithRows(req, res, { sized: [await wholeRowsSized(table, ids)], ...rows });
+export async function answerWithLibrary<Row extends { id: string }>(req: AuthenticatedRequest, res: Response, mayStill: MayStill, { table, ids, ...rows }: Library<Row>): Promise<void> {
+  await answerWithRows(req, res, mayStill, { sized: [await wholeRowsSized(table, ids)], ...rows });
 }

@@ -394,6 +394,17 @@ info:
     read, with no `Content-Length` and no `ETag`; one that fails part way is cut
     off.
 
+    ## Reads that wait
+    A `GET` that waited for a turn or a place is answered by who its sender is
+    once the wait is over: these, a map and its lights, a map's Universal VTT
+    export, a campaign's export and its `deletion-files`, and an asset or its
+    file that the sender may read only because a token they are sent shows it.
+    One who is signed out by then, or whose key was taken away, is answered
+    401, and one who is no member any more, or not the GM or administrator the
+    route asks for, 403 (404 for an asset), as at any other time. A list asks
+    this before each part of it and an export before each file, so one already
+    on its way is cut off there.
+
     ## Changes of a map
     A change of a map, its tokens, walls, lights and fog waits for the changes
     of that map ahead of it, for 7 seconds at most (see Changes that wait). An
@@ -12502,7 +12513,9 @@ paths:
         archive is sent goes as it is by then, and one deleted meanwhile is
         left out. The campaign's data (everything but the asset files) has
         to be taken within 5 minutes, or the response is cut off; the asset
-        files may take as long as they need. It holds only the asset files the caller may read; a picture the campaign
+        files may take as long as they need. Whether the caller is signed in
+        and the campaign's GM is asked again before each file, and the response
+        is cut off where they are not. It holds only the asset files the caller may read; a picture the campaign
         names that the caller cannot read, or that no longer exists, is left
         out, and the map, token, creature or template that used it is imported
         without a picture. Each asset's entry in `assets/asset-manifest.json`

@@ -345,7 +345,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
 // GET ONE — GET /:id
 // ============================================
 
-router.get('/:id', authenticated, withSheetInHand(async (req, res) => {
+router.get('/:id', authenticated, withSheetInHand('signedIn', async (req, res) => {
   try {
     const template = await prisma.characterTemplate.findUnique({
       where: { id: req.params.id },
@@ -370,7 +370,7 @@ router.get('/:id', authenticated, withSheetInHand(async (req, res) => {
 // Any authenticated user may publish a template.
 // ============================================
 
-router.post('/', authenticated, withSheetInHand(async (req, res) => {
+router.post('/', authenticated, withSheetInHand('signedIn', async (req, res) => {
   try {
     const userId = req.session.userId!;
 
@@ -536,7 +536,7 @@ async function templateEdit(req: AuthenticatedRequest) {
 // Author, admin, or template editor.
 // ============================================
 
-router.put('/:id', authenticated, withSheetInHand(async (req, res) => {
+router.put('/:id', authenticated, withSheetInHand('signedIn', async (req, res) => {
   try {
     const asked = await templateEdit(req);
     if (asked.refused) return res.status(asked.refused.status).json(asked.refused.body);
@@ -599,7 +599,7 @@ router.put('/:id', authenticated, withSheetInHand(async (req, res) => {
 // as one that is not there.
 // ============================================
 
-router.delete('/:id/retired/:partId', authenticated, withSheetInHand(async (req, res) => {
+router.delete('/:id/retired/:partId', authenticated, withSheetInHand('signedIn', async (req, res) => {
   try {
     const { id, partId } = req.params;
     if (typeof partId !== 'string' || !PACKAGE_FIELD_ID_PATTERN.test(partId)) return res.status(400).json(RETIRED_PART_REFUSED);

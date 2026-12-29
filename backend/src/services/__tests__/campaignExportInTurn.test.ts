@@ -21,6 +21,7 @@ const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-export-in-turn-')
 process.env.UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 
 import { importCampaign } from '../campaignImporter';
+import { NotTheirsNow, type MayStill } from '../../middleware/oneAfterAnother';
 import { ExportTooLargeError, prepareCampaignExport } from '../campaignExporter';
 import { EXPORTS } from '../exportsAtOnce';
 import { isForWantOfPlace } from '../../utils/longWork';
@@ -54,6 +55,18 @@ const mapOf = (campaignId: string, name: string) => prisma.map.create({
     })),
   },
 });
+
+/** Gives the campaign's maps a picture of `bytes` as their own. */
+async function pictureOn({ userId, campaignId }: { userId: string; campaignId: string }, filename: string, bytes: number): Promise<void> {
+  const dir = path.join(SCRATCH, 'uploads');
+  await fs.promises.mkdir(dir, { recursive: true });
+  const filePath = path.join(dir, filename);
+  await fs.promises.writeFile(filePath, Buffer.alloc(bytes, 7));
+  const { id } = await prisma.asset.create({
+    data: { type: 'MAP', scope: 'CAMPAIGN', campaignId, uploadedById: userId, filename, originalName: filename, mimeType: 'image/png', fileSize: bytes, filePath, name: filename },
+  });
+  await prisma.map.updateMany({ where: { campaignId }, data: { imageUrl: `/api/assets/maps/${id}`, baseLayerUrl: `/api/assets/maps/${id}` } });
+}
 
 /** Somebody who downloads: takes `bytes`, then nothing until `goOn`. */
 class Downloader extends Writable {
@@ -130,6 +143,40 @@ it('leaves out a map deleted while the archive was written, which an import says
   expect(JSON.stringify(imported.skipped)).toContain('Its file is missing from the archive.');
 });
 
+/** What is written of the names in an archive of three maps with one picture, in their order. */
+const FILES = ['campaign.json', 'maps/map-0.json', 'maps/map-1.json', 'maps/map-2.json', 'assets/asset-manifest.json', '.png'];
+
+it('asks before each file whether whoever downloads it may have it still, and reads no more once they may not', async () => {
+  const whose = await campaignOf(3);
+  await pictureOn(whose, 'cellar.png', 1_000);
+  const asked = { before: 0, meanwhile: 0 };
+  /** Says no the `last` time it is asked with part of the archive on its way. */
+  const allowedUntil = (last: number): MayStill => {
+    Object.assign(asked, { before: 0, meanwhile: 0 });
+    return Object.assign(async () => { asked.before += 1; return true; }, { unanswered: async () => (asked.meanwhile += 1) < last });
+  };
+  const exported = async (mayStill: MayStill): Promise<{ names: string[]; error?: unknown }> => {
+    const out = new Downloader(Infinity);
+    const prepared = await prepareCampaignExport(whose.campaignId, { userId: whose.userId, isAdmin: false }, { mayStill });
+    const error: unknown = await prepared.writeTo(out).then(() => undefined, (reason: unknown) => reason);
+    const text = Buffer.concat(out.chunks).toString('latin1');
+    return { error, names: FILES.filter((name) => text.includes(name)) };
+  };
+
+  // The settings, three maps, the list of files and the picture: each asked for once as it is added up or begun, and once as it is read.
+  const whole = await exported(allowedUntil(Infinity));
+  expect(whole.error).toBeUndefined();
+  expect(whole.names).toEqual(FILES);
+  expect(asked).toEqual({ before: 6, meanwhile: 6 });
+
+  const atSecondMap = await exported(allowedUntil(3));
+  expect(atSecondMap.error).toBeInstanceOf(NotTheirsNow);
+  expect(atSecondMap.names).not.toContain('maps/map-2.json');
+  const atPicture = await exported(allowedUntil(6));
+  expect(atPicture.error).toBeInstanceOf(NotTheirsNow);
+  expect(atPicture.names).toEqual(FILES.slice(0, -1));
+});
+
 it('refuses one more than may be at their campaign data at once, with nothing sent, and lets it in once there is room', async () => {
   EXPORTS.data.inAll = 2;
   EXPORTS.waitMs = 300;
@@ -156,17 +203,7 @@ it('is in nobody\'s way once it is at its pictures', async () => {
   EXPORTS.data.inAll = 1;
   EXPORTS.waitMs = 2_000;
   const whose = await campaignOf(1);
-  const dir = path.join(SCRATCH, 'uploads');
-  await fs.promises.mkdir(dir, { recursive: true });
-  const picture = path.join(dir, 'long.png');
-  await fs.promises.writeFile(picture, Buffer.alloc(4_000_000, 7));
-  const asset = await prisma.asset.create({
-    data: {
-      type: 'MAP', scope: 'CAMPAIGN', campaignId: whose.campaignId, uploadedById: whose.userId, filename: 'long.png', originalName: 'long.png',
-      mimeType: 'image/png', fileSize: 4_000_000, filePath: picture, name: 'long',
-    },
-  });
-  await prisma.map.updateMany({ where: { campaignId: whose.campaignId }, data: { imageUrl: `/api/assets/maps/${asset.id}`, baseLayerUrl: `/api/assets/maps/${asset.id}` } });
+  await pictureOn(whose, 'long.png', 4_000_000);
 
   const slow = new Downloader(2_000_000);
   const written = exportTo(slow, whose);

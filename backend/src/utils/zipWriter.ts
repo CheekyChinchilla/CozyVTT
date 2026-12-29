@@ -37,6 +37,8 @@ export type ZipEntrySource =
        * listed. Without this, either stops the archive.
        */
       skipIfGone?: boolean;
+      /** Asked when its turn comes, before the file is opened. What it throws stops the archive. */
+      mayRead?: () => Promise<void>;
     }
   | { name: string; content: string; store?: boolean }
   | {
@@ -159,6 +161,7 @@ export async function writeZipTo(out: Writable, entries: Iterable<ZipEntrySource
           reading = null;
           continue;
         }
+        await entry.mayRead?.();
         const opened = await openRegularFile(entry.file);
         if (opened === null) {
           if (!entry.skipIfGone) throw new ZipInputError(entry.file, new Error('it is missing, or is not a regular file'));

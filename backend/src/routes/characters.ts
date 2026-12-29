@@ -281,7 +281,7 @@ function sheetOfSave(data: unknown, gameSystem: string | null): ReturnType<typeo
  * Create a new character
  * Requires: Authentication
  */
-router.post('/', authenticated, withSheetInHand(judgedAsItIsNow(async (req, res, until) => {
+router.post('/', authenticated, withSheetInHand('signedIn', judgedAsItIsNow(async (req, res, until) => {
   try {
     const userId = req.session.userId!;
 
@@ -565,7 +565,7 @@ router.get(
  * Requires: Authentication
  * Authorization: Character owner OR campaign GM (if character is in a campaign)
  */
-router.get('/:id', authenticated, withSheetInHand(async (req, res) => {
+router.get('/:id', authenticated, withSheetInHand('signedIn', async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -646,7 +646,7 @@ router.get('/:id', authenticated, withSheetInHand(async (req, res) => {
  * Requires: Authentication
  * Authorization: Character owner only
  */
-router.get('/:id/validate', authenticated, withSheetInHand(async (req, res) => {
+router.get('/:id/validate', authenticated, withSheetInHand('signedIn', async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -743,7 +743,7 @@ async function overStoredSheet(id: string, sheetToStore: (stored: Prisma.JsonVal
  * Requires: Authentication
  * Authorization: Character owner OR campaign GM (if character is in a campaign)
  */
-router.put('/:id', authenticated, withSheetInHand(judgedAsItIsNow(async (req, res, until) => {
+router.put('/:id', authenticated, withSheetInHand('signedIn', judgedAsItIsNow(async (req, res, until) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -1033,7 +1033,7 @@ export const RETIRED_PART_REFUSED = { error: 'Validation Error', message: 'That 
  * under the row's lock; the answer is the sheet as the reader reads it,
  * with its new version, and the campaign is told as for a save.
  */
-router.delete('/:id/retired/:partId', authenticated, withSheetInHand(judgedAsItIsNow(async (req, res, until) => {
+router.delete('/:id/retired/:partId', authenticated, withSheetInHand('signedIn', judgedAsItIsNow(async (req, res, until) => {
   try {
     const userId = req.session.userId!;
     const { id, partId } = req.params;
@@ -1156,7 +1156,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
  * Authorization: Character owner only
  * Validation: User must be a member of the target campaign (if assigning)
  */
-router.post('/:id/assign', authenticated, withSheetInHand(judgedAsItIsNow(async (req, res, until) => {
+router.post('/:id/assign', authenticated, withSheetInHand('signedIn', judgedAsItIsNow(async (req, res, until) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -1354,7 +1354,7 @@ router.post('/:id/assign', authenticated, withSheetInHand(judgedAsItIsNow(async 
  * Requires: Authentication
  * Authorization: Character owner only
  */
-router.post('/:id/copy', authenticated, withSheetInHand(async (req, res) => {
+router.post('/:id/copy', authenticated, withSheetInHand('signedIn', async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;

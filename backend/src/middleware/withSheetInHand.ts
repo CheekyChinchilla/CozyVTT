@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import { inPlaceToRead, isForWantOfPlace } from '../utils/longWork';
-import { answerNoTurn, noteWaited, oneAfterAnother, waitLeft } from './oneAfterAnother';
+import { answerNoTurn, noteWaited, oneAfterAnother, waitLeft, type InTurn, type Standing } from './oneAfterAnother';
 import type { AuthenticatedRequest } from './rbac';
 
 /**
@@ -17,8 +17,8 @@ import type { AuthenticatedRequest } from './rbac';
  *
  * It stands last on the route, behind its guards, as oneAfterAnother does.
  */
-export function withSheetInHand(handler: (req: AuthenticatedRequest, res: Response) => Promise<unknown>): (req: AuthenticatedRequest, res: Response) => Promise<void> {
-  return oneAfterAnother(async (req, res, mayStill) => {
+export function withSheetInHand(standing: Standing, handler: (req: AuthenticatedRequest, res: Response) => Promise<unknown>): InTurn {
+  return oneAfterAnother(standing, async (req, res, mayStill) => {
     try {
       await inPlaceToRead(req.session.userId!, async () => {
         // Nobody is there to read it. A change was asked for all the same.

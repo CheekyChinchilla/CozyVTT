@@ -150,7 +150,7 @@ router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest,
 const readCreatures = (ids: string[]) => prisma.creatureTemplate.findMany({ where: { id: { in: ids } } });
 const CREATURES = Prisma.sql`"CreatureTemplate"`;
 
-router.get('/', campaignGM, oneAfterAnother(async (req, res) => {
+router.get('/', campaignGM, oneAfterAnother('gm', async (req, res, mayStill) => {
   try {
     const { campaignId } = req.params;
     const text = readStringQueries(req.query, ['search', 'source', 'cr', 'limit', 'offset'] as const);
@@ -209,7 +209,7 @@ router.get('/', campaignGM, oneAfterAnother(async (req, res) => {
       prisma.creatureTemplate.count({ where }),
     ]);
 
-    await answerWithLibrary(req, res, {
+    await answerWithLibrary(req, res, mayStill, {
       table: CREATURES, ids: listed.map(({ id }) => id), read: readCreatures, name: 'creatures', after: { total, limit: take, offset: skip },
     });
     return res;
@@ -549,7 +549,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
 // Returns creature IDs that the current user has favorited in this campaign.
 // ============================================
 
-router.get('/favorites/list', campaignGM, oneAfterAnother(async (req, res) => {
+router.get('/favorites/list', campaignGM, oneAfterAnother('gm', async (req, res, mayStill) => {
   try {
     const { campaignId } = req.params;
     const userId = req.session.userId!;
@@ -563,7 +563,7 @@ router.get('/favorites/list', campaignGM, oneAfterAnother(async (req, res) => {
     });
     const ids = favorites.map(({ creatureId }) => creatureId);
 
-    await answerWithLibrary(req, res, { table: CREATURES, ids, read: readCreatures, before: { favoriteIds: ids }, name: 'creatures' });
+    await answerWithLibrary(req, res, mayStill, { table: CREATURES, ids, read: readCreatures, before: { favoriteIds: ids }, name: 'creatures' });
     return res;
   } catch (error) {
     logger.error('Error listing creature favorites:', error);

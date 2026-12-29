@@ -177,12 +177,18 @@ const ASSET_PUBLIC_SELECT = {
  *
  * Read only. Editing and deleting are decided by their own routes and are
  * untouched by this.
+ *
+ * What a token shows can wait long for its map to be read, so whether the
+ * reader is signed in still is asked after it: it throws SentByNobodyNow where
+ * they are not (refusalOf).
  */
 async function canReadAssetFile(
   asset: AssetAccessFacts,
   req: AuthenticatedRequest
 ): Promise<boolean> {
-  return canReadAsset(asset, req.session.userId!, req.session.platformRole === 'ADMIN');
+  const mayRead = await canReadAsset(asset, req.session.userId!, req.session.platformRole === 'ADMIN');
+  await holdToSignIn(req, prisma);
+  return mayRead;
 }
 
 /**
@@ -721,6 +727,8 @@ router.get('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
 
     return res.json({ asset });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error fetching asset', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -909,6 +917,8 @@ router.get('/:id/download', authenticated, async (req: AuthenticatedRequest, res
     // Send file with original name
     return res.download(downloadPath, downloadNameOf(asset.originalName), SERVER_BUILT_PATH);
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error downloading asset', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1403,6 +1413,8 @@ router.get('/documents/:id', authenticated, async (req: AuthenticatedRequest, re
       },
     });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error serving document', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1449,6 +1461,8 @@ router.get('/maps/:id', authenticated, async (req: AuthenticatedRequest, res: Re
     if (await answerMapPictureCaching(req, res, asset, asset.id, mapPath)) return;
     return sendImageAsset(res, mapPath);
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error serving map', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1495,6 +1509,8 @@ router.get('/tokens/:id', authenticated, async (req: AuthenticatedRequest, res: 
     if (handleAssetCaching(req, res, asset.id)) return;
     return sendImageAsset(res, tokenPath);
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error serving token', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1531,6 +1547,8 @@ function serveThumbnail(type: 'MAP' | 'TOKEN', notFound: string, label: string) 
       if (await answerMapPictureCaching(req, res, asset, asset.id, full)) return;
       return sendImageAsset(res, full);
     } catch (error) {
+      const refused = refusalOf(error);
+      if (refused) return sendRefusal(res, refused);
       logger.error(`Error serving ${label} thumbnail`, { err: error });
       return res.status(500).json({ error: 'Internal Server Error', message: `Failed to serve ${label} thumbnail` });
     }
@@ -1624,6 +1642,8 @@ router.get('/audio/:id', authenticated, async (req: AuthenticatedRequest, res: R
     });
     return;
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error streaming audio', { err: error });
     if (res.headersSent) {
       res.destroy();

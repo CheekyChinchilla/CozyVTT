@@ -27,7 +27,7 @@ let key: string;
 
 const app = express();
 app.use('/api', authenticateApiKey);
-app.put('/api/campaigns/:campaignId/maps/:id/tokens/:tokenId', (_req, _res, next) => { arrived += 1; next(); }, oneAfterAnother(async (req, res) => {
+app.put('/api/campaigns/:campaignId/maps/:id/tokens/:tokenId', (_req, _res, next) => { arrived += 1; next(); }, oneAfterAnother('signedIn', async (req, res) => {
   ran.push(req.session.platformRole);
   if (ran.length === 1) await new Promise<void>((resolve) => { endFirst = resolve; });
   res.json({ ok: true });

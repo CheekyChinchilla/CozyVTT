@@ -38,7 +38,7 @@ beforeAll(async () => {
   app.use(noteSignInRead);
   // A guard that asks the database, for as long as it is told to.
   app.use((req, _res, next) => { setTimeout(() => next(), Number(req.get('x-guard') ?? 0)); });
-  app.all('/:what', oneAfterAnother((req, res, mayStill) => new Promise((resolve, reject) => {
+  app.all('/:what', oneAfterAnother('signedIn', (req, res, mayStill) => new Promise((resolve, reject) => {
     const work = {
       what: req.params.what,
       isOver: false,

@@ -8,7 +8,7 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { answerNoTurn, holdToSignIn, NO_TURN, oneAfterAnother, sendRefusal, signInRefusalOf, waitLeft, type MayStill, type Refusal } from '../middleware/oneAfterAnother';
+import { answerNoTurn, holdToSignIn, mayStillOf, NO_TURN, NotTheirsNow, oneAfterAnother, orStop, sendRefusal, signInRefusalOf, waitLeft, type MayStill, type Refusal } from '../middleware/oneAfterAnother';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
@@ -900,8 +900,9 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
 /** What an export of a map sends, its picture open and for the route to close, or why it has nothing to send. */
 type UvttExport = { name: string; text: UVTTText; picture: OpenPicture } | { refused: { status: 404 | 422; error: string; message: string } };
 
-async function uvttExportOf(req: AuthenticatedRequest): Promise<UvttExport> {
+async function uvttExportOf(req: AuthenticatedRequest, mayStill: MayStill): Promise<UvttExport> {
   const { campaignId, id } = req.params;
+  await orStop(mayStill);
   const cannot = (message: string): UvttExport => ({ refused: { status: 422, error: 'Unprocessable Entity', message } });
   const map = await prisma.map.findFirst({
     where: { id, campaignId },
@@ -972,10 +973,11 @@ router.get(
     // as the campaign export is: the slot is let go on close otherwise.
     await whileHoldingArchiveSlot(res, async () => {
       let file: FileHandle | null = null;
+      const mayStill = mayStillOf(req, res, 'gm');
       try {
         // The map is in hand only until its text is made. The picture never
         // is: it goes from its file into the answer a piece at a time.
-        const made = await inPlaceToRead(req.session.userId!, () => uvttExportOf(req), waitLeft(req));
+        const made = await inPlaceToRead(req.session.userId!, () => uvttExportOf(req, mayStill), waitLeft(req));
         if ('refused' in made) {
           const { status, ...refusal } = made.refused;
           return res.status(status).json(refusal);
@@ -989,9 +991,12 @@ router.get(
         res.setHeader('Content-Disposition', `attachment; filename="${safeName}.uvtt"`);
         res.setHeader('Content-Length', uvttBytes(text, picture.bytes));
         await writeChunk(res, text.before);
+        // However slowly the walls and lights were taken.
+        await orStop(mayStill);
         for await (const piece of pictureAsText(file, picture.bytes)) await writeChunk(res, piece);
         return res.end(text.after);
       } catch (error) {
+        if (error instanceof NotTheirsNow) return undefined;
         if (isForWantOfPlace(error)) return answerNoTurn(res);
         if (res.headersSent && res.destroyed) logger.info('A map export ended part-way: the client went away', { mapId: req.params.id });
         else logger.error('Error exporting UVTT file:', error);
@@ -1016,7 +1021,7 @@ router.get(
  * - Hidden tokens (visible: false) only visible to GM
  * - Spirit layer URL hidden from non-privileged users
  */
-router.get('/:id', campaignMember, oneAfterAnother(async (req, res, mayStill) => {
+router.get('/:id', campaignMember, oneAfterAnother('member', async (req, res, mayStill) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
@@ -2103,7 +2108,7 @@ async function tokenEdit(req: AuthenticatedRequest, mayStill: MayStill): Promise
  * GM can update any token
  * Players can only update tokens where controlledBy matches their userId
  */
-router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, res, mayStill) => {
+router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother('member', async (req, res, mayStill) => {
   try {
     const { campaignId, id: mapId, tokenId } = req.params;
     const userId = req.session.userId!;
@@ -2863,7 +2868,7 @@ router.patch('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, re
  * GET /api/campaigns/:campaignId/maps/:id/lights
  * Return the map's light sources array (all campaign members).
  */
-router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res, mayStill) => {
+router.get('/:id/lights', campaignMember, oneAfterAnother('member', async (req, res, mayStill) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;

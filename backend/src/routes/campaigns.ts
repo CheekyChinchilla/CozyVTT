@@ -58,7 +58,7 @@ import { standingInvitation, isStanding } from '../utils/invitationState';
 import { CAMPAIGN_LIMITS } from '../validators/campaignLimits';
 import { MAX_CHAT_HISTORY_PAGE } from '../validators/chatLimits';
 import { downloadOnly } from '../middleware/downloadOnly';
-import { holdToSignIn, oneAfterAnother, sendRefusal } from '../middleware/oneAfterAnother';
+import { holdToSignIn, mayStillOf, NotTheirsNow, oneAfterAnother, sendRefusal } from '../middleware/oneAfterAnother';
 import { withSheetInHand } from '../middleware/withSheetInHand';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
@@ -172,10 +172,10 @@ router.get('/left/:campaignId/notes/:noteId', authenticated, getLeftCampaignNote
  * Get all campaigns the user is a member of
  * Requires: Authentication
  */
-router.get('/', authenticated, oneAfterAnother(async (req, res) => {
+router.get('/', authenticated, oneAfterAnother('signedIn', async (req, res, mayStill) => {
   try {
     const userId = req.session.userId!;
-    await answerWithRows(req, res, { sized: campaignsOfMember(userId), read: (batch) => readMembersCampaigns(userId, batch), name: 'campaigns' });
+    await answerWithRows(req, res, mayStill, { sized: campaignsOfMember(userId), read: (batch) => readMembersCampaigns(userId, batch), name: 'campaigns' });
     return res;
   } catch (error) {
     logger.error('Error fetching campaigns', { err: error });
@@ -360,7 +360,7 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
  * Requires: Campaign membership (any role)
  */
 
-router.get('/:campaignId/characters', campaignMember, withSheetInHand(async (req, res) => {
+router.get('/:campaignId/characters', campaignMember, withSheetInHand('member', async (req, res) => {
   try {
     const { campaignId } = req.params;
 
@@ -372,6 +372,8 @@ router.get('/:campaignId/characters', campaignMember, withSheetInHand(async (req
         user: { select: MEMBER_USER_SELECT },
       },
     });
+    // They may have been taken out since this was asked for.
+    if (!memberships.some(({ userId }) => userId === req.session.userId)) return res.status(403).json({ error: 'Forbidden', message: NOT_A_MEMBER_MESSAGE });
 
     // Get all character IDs from all memberships
     const allCharacterIds = memberships.flatMap((m) => m.characterIds);
@@ -609,6 +611,8 @@ router.put('/:campaignId/vibe', campaignGM, async (req: AuthenticatedRequest, re
   }
 });
 
+const NOT_THEIRS_TO_DELETE = { error: 'Forbidden', message: 'Only the campaign owner or admin can delete this campaign' };
+
 /**
  * GET /api/campaigns/:campaignId/deletion-files
  * The campaign's files that could be deleted with it: those only it uses
@@ -621,12 +625,19 @@ router.get('/:campaignId/deletion-files', authenticated, async (req: Authenticat
     const platformRole = req.session.platformRole!;
     const { campaignId } = req.params;
     if (!(await canDeleteCampaign(userId, campaignId, platformRole))) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'Only the campaign owner or admin can delete this campaign',
-      });
+      return res.status(403).json(NOT_THEIRS_TO_DELETE);
     }
-    return res.json(await campaignFilesOnDeletion(campaignId, { userId, isAdmin: platformRole === 'ADMIN' }));
+    const mayStill = mayStillOf(req, res, 'signedIn');
+    const listAs = async (isAdmin: boolean): Promise<Response | undefined> => {
+      const listed = await campaignFilesOnDeletion(campaignId, { userId, isAdmin });
+      // It reads documents for the pictures they show, which can take many seconds.
+      if (!(await mayStill())) return undefined;
+      const isAdminStill = await isAdminNow(prisma, userId, isAdmin);
+      if (!(await canDeleteCampaign(userId, campaignId, isAdminStill ? 'ADMIN' : 'USER'))) return res.status(403).json(NOT_THEIRS_TO_DELETE);
+      // The owner's own, where it was judged as an administrator's.
+      return isAdminStill === isAdmin ? res.json(listed) : listAs(isAdminStill);
+    };
+    return await listAs(platformRole === 'ADMIN');
   } catch (error) {
     logger.error('Error listing the files a campaign deletion could take', { err: error });
     return res.status(500).json({
@@ -635,8 +646,6 @@ router.get('/:campaignId/deletion-files', authenticated, async (req: Authenticat
     });
   }
 });
-
-const NOT_THEIRS_TO_DELETE = { error: 'Forbidden', message: 'Only the campaign owner or admin can delete this campaign' };
 
 /**
  * DELETE /api/campaigns/:campaignId
@@ -1387,9 +1396,9 @@ router.put('/:campaignId/dm', authenticated, transferGMSeat);
  * Get all campaigns in the system (Admin only)
  * Requires: Admin role
  */
-router.get('/admin/all', adminOnly, oneAfterAnother(async (req, res) => {
+router.get('/admin/all', adminOnly, oneAfterAnother('admin', async (req, res, mayStill) => {
   try {
-    await answerWithRows(req, res, { sized: allCampaigns(), read: readAdminsCampaigns, name: 'campaigns' });
+    await answerWithRows(req, res, mayStill, { sized: allCampaigns(), read: readAdminsCampaigns, name: 'campaigns' });
     return res;
   } catch (error) {
     logger.error('Error fetching all campaigns', { err: error });
@@ -2282,9 +2291,10 @@ router.get('/:campaignId/export', campaignGM, downloadOnly, oneCampaignArchiveAt
       prepared = await prepareCampaignExport(
         campaignId,
         { userId: req.session.userId!, isAdmin: req.session.platformRole === 'ADMIN' },
-        { includeAudio, includeTokens, isGone: () => res.destroyed }
+        { includeAudio, includeTokens, isGone: () => res.destroyed, mayStill: mayStillOf(req, res, 'gm') }
       );
     } catch (error: unknown) {
+      if (error instanceof NotTheirsNow) return undefined;
       if (error instanceof ExportTooLargeError) {
         return res.status(422).json({ error: 'Export Too Large', message: error.message });
       }
@@ -2299,16 +2309,20 @@ router.get('/:campaignId/export', campaignGM, downloadOnly, oneCampaignArchiveAt
       });
     }
 
-    // No Content-Length: the archive's size is known only once it is written.
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${prepared.filename}"`);
+    let isBegun = false;
     try {
-      await prepared.writeTo(res);
+      await prepared.writeTo(res, () => {
+        isBegun = true;
+        // No Content-Length: the archive's size is known only once it is written.
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader('Content-Disposition', `attachment; filename="${prepared.filename}"`);
+      });
     } catch (error: unknown) {
-      if (isForWantOfPlace(error) && !res.headersSent) {
-        res.removeHeader('Content-Type');
-        res.removeHeader('Content-Disposition');
-        return res.status(503).json(NO_EXPORT_PLACE);
+      if (isForWantOfPlace(error) && !isBegun) return res.status(503).json(NO_EXPORT_PLACE);
+      if (error instanceof NotTheirsNow) {
+        logger.info('A campaign export was not sent, or no more of it: whoever asked may not have it any more', { campaignId });
+        if (isBegun) res.destroy();
+        return undefined;
       }
       // Part of the archive may be on its way already, so there is no status
       // left to send. The response is cut off, which the browser reports as a

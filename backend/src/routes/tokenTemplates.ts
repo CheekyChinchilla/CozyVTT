@@ -44,7 +44,7 @@ class NotTheTargetsGmNow extends Error {}
 // block and hit points the map keeps from players.
 // ============================================
 
-router.get('/', campaignGM, oneAfterAnother(async (req, res) => {
+router.get('/', campaignGM, oneAfterAnother('gm', async (req, res, mayStill) => {
   try {
     const { campaignId } = req.params;
     const { search, type, limit = '50', offset = '0' } = req.query;
@@ -73,7 +73,7 @@ router.get('/', campaignGM, oneAfterAnother(async (req, res) => {
       prisma.tokenTemplate.count({ where }),
     ]);
 
-    await answerWithLibrary(req, res, {
+    await answerWithLibrary(req, res, mayStill, {
       table: Prisma.sql`"TokenTemplate"`,
       ids: listed.map(({ id }) => id),
       read: (batch) => prisma.tokenTemplate.findMany({ where: { id: { in: batch } } }),

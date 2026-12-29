@@ -79,6 +79,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Map Library and Edit Map keep up with your other tabs.** A map you create, import, rename or delete in one tab shows at once in the others, in an open Map Library too. An open **Edit Map** shows what was saved elsewhere and keeps what you have changed in it. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
+- **A campaign export ends when you sign out or hand the GM seat on.** One already downloading went on before. Stay signed in until it is done. See [Exporting a Campaign](docs/GM_GUIDE.md#exporting-a-campaign).
+
 - **The Activity tab names a deleted account's files that were left behind.** The server goes on trying to delete each for five minutes, and when it starts it names any that no line has named yet. Such a file has no owner, so only an administrator can see it and delete it.
 
 - **The page names one more reason why a sign-in through your provider could not be finished.** Your account may have changed while you were at the provider, as when it is given a new password. See [When a sign-in fails](docs/OPENID_CONNECT.md#when-a-sign-in-fails).

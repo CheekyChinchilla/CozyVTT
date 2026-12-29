@@ -588,18 +588,19 @@ function* picturesOfTokensSent(map: MapSeen & { campaignId: string }, userId: st
   return [...listed, ...tokens].map((t) => t.imageUrl);
 }
 
-const readTables = oneReadAtATime<ReadonlySet<string>>();
+const readTables = oneReadAtATime<ReadonlyMap<string, ReadonlySet<string>>>();
 
 /**
  * The pictures of the tokens a member is sent of the maps their tables are
- * on. A map is read whole for it, tokens, fog and walls, and a page asks for
- * every token's picture as it opens one, so what a member asks for at once is
- * answered by one read, and their maps are read one after another: whoever sits
- * at many tables would have all of them kept until the last is worked out.
+ * on, each with the campaigns it is shown in. A map is read whole for it,
+ * tokens, fog and walls, and a page asks for every token's picture as it opens
+ * one, so what a member asks for at once is answered by one read, and their
+ * maps are read one after another: whoever sits at many tables would have all
+ * of them kept until the last is worked out.
  */
-function tokenPicturesSentTo(mapIds: readonly string[], userId: string): Promise<ReadonlySet<string>> {
+function tokenPicturesSentTo(mapIds: readonly string[], userId: string): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
   return readTables(JSON.stringify([userId, ...mapIds]), async () => {
-    const sent = new Set<string>();
+    const sent = new Map<string, Set<string>>();
     for (const mapId of mapIds) {
       const of = await prisma.map.findUnique({ where: { id: mapId }, select: { campaignId: true } });
       if (!of) continue;
@@ -609,7 +610,7 @@ function tokenPicturesSentTo(mapIds: readonly string[], userId: string): Promise
       });
       for (const address of addresses) {
         const assetId = extractAssetId(address);
-        if (assetId) sent.add(assetId);
+        if (assetId) sent.set(assetId, (sent.get(assetId) ?? new Set()).add(of.campaignId));
       }
     }
     return sent;
@@ -762,7 +763,9 @@ async function assetUsedInUserCampaign(
   // In the others the map each table is on is read whatever its tokens show,
   // so that how long a refusal takes does not tell that one the reader is not
   // sent has the picture.
-  return currentMapIds.length > 0 && (await tokenPicturesSentTo(currentMapIds, userId)).has(assetId);
+  const shownIn = currentMapIds.length > 0 ? (await tokenPicturesSentTo(currentMapIds, userId)).get(assetId) : undefined;
+  // Each of the maps may have waited long to be read, and they may have left its table since.
+  return shownIn !== undefined && (await prisma.campaignMembership.count({ where: { userId, campaignId: { in: [...shownIn] } } })) > 0;
 }
 
 /** The asset fields the read decision depends on. */

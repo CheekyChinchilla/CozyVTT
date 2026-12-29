@@ -1273,6 +1273,17 @@ memory for whoever downloads it, so `services/exportsAtOnce.ts` lets two exports
 at once be at their data, for five minutes each, and 10 be under way in all;
 pictures and sounds are read from the disk as they are taken.
 
+A read that waits is judged again when its wait is over. A guard asks who sent a
+request as it comes, and a turn or a place can take 20 seconds after that, so
+`oneAfterAnother` and `withSheetInHand` take what the route's guards ask as their
+first argument (`askedAfterTheWait.test.ts` holds the two together) and ask it,
+and the sign-in, once more. A handler with a wait of its own asks through
+`MayStill`, and one that answers with one part after another asks before each: a
+list (`services/libraryAnswer.ts`) and a campaign export, which can be on its way
+for many minutes. `readsThatWaited.e2e.test.ts` finds the routes that wait in the
+source, by what their handlers call, so one that begins to wait fails there until
+it asks.
+
 An import has one data file in hand at a time, and `services/importsAtOnce.ts`
 lets one archive be read at a time in the whole process, a preview included.
 What a file comes to in memory has little to do with its size: 10 MB of brackets
