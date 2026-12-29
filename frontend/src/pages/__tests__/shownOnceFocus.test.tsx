@@ -39,6 +39,13 @@ beforeEach(() => {
 /** Presses a button with the keyboard on it. */
 const press = (button: HTMLElement) => { act(() => button.focus()); fireEvent.click(button); };
 
+/**
+ * The page moves the keyboard in an effect, which React runs just after it has
+ * drawn the control: a test that finds the control by itself can look between
+ * the two.
+ */
+const reaches = (control: () => HTMLElement) => waitFor(() => expect(control()).toHaveFocus());
+
 describe('creating a user', () => {
   async function create(open: string, send: string) {
     render(<MemoryRouter><AdminPage /></MemoryRouter>);
@@ -54,13 +61,13 @@ describe('creating a user', () => {
   it('puts the keyboard on Copy as the temporary password shows', async () => {
     const dialog = await create('Create User', 'Create User');
     await dialog.findByText('SHOWN-ONCE');
-    expect(dialog.getByRole('button', { name: 'Copy' })).toHaveFocus();
+    await reaches(() => dialog.getByRole('button', { name: 'Copy' }));
   });
 
   it('puts the keyboard on Done where there is no password to copy', async () => {
     const dialog = await create('Invite User', 'Send Invitation');
     await dialog.findByText(/^Invitation sent to/);
-    expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus();
+    await reaches(() => dialog.getByRole('button', { name: 'Done' }));
   });
 });
 
@@ -81,17 +88,17 @@ describe('setting up two-factor authentication', () => {
     fireEvent.change(await screen.findByPlaceholderText('000000'), { target: { value: '123456' } });
     press(screen.getByRole('button', { name: 'Verify & Enable' }));
     await screen.findByText('ABCD-EFGH');
-    expect(screen.getByRole('button', { name: 'Copy all' })).toHaveFocus();
+    await reaches(() => screen.getByRole('button', { name: 'Copy all' }));
 
     fireEvent.click(screen.getByRole('checkbox'));
     press(screen.getByRole('button', { name: /^Done/ }));
-    expect(await screen.findByRole('button', { name: 'Backup Codes' })).toHaveFocus();
+    await reaches(() => screen.getByRole('button', { name: 'Backup Codes' }));
   });
 
   it('puts the keyboard on Enable after Cancel, and leaves it alone on a visit from elsewhere', async () => {
     const { unmount } = setUp();
     press(screen.getByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByRole('button', { name: 'Enable' })).toHaveFocus();
+    await reaches(() => screen.getByRole('button', { name: 'Enable' }));
     unmount();
     render(<MemoryRouter><MFASection /></MemoryRouter>);
     expect(document.body).toHaveFocus();

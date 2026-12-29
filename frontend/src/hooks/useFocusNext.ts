@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef } from 'react';
+import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 
 /** Focuses the first of these that is on the page, unless something has the focus. */
 function focusFirst(ids: string[]): void {
@@ -11,17 +11,17 @@ function focusFirst(ids: string[]): void {
  * such as a panel's Close. Call what this answers in the handler that does
  * it, with the ids of controls to try in order: the first on the page has the
  * focus once the change is drawn, unless something else has it by then.
+ *
+ * Kept as state, so it is drawn together with the change. In a ref, the
+ * effects of something drawn just before took it, with the control not there
+ * yet, and the focus stayed on nothing.
  */
 export function useFocusNext(): (...ids: string[]) => void {
-  const next = useRef<string[] | null>(null);
-  // After every render: the one that draws the change is the one after the call.
+  const [next, setNext] = useState<string[] | null>(null);
   useEffect(() => {
-    if (next.current === null) return;
-    const ids = next.current;
-    next.current = null;
-    focusFirst(ids);
-  });
-  return useCallback((...ids: string[]) => { next.current = ids; }, []);
+    if (next !== null) focusFirst(next);
+  }, [next]);
+  return useCallback((...ids: string[]) => { setNext(ids); }, []);
 }
 
 let backAt: string | null = null;
