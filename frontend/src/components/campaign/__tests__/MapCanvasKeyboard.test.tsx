@@ -142,6 +142,7 @@ vi.mock('@/services/api', () => {
 
 import MapCanvas from '../MapCanvas';
 import { useGameStore } from '@/stores/gameStore';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 
 function mapNamed(id: string, extra: Partial<CampaignMap> = {}): CampaignMap {
   return {
@@ -1005,6 +1006,10 @@ describe('Enter', () => {
 });
 
 describe("D, a door's menu", () => {
+  /** A dialog open over the map. */
+  function Trap() {
+    return <div ref={useFocusTrap(true)}><button>In the dialog</button></div>;
+  }
   // Middles at (125, 100), (525, 100) and (125, 900).
   const door = (id: string, x: number, y: number, type = 'door-closed') => ({ id, x1: x, y1: y, x2: x + 50, y2: y, type });
   const doors = [door('low', 100, 900), door('right', 500, 100, 'door-open'), door('left', 100, 100)];
@@ -1048,6 +1053,44 @@ describe("D, a door's menu", () => {
       expect(theMap()).toHaveFocus();
     }
     expect(names).toEqual(['Closed door, 1 of 3', 'Open door, 2 of 3', 'Closed door, 3 of 3', 'Closed door, 1 of 3']);
+  });
+
+  // D did nothing until Escape had closed the menu.
+  it('goes on to the next door from an open menu, in a menu of its own', async () => {
+    withDoors();
+    render(<MapCanvas />);
+    await pressD();
+    const names: Array<string | null | undefined> = [];
+    for (let i = 0; i < 3; i += 1) {
+      const last = menu();
+      let used = false;
+      await act(async () => { used = pressOn(document.activeElement as Element, 'd'); });
+      expect(used).toBe(true);
+      expect(menu()).not.toBe(last);
+      expect(menu()).toContainElement(document.activeElement as HTMLElement);
+      expect(document.activeElement).toHaveTextContent(/^(Open|Close) Door$/);
+      names.push(menu()?.getAttribute('aria-label'));
+    }
+    expect(names).toEqual(['Open door, 2 of 3', 'Closed door, 3 of 3', 'Closed door, 1 of 3']);
+
+    escape();
+    expect(menu()).toBeNull();
+    expect(theMap()).toHaveFocus();
+  });
+
+  it('leaves the open menu as it is while D is held, and with a dialog over the map', async () => {
+    withDoors();
+    render(<MapCanvas />);
+    await pressD();
+    await act(async () => { pressOn(document.activeElement as Element, 'd', { repeat: true }); });
+    expect(menu()).toHaveAccessibleName('Closed door, 1 of 3');
+
+    const dialog = render(<Trap />);
+    const item = screen.getByRole('button', { name: 'Open Door' });
+    item.focus();
+    expect(pressOn(item, 'd')).toBe(false);
+    expect(menu()).toHaveAccessibleName('Closed door, 1 of 3');
+    dialog.unmount();
   });
 
   it('starts at the door nearest the selected token, and again once it has moved', async () => {

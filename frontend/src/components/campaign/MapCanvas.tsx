@@ -114,6 +114,7 @@ import { announcedStanding, standingAt, standingThereNote, tokenStanding } from 
 import { droppedPosition, exactPositionAt, gridExtentPx, gridSquaresToPx, hasGridLines, isHex, mapCells, mapGrid, measuredAt, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
+import { isAnyTrapOpen } from '@/hooks/useFocusTrap';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
 import { ownReach, placeOf, tokenCentre } from '@/utils/tokenCentre';
 import { createOwnEdits } from './map/ownEdits';
@@ -3741,6 +3742,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     closeTokenMenu();
     const { dx, dy } = keepPointInView(middle);
     const rect = canvasRef.current.getBoundingClientRect();
+    // From the menu of another door, this one shows once it has its own place.
+    setDoorMenuPos(null);
     setDoorContextMenu({
       door,
       x: rect.left + middle.x * mapControls.zoom + mapControls.panOffset.x + dx,
@@ -3753,13 +3756,17 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   /**
    * The keys that act on the selected token: the arrows move it, [ and ]
    * turn it, , and . step the selection, Enter opens its menu; D opens a
-   * door's menu; and ? asks for the shortcuts window. True when the map used the key; only then is
+   * door's menu, and from it the next door's; and ? asks for the shortcuts window. True when the map used the key; only then is
    * the browser kept from doing anything with it. A held [, ], , . or ?
    * acts once per press, and a held arrow at the pacer's rate.
    */
   const tokenKey = (e: KeyboardEvent): boolean => {
     const action = mapKeyAction(e);
-    if (!action || !keyBelongsToMap(e, layersRef.current, contextMenuRef.current)) return false;
+    if (!action) return false;
+    // D is not a key of a door menu's own items, so it goes on from one door to the next.
+    const inDoorMenu = action.kind === 'door' && !e.defaultPrevented && !isAnyTrapOpen()
+      && doorMenuRef.current !== null && doorMenuRef.current.contains(document.activeElement);
+    if (!inDoorMenu && !keyBelongsToMap(e, layersRef.current, contextMenuRef.current)) return false;
     const selected = selectedShown();
     switch (action.kind) {
       case 'move':
@@ -5741,6 +5748,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       {doorContextMenu && !compact && (
         <FloatingLayer>
           <div
+            // Another door's menu is another element, so its name is read out.
+            key={doorContextMenu.door.id}
             ref={doorMenuRef}
             role="group"
             aria-label={doorMenuName(doorContextMenu.door, doorContextMenu.fromKeyboard)}

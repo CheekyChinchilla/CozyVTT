@@ -61,7 +61,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Token Manager opens the token editor.** The pencil on each token in its list does what **Edit Token** on the map does, and the keyboard reaches it. See [Token Roster](docs/GM_GUIDE.md#token-roster).
 
-- **A key opens a door's menu.** **D** on the map opens the menu of the door nearest the selected token, and **D** again, once **Esc** has closed it, goes on to the next. See [Keyboard Shortcuts](docs/PLAYER_GUIDE.md#keyboard-shortcuts).
+- **A key opens a door's menu.** **D** on the map opens the menu of the door nearest the selected token, and **D** again goes on to the next, with the menu open or once **Esc** has closed it. See [Keyboard Shortcuts](docs/PLAYER_GUIDE.md#keyboard-shortcuts).
 
 ### Changed
 
