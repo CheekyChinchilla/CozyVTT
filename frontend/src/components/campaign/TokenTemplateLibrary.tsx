@@ -5,7 +5,7 @@
  */
 
 import { tokenPlaceholder } from '@/utils/tokenColours';
-import { useState, useEffect, useCallback, useId, useRef, type RefObject } from 'react';
+import { memo, useState, useEffect, useCallback, useId, useRef, type RefObject } from 'react';
 import {
   X,
   Loader2,
@@ -48,6 +48,7 @@ import { BackToList, useLibraryFormStep } from './libraryFormStep';
 import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
 import { autoPlacement } from './map/viewCentre';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { systemEntry } from '@/game-systems/registry';
 import { creatureHitPointWords } from '@/game-systems/hitPointWords';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
@@ -276,6 +277,13 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
     }
   }, [campaign, copyingId]);
 
+  // The same functions at each draw, so a row is drawn again only for its own template.
+  const toggleRow = useStableHandler((template: TokenTemplate) => setExpandedId(expandedId === template.id ? null : template.id));
+  const placeRow = useStableHandler(handlePlace);
+  const editRow = useStableHandler(openForm);
+  const toggleRowCopyMenu = useStableHandler((template: TokenTemplate) => setCopyMenuId(copyMenuId === template.id ? null : template.id));
+  const copyRow = useStableHandler(handleCopyToCampaign);
+
   return (
     <>
     <SlideOver
@@ -378,13 +386,13 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
                 isPlacing={placingId === template.id}
                 showCopyMenu={copyMenuId === template.id}
                 gmCampaigns={gmCampaigns}
-                onToggle={() => setExpandedId(expandedId === template.id ? null : template.id)}
-                onPlace={() => handlePlace(template)}
-                onEdit={(opener) => openForm(template, opener)}
-                onDelete={() => setTemplateToDelete(template)}
-                onToggleCopyMenu={() => setCopyMenuId(copyMenuId === template.id ? null : template.id)}
+                onToggle={toggleRow}
+                onPlace={placeRow}
+                onEdit={editRow}
+                onDelete={setTemplateToDelete}
+                onToggleCopyMenu={toggleRowCopyMenu}
                 isCopying={copyingId === template.id}
-                onCopyToCampaign={(target) => handleCopyToCampaign(template, target)}
+                onCopyToCampaign={copyRow}
               />
             ))}
           </div>
@@ -443,16 +451,17 @@ interface TemplateRowProps {
   /** A copy of this template is on its way. */
   isCopying: boolean;
   gmCampaigns: Campaign[];
-  onToggle: () => void;
-  onPlace: () => void;
+  onToggle: (template: TokenTemplate) => void;
+  onPlace: (template: TokenTemplate) => void;
   /** Called with the Edit button, which takes focus back when the form closes. */
-  onEdit: (opener: HTMLElement) => void;
-  onDelete: () => void;
-  onToggleCopyMenu: () => void;
-  onCopyToCampaign: (target: Campaign) => void;
+  onEdit: (template: TokenTemplate, opener: HTMLElement) => void;
+  onDelete: (template: TokenTemplate) => void;
+  onToggleCopyMenu: (template: TokenTemplate) => void;
+  onCopyToCampaign: (template: TokenTemplate, target: Campaign) => void;
 }
 
-function TemplateRow({
+/** Drawn again only when something of its own changes. */
+const TemplateRow = memo(function TemplateRow({
   template,
   isExpanded,
   isPlacing,
@@ -467,11 +476,13 @@ function TemplateRow({
   onCopyToCampaign,
 }: TemplateRowProps) {
   const { campaign } = useCampaign();
+  // Its hit points are called as an installed package calls them, once its definition has come.
+  useInstalledSystems();
   const detailsId = useId();
   const copyMenuId = useId();
   const copyMenuRef = useRef<HTMLDivElement>(null);
   const copyButtonRef = useRef<HTMLButtonElement>(null);
-  useSmallMenu({ open: showCopyMenu, menuRef: copyMenuRef, openerRef: copyButtonRef, onClose: onToggleCopyMenu });
+  useSmallMenu({ open: showCopyMenu, menuRef: copyMenuRef, openerRef: copyButtonRef, onClose: () => onToggleCopyMenu(template) });
   const typeColors: Record<string, string> = {
     object: 'bg-warning/10 text-warning-ink',
     npc: 'bg-danger/10 text-danger-ink',
@@ -482,7 +493,7 @@ function TemplateRow({
     <div>
       <button
         type="button"
-        onClick={onToggle}
+        onClick={() => onToggle(template)}
         aria-expanded={isExpanded}
         aria-controls={detailsId}
         className="w-full text-left px-4 py-2.5 flex items-center gap-3 hover:bg-moss-green/5 transition-colors"
@@ -523,7 +534,7 @@ function TemplateRow({
         <div id={detailsId} className="px-4 pb-3 space-y-2">
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={onPlace}
+              onClick={() => onPlace(template)}
               disabled={isPlacing}
               aria-label={`${isPlacing ? 'Placing...' : 'Place on Map'}: ${template.name}`}
               className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy bg-moss-green/10 text-brand-ink border border-moss-green/30 hover:bg-moss-green/15 transition-colors font-medium"
@@ -533,7 +544,7 @@ function TemplateRow({
             </button>
             <button
               data-form-opener={template.id}
-              onClick={(e) => onEdit(e.currentTarget)}
+              onClick={(e) => onEdit(template, e.currentTarget)}
               className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-brand-ink hover:bg-moss-green/10 transition-colors"
               title="Edit template"
               aria-label={`Edit ${template.name}`}
@@ -543,7 +554,7 @@ function TemplateRow({
             <div className="relative">
               <button
                 ref={copyButtonRef}
-                onClick={onToggleCopyMenu}
+                onClick={() => onToggleCopyMenu(template)}
                 aria-expanded={showCopyMenu}
                 aria-controls={copyMenuId}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-stone-gray hover:border-moss-green/40 transition-colors"
@@ -560,7 +571,7 @@ function TemplateRow({
                   {gmCampaigns.map((c) => (
                     <button
                       key={c.id}
-                      onClick={() => onCopyToCampaign(c)}
+                      onClick={() => onCopyToCampaign(template, c)}
                       disabled={isCopying}
                       className="w-full text-left px-3 py-1.5 text-xs hover:bg-moss-green/5 transition-colors truncate disabled:opacity-50 disabled:cursor-wait"
                     >
@@ -576,7 +587,7 @@ function TemplateRow({
               )}
             </div>
             <button
-              onClick={onDelete}
+              onClick={() => onDelete(template)}
               aria-label={`Delete ${template.name}`}
               className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-danger/20 text-danger-ink hover:bg-danger/10 transition-colors"
             >
@@ -599,7 +610,7 @@ function TemplateRow({
       )}
     </div>
   );
-}
+});
 
 // ============================================
 // Template Form — Create & Edit

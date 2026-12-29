@@ -6,7 +6,7 @@
 // ============================================
 
 import { hpTier, tokenPlaceholder } from '@/utils/tokenColours';
-import { useState, useCallback, useId } from 'react';
+import { memo, useState, useCallback, useId } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -19,6 +19,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useToast } from '@/contexts/ToastContext';
 import { useGameStore, useTokenListIgnoringMovement } from '@/stores/gameStore';
 import api from '@/services/api';
@@ -67,9 +69,12 @@ interface TokenRowProps {
   onEditToken?: (token: Token) => void;
 }
 
-function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
+/** Drawn again only when something of its own changes. */
+const TokenRow = memo(function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
   const { campaign, viewedMap, refreshCurrentMap } = useCampaign();
   const memberships = campaign?.memberships;
+  // Its hit points are called as an installed package calls them, once its definition has come.
+  useInstalledSystems();
   const { showToast } = useToast();
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDuplicating, setIsDuplicating] = useState(false);
@@ -257,7 +262,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
       />
     </div>
   );
-}
+});
 
 // ============================================
 // Sub-component: Type Group
@@ -317,6 +322,10 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
   const tokens = useTokenListIgnoringMovement();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const listId = useId();
+  // The same function at each draw: a map can hold a thousand tokens, and a
+  // change to one draws the list.
+  const editToken = useStableHandler((token: Token) => onEditToken?.(token));
+  const onEditRow = onEditToken && editToken;
 
   if (!viewedMap || !campaign) return null;
 
@@ -355,7 +364,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
             tokens={players}
             campaignId={campaign.id}
             mapId={viewedMap.id}
-            onEditToken={onEditToken}
+            onEditToken={onEditRow}
             defaultOpen={true}
           />
           <TokenGroup
@@ -363,7 +372,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
             tokens={npcs}
             campaignId={campaign.id}
             mapId={viewedMap.id}
-            onEditToken={onEditToken}
+            onEditToken={onEditRow}
             defaultOpen={true}
           />
           <TokenGroup
@@ -371,7 +380,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
             tokens={objects}
             campaignId={campaign.id}
             mapId={viewedMap.id}
-            onEditToken={onEditToken}
+            onEditToken={onEditRow}
             defaultOpen={false}
           />
         </div>

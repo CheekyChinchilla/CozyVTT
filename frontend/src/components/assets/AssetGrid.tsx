@@ -11,7 +11,7 @@
 // shell lives one level up instead of behind `showSearch`-style flags.
 // ============================================
 
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { assetDirectory } from '@/utils/assetUrl';
 import { Check, Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
@@ -19,6 +19,7 @@ import type { Asset } from '@/types';
 import { AssetType } from '@/types';
 import { Button } from '@/components/ui';
 import { useDebounce } from '@/hooks/useDebounce';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { PICTURE_CHOSEN } from '@/components/common/choice';
 
 /** Serving sub-route for each asset type — see GET /api/assets/{dir}/:id. */
@@ -72,6 +73,63 @@ const COLUMN_CLASS: Record<number, string> = {
   4: 'grid-cols-4',
   5: 'grid-cols-5',
 };
+
+interface AssetTileProps {
+  asset: Asset;
+  dir: ReturnType<typeof assetDirectory>;
+  isSelected: boolean;
+  /** Its thumbnail did not load. */
+  failed: boolean;
+  showName: boolean;
+  checkSize: string;
+  onPick: (asset: Asset, wasSelected: boolean) => void;
+  onFail: (assetId: string) => void;
+}
+
+/** One picture, drawn again only when something of its own changes. */
+const AssetTile = memo(function AssetTile({ asset, dir, isSelected, failed, showName, checkSize, onPick, onFail }: AssetTileProps) {
+  return (
+    <button
+      type="button"
+      title={asset.name}
+      aria-pressed={isSelected}
+      onClick={() => onPick(asset, isSelected)}
+      className={`relative rounded-cozy overflow-hidden transition-all aspect-square ${
+        isSelected
+          ? PICTURE_CHOSEN
+          : 'border-2 border-transparent hover:border-brand-ink'
+      }`}
+    >
+      {/* A thumbnail that fails to load is shown as the asset's name,
+          rendered by React as text, so a name like `<img onerror=...>`
+          is never markup. Kept in state: the fallback used to replace
+          the button's children itself, React's selection overlay among
+          them, and React then failed to remove that overlay. */}
+      {failed ? (
+        <span className="flex w-full h-full items-center justify-center bg-moss-green/10 text-xs text-stone-gray p-1 text-center">
+          {asset.name}
+        </span>
+      ) : (
+        <img
+          src={dir === 'maps' || dir === 'tokens' ? api.getAssetThumbnailUrl(asset.id, dir) : api.getAssetUrl(asset.id, dir)}
+          alt={asset.name}
+          className="w-full h-full object-cover"
+          onError={() => onFail(asset.id)}
+        />
+      )}
+      {isSelected && (
+        <div className="absolute inset-0 bg-moss-green/25 flex items-center justify-center">
+          <Check className={`${checkSize} text-brand-ink drop-shadow-sm`} />
+        </div>
+      )}
+      {showName && (
+        <div className="absolute bottom-0 inset-x-0 bg-black/70 px-1 py-0.5">
+          <p className="text-white text-xs truncate">{asset.name}</p>
+        </div>
+      )}
+    </button>
+  );
+});
 
 export default function AssetGrid({
   type,
@@ -165,6 +223,11 @@ export default function AssetGrid({
     : assets;
   const searching = controlled ? !!search : !!serverSearch;
 
+  // The same functions at each draw: Load more takes the grid to hundreds, and
+  // a letter typed in the form around it draws the grid.
+  const pick = useStableHandler((asset: Asset, wasSelected: boolean) => onSelect(wasSelected ? null : asset));
+  const pictureFailed = useCallback((assetId: string) => setFailed((prev) => new Set(prev).add(assetId)), []);
+
   if (loading && assets.length === 0) {
     return (
       <div className="flex justify-center py-4">
@@ -190,51 +253,19 @@ export default function AssetGrid({
     <div className={`${maxHeightClass} overflow-y-auto p-1`}>
       <div className={`grid ${COLUMN_CLASS[columns]} ${gapClass}`}>
         {leadingItem}
-        {filtered.map((asset) => {
-          const isSelected = selectedId === asset.id;
-          return (
-            <button
-              key={asset.id}
-              type="button"
-              title={asset.name}
-              aria-pressed={isSelected}
-              onClick={() => onSelect(isSelected ? null : asset)}
-              className={`relative rounded-cozy overflow-hidden transition-all aspect-square ${
-                isSelected
-                  ? PICTURE_CHOSEN
-                  : 'border-2 border-transparent hover:border-brand-ink'
-              }`}
-            >
-              {/* A thumbnail that fails to load is shown as the asset's name,
-                  rendered by React as text, so a name like `<img onerror=...>`
-                  is never markup. Kept in state: the fallback used to replace
-                  the button's children itself, React's selection overlay among
-                  them, and React then failed to remove that overlay. */}
-              {failed.has(asset.id) ? (
-                <span className="flex w-full h-full items-center justify-center bg-moss-green/10 text-xs text-stone-gray p-1 text-center">
-                  {asset.name}
-                </span>
-              ) : (
-                <img
-                  src={dir === 'maps' || dir === 'tokens' ? api.getAssetThumbnailUrl(asset.id, dir) : api.getAssetUrl(asset.id, dir)}
-                  alt={asset.name}
-                  className="w-full h-full object-cover"
-                  onError={() => setFailed((prev) => new Set(prev).add(asset.id))}
-                />
-              )}
-              {isSelected && (
-                <div className="absolute inset-0 bg-moss-green/25 flex items-center justify-center">
-                  <Check className={`${checkSize} text-brand-ink drop-shadow-sm`} />
-                </div>
-              )}
-              {showNames && (
-                <div className="absolute bottom-0 inset-x-0 bg-black/70 px-1 py-0.5">
-                  <p className="text-white text-xs truncate">{asset.name}</p>
-                </div>
-              )}
-            </button>
-          );
-        })}
+        {filtered.map((asset) => (
+          <AssetTile
+            key={asset.id}
+            asset={asset}
+            dir={dir}
+            isSelected={selectedId === asset.id}
+            failed={failed.has(asset.id)}
+            showName={showNames}
+            checkSize={checkSize}
+            onPick={pick}
+            onFail={pictureFailed}
+          />
+        ))}
       </div>
       {emptyNote}
       {!controlled && !loading && page < totalPages && (

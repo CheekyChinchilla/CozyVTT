@@ -12,9 +12,10 @@
  */
 
 import { it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CreatureTemplate } from '@/types';
+import { watchRowDraws } from '@/test/rowDraws';
 
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({ campaign: { id: 'campaign-1', gameSystem: null }, currentMap: null, viewedMap: null }),
@@ -99,4 +100,21 @@ it("names the form's button that removes a trait", async () => {
   expect(screen.getByTitle('Remove')).toHaveAccessibleName('Remove entry 1');
   await userEvent.type(within(traits).getByPlaceholderText('Name'), 'Echo');
   expect(screen.getByTitle('Remove')).toHaveAccessibleName('Remove Echo');
+});
+
+// The library can hold hundreds of creatures, and every one listed was drawn again at each letter.
+it('draws no creature again for a letter in the search box, and only the one that opens', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => ({ ...bat, id: `c${i}`, name: `Bat ${i}` }));
+  const drawn = watchRowDraws(many, 'challengeRating');
+  api.listCreatures.mockResolvedValue({ creatures: many, total: 60 });
+  render(<CreatureLibrary isOpen onClose={() => {}} />);
+  await screen.findByText('Bat 59');
+  drawn();
+
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search creatures' }), { target: { value: 'o' } });
+  expect(drawn()).toBe(0);
+
+  fireEvent.click(screen.getByRole('button', { name: /^B.*Bat 7(?!\d)/ }));
+  expect(screen.getByRole('button', { name: 'Duplicate Bat 7' })).toBeInTheDocument();
+  expect(drawn()).toBe(1);
 });

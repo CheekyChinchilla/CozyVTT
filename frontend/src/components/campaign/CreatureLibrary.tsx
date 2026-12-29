@@ -10,7 +10,7 @@
  */
 
 import { DISPOSITION_PICKED, tokenPlaceholder } from '@/utils/tokenColours';
-import { useState, useEffect, useEffectEvent, useCallback, useId, useRef, type RefObject } from 'react';
+import { memo, useState, useEffect, useEffectEvent, useCallback, useId, useRef, type RefObject } from 'react';
 import {
   X,
   Loader2,
@@ -52,6 +52,7 @@ import { refetchGameSystems } from '@/hooks/queries';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
 import StatBlockNotHeld from './npc-stat-blocks/StatBlockNotHeld';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import NumberField from '@/components/ui/NumberField';
 import SearchIcon from '@/components/ui/SearchIcon';
 import { SCORE_BOX_CLASS } from './npc-stat-blocks/scoreBox';
@@ -484,6 +485,15 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     }
   }, [campaign, creatures]);
 
+  // The same functions at each draw, so a row is drawn again only for its own
+  // creature: the list can be hundreds long, and every letter typed in the
+  // search box draws the panel.
+  const toggleRow = useStableHandler((creature: CreatureTemplate) => setExpandedId(expandedId === creature.id ? null : creature.id));
+  const placeRow = useStableHandler(handlePlace);
+  const duplicateRow = useStableHandler((creature: CreatureTemplate) => handleDuplicate(creature.id));
+  const favoriteRow = useStableHandler((creature: CreatureTemplate) => handleToggleFavorite(creature.id));
+  const editRow = useStableHandler(openForm);
+
   // ── Load more ──
   const handleLoadMore = () => {
     const newOffset = offset + LIMIT;
@@ -705,12 +715,12 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                     isPlacing={placingId === creature.id}
                     isFavorite={true}
                     gameSystem={creatureSystem}
-                    onToggle={() => setExpandedId(expandedId === creature.id ? null : creature.id)}
-                    onPlace={() => handlePlace(creature)}
-                    onDuplicate={() => handleDuplicate(creature.id)}
-                    onDelete={() => setCreatureToDelete(creature)}
-                    onToggleFavorite={() => handleToggleFavorite(creature.id)}
-                    onEdit={(opener) => openForm(creature, opener)}
+                    onToggle={toggleRow}
+                    onPlace={placeRow}
+                    onDuplicate={duplicateRow}
+                    onDelete={setCreatureToDelete}
+                    onToggleFavorite={favoriteRow}
+                    onEdit={editRow}
                     openerName={`fav-${creature.id}`}
                   />
                 ))
@@ -793,12 +803,12 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 isPlacing={placingId === creature.id}
                 isFavorite={favoriteIds.has(creature.id)}
                 gameSystem={creatureSystem}
-                onToggle={() => setExpandedId(expandedId === creature.id ? null : creature.id)}
-                onPlace={() => handlePlace(creature)}
-                onDuplicate={() => handleDuplicate(creature.id)}
-                onDelete={() => setCreatureToDelete(creature)}
-                onToggleFavorite={() => handleToggleFavorite(creature.id)}
-                onEdit={(opener) => openForm(creature, opener)}
+                onToggle={toggleRow}
+                onPlace={placeRow}
+                onDuplicate={duplicateRow}
+                onDelete={setCreatureToDelete}
+                onToggleFavorite={favoriteRow}
+                onEdit={editRow}
                 openerName={creature.id}
               />
             ))}
@@ -885,18 +895,19 @@ interface CreatureRowProps {
   isFavorite: boolean;
   /** The campaign's own system. */
   gameSystem: string | null;
-  onToggle: () => void;
-  onPlace: () => void;
-  onDuplicate: () => void;
-  onDelete: () => void;
-  onToggleFavorite: () => void;
+  onToggle: (creature: CreatureTemplate) => void;
+  onPlace: (creature: CreatureTemplate) => void;
+  onDuplicate: (creature: CreatureTemplate) => void;
+  onDelete: (creature: CreatureTemplate) => void;
+  onToggleFavorite: (creature: CreatureTemplate) => void;
   /** Called with the Edit button, which takes focus back when the form closes. */
-  onEdit: (opener: HTMLElement) => void;
+  onEdit: (creature: CreatureTemplate, opener: HTMLElement) => void;
   /** Names this row's Edit button among all listed; a favorite is listed twice. */
   openerName: string;
 }
 
-function CreatureRow({
+/** Drawn again only when something of its own changes. */
+const CreatureRow = memo(function CreatureRow({
   creature,
   isExpanded,
   isPlacing,
@@ -912,6 +923,8 @@ function CreatureRow({
 }: CreatureRowProps) {
   const statBlock = creature.statBlock as NpcStatBlock;
   const detailsId = useId();
+  // An installed package decides whether a rating is shown, and its definition may come later.
+  useInstalledSystems();
 
   return (
     <div>
@@ -921,7 +934,7 @@ function CreatureRow({
       <div className="relative hover:bg-moss-green/5 transition-colors">
         <button
           type="button"
-          onClick={onToggle}
+          onClick={() => onToggle(creature)}
           aria-expanded={isExpanded}
           aria-controls={detailsId}
           className="w-full text-left px-4 py-2.5 flex items-center gap-3"
@@ -974,7 +987,7 @@ function CreatureRow({
             the chevron and the gap before it come to 2.75rem. */}
         <button
           type="button"
-          onClick={onToggleFavorite}
+          onClick={() => onToggleFavorite(creature)}
           className="touch-target absolute top-1/2 right-11 -translate-y-1/2 inline-flex items-center justify-center p-0.5 rounded-sm hover:bg-warning/10 transition-colors"
           title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
           aria-label={isFavorite ? `Remove ${creature.name} from favorites` : `Add ${creature.name} to favorites`}
@@ -993,7 +1006,7 @@ function CreatureRow({
           {/* Action buttons */}
           <div className="flex gap-2">
             <button
-              onClick={onPlace}
+              onClick={() => onPlace(creature)}
               disabled={isPlacing}
               aria-label={`${isPlacing ? 'Placing...' : 'Place on Map'}: ${creature.name}`}
               className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy bg-moss-green/10 text-brand-ink border border-moss-green/30 hover:bg-moss-green/15 transition-colors font-medium"
@@ -1008,7 +1021,7 @@ function CreatureRow({
             {creature.source !== 'srd' && (
               <button
                 data-form-opener={openerName}
-                onClick={(e) => onEdit(e.currentTarget)}
+                onClick={(e) => onEdit(creature, e.currentTarget)}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-brand-ink hover:bg-moss-green/10 transition-colors"
                 title="Edit creature"
                 aria-label={`Edit ${creature.name}`}
@@ -1017,7 +1030,7 @@ function CreatureRow({
               </button>
             )}
             <button
-              onClick={onDuplicate}
+              onClick={() => onDuplicate(creature)}
               className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-stone-gray hover:border-moss-green/40 transition-colors"
               title="Duplicate as custom creature"
               aria-label={`Duplicate ${creature.name}`}
@@ -1026,7 +1039,7 @@ function CreatureRow({
             </button>
             {creature.source !== 'srd' && (
               <button
-                onClick={onDelete}
+                onClick={() => onDelete(creature)}
                 aria-label={`Delete ${creature.name}`}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-danger/20 text-danger-ink hover:bg-danger/10 transition-colors"
               >
@@ -1047,7 +1060,7 @@ function CreatureRow({
       )}
     </div>
   );
-}
+});
 
 // ============================================
 // Name/Description pair list — reusable for traits, actions, etc.

@@ -42,6 +42,12 @@ vi.mock('@/contexts/WebSocketContext', () => ({
 }));
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 
+// Each row asks once a draw what its token's hit points are called.
+const wordsAsked = vi.hoisted(() => vi.fn());
+vi.mock('@/game-systems/hitPointWords', async (original) => {
+  const words = await original<typeof import('@/game-systems/hitPointWords')>();
+  return { ...words, tokenHitPointWords: (...args: Parameters<typeof words.tokenHitPointWords>) => { wordsAsked(args[0]); return words.tokenHitPointWords(...args); } };
+});
 const api = vi.hoisted(() => ({ deleteToken: vi.fn(), updateToken: vi.fn(), addToken: vi.fn() }));
 vi.mock('@/services/api', () => ({ api, default: api }));
 
@@ -257,4 +263,16 @@ describe('duplicating a token whose stat block an update has written into', () =
     expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), 'brine-and-bellows');
     expect(showToast).toHaveBeenCalledTimes(1);
   });
+});
+
+it('draws only the token that changed again', () => {
+  const many = Array.from({ length: 40 }, (_, i): Token => ({ ...goblin, id: `g${i}`, name: `Goblin ${i}` }));
+  useGameStore.getState().setTokens(many, 'map-1');
+  render(<TokenRoster onEditToken={() => {}} />);
+  expect(screen.getByText('Goblin 39')).toBeInTheDocument();
+  wordsAsked.mockClear();
+
+  act(() => useGameStore.getState().patchToken('g7', { name: 'Chief' }, 'map-1'));
+  expect(screen.getByText('Chief')).toBeInTheDocument();
+  expect(wordsAsked).toHaveBeenCalledTimes(1);
 });
