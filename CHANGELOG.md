@@ -175,6 +175,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes.
 
+- **The notice that you were signed out can be read in the Paint panel.** Its words were dark on the map's dark panel. On a character sheet the small labels are clearer too, such as **Equipped** beside an item and **OVERLOADED** on Fantasy d20's bulk.
+
 - **The label for your role on a campaign's card is filled with its colour.** On the dashboard the colour lay behind the word **GM** or **Player** alone, inside a grey outline.
 
 - **Your own role in the Admin Panel's user list is as clear as the others.** It was faded because you cannot change it yourself. So was the note in **Invite Player** that email is not set up.

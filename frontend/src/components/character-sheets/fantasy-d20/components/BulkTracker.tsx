@@ -49,17 +49,17 @@ export const BulkTracker: React.FC<BulkTrackerProps> = ({ inventory, currency, s
           </div>
           <div className="text-right">
             {isOverloaded && (
-              <div className="px-3 py-1 bg-danger/15 border border-danger/30 text-danger-ink text-sm font-bold rounded-lg">
+              <div className="px-3 py-1 bg-paper border border-danger/30 text-danger-ink text-sm font-bold rounded-lg">
                 OVERLOADED
               </div>
             )}
             {isEncumbered && !isOverloaded && (
-              <div className="px-3 py-1 bg-warning/15 border border-warning/30 text-warning-ink text-sm font-bold rounded-lg">
+              <div className="px-3 py-1 bg-paper border border-warning/30 text-warning-ink text-sm font-bold rounded-lg">
                 ENCUMBERED
               </div>
             )}
             {!isEncumbered && (
-              <div className="px-3 py-1 bg-success/15 border border-success/30 text-success-ink text-sm font-bold rounded-lg">
+              <div className="px-3 py-1 bg-paper border border-success/30 text-success-ink text-sm font-bold rounded-lg">
                 UNENCUMBERED
               </div>
             )}
