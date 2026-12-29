@@ -71,3 +71,27 @@ export async function* asTextAsSizesAllow<Row extends { id: string }>(
     yield await inPlaceToRead(owner, async () => (await inOrder(batch, read)).map((row) => JSON.stringify(row)).join(','), waitMs?.());
   }
 }
+
+/** How many sheets of a game system are asked their size at a time. */
+const SHEETS_SIZED_AT_ONCE = 20;
+
+const SHEET_TABLES = { Character: Prisma.sql`"Character"`, CharacterTemplate: Prisma.sql`"CharacterTemplate"` };
+
+/**
+ * Every sheet of `table` on `system` by id, as `read` gives it, for a change
+ * that goes over them all in its transaction. Each is locked before it is
+ * read where `isLocked`, and they are read together only as their sizes allow.
+ */
+export async function* sheetsOnSystem<Row extends { id: string }>(
+  db: Prisma.TransactionClient, table: keyof typeof SHEET_TABLES, system: string, isLocked: boolean, read: (batch: string[]) => Promise<Row[]>,
+): AsyncGenerator<Row> {
+  for (let after = ''; ;) {
+    const sized = await db.$queryRaw<SizedRow[]>`
+      SELECT id, ${sizeOf(Prisma.sql`"data"`)} AS size FROM ${SHEET_TABLES[table]}
+      WHERE "gameSystem" = ${system} AND id > ${after}
+      ORDER BY id LIMIT ${SHEETS_SIZED_AT_ONCE} ${isLocked ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
+    yield* asSizesAllow(sized, read);
+    if (sized.length < SHEETS_SIZED_AT_ONCE) return;
+    after = sized[sized.length - 1].id;
+  }
+}

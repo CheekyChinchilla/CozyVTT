@@ -34,12 +34,14 @@
  * which goes over the tables again for anything made while it ran.
  *
  * The same walk counts without writing, for the confirmation, so the counts
- * are what the removal then converts, and the removal counts as it writes. Rows are read a batch at a time, so a
- * server of thousands of characters is never read into memory at once.
+ * are what the removal then converts, and the removal counts as it writes. Sheets are
+ * read as many together as their sizes allow (sheetsOnSystem in
+ * utils/rowsAtOnce.ts), so a server's are never read into memory at once.
  */
 
 import type { Prisma } from '@prisma/client';
 import { toJson } from '../utils/prisma-json';
+import { sheetsOnSystem } from '../utils/rowsAtOnce';
 import type { Pace } from './walkPace';
 import { furtherSheets, gmNotesFor, sheetToFlexible, type ConversionSource, type ConvertedRecord } from '../game-systems/packageConversion';
 import { creatureAsNoSystem } from '../game-systems/creatureValues';
@@ -102,9 +104,6 @@ export interface ConvertedCampaign {
   playersMayDraw: boolean;
 }
 
-/** How many characters or templates are read at a time: each sheet can be as large as a request. */
-const SHEET_BATCH = 20;
-
 /** What a removal is to do: count, or write the conversion; either with the record a converted sheet holds, which a count never keeps. */
 interface Walk {
   write: boolean;
@@ -137,72 +136,60 @@ async function walkPackage(db: Db, id: string, source: RemovalSource, walk: Walk
     return userId;
   };
 
-  let after = '';
-  for (;;) {
-    if (write) await db.$queryRaw`SELECT id FROM "Character" WHERE "gameSystem" = ${id} AND id > ${after} ORDER BY id LIMIT ${SHEET_BATCH} FOR UPDATE`;
-    const rows = await db.character.findMany({
-      where: { gameSystem: id, id: { gt: after } }, orderBy: { id: 'asc' }, take: SHEET_BATCH, select: { id: true, name: true, userId: true, campaignId: true, data: true },
-    });
-    if (rows.length === 0) break;
-    after = rows[rows.length - 1].id;
-    for (const row of rows) {
-      await pace.row();
-      counts.characters++;
-      const { campaignId } = row;
-      const result = sheetToFlexible(source, row.data, record, { keepPlayerName: true, inCampaign: campaignId !== null });
-      if (result.every) counts.everyValueToGmNotes++;
-      else if (campaignId === null) counts.gmOnlyDropped += result.gmOnly.values;
-      else counts.gmOnlyToNotes += result.gmOnly.values;
-      if (result.rest !== '') {
-        if (campaignId === null) counts.restToFurtherSheets++;
-        else counts.restToGmNotes++;
-      }
-      // What this one sheet adds, written before the next is converted, so no more than one sheet's is held at once.
-      if (campaignId === null) {
-        const further = furtherSheets({ name: row.name, text: result.rest, record });
-        counts.furtherCharactersCreated += further.length;
-        if (!write) continue;
-        await db.character.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) } });
-        for (const sheet of further) await db.character.create({ data: { userId: row.userId, name: sheet.name, gameSystem: null, data: toJson(sheet.sheet) } });
-        continue;
-      }
-      const noted = { characterName: row.name, packageName: record.name, version: record.version, date: now };
-      const notes = [
-        ...gmNotesFor({ ...noted, text: result.gmOnly.text, kind: result.every ? 'every' : 'gmOnly' }),
-        ...gmNotesFor({ ...noted, text: result.rest, kind: 'rest' }),
-      ];
-      counts.notesCreated += notes.length;
-      if (!write) continue;
-      await db.character.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) } });
-      const userId = await gmOf(campaignId);
-      if (userId === null || notes.length === 0) continue;
-      await db.personalNote.createMany({ data: notes.map((note) => ({ userId, campaignId, title: note.title, content: note.content })) });
+  const characters = sheetsOnSystem(db, 'Character', id, write, (ids) => db.character.findMany({
+    where: { gameSystem: id, id: { in: ids } }, select: { id: true, name: true, userId: true, campaignId: true, data: true },
+  }));
+  for await (const row of characters) {
+    await pace.row();
+    counts.characters++;
+    const { campaignId } = row;
+    const result = sheetToFlexible(source, row.data, record, { keepPlayerName: true, inCampaign: campaignId !== null });
+    if (result.every) counts.everyValueToGmNotes++;
+    else if (campaignId === null) counts.gmOnlyDropped += result.gmOnly.values;
+    else counts.gmOnlyToNotes += result.gmOnly.values;
+    if (result.rest !== '') {
+      if (campaignId === null) counts.restToFurtherSheets++;
+      else counts.restToGmNotes++;
     }
+    // What this one sheet adds, written before the next is converted, so no more than one sheet's is held at once.
+    if (campaignId === null) {
+      const further = furtherSheets({ name: row.name, text: result.rest, record });
+      counts.furtherCharactersCreated += further.length;
+      if (!write) continue;
+      await db.character.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) }, select: { id: true } });
+      for (const sheet of further) await db.character.create({ data: { userId: row.userId, name: sheet.name, gameSystem: null, data: toJson(sheet.sheet) } });
+      continue;
+    }
+    const noted = { characterName: row.name, packageName: record.name, version: record.version, date: now };
+    const notes = [
+      ...gmNotesFor({ ...noted, text: result.gmOnly.text, kind: result.every ? 'every' : 'gmOnly' }),
+      ...gmNotesFor({ ...noted, text: result.rest, kind: 'rest' }),
+    ];
+    counts.notesCreated += notes.length;
+    if (!write) continue;
+    await db.character.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) }, select: { id: true } });
+    const userId = await gmOf(campaignId);
+    if (userId === null || notes.length === 0) continue;
+    await db.personalNote.createMany({ data: notes.map((note) => ({ userId, campaignId, title: note.title, content: note.content })) });
   }
 
   // ── Character templates ──
-  after = '';
-  for (;;) {
-    if (write) await db.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE "gameSystem" = ${id} AND id > ${after} ORDER BY id LIMIT ${SHEET_BATCH} FOR UPDATE`;
-    const rows = await db.characterTemplate.findMany({
-      where: { gameSystem: id, id: { gt: after } }, orderBy: { id: 'asc' }, take: SHEET_BATCH, select: { id: true, name: true, description: true, createdById: true, data: true },
-    });
-    if (rows.length === 0) break;
-    after = rows[rows.length - 1].id;
-    for (const row of rows) {
-      await pace.row();
-      counts.characterTemplates++;
-      const result = sheetToFlexible(source, row.data, record, { keepPlayerName: false, inCampaign: false });
-      counts.gmOnlyDropped += result.gmOnly.values;
-      if (result.rest !== '') counts.restToFurtherSheets++;
-      // A template has no campaign and so no GM to keep a note: the rest goes onto further templates of its author, the last resort, named as the rest and counted.
-      const further = furtherSheets({ name: row.name, text: result.rest, record });
-      counts.furtherTemplatesCreated += further.length;
-      if (!write) continue;
-      await db.characterTemplate.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) } });
-      for (const sheet of further) {
-        await db.characterTemplate.create({ data: { name: sheet.name, description: row.description, gameSystem: null, data: toJson(sheet.sheet), createdById: row.createdById } });
-      }
+  const templates = sheetsOnSystem(db, 'CharacterTemplate', id, write, (ids) => db.characterTemplate.findMany({
+    where: { gameSystem: id, id: { in: ids } }, select: { id: true, name: true, description: true, createdById: true, data: true },
+  }));
+  for await (const row of templates) {
+    await pace.row();
+    counts.characterTemplates++;
+    const result = sheetToFlexible(source, row.data, record, { keepPlayerName: false, inCampaign: false });
+    counts.gmOnlyDropped += result.gmOnly.values;
+    if (result.rest !== '') counts.restToFurtherSheets++;
+    // A template has no campaign and so no GM to keep a note: the rest goes onto further templates of its author, the last resort, named as the rest and counted.
+    const further = furtherSheets({ name: row.name, text: result.rest, record });
+    counts.furtherTemplatesCreated += further.length;
+    if (!write) continue;
+    await db.characterTemplate.update({ where: { id: row.id }, data: { gameSystem: null, data: toJson(result.sheet) }, select: { id: true } });
+    for (const sheet of further) {
+      await db.characterTemplate.create({ data: { name: sheet.name, description: row.description, gameSystem: null, data: toJson(sheet.sheet), createdById: row.createdById } });
     }
   }
 
