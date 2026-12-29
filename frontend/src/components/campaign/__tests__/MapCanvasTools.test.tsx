@@ -711,6 +711,23 @@ describe('the wall select tool', () => {
     expect(lastWalls()).toEqual([{ ...WALL_A, y1: 101, y2: 101 }, { ...WALL_B, y1: 101, y2: 101 }]);
   });
 
+  /** Zoomed out, every point of a short wall is within reach of its ends. */
+  it.each([
+    ['Shift', () => undefined, { shiftKey: true }],
+    ['Add to selection', () => { fireEvent.click(screen.getByLabelText('Add to selection')); }, {}],
+  ])('adds the nearest of two short walls with %s, and keeps what was selected', (_way, turnOn, extra) => {
+    h.set({ currentMap: mapWith({ wallSegments: [WALL_A, seg('s2', 300, 108, 312, 108), seg('s1', 300, 100, 312, 100)] }) });
+    render(<MapCanvas />);
+    wallTool('Wall select mode');
+
+    click(px(150, 100));
+    turnOn();
+    click(px(306, 101), extra);
+    press('ArrowDown');
+
+    expect(lastWalls()).toMatchObject([{ y1: 101, y2: 101 }, { y1: 108, y2: 108 }, { x1: 300, y1: 101, y2: 101 }]);
+  });
+
   it('drops the selection on the first Escape and keeps the tool', () => {
     render(<MapCanvas />);
     wallTool('Wall select mode');
