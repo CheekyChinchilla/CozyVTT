@@ -310,16 +310,16 @@ export default function CharacterEditorPage() {
   // Loading state — full-page skeleton
   if (loading) {
     return (
-      <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
+      <main id="main-content" className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
         <CharacterSheetSkeleton />
-      </div>
+      </main>
     );
   }
 
   // Error state
   if (error || !character) {
     return (
-      <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 p-4">
+      <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 p-4">
         <div role="alert" className="glass-panel p-8 max-w-md w-full text-center">
           <AlertCircle className="w-12 h-12 text-danger-ink mx-auto mb-4" />
           <h2 className="text-2xl font-bold text-brand-ink mb-2">
@@ -330,14 +330,14 @@ export default function CharacterEditorPage() {
             Back to Characters
           </Button>
         </div>
-      </div>
+      </main>
     );
   }
 
   // Permission denied state
   if (permissionError) {
     return (
-      <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 p-4">
+      <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 p-4">
         <div role="alert" className="glass-panel p-8 max-w-md w-full text-center">
           <Lock className="w-12 h-12 text-accent-ink mx-auto mb-4" />
           <h2 className="text-2xl font-bold text-brand-ink mb-2">
@@ -348,7 +348,7 @@ export default function CharacterEditorPage() {
             Back to Characters
           </Button>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -451,7 +451,7 @@ export default function CharacterEditorPage() {
       </div>
 
       {/* Character Sheet Editor */}
-      <div className="p-4">
+      <main id="main-content" className="p-4">
         {signedOut && <SignedOutNotice />}
         <CharacterSheetRouter
           onDirtyChange={setHasUnsavedChanges}
@@ -466,7 +466,7 @@ export default function CharacterEditorPage() {
           readerIsGm={readerIsGm}
           onDiscardRetired={handleDiscardRetired}
         />
-      </div>
+      </main>
     </div>
 
     {staleSaveDialog}

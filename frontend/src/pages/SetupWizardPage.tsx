@@ -280,19 +280,20 @@ export default function SetupWizardPage() {
   // Don't flash the wizard while we confirm this is actually a fresh install.
   if (checkingStatus) {
     return (
-      <div
+      <main
+        id="main-content"
         className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20"
         aria-live="polite"
         aria-label="Checking setup status"
       >
         <Loader2 className="w-8 h-8 text-brand-ink animate-spin" aria-hidden="true" />
-      </div>
+      </main>
     );
   }
 
   return (
     <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4 py-8">
-      <div className="glass-panel max-w-3xl w-full p-8 space-y-6">
+      <main id="main-content" className="glass-panel max-w-3xl w-full p-8 space-y-6">
         {/* Header */}
         <div className="text-center">
           <div className="flex justify-center mb-4">
@@ -407,7 +408,7 @@ export default function SetupWizardPage() {
             </form>
           )}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

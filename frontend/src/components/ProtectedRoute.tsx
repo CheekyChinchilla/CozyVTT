@@ -38,12 +38,12 @@ export default function ProtectedRoute({
   // Show loading state while checking authentication
   if (loading) {
     return (
-      <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
+      <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
         <div className="glass-panel p-8 text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-moss-green mx-auto mb-4"></div>
           <p className="text-brand-ink">Loading...</p>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -62,7 +62,7 @@ export default function ProtectedRoute({
   if (requireRole && user.platformRole !== requireRole) {
     return (
       <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4">
-        <div className="glass-panel max-w-md w-full p-8 text-center space-y-4">
+        <main id="main-content" className="glass-panel max-w-md w-full p-8 text-center space-y-4">
           <div className="flex justify-center">
             <div className="bg-spirit-red/10 rounded-full p-4">
               <svg
@@ -97,7 +97,7 @@ export default function ProtectedRoute({
           >
             Go Back
           </Button>
-        </div>
+        </main>
       </div>
     );
   }

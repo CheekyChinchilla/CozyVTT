@@ -152,7 +152,7 @@ export default function RegisterPage() {
   if (pendingApproval) {
     return (
       <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4">
-        <div className="glass-panel max-w-md w-full p-8 space-y-4 text-center">
+        <main id="main-content" className="glass-panel max-w-md w-full p-8 space-y-4 text-center">
           <div className="w-16 h-16 rounded-full bg-warning/10 flex items-center justify-center mx-auto">
             <span className="text-3xl">&#9203;</span>
           </div>
@@ -163,7 +163,7 @@ export default function RegisterPage() {
           <Link to="/auth/login" className="btn-primary inline-block">
             Back to Login
           </Link>
-        </div>
+        </main>
       </div>
     );
   }
@@ -184,7 +184,7 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4">
-      <div className="glass-panel max-w-md w-full p-8 space-y-6">
+      <main id="main-content" className="glass-panel max-w-md w-full p-8 space-y-6">
         {/* Header */}
         <div className="text-center">
           <h1 className="text-3xl font-bold text-brand-ink font-heading">
@@ -382,7 +382,7 @@ export default function RegisterPage() {
             </Link>
           </p>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

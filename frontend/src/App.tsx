@@ -51,13 +51,14 @@ function MascotImage({ className = '' }: { className?: string }) {
 /** Minimal full-screen spinner shown while a lazy page chunk loads. */
 function PageLoader() {
   return (
-    <div
+    <main
+      id="main-content"
       className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20"
       aria-live="polite"
       aria-label="Loading page"
     >
       <Loader2 className="w-8 h-8 text-brand-ink animate-spin" aria-hidden="true" />
-    </div>
+    </main>
   );
 }
 
@@ -256,7 +257,7 @@ export function WelcomePage() {
 
   return (
     <div className="min-h-page flex items-center justify-center p-4">
-      <div className="glass-panel max-w-sm w-full p-8 text-center space-y-6">
+      <main id="main-content" className="glass-panel max-w-sm w-full p-8 text-center space-y-6">
         <div className="flex justify-center">
           <MascotImage className="w-16 h-16 animate-pulse-soft" />
         </div>
@@ -278,7 +279,7 @@ export function WelcomePage() {
             </Button>
           )}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

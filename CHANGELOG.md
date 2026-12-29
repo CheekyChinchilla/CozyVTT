@@ -299,7 +299,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A page or window says when something it needs could not be loaded.** When your campaigns could not be loaded, **Upload** in **Documents** left **Campaign** out of the choices and said nothing. The same went for the tokens of the map, saved rolls, favorite creatures, the campaigns to move a file to and others. Each now has a line saying so, with **Try again**.
 
-- **Skip to main content works on every page.** The link that comes first with **Tab** led nowhere at the table, in **Documents** and on a character's page, and after it the browser's Back had to be pressed once more on any page. At the table that one more press reopened a campaign you had been removed from.
+- **Skip to main content works on every page.** The link that comes first with **Tab** led nowhere at the table, in **Documents** and on a character's page, and after it the browser's Back had to be pressed once more on any page. At the table that one more press reopened a campaign you had been removed from. Every page now has a main part a screen reader can go to.
 
 - **A message no longer covers the buttons at the top of a character sheet.** The messages that come up over the page lay on **Save** and **Cancel** on a phone, and on the right-hand roll buttons on a computer. Over a sheet they now stand at the foot of the screen.
 

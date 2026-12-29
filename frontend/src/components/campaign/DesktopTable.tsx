@@ -239,7 +239,7 @@ export default function DesktopTable({
       {/* Main Content - Three Resizable Panels. Relative, so it clips what is
           absolutely placed inside it too, such as the hidden names of the
           rail's icon tabs, which otherwise widened a narrow page. */}
-      <main className="relative flex-1 min-h-0 overflow-hidden">
+      <main id="main-content" className="relative flex-1 min-h-0 overflow-hidden">
         {/* The panel library reads a number given as a size as pixels, so a
             share of the width is written as a percentage.
 
