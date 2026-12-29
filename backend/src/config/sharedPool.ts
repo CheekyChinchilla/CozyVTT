@@ -12,12 +12,15 @@
  * reads waits for nobody's rows and is soon over. So changes have a share of
  * their own within that one: however many accounts send them, some are left
  * that only reading uses. Whoever has theirs in use waits, by turns with the
- * others who wait, as long as a query waits for the pool.
+ * others who wait, as long as a query waits for the pool. What had none by then
+ * fails with NoConnectionInTime, and that is kept with the work it is of, which
+ * the answer of a request is judged by (middleware/itsSenders.ts).
  */
 
 import { Pool, type PoolClient, type PoolConfig } from 'pg';
 import { NoPlaceInTime, placesFor, type HowMany, type Places } from '../utils/places';
-import { whoseWork } from '../utils/whoseWork';
+import { errorMessage, NoConnectionInTime, noConnectionInTime } from '../utils/errors';
+import { connectionsAsked, whoseWork, type ConnectionsAsked } from '../utils/whoseWork';
 
 /** Of `max` connections, how many one person's work may have and everybody's together, and of those how many for what may change something. */
 export function connectionShares(max: number): { all: HowMany; changes: HowMany } {
@@ -77,14 +80,29 @@ export class SharedPool extends Pool {
   override connect(): Promise<PoolClient>;
   override connect(connected: Connected): void;
   override connect(connected?: Connected): Promise<PoolClient> | void {
-    const person = whoseWork();
-    if (person === undefined) return connected ? super.connect(connected) : super.connect();
-    const connecting = this.connectFor(person, this.isForReading);
+    const [person, asked] = [whoseWork(), connectionsAsked()];
+    // What the server does by itself.
+    if (!asked) return connected ? super.connect(connected) : super.connect();
+    const connecting = this.connectAsked(person, asked, this.isForReading);
     if (!connected) return connecting;
     connecting.then(
       (client) => { connected(undefined, client, (error) => { client.release(error instanceof Error ? error : Boolean(error)); }); },
       (error: Error) => { connected(error, undefined, () => undefined); },
     );
+  }
+
+  /** A connection for somebody's work, or for a request of nobody's yet, with what became of it kept with that. */
+  private async connectAsked(person: string | undefined, asked: ConnectionsAsked, isForReading: boolean): Promise<PoolClient> {
+    const ended = asked.ask(!isForReading);
+    try {
+      const client = await (person === undefined ? super.connect() : this.connectFor(person, isForReading));
+      ended('had');
+      return client;
+    } catch (error) {
+      const isLate = noConnectionInTime(error);
+      ended(isLate ? 'notInTime' : 'failed');
+      throw isLate && !(error instanceof NoConnectionInTime) ? new NoConnectionInTime(errorMessage(error), { cause: error }) : error;
+    }
   }
 
   private async connectFor(person: string, isForReading: boolean): Promise<PoolClient> {
@@ -99,8 +117,8 @@ export class SharedPool extends Pool {
       return client;
     } catch (error) {
       giveBack();
-      // Not what a route answers "nothing was done" for: its work may have begun.
-      throw error instanceof NoPlaceInTime ? new Error('timeout exceeded when waiting for a share of the database connections') : error;
+      // Another error than a place's for other work, which a route answers "nothing was done" for: this work may have begun.
+      throw error instanceof NoPlaceInTime ? new NoConnectionInTime('timeout exceeded when waiting for a share of the database connections') : error;
     }
   }
 }

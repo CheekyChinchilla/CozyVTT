@@ -394,6 +394,16 @@ info:
     read, with no `Content-Length` and no `ETag`; one that fails part way is cut
     off.
 
+    ## When the server is busy
+    A request waits 5 seconds at most for a connection to the server's
+    database. One that had none in that time answers 503 `The server is busy
+    with other requests, so nothing was done. Try again in a moment.`, or a
+    change `The server is busy with other requests, so your change was not
+    made. Try again in a moment.`, with `Retry-After: 5`, and nothing was
+    changed: any route can answer it. One that had made part of its change by
+    then answers 500 as it does for any other failure, without saying that
+    nothing was done, so read what there is before you send that again.
+
     ## Reads that wait
     A `GET` that waited for a turn or a place is answered by who its sender is
     once the wait is over: these, a map and its lights, a map's Universal VTT

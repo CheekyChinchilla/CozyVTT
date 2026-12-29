@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import { noteDone } from './whoseWork';
 
 /**
  * Issue a fresh session id, discarding the old one.
@@ -9,6 +10,7 @@ import type { Request } from 'express';
  * writes the new fields to a new row; the caller sets them after this resolves.
  */
 export function regenerateSession(req: Request): Promise<void> {
+  noteDone();
   return new Promise((resolve, reject) => {
     req.session.regenerate((err) => (err ? reject(err) : resolve()));
   });
@@ -20,6 +22,7 @@ export function regenerateSession(req: Request): Promise<void> {
  * write express-session makes as the answer ends.
  */
 export function saveSession(req: Request): Promise<void> {
+  noteDone();
   return new Promise((resolve, reject) => {
     req.session.save((err) => (err ? reject(err) : resolve()));
   });
@@ -27,6 +30,7 @@ export function saveSession(req: Request): Promise<void> {
 
 /** End the session, so that the answer gives the browser none. */
 export function destroySession(req: Request): Promise<void> {
+  noteDone();
   return new Promise((resolve, reject) => {
     req.session.destroy((err) => (err ? reject(err) : resolve()));
   });

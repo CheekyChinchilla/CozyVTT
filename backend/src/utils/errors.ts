@@ -61,6 +61,19 @@ export function lockWaitRanOut(error: unknown): boolean {
   return look(error, 0);
 }
 
+/** What a query or a transaction fails with that had no connection to the database in the time it could wait for one (config/sharedPool.ts): there were none free, and it was not asked. */
+export class NoConnectionInTime extends Error {}
+
+/** What the pool itself says of a connection not had in time, and the database client of a transaction that could not begin for want of one. */
+const NO_CONNECTION_IN_TIME = /^timeout exceeded when trying to connect$|^Connection terminated due to connection timeout$|Unable to start a transaction in the given time/;
+
+/** Whether `error` says that there was no connection to the database in time. */
+export function noConnectionInTime(error: unknown): boolean {
+  if (error instanceof NoConnectionInTime) return true;
+  const message = errorMessage(error);
+  return message !== undefined && NO_CONNECTION_IN_TIME.test(message);
+}
+
 /**
  * The constraint a Prisma foreign key failure (`P2003`) names, or undefined
  * for any other error. Prisma 7's PostgreSQL adapter reports it as

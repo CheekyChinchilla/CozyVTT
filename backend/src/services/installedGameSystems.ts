@@ -45,7 +45,7 @@
 
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { errorCode, lockWaitRanOut } from '../utils/errors';
+import { errorCode, lockWaitRanOut, noConnectionInTime } from '../utils/errors';
 import logger from '../utils/logger';
 import { toJson } from '../utils/prisma-json';
 import { packageChanges, changesStoredCreatures, type PackageChangeReport } from '../game-systems/packageChanges';
@@ -754,8 +754,8 @@ async function boundLockWaits(tx: Db): Promise<void> {
 }
 
 
-/** Whether the database client ended a change for running past its time (P2028). Nothing it wrote was kept. */
-const ranOutOfTime = (error: unknown): boolean => errorCode(error) === 'P2028';
+/** Whether the database client ended a change for running past its time (P2028). Nothing it wrote was kept. One that had no connection to begin with is another matter: it took no time. */
+const ranOutOfTime = (error: unknown): boolean => errorCode(error) === 'P2028' && !noConnectionInTime(error);
 
 /** Thrown inside the transaction to undo what it wrote when a sheet's record would grow past its limit. */
 class RetiredFull extends Error {

@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer';
 import logger from '../utils/logger';
 import { escapeHtml } from '../utils/html';
 import { publicUrl } from '../utils/publicUrl';
+import { noteDone } from '../utils/whoseWork';
 import { WAITING_TRANSACTION } from './changeThatWaits';
 import { getSystemSettings } from './systemSettings';
 
@@ -56,6 +57,7 @@ export const LINK_NOT_SENT = {
 /** Send one email, and stop trying after `limitMs`: the mail library's own limits come to minutes, one after another. */
 async function deliver(message: { to: string; subject: string; html: string }, limitMs = EMAIL_LIMITS.answeredMs): Promise<void> {
   const signal = AbortSignal.timeout(limitMs);
+  noteDone();
   try {
     await createTransporter().sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, ...message, signal });
   } catch (error) {

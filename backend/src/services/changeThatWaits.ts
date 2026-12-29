@@ -37,7 +37,7 @@
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { errorMessage, lockWaitRanOut } from '../utils/errors';
+import { errorMessage, lockWaitRanOut, noConnectionInTime } from '../utils/errors';
 import { databaseCameTo, keptWhileItWaits } from '../utils/keptMeanwhile';
 import logger from '../utils/logger';
 import { inSerializableTransaction, isSerializationFailure } from '../utils/serializable';
@@ -96,6 +96,13 @@ export class WaitedTooLong extends Error {
 export class DatabaseReplaced extends WaitedTooLong {
   constructor() {
     super('A restore replaced the database this change was asked of');
+  }
+}
+
+/** A change that had no connection to the database in the time it could wait for one. Nothing of it was made. */
+export class NoConnectionForIt extends WaitedTooLong {
+  constructor() {
+    super('A change had no connection to the database in the time it could wait for one');
   }
 }
 
@@ -232,7 +239,8 @@ export const beforeALiveChange = (): typeof WAITING_TRANSACTION => ({ ...WAITING
  * It holds no connection while it waits, and no place to read in, and is run
  * again from its start, so it does nothing but what its transaction undoes. Throws WaitedTooLong where
  * it is not made in the time it has, DatabaseReplaced where a restore overtook
- * it, and TooManyWaiting where too many wait already.
+ * it, NoConnectionForIt where it had no connection, and TooManyWaiting where too
+ * many wait already.
  */
 export async function changeThatWaits<T>(sender: string | undefined, change: Change<T>, time: TimeToWait = {}): Promise<T> {
   const { maxWait = WAITING_TRANSACTION.maxWait, timeout = WAITING_TRANSACTION.timeout, workMs = WAITING_TRANSACTION.workMs } = time;
@@ -273,6 +281,10 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
         if (release === null) throw gaveUp('It was not its turn in time');
         return await inTurn(release, () => inPlace(attempt));
       } catch (error) {
+        if (noConnectionInTime(error)) {
+          logger.warn('A change gave up on a connection to the database', { why: errorMessage(error) });
+          throw new NoConnectionForIt();
+        }
         if (!isHeld(error)) throw error;
         if (begun) throw gaveUp(errorMessage(error) ?? 'Someone else has a row it came to');
         // Not all at once, where many wait for one row.
@@ -346,12 +358,14 @@ export const NOT_MADE = {
   everyones: 'The server has too many changes waiting already. This one was not made: try again in a moment.',
   tooLarge: 'This change is too large to wait for others just now, so it was not made. Try again in a moment.',
   tooLong: 'Someone else is changing this, so your change was not made. Try again in a moment.',
+  noConnection: 'The server is busy with other requests, so your change was not made. Try again in a moment.',
 } as const;
 
 /** What an event answers whose change could not wait, or waited too long; null for any other error. */
 export function notMade(error: unknown): string | null {
   if (error instanceof TooManyWaiting) return NOT_MADE[error.limit];
   if (error instanceof DatabaseReplaced) return RESTORING_MESSAGE;
+  if (error instanceof NoConnectionForIt) return NOT_MADE.noConnection;
   return error instanceof WaitedTooLong ? NOT_MADE.tooLong : null;
 }
 

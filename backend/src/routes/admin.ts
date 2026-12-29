@@ -69,6 +69,7 @@ import { backupsInProgress } from '../services/backupsInProgress';
 import { uploadsDiskUsage } from '../services/uploadsDisk';
 import logger from '../utils/logger';
 import { waitAMomentFor } from '../utils/backgroundWork';
+import { noteDone } from '../utils/whoseWork';
 
 const execFileAsync = promisify(execFile);
 const UPLOADS_DIR = getUploadsDirectory();
@@ -1115,6 +1116,7 @@ async function writeBackupZip(dbUrl: string, withUploads: boolean): Promise<{ fi
 
     // Complete: only now does it take a backup's name.
     await fs.rename(partialPath, zipPath).catch((error: unknown) => { throw inBackupsFolder(error); });
+    noteDone();
     const stat = await fs.stat(zipPath);
     return { filename, sizeBytes: stat.size };
   } catch (error) {
@@ -1259,6 +1261,7 @@ router.delete('/backups/:filename', async (req, res) => {
   }
 
   const filepath = path.join(BACKUP_DIR, filename);
+  noteDone();
   try {
     await fs.unlink(filepath);
   } catch {
@@ -1397,6 +1400,8 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     return res.status(400).json({ error: 'Bad Request', message: 'No backup file provided' });
   }
 
+  // Each of its answers says itself what was done.
+  noteDone();
   const uploadedZip = req.file.path;
   let tempDir: string | null = null;
   /** Once the database is the backup's: what every answer from then on ends with. */

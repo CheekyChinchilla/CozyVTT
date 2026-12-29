@@ -30,6 +30,7 @@ import { beginAsAdmin, type Asker } from './platformAdmins';
 import { restoreRunning } from './restoreState';
 import logger from '../utils/logger';
 import { errorCode } from '../utils/errors';
+import { noteDone } from '../utils/whoseWork';
 
 /** The folders under the uploads folder that asset files are written to. */
 export const ASSET_FOLDERS = ['maps', 'tokens', 'audio', 'avatars', 'documents'] as const;
@@ -181,6 +182,7 @@ export async function deleteOrphanedFiles(paths: string[], admin: Asker, now: nu
       result.leftForRestore.push(requested);
       continue;
     }
+    noteDone();
     try {
       if (await deleteFile(file.absolute)) result.deleted.push(requested);
       else result.skipped.push(requested);

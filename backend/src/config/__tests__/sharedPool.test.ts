@@ -4,7 +4,8 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { asWorkOf } from '../../utils/whoseWork';
+import { NoConnectionInTime, noConnectionInTime } from '../../utils/errors';
+import { asWorkOf, connectionsAsked, type ConnectionsAsked } from '../../utils/whoseWork';
 import { createPrismaClient, databaseConnectionSettings } from '../prismaClient';
 import { connectionShares, onlyReads, SharedPool } from '../sharedPool';
 
@@ -99,6 +100,50 @@ it('gives back the place of a connection that could not be made', async () => {
   // One place for a person: a place kept by a failure would make the next wait and fail for that.
   for (let i = 0; i < 3; i += 1) await expect(asWorkOf('one', () => nowhere.connect())).rejects.toThrow(/ECONNREFUSED/);
   await nowhere.end();
+});
+
+/** What became of the connections that `work` asked for as somebody's, or nobody's yet. */
+async function became(work: () => Promise<unknown>, person?: string): Promise<Pick<ConnectionsAsked, 'wereShort' | 'mayHaveChanged'> & { error: unknown }> {
+  return asWorkOf(person, async () => {
+    const error: unknown = await work().then(() => undefined, (reason: unknown) => reason);
+    const asked = connectionsAsked();
+    return { error, wereShort: asked?.wereShort ?? false, mayHaveChanged: asked?.mayHaveChanged ?? false };
+  });
+}
+
+it.each([['somebody\'s', 'one'], ['nobody\'s', undefined]])('keeps with %s work what became of the connections it asked for', async (_whose, person) => {
+  const reads = () => pool.query('SELECT 1');
+  expect(await became(reads, person)).toEqual({ error: undefined, wereShort: false, mayHaveChanged: false });
+  expect(await became(() => pool.query('SELECT 1 FOR UPDATE'), person)).toMatchObject({ wereShort: false, mayHaveChanged: true });
+  // All four, by what the server does by itself.
+  const taken = await Promise.all([take(), take(), take(), take()]);
+  try {
+    pool.options.connectionTimeoutMillis = WAIT_MS;
+    const none = await became(reads, person);
+    expect(none).toEqual({ error: expect.any(NoConnectionInTime) as unknown, wereShort: true, mayHaveChanged: false });
+    expect(String(none.error)).toMatch(/timeout exceeded/);
+  } finally {
+    for (const client of taken) client.release();
+  }
+});
+
+it('is told apart from a database that is not there, and through the database client too', async () => {
+  const nowhere = new SharedPool({ connectionString: 'postgresql://nobody:none@127.0.0.1:1/none', max: 2 }, WAIT_MS);
+  expect(await became(() => nowhere.connect(), 'one')).toMatchObject({ wereShort: false, mayHaveChanged: false });
+  await nowhere.end();
+
+  const one = new URL(process.env.DATABASE_URL ?? '');
+  one.searchParams.set('connection_limit', '1');
+  const client = createPrismaClient(one.toString());
+  try {
+    await client.$transaction(async () => {
+      const { error, ...asked } = await became(() => client.$transaction(async () => undefined, { maxWait: 1_600 }), 'one');
+      expect(noConnectionInTime(error)).toBe(true);
+      expect(asked).toEqual({ wereShort: true, mayHaveChanged: false });
+    }, { timeout: 10_000 });
+  } finally {
+    await client.$disconnect();
+  }
 });
 
 it('lets a client that has disconnected be used again', async () => {

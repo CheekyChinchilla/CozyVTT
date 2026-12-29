@@ -5,6 +5,7 @@ import fs from 'fs/promises';
 import { constants as fsConstants } from 'fs';
 import logger from './logger';
 import { errorCode } from './errors';
+import { noteDone } from './whoseWork';
 import { UPLOAD_CONTENT_TYPES, UPLOAD_EXTENSIONS } from '../validators/uploadTypes';
 
 /**
@@ -293,7 +294,11 @@ async function fillBeside(filePath: string, fill: (temporary: string) => Promise
     try {
       await handle.sync();
       const { size } = await handle.stat();
-      return { size, place: () => fs.rename(temporary, filePath), discard };
+      const place = async (): Promise<void> => {
+        await fs.rename(temporary, filePath);
+        noteDone();
+      };
+      return { size, place, discard };
     } finally {
       await handle.close();
     }

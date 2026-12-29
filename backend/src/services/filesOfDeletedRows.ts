@@ -1,6 +1,7 @@
 import type { Asset } from '@prisma/client';
 import { deleteFile } from '../utils/fileUtils';
 import logger from '../utils/logger';
+import { noteDone } from '../utils/whoseWork';
 import { aRestoreOvertook } from './changeThatWaits';
 
 /**
@@ -17,6 +18,7 @@ export async function deleteFilesOf({ id, filePath, thumbnailPath }: Pick<Asset,
       logger.warn('A restore began before the files of a deleted asset were deleted, so they are still on disk', { assetId: id });
       return false;
     }
+    noteDone();
     await deleteFile(file).catch((error: unknown) => logger.error('A file of a deleted asset is still on disk', { err: error, assetId: id }));
   }
   return true;

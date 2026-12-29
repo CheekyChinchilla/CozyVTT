@@ -24,7 +24,7 @@ import { originCheck } from './middleware/originCheck';
 import { errorHandler } from './middleware/errorHandler';
 import { refuseWhileDatabaseIsReplaced } from './middleware/restoreGate';
 import { countBodyRead, countChangesUnderWay } from './middleware/changesUnderWay';
-import { countAsItsSenders } from './middleware/itsSenders';
+import { answerWhereBusy, answerWhereNoSessionInTime, countAsItsSenders } from './middleware/itsSenders';
 import { noteSignInRead } from './middleware/oneAfterAnother';
 import { authenticateApiKey, installApiKeyRouteGate, recordRouterMounts, registerApiKeyRoutes, skipSessionForApiKeys } from './middleware/apiKeys';
 import setupRoutes from './routes/setup';
@@ -159,10 +159,15 @@ export function createApp(options: AppOptions): express.Express {
   // A request with an API key never loads or saves a session: the key alone
   // says who it is (middleware/apiKeys.ts).
   app.use(skipSessionForApiKeys(session(options.session)));
+  app.use(answerWhereNoSessionInTime);
 
   // A change that waits keeps no body, and what it may keep is counted. After
   // the session, whose store answers from outside the request.
   app.use(bodyKeptUntilAChange);
+
+  // From here on a request that has no connection to the database in time is
+  // answered so where nothing was done for it (middleware/itsSenders.ts).
+  app.use(answerWhereBusy);
 
   // ============================================
   // SETUP WIZARD GATE
