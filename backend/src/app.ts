@@ -24,6 +24,7 @@ import { errorHandler } from './middleware/errorHandler';
 import { refuseWhileDatabaseIsReplaced } from './middleware/restoreGate';
 import { countBodyRead, countChangesUnderWay } from './middleware/changesUnderWay';
 import { countAsItsSenders } from './middleware/itsSenders';
+import { noteSignInRead } from './middleware/oneAfterAnother';
 import { authenticateApiKey, installApiKeyRouteGate, recordRouterMounts, registerApiKeyRoutes, skipSessionForApiKeys } from './middleware/apiKeys';
 import setupRoutes from './routes/setup';
 import authRoutes from './routes/auth';
@@ -149,6 +150,10 @@ export function createApp(options: AppOptions): express.Express {
   // ============================================
   // SESSION MANAGEMENT
   // ============================================
+
+  // A change that waits asks again whether its sender is signed in, by how
+  // long ago that was read (middleware/oneAfterAnother.ts).
+  app.use(noteSignInRead);
 
   // A request with an API key never loads or saves a session: the key alone
   // says who it is (middleware/apiKeys.ts).

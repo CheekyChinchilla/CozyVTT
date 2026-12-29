@@ -32,6 +32,8 @@ export interface AssetChange {
   into?: string;
   /** Whether it goes from where it is, which a use of it can stop (mayRemoveAsset). */
   removes: boolean;
+  /** Throws where whoever asked may not send the request any more (holdToSignIn in middleware/oneAfterAnother.ts). */
+  stillSentBy: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 
 /** What a change was judged by. */
@@ -92,6 +94,7 @@ export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (t
       if (campaign.length === 0) throw new JudgedByWhatWas();
     }
     await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${change.assetId} FOR UPDATE`;
+    await change.stillSentBy(tx);
     if ((await readGrounds(tx, change)) !== read) throw new JudgedByWhatWas();
     if (uses !== null && (await usesOf(tx, change.assetId)) !== uses) throw new JudgedByWhatWas();
     return make(tx);

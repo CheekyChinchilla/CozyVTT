@@ -122,11 +122,14 @@ async function standingOf(db: Prisma.TransactionClient, campaignId: string, view
  * It may wait a long time for the campaign's row. Throws NotDeleted where the
  * caller is neither its owner nor an administrator by then. One who still is,
  * but has lost a role that let them delete its files, deletes none.
+ * `stillSentBy` is asked then too, and throws where the caller may not send
+ * the request any more (holdToSignIn in middleware/oneAfterAnother.ts).
  */
 export async function deleteCampaignAndFiles(
   campaignId: string,
   viewer: { userId: string; isAdmin: boolean },
-  deleteFiles: readonly string[]
+  deleteFiles: readonly string[],
+  stillSentBy?: (tx: Prisma.TransactionClient) => Promise<void>,
 ): Promise<{ deletedFiles: number }> {
   const asked = new Set(deleteFiles);
   // Decided before the transaction: it reads other tables and may read older
@@ -144,6 +147,7 @@ export async function deleteCampaignAndFiles(
     // An asset written into the campaign holds a share lock on this row
     // until it commits, so none lands between the reads and the delete.
     const [campaign] = await tx.$queryRaw<{ ownerId: string }[]>`SELECT "ownerId" FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
+    await stillSentBy?.(tx);
     if (!campaign) throw new NotDeleted('gone');
     const now = await standingOf(tx, campaignId, viewer);
     if (campaign.ownerId !== viewer.userId && !now.isAdmin) throw new NotDeleted('not-theirs');

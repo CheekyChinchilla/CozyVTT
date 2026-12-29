@@ -8,6 +8,7 @@
 import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
+import { sendRefusal } from '../middleware/oneAfterAnother';
 import { prisma } from '../config/database';
 import { canReadAsset, mayChangeAsset } from '../services/permissions';
 import { gmRefusal, senderOf, writeAsGm } from '../services/gmNow';
@@ -159,7 +160,7 @@ router.post('/:campaignId/documents', campaignGM, async (req: AuthenticatedReque
     return res.status(201).json({ link });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error linking document to campaign', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to share document' });
   }
@@ -184,7 +185,7 @@ router.delete('/:campaignId/documents/:assetId', campaignGM, async (req: Authent
     return res.status(200).json({ message: 'Document unshared' });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error unlinking document from campaign', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to unshare document' });
   }

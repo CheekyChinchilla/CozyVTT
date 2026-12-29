@@ -12,7 +12,7 @@ import { inSerializableTransaction } from '../utils/serializable';
 import { clearCampaignFromLiveSockets, announceRosterChange, broadcastPresence, type MemberLeftReason } from '../websocket/utils';
 import { rememberDeparture } from '../websocket/memberDepartures';
 import type { MapMember } from '../websocket/mapAccess';
-import { holdToGm } from './gmNow';
+import { holdToGm, holdToSender } from './gmNow';
 import logger from '../utils/logger';
 
 /** Why a member was not taken out: not a member, the GM, or the campaign's owner. */
@@ -36,18 +36,19 @@ export type TakeOutRefusal = 'not-member' | 'gm' | 'owner';
  * Who the member is, and the change, are one serializable transaction
  * (utils/serializable.ts): a GM hand-over landing in between could otherwise
  * give this member the seat just before they were taken out, leaving the
- * campaign with no GM. The GM who removes someone (`removedBy`) is asked
- * there to be the GM still (services/gmNow.ts).
+ * campaign with no GM. Whoever asked for it (`sender`) is asked there to be
+ * signed in still, and the GM who removes someone to be the GM
+ * (services/gmNow.ts).
  */
 export async function takeMemberOut(
   campaignId: string,
   userId: string,
   reason: MemberLeftReason,
-  removedBy?: MapMember,
+  sender?: MapMember,
 ): Promise<TakeOutRefusal | null> {
   const checkFirst = reason === 'left' ? 'owner' : 'gm';
   return inSerializableTransaction(async (tx): Promise<TakeOutRefusal | null> => {
-    if (removedBy) await holdToGm(tx, removedBy);
+    if (sender && reason === 'removed') await holdToGm(tx, sender);
     const membership = await tx.campaignMembership.findUnique({
       where: { userId_campaignId: { userId, campaignId } },
       select: { role: true },
@@ -75,6 +76,8 @@ export async function takeMemberOut(
     // so a transaction that is refused or run again leaves nothing wrong.
     rememberDeparture(userId, campaignId, reason);
     await tx.campaignMembership.delete({ where: { userId_campaignId: { userId, campaignId } } });
+    // Their characters may have been held by a save of one for a while.
+    if (sender) await holdToSender(tx, sender);
     return null;
   });
 }

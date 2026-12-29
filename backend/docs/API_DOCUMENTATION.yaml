@@ -348,6 +348,17 @@ info:
     it has been deleted, the answer holds null in its place (an empty `moved`
     for moved tokens).
 
+    ## Changes of a campaign, its sessions and its files
+    A change of a campaign, its members, invitations, shared documents,
+    sessions, creatures or token templates, its import and its deletion, and a
+    change of an asset can wait too, for another change of the same rows. Its
+    sender's role is asked again when it is made. Where more than a second has
+    passed since their sign-in was read, the time an upload was on its way
+    included, that is asked again as well, or what their key may do. One who is
+    signed out by then, or whose key was taken away, is answered 401, and one
+    whose role or key allows less 403, as at any other time, and nothing is
+    changed or stored.
+
     ## Forced password changes
     Accounts an admin created, or whose password an admin reset, are flagged
     `mustChangePassword`. Until a new password is set, every endpoint except

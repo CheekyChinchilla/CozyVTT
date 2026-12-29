@@ -190,7 +190,7 @@ describe('what uses a file', () => {
 
   it('is asked, for a delete, of whose tokens have it and nothing else of them', async () => {
     const { result, largest } = await largestAnswerDuring(async () => {
-      const judged = await groundsFor({ assetId: pictureId, userId: playerId, isAdmin: false, removes: true });
+      const judged = await groundsFor({ assetId: pictureId, userId: playerId, isAdmin: false, removes: true, stillSentBy: async () => undefined });
       await noteOthersUses(judged);
       return [await usedByOthersThan(pictureId, playerId), await changeAsJudged(judged, async () => 'changed')];
     });

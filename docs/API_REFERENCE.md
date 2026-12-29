@@ -80,7 +80,7 @@ A sign-in that is still waiting for its two-factor code gets the same body with 
 ```
 HTTP status: `403 Forbidden`. `message` says what was missing, for example `This action requires the GM role`.
 
-A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. Your role is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed.
+A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. Your role is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed. Where a change of a map, of a campaign, its sessions and what is kept in it, or of an asset comes to be made more than a second after your sign-in was read, that is asked again too, or what your key may do: one who has signed out, or whose key was taken away, is answered `401`, and nothing is changed. The time an upload takes to arrive counts.
 
 ---
 
@@ -1591,7 +1591,7 @@ Upload a new asset. Uses `multipart/form-data`.
 
 A `name`, `description` or `tags` over its limit, or sent more than once, is refused with `400` and a message naming the field, and the file is not kept.
 
-Whether you may place a file at that scope is asked again once it is stored. A GM who handed the role over while their file was on its way is answered `403`, and the file is not kept.
+Whether you may place a file at that scope is asked again once it is stored. A GM who handed the role over while their file was on its way is answered `403`, one who has signed out `401`, and the file is not kept.
 
 A request may carry at most 100 text fields. A field name is at most 100 bytes, a field's value at most 16 KB, and a name written like `a[b][c]` may go no more than five levels deep, with no number above 1000 between the brackets. The other upload routes share these limits: the campaign import and its preview, the Universal VTT import and a backup restore. A body that breaks them is refused with `400` and `error: "Upload Error"` (`"Invalid Backup"` on a restore), and so is one that is cut off or malformed, on every route but the restore.
 

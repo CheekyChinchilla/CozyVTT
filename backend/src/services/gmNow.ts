@@ -5,20 +5,30 @@
 // A change can wait: for its campaign's row, for a session step ahead of it,
 // for the package its stat block is of. The route or the event asked the role
 // as it arrived. Here it is asked again (roleNow, websocket/mapAccess.ts),
-// inside the change's transaction, which the refusal undoes.
+// inside the change's transaction, which the refusal undoes. So is whether
+// they are signed in still, of one that has waited for more than a moment.
 // ============================================
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
+import { holdToSignIn, signInRefusalOf, type SignInRefusal } from '../middleware/oneAfterAnother';
 import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
 import { within } from '../utils/within';
 import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
 import { CAMPAIGN_DELETION_TIMEOUT_MS } from './campaignDeletion';
 
-/** Who sent a request, by the role it came in with (middleware/rbac.ts), for a change that asks it again once it has waited. */
+/**
+ * Who sent a request, by the role it came in with (middleware/rbac.ts), for a
+ * change that asks it again once it has waited, and whether they are signed in
+ * still: where they are not, asking throws SentByNobodyNow (gmRefusal).
+ */
 export const senderOf = (req: AuthenticatedRequest): MapMember => ({
-  campaignId: req.params.campaignId, userId: req.session.userId, role: req.campaignMembership?.role, isSignedIn: null,
+  campaignId: req.params.campaignId, userId: req.session.userId, role: req.campaignMembership?.role,
+  isSignedIn: async (db) => {
+    await holdToSignIn(req, db);
+    return true;
+  },
 });
 
 /** Thrown where the sender is not the GM any more, with the role they have: undefined where they have left the campaign. */
@@ -34,8 +44,10 @@ export const NOT_A_MEMBER = { status: 403, error: 'Forbidden', message: NOT_A_ME
 /** What a route answers a sender who is not the GM any more: what campaignGM answers them (middleware/rbac.ts). */
 export const gmRefusalFor = (role: string | undefined): typeof NOT_THE_GM | typeof NOT_A_MEMBER => (role === undefined ? NOT_A_MEMBER : NOT_THE_GM);
 
-/** That answer, for an error a route caught; null for any other error. */
-export const gmRefusal = (error: unknown): ReturnType<typeof gmRefusalFor> | null => (error instanceof NotTheGmNow ? gmRefusalFor(error.role) : null);
+/** That answer, or that of a sender who is not signed in any more, for an error a route caught; null for any other error. */
+export const gmRefusal = (error: unknown): ReturnType<typeof gmRefusalFor> | SignInRefusal | null => (
+  error instanceof NotTheGmNow ? gmRefusalFor(error.role) : signInRefusalOf(error)
+);
 
 /** What an event answers, for an error its handler caught: `gmOnly`, or that they are in no campaign; null for any other error. */
 export const gmEventRefusal = (error: unknown, gmOnly: string): string | null => (error instanceof NotTheGmNow ? refusalFor(error.role, gmOnly) : null);
@@ -44,6 +56,11 @@ export const gmEventRefusal = (error: unknown, gmOnly: string): string | null =>
 export async function holdToGm(tx: Prisma.TransactionClient, sender: MapMember): Promise<void> {
   const role = await roleNow(tx, sender);
   if (role !== 'GM') throw new NotTheGmNow(role);
+}
+
+/** Ask the same only of whether `sender` is signed in, where the change may have waited since it was asked of them, or is not the GM's alone. */
+export async function holdToSender(tx: Prisma.TransactionClient, { isSignedIn }: MapMember): Promise<void> {
+  if (isSignedIn !== null && !(await isSignedIn(tx))) throw new NotTheGmNow(undefined);
 }
 
 /**

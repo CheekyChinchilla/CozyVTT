@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import type { NextFunction } from 'express';
+import type { NextFunction, Request } from 'express';
 import type { Asset, Prisma } from '@prisma/client';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { AuthenticatedRequest } from '../middleware/rbac';
@@ -9,6 +9,7 @@ import { positiveIntegerFromEnv } from '../config/env';
 import { storedFilePath } from '../utils/storedPath';
 import { UploadRequest, uploadGeneric, handleUploadError } from '../middleware/upload';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
+import { holdToSignIn, sendRefusal, signInRefusalOf, type Refusal } from '../middleware/oneAfterAnother';
 import { validateFileType, validateFileSize } from '../middleware/fileValidation';
 import {
   AssetType,
@@ -107,19 +108,27 @@ class PlacedByWhoMayNot extends Error {
   }
 }
 
+/** What a route answers for a file placeAsset did not store because its sender may not place it, or is not signed in any more; null for any other error. */
+const placingRefusal = (error: unknown): Refusal | null => (
+  error instanceof PlacedByWhoMayNot ? { status: error.decision.status, error: 'Forbidden', message: error.decision.message } : signInRefusalOf(error)
+);
+
 /**
- * Store a file, as `place` writes it, and ask once it is written that its
- * sender may still place it there (canPlaceAssetAtScope), as the administrator
- * they were or not: a new row that names a campaign waits for whoever holds the
- * campaign, and an upload has been on its way since it was first asked. Throws
- * PlacedByWhoMayNot, having stored nothing.
+ * Store the file `req` sent, as `place` writes it, and ask once it is written
+ * that its sender is signed in still and may place it there
+ * (canPlaceAssetAtScope), as the administrator they were or not: a new row that
+ * names a campaign waits for whoever holds the campaign, and an upload has been
+ * on its way since it was first asked. Throws PlacedByWhoMayNot, or
+ * SentByNobodyNow, having stored nothing.
  */
 function placeAsset<T>(
+  req: Request,
   { userId, type, scope, campaignId, isAdmin }: { userId: string; type: AssetTypes; scope: AssetScopes; campaignId: string | null | undefined; isAdmin: boolean },
   place: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
   return prisma.$transaction(async (tx) => {
     const placed = await place(tx);
+    await holdToSignIn(req, tx);
     const decision = await canPlaceAssetAtScope(userId, type, scope, campaignId ?? undefined, await isAdminNow(tx, userId, isAdmin), tx);
     if (!decision.allowed) throw new PlacedByWhoMayNot(decision);
     return placed;
@@ -596,7 +605,7 @@ router.post(
       // Normalize paths: convert Windows backslashes to forward slashes so
       // paths stored during local dev also work in Linux Docker containers.
       const placing = { userId, type: req.assetType!, scope: req.assetScope!, campaignId: req.campaignId, isAdmin: req.session.platformRole === 'ADMIN' };
-      const asset = await placeAsset(placing, (tx) => tx.asset.create({
+      const asset = await placeAsset(req, placing, (tx) => tx.asset.create({
         data: {
           type: req.assetType!,
           scope: req.assetScope!,
@@ -638,7 +647,7 @@ router.post(
         asset,
       });
     } catch (error) {
-      const refused = error instanceof PlacedByWhoMayNot ? error.decision : null;
+      const refused = placingRefusal(error);
       if (!refused) logger.error('Error creating asset record', { err: error });
 
       // Clean up the uploaded file, and its thumbnail, if the insert fails
@@ -651,7 +660,7 @@ router.post(
         }
       }
 
-      if (refused) return res.status(refused.status).json({ error: 'Forbidden', message: refused.message });
+      if (refused) return sendRefusal(res, refused);
       return res.status(500).json({
         error: 'Internal Server Error',
         message: 'Failed to save asset',
@@ -769,7 +778,7 @@ router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     const { id } = req.params;
     const userId = req.session.userId!;
     const isAdmin = await isAdminNow(prisma, userId, req.session.platformRole === 'ADMIN');
-    const judged = await groundsFor({ assetId: id, userId, isAdmin, removes: true });
+    const judged = await groundsFor({ assetId: id, userId, isAdmin, removes: true, stillSentBy: (tx) => holdToSignIn(req, tx) });
 
     const asset = await prisma.asset.findUnique({
       where: { id },
@@ -849,6 +858,8 @@ router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     });
   } catch (error) {
     if (error instanceof JudgedByWhatWas) throw error;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting asset', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -949,7 +960,7 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
     const filePath = path.join(dir, filename).replace(/\\/g, '/');
     await fs.promises.writeFile(filePath, bytes);
 
-    const asset = await placeAsset({ userId, type: 'DOCUMENT', scope, campaignId: decision.campaignId, isAdmin }, (tx) => tx.asset
+    const asset = await placeAsset(req, { userId, type: 'DOCUMENT', scope, campaignId: decision.campaignId, isAdmin }, (tx) => tx.asset
       .create({
         data: {
           type: 'DOCUMENT',
@@ -978,7 +989,8 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
 
     return res.status(201).json({ asset });
   } catch (error) {
-    if (error instanceof PlacedByWhoMayNot) return res.status(error.decision.status).json({ error: 'Forbidden', message: error.decision.message });
+    const refused = placingRefusal(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error creating document', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create document' });
   }
@@ -1007,7 +1019,7 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
 
     const userId = req.session.userId!;
     const isAdmin = await isAdminNow(prisma, userId, req.session.platformRole === 'ADMIN');
-    const judged = await groundsFor({ assetId: req.params.id, userId, isAdmin, removes: false });
+    const judged = await groundsFor({ assetId: req.params.id, userId, isAdmin, removes: false, stillSentBy: (tx) => holdToSignIn(req, tx) });
     const asset = await prisma.asset.findUnique({ where: { id: req.params.id, type: 'DOCUMENT' } });
     if (!asset) {
       return res.status(404).json({ error: 'Not Found', message: 'Document not found' });
@@ -1059,6 +1071,8 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     return res.status(200).json({ asset: updated });
   } catch (error) {
     if (error instanceof JudgedByWhatWas) throw error;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating document content', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save document' });
   }
@@ -1154,7 +1168,9 @@ router.put(
     const save = (): Promise<[number, object]> => saveInTurn(req.replacing!, async (turn) => {
       // Asked again in the picture's turn: a save, a delete or a move may
       // have landed since the upload began, and its sender stopped being the GM.
-      const judged = await groundsFor({ assetId: req.replacing!, userId: req.session.userId!, isAdmin: false, removes: false });
+      const judged = await groundsFor({
+        assetId: req.replacing!, userId: req.session.userId!, isAdmin: false, removes: false, stillSentBy: (tx) => holdToSignIn(req, tx),
+      });
       const asset = await prisma.asset.findUnique({ where: { id: req.replacing! } });
       const refused = await pictureSaveRefused(asset, req);
       if (refused) return refused;
@@ -1215,8 +1231,14 @@ router.put(
       }
       answer ??= [409, ASSET_CHANGED];
     } catch (error) {
-      logger.error('Error saving over a drawn picture', { err: error });
-      answer = [500, { error: 'Internal Server Error', message: 'Failed to save the picture' }];
+      const refused = signInRefusalOf(error);
+      if (refused) {
+        const { status, ...body } = refused;
+        answer = [status, body];
+      } else {
+        logger.error('Error saving over a drawn picture', { err: error });
+        answer = [500, { error: 'Internal Server Error', message: 'Failed to save the picture' }];
+      }
     }
     // The upload and its thumbnail were copied into place, or are not wanted.
     // Removed before the answer, so a caller told the outcome finds neither
@@ -1702,7 +1724,8 @@ router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res) => {
     const { scope, campaignId } = parsed.data;
     const userId = req.session.userId!;
     const isAdmin = await isAdminNow(prisma, userId, req.session.platformRole === 'ADMIN');
-    const judged = await groundsFor({ assetId: id, userId, isAdmin, into: scope === 'CAMPAIGN' ? campaignId ?? undefined : undefined, removes: true });
+    const into = scope === 'CAMPAIGN' ? campaignId ?? undefined : undefined;
+    const judged = await groundsFor({ assetId: id, userId, isAdmin, into, removes: true, stillSentBy: (tx) => holdToSignIn(req, tx) });
 
     // One the caller may not read is answered as if it were not there.
     const asset = await prisma.asset.findUnique({ where: { id } });
@@ -1832,6 +1855,8 @@ router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res) => {
     return res.json({ message: 'Asset scope updated successfully', asset: { ...updated, canChange } });
   } catch (error) {
     if (error instanceof JudgedByWhatWas) throw error;
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating asset scope', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

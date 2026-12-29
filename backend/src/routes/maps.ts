@@ -8,7 +8,7 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { answerNoTurn, NO_TURN, noteSignedIn, oneAfterAnother, signInRefusal, waitLeft, type SignInRefusal } from '../middleware/oneAfterAnother';
+import { answerNoTurn, holdToSignIn, NO_TURN, oneAfterAnother, sendRefusal, signInRefusalOf, waitLeft, type Refusal } from '../middleware/oneAfterAnother';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
@@ -862,7 +862,10 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         return answer(NO_TURN.status, { error: NO_TURN.error, message: NO_TURN.message });
       }
       const refused = gmRefusal(error);
-      if (refused) return answer(refused.status, { error: refused.error, message: refused.message });
+      if (refused) {
+        const { status, ...why } = refused;
+        return answer(status, why);
+      }
       logger.error('Error importing UVTT file:', error);
       return answer(500, { error: 'Internal Server Error', message: 'Failed to import UVTT file' });
     } finally {
@@ -2415,17 +2418,11 @@ async function isTheirMap(campaignId: string, mapId: string, res: Response, role
  * later one writing the earlier one's change away. A refusal found under the
  * lock comes back as its answer.
  */
-interface Refusal { status: number; error: string; code?: string; message: string }
 type LockedEdit<T> = Refusal | { done: T };
 /** A token somebody may not change, found under the lock: why, where they are sent it at all, which is worked out once the lock is given back, for the role they have. */
 interface NotTheirToken { notTheirs: Refusal; role: string }
 /** A token changed: as it stood and as it is, by whom, and what is told of it. Of the map no more than is needed: the answer waits. */
 interface EditedToken { was: TokenAsItStood; token: Token; role: string; news: TokenNews; lightingEnabled: boolean }
-
-/** Thrown at a map's turn for a request whose sender may not send it any more, with what it is answered. */
-class SentByNobodyNow extends Error {
-  constructor(readonly refusal: SignInRefusal) { super('The sender of a change is not signed in any more'); }
-}
 
 /**
  * withMapsLocked, for a request. Its sender is asked again whether they are
@@ -2439,15 +2436,11 @@ async function withMapsLockedForRequest<T>(
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
   change: Omit<MapChange<T>, 'saved' | 'atTurn' | 'waitMs'> = {},
 ): Promise<T | Refusal> {
-  noteSignedIn(req);
-  const atTurn = async () => {
-    const refusal = await signInRefusal(req);
-    if (refusal) throw new SentByNobodyNow(refusal);
-  };
   try {
-    return await withMapsLocked<T>(mapIds, fn, { ...change, atTurn, waitMs: waitLeft(req) });
+    return await withMapsLocked<T>(mapIds, fn, { ...change, atTurn: () => holdToSignIn(req, prisma), waitMs: waitLeft(req) });
   } catch (error) {
-    if (error instanceof SentByNobodyNow) return error.refusal;
+    const refusal = signInRefusalOf(error);
+    if (refusal) return refusal;
     if (error instanceof TurnNotInTime) return NO_TURN;
     throw error;
   }
@@ -2500,10 +2493,6 @@ function positionRefusal(what: string, { reason, side }: PositionProblem, map: P
     ? `${what} must be within map bounds (0-${map.width - 1}, 0-${map.height - 1})`
     : `Invalid token position (${side}): ${reason === 'whole' ? POSITION_NOT_WHOLE : POSITION_NOT_A_NUMBER}`;
   return { status: 400, error: 'Validation Error', message };
-}
-
-function sendRefusal(res: Response, { status, error, code, message }: Refusal) {
-  return res.status(status).json({ error, code, message });
 }
 
 /**
@@ -2803,7 +2792,7 @@ router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res, maySt
     let answered: readonly LightSource[] | null = null;
     const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed, mayStill, waitLeft: () => waitLeft(req) }, async () => {
       readAt = sightChangesOf(id);
-      const role = await roleNow(prisma, senderOf(req));
+      const role = await roleNow(prisma, { ...senderOf(req), isSignedIn: null });
       if (role === undefined) {
         res.status(NOT_A_MEMBER.status).json({ error: NOT_A_MEMBER.error, message: NOT_A_MEMBER.message });
         return null;

@@ -10,7 +10,8 @@
 import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser, prisma, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser, prisma } from '../../__tests__/helpers/db';
+import { NOT_SIGNED_IN, signedIn as signedInTo } from '../../__tests__/helpers/signedIn';
 import { prisma as appPrisma } from '../../config/database';
 import { REQUEST_WAITS } from '../../middleware/oneAfterAnother';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
@@ -61,11 +62,8 @@ afterAll(async () => {
 type Agent = ReturnType<typeof request.agent>;
 /** The player, signed in, or whoever has this email, and how they sign out from another tab. */
 async function signedIn(as = email): Promise<{ player: Agent; signOut: () => Promise<void> }> {
-  const player = request.agent(app);
-  const res = await player.post('/api/auth/login').send({ email: as, password: TEST_PASSWORD });
-  expect(res.status).toBe(200);
-  const cookie = res.get('Set-Cookie') ?? [];
-  return { player, signOut: async () => { expect((await request(app).post('/api/auth/logout').set('Cookie', cookie)).status).toBe(200); } };
+  const { agent, signOut } = await signedInTo(app, as);
+  return { player: agent, signOut };
 }
 const path = (rest = '') => `/api/campaigns/${campaignId}/maps/${mapId}${rest}`;
 const place = async () => {
@@ -175,7 +173,7 @@ it.each(WAITING)('a change is not made whose sender signed out while it waited f
   await new Promise((resolve) => { setTimeout(resolve, 150); });
   await letGo();
   const res = await asked;
-  expect([res.status, res.body]).toEqual([401, { error: 'Unauthorized', message: 'You must be logged in to access this resource' }]);
+  expect({ status: res.status, body: res.body }).toEqual(NOT_SIGNED_IN);
   expect(await asStored()).toEqual(before);
 });
 

@@ -83,6 +83,7 @@ import { GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
 import { campaignPackage, namesPackage, packageEntryOf, readArchivePackage, readPackageEntry, type ArchivePackage, type CampaignPackage } from './archiveSystemPackage';
 import { PACKAGE_MAX_BYTES } from '../validators/game-systems/sheetLimits';
 import { startsWithMp3Header } from '../middleware/fileValidation';
+import { SentByNobodyNow } from '../middleware/oneAfterAnother';
 import { isPictureAssetType, pictureLimitProblem } from '../utils/pictureLimits';
 import { getCampaignArchiveSizeLimit, megabytes } from '../utils/campaignArchiveSize';
 import logger from '../utils/logger';
@@ -161,6 +162,8 @@ export interface CampaignImportPreview {
 export interface ImportOptions {
   importTokens?: boolean;
   campaignName?: string;
+  /** Asked before the archive is read, and again before what it became is kept: throws where whoever sent it may not send it any more. */
+  stillSentBy?: (db: Prisma.TransactionClient) => Promise<void>;
 }
 
 export interface ImportResult {
@@ -817,7 +820,8 @@ export async function importCampaign(
   importingUserId: string,
   options: ImportOptions = {}
 ): Promise<ImportResult> {
-  const { importTokens = true, campaignName } = options;
+  const { importTokens = true, campaignName, stillSentBy } = options;
+  await stillSentBy?.(prisma);
   const maxSize = await getCampaignArchiveSizeLimit();
   await checkArchiveSize(archivePath, maxSize);
 
@@ -1037,6 +1041,7 @@ export async function importCampaign(
           const creatureCount = await importCreatures(tx);
           const tokenTemplateCount = await importTokenTemplates(tx);
 
+          await stillSentBy?.(tx);
           return { mapCount, tokenCount, creatureCount, tokenTemplateCount };
         },
         { maxWait: 10_000, timeout: IMPORT_TRANSACTION_TIMEOUT_MS }
@@ -1044,7 +1049,7 @@ export async function importCampaign(
     } catch (error) {
       // Nothing was written. A problem with the archive is said in words;
       // anything else is the server's, and its detail is for the log.
-      if (error instanceof ArchiveRefusedError) throw error;
+      if (error instanceof ArchiveRefusedError || error instanceof SentByNobodyNow) throw error;
       if (error instanceof GameSystemChanged) throw new CampaignSystemChangedError();
       // A system of the archive's whose row went between the check and the write.
       if (namesUnknownGameSystem(error)) {

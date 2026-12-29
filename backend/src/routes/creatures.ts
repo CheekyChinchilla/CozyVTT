@@ -8,7 +8,7 @@ import { Router, Response, NextFunction } from 'express';
 import { randomUUID } from 'crypto';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
-import { oneAfterAnother } from '../middleware/oneAfterAnother';
+import { oneAfterAnother, sendRefusal } from '../middleware/oneAfterAnother';
 import { requireAuth } from '../middleware/auth';
 import { prisma } from '../config/database';
 import { Prisma } from '@prisma/client';
@@ -311,7 +311,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     return res.status(201).json(template);
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
@@ -403,7 +403,7 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
     return res.json(updated);
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
@@ -444,7 +444,7 @@ router.delete('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res:
     return res.json({ message: 'Creature template deleted' });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting creature template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete creature template' });
   }
@@ -510,7 +510,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
     return res.status(201).json(duplicate);
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
@@ -587,7 +587,7 @@ router.post('/:creatureId/favorite', campaignGM, async (req: AuthenticatedReques
     return res.json({ favorited: true });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error toggling creature favorite:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to toggle favorite' });
   }

@@ -14,8 +14,12 @@ import { askSignInOf, type AuthenticatedFields, type AuthenticatedSocket } from 
 
 /** Who names a map: the campaign, the user and the role their connection has. */
 export type MapMember = { campaignId: string } & Pick<AuthenticatedFields, 'userId' | 'role'> & {
-  /** Whether they are signed in still, which roleNow asks. Null for a request, of which it is not asked here (signInRefusal in middleware/oneAfterAnother.ts asks those that wait for a map). */
-  isSignedIn: (() => Promise<boolean>) | null;
+  /**
+   * Whether they are signed in still, which roleNow asks in the change's
+   * transaction. A request's throws what it is answered instead (senderOf in
+   * services/gmNow.ts). Null where it is asked elsewhere.
+   */
+  isSignedIn: ((db: Prisma.TransactionClient) => Promise<boolean>) | null;
 };
 
 /**
@@ -52,7 +56,7 @@ const ROLES_BY_REACH: readonly (string | undefined)[] = ['SPECTATOR', 'PLAYER', 
  * meanwhile (undefined too) may do nothing.
  */
 export async function roleNow(tx: Prisma.TransactionClient, { campaignId, userId, role, isSignedIn }: MapMember): Promise<string | undefined> {
-  if (userId === undefined || (isSignedIn !== null && !(await isSignedIn()))) return undefined;
+  if (userId === undefined || (isSignedIn !== null && !(await isSignedIn(tx)))) return undefined;
   const membership = await tx.campaignMembership.findUnique({ where: { userId_campaignId: { userId, campaignId } }, select: { role: true } });
   if (!membership) return undefined;
   return ROLES_BY_REACH.indexOf(membership.role) < ROLES_BY_REACH.indexOf(role) ? membership.role : role;
@@ -88,7 +92,7 @@ export const JUDGED_AGAIN_AT_MOST = SERIALIZABLE_ATTEMPTS;
  * something has changed.
  */
 export async function roleSince(socket: AuthenticatedSocket, sent: MapMember): Promise<string | undefined> {
-  if (sent.isSignedIn !== null && !(await sent.isSignedIn())) return undefined;
+  if (sent.isSignedIn !== null && !(await sent.isSignedIn(prisma))) return undefined;
   return roleIn(socket, sent.campaignId) === sent.role ? sent.role : roleNow(prisma, sent);
 }
 

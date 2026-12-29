@@ -1,6 +1,9 @@
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import type { Prisma } from '@prisma/client';
+import { prisma } from '../config/database';
 import { agedOutMessage, notSignedInMessage, sessionHasAgedOut, sessionIsSignedIn, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
 import { createTurnQueue, TurnNotInTime, TURN_KEPT, WAITED_AT_MOST_MS, WAITING_AT_MOST } from '../utils/turnQueue';
+import { within } from '../utils/within';
 import { keyMayStillUseRoute, keyRefusalNow, type KeyRefusal } from './apiKeys';
 import { SIGN_IN_EXPIRED, withinSignInLimitOr401 } from './auth';
 import type { AuthenticatedRequest } from './rbac';
@@ -60,15 +63,16 @@ async function isStillSignedIn(req: AuthenticatedRequest, res: Response): Promis
   return withinSignInLimitOr401(req, res);
 }
 
-/** When each request's sender was last found to be signed in, once it has waited: by `performance.now()`. */
+/** When each request's sender was last found to be signed in: by `performance.now()`. */
 const foundAt = new WeakMap<Request, number>();
 
 /** Whether that is so long ago that it is asked again. */
 const isToBeAskedAgain = (req: Request): boolean => performance.now() - (foundAt.get(req) ?? -Infinity) >= SIGN_IN_ASKED.againAfterMs;
 
-/** Note, before a request waits for something, that its guards have just found its sender signed in. */
-export function noteSignedIn(req: Request): void {
-  if (!foundAt.has(req)) foundAt.set(req, performance.now());
+/** Mounted where a request's sign-in is looked up: from then on is how long ago its sender was found to be signed in. */
+export function noteSignInRead(req: Request, _res: Response, next: NextFunction): void {
+  foundAt.set(req, performance.now());
+  next();
 }
 
 /** What a request is answered whose sender may not send it any more. */
@@ -78,16 +82,43 @@ export type SignInRefusal = KeyRefusal & { code?: string };
  * Why whoever sent a request that has waited may not send it any more, or null
  * where they may: what isStillSignedIn asks, with nothing answered, for a
  * change that is refused with its route's other refusals and for a request
- * whose change is made already.
+ * whose change is made already. A key is read on the connection of `db`.
  */
-export async function signInRefusal(req: AuthenticatedRequest): Promise<SignInRefusal | null> {
+export async function signInRefusal(req: Request, db: Prisma.TransactionClient = prisma): Promise<SignInRefusal | null> {
   if (!isToBeAskedAgain(req)) return null;
-  const refused = req.apiKey ? await keyRefusalNow(req) : await sessionRefusalNow(req);
+  const refused = req.apiKey ? await keyRefusalNow(req, db) : await sessionRefusalNow(req);
   if (refused === null) foundAt.set(req, performance.now());
   return refused;
 }
 
-async function sessionRefusalNow(req: AuthenticatedRequest): Promise<SignInRefusal | null> {
+/** Thrown for a change whose sender may not send it any more once it has what it waited for, with what it is answered. It undoes the change. */
+export class SentByNobodyNow extends Error {
+  constructor(readonly refusal: SignInRefusal) { super('The sender of a change is not signed in any more'); }
+}
+
+/**
+ * Ask of a change that has what it waited for whether its sender may still
+ * send it, and throw SentByNobodyNow where they may not. Asked in the change's
+ * transaction, `db`: a change that wanted a second connection for it while it
+ * held one could wait for others like itself. What it waited for is held
+ * meanwhile, so an answer that does not come in time fails the change.
+ */
+export async function holdToSignIn(req: Request, db: Prisma.TransactionClient): Promise<void> {
+  const refusal = await within(SIGN_IN_ASKED.atMostMs, 'Asking whether the sender of a change is signed in', signInRefusal(req, db));
+  if (refusal) throw new SentByNobodyNow(refusal);
+}
+
+/** What a route answers for an error it caught, where that is a change's whose sender may not send it any more; null for any other. */
+export const signInRefusalOf = (error: unknown): SignInRefusal | null => (error instanceof SentByNobodyNow ? error.refusal : null);
+
+/** Why a request was refused, as it is answered. */
+export interface Refusal { status: number; error: string; code?: string; message: string }
+
+export function sendRefusal(res: Response, { status, error, code, message }: Refusal): Response {
+  return res.status(status).json({ error, code, message });
+}
+
+async function sessionRefusalNow(req: Request): Promise<SignInRefusal | null> {
   const stored = await storedSession(req.sessionStore, req.sessionID);
   if (!sessionIsSignedIn(stored) || stored.userId !== req.session.userId) {
     return { status: 401, error: 'Unauthorized', message: notSignedInMessage(stored) };

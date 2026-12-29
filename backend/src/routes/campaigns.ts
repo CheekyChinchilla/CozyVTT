@@ -6,7 +6,7 @@ import { prisma } from '../config/database';
 import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permissions';
 import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
-import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, WAITING_TRANSACTION, writeAsGm } from '../services/gmNow';
+import { changeCampaignAsGm, gmRefusal, holdToGm, holdToSender, senderOf, WAITING_TRANSACTION, writeAsGm } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiativeSoon } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
@@ -54,6 +54,7 @@ import { standingInvitation, isStanding } from '../utils/invitationState';
 import { CAMPAIGN_LIMITS } from '../validators/campaignLimits';
 import { MAX_CHAT_HISTORY_PAGE } from '../validators/chatLimits';
 import { downloadOnly } from '../middleware/downloadOnly';
+import { holdToSignIn, sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
 import { withSheetInHand } from '../middleware/withSheetInHand';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import {
@@ -591,7 +592,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -625,7 +626,7 @@ router.put('/:campaignId/vibe', campaignGM, async (req: AuthenticatedRequest, re
     return res.status(200).json({ message: 'Vibe settings updated successfully', ...saved });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating vibe settings', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -698,7 +699,8 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
     const { deletedFiles } = await deleteCampaignAndFiles(
       campaignId,
       { userId, isAdmin: platformRole === 'ADMIN' },
-      parsed.data.deleteFiles ?? []
+      parsed.data.deleteFiles ?? [],
+      (tx) => holdToSignIn(req, tx)
     );
 
     // The live half of the cascade: sockets still in the room would keep
@@ -721,6 +723,8 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
         ? res.status(404).json({ error: 'Not Found', message: 'Campaign not found' })
         : res.status(403).json(NOT_THEIRS_TO_DELETE);
     }
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1002,7 +1006,7 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
     });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error inviting user to campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1051,7 +1055,7 @@ router.delete('/:campaignId/invitations/:invitationId', campaignGM, async (req: 
     return res.json({ message: 'Invitation withdrawn' });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error withdrawing invitation', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to withdraw invitation' });
   }
@@ -1086,7 +1090,7 @@ router.delete('/:campaignId/members/:userId', campaignGM, async (req: Authentica
     });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error removing member from campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1128,7 +1132,7 @@ router.post('/:campaignId/leave', campaignMember, async (req: AuthenticatedReque
     const { campaignId } = req.params;
     const userId = req.session.userId!;
 
-    const refusal = await takeMemberOut(campaignId, userId, 'left');
+    const refusal = await takeMemberOut(campaignId, userId, 'left', senderOf(req));
     if (refusal) {
       const refused = LEAVE_REFUSED[refusal];
       return res.status(refused.status).json({ error: refused.error, message: refused.message });
@@ -1137,6 +1141,8 @@ router.post('/:campaignId/leave', campaignMember, async (req: AuthenticatedReque
 
     return res.status(200).json({ message: LEFT_MESSAGE });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error leaving campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1224,6 +1230,8 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
           user: { select: MEMBER_USER_SELECT },
         },
       });
+      // The update waits for whoever holds the membership.
+      await holdToSender(tx, senderOf(req));
       return { ok: true, updated } as const;
     });
     if (!outcome.ok) {
@@ -1250,7 +1258,7 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
     });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating member role', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1347,6 +1355,8 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
         where: { userId_campaignId: { userId: incomingId, campaignId } },
         data: { role: 'GM' },
       });
+      // The updates wait for whoever holds a membership.
+      await holdToSignIn(req, tx);
       return { ok: true, steppedDown: sitting.map((m) => m.userId) } as const;
     });
     if (!transfer.ok) {
@@ -1399,6 +1409,8 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
       memberships,
     });
   } catch (error) {
+    const refused = signInRefusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error transferring GM role', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1615,7 +1627,7 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
     });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error clearing join/leave messages', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2019,7 +2031,7 @@ router.put('/:campaignId/sessions/:sessionId/notes', campaignGM, async (req: Aut
     return res.status(200).json({ session });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating session notes', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2084,7 +2096,7 @@ router.post('/:campaignId/sessions', campaignGM, async (req: AuthenticatedReques
     });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error starting session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2139,7 +2151,7 @@ router.put('/:campaignId/sessions/:sessionId/pause', campaignGM, async (req: Aut
     });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error pausing session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2214,7 +2226,7 @@ router.put('/:campaignId/sessions/:sessionId/end', campaignGM, async (req: Authe
     });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error ending session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2280,7 +2292,7 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
     });
   } catch (error) {
     const refused = gmRefusal(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error resuming session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2519,6 +2531,7 @@ router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportL
       const result = await importCampaign(archivePath, userId, {
         importTokens,
         campaignName: campaignName || undefined,
+        stillSentBy: (db) => holdToSignIn(req, db),
       });
 
       return { status: 201, body: { message: 'Campaign imported successfully', ...result } };
@@ -2529,6 +2542,11 @@ router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportL
       }
       if (error instanceof CampaignSystemChangedError) {
         return { status: 409, body: { error: 'Conflict', code: GAME_SYSTEM_CHANGED.code, message: error.message } };
+      }
+      const refused = signInRefusalOf(error);
+      if (refused) {
+        const { status, ...body } = refused;
+        return { status, body };
       }
       // Nothing was kept (the importer undoes a failed import), and the
       // detail of the server's own failure is for the log, not the caller.
