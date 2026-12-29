@@ -24,7 +24,7 @@ import { errorSummary } from '@/utils/errors';
 interface AssetCardProps {
   asset: Asset;
   viewMode: 'grid' | 'list';
-  onView: () => void;
+  onView: (asset: Asset) => void;
   /** Resolves when the first delete request is answered; see useAssetDelete. */
   onDelete: (asset: Asset) => void | Promise<void>;
 }
@@ -194,7 +194,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onView}
+              onClick={() => onView(asset)}
               className="p-2 rounded-lg bg-moss-green/10 hover:bg-moss-green/15 text-brand-ink transition-colors"
               title="View details"
               aria-label={`View ${asset.name}`}
@@ -278,7 +278,7 @@ function AssetCardInner({ asset, viewMode, onView, onDelete }: AssetCardProps) {
         >
           <button
             type="button"
-            onClick={onView}
+            onClick={() => onView(asset)}
             className="p-3 [@media(hover:none)]:p-2 [@media(hover:none)]:shadow-md bg-paper-white rounded-full hover:bg-surface transition-colors"
             title="View details"
             aria-label={`View ${asset.name}`}

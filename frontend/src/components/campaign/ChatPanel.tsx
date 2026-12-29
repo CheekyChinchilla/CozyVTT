@@ -9,6 +9,7 @@ import { MessageCircle, Send, Loader, AlertCircle, Eraser, X, Lock, Shield } fro
 import { useParams } from 'react-router';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useOnRejoin } from '@/hooks/useOnRejoin';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useCompactLayout } from '@/contexts/LayoutContext';
@@ -642,17 +643,17 @@ export default function ChatPanel() {
   };
 
   /** Send a message marked Not sent again, under the name it had, to whoever it was for. */
-  const retry = (message: Message) => {
+  const retry = useStableHandler((message: Message) => {
     // A copy still being sent holds the type that was asked for, PLAYER or GM.
     const asked = message.type === MessageType.GM ? MessageType.GM : MessageType.PLAYER;
     void deliver(message.id.slice('temp-'.length), message.content, asked, message.recipientId ?? undefined);
-  };
+  });
 
   /** Drop a message marked Not sent. */
-  const discard = (message: Message) => {
+  const discard = useStableHandler((message: Message) => {
     setMessages((prev) => prev.filter((msg) => msg.id !== message.id));
     setNotSent((prev) => withoutKey(prev, message.id));
-  };
+  });
 
   /**
    * Send the message in the box: shown at once as sending, then confirmed or
@@ -985,7 +986,6 @@ export default function ChatPanel() {
                   isCurrentUser={message.userId === user?.id}
                   isPending={isPending(message) && !(message.id in notSent)}
                   notSentReason={notSent[message.id]}
-                  // Made anew at every draw, so given only to a message that uses them: any other keeps the draw it has (memo).
                   onRetry={message.id in notSent ? retry : undefined}
                   onDiscard={message.id in notSent ? discard : undefined}
                   whisperLabel={whisper?.label}

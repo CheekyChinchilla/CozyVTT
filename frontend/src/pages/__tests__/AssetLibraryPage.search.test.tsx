@@ -7,12 +7,13 @@
  * the page on screen, and say so.
  */
 import { it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Asset } from '@/types';
 import { AssetScope, AssetType } from '@/types';
+import { watchRowDraws } from '@/test/rowDraws';
 import AssetLibraryPage from '../AssetLibraryPage';
 
 vi.mock('@/contexts/AuthContext', () => ({
@@ -25,11 +26,11 @@ const cave: Asset = {
   name: 'Cave', description: null, tags: ['underground'], createdAt: '2026-01-01T00:00:00.000Z', canChange: true,
 };
 
-const asked = vi.hoisted(() => ({ params: [] as Array<Record<string, unknown>> }));
+const asked = vi.hoisted(() => ({ params: [] as Array<Record<string, unknown>>, assets: null as unknown[] | null }));
 vi.mock('@/hooks/queries', () => ({
   useAssetsQuery: (params: Record<string, unknown>) => {
     asked.params.push(params);
-    return { data: { assets: [cave], pagination: { page: 1, limit: 24, total: 60, totalPages: 3 } }, isPending: false, isError: false };
+    return { data: { assets: asked.assets ?? [cave], pagination: { page: 1, limit: 24, total: 60, totalPages: 3 } }, isPending: false, isError: false };
   },
 }));
 vi.mock('@/components/assets/AssetUploadModal', () => ({ default: () => null }));
@@ -44,6 +45,7 @@ vi.mock('@/services/api', () => {
 
 beforeEach(() => {
   asked.params = [];
+  asked.assets = null;
 });
 
 function renderPage() {
@@ -128,4 +130,23 @@ it('keeps the width its hint needs, and has the filters under it where a row has
   expect(filters).toContainElement(screen.getByRole('combobox', { name: 'Sort order' }));
   expect(filters).toContainElement(screen.getByRole('group', { name: 'View mode' }));
   expect(filters).toHaveClass('lg:items-center');
+});
+
+// Every card was drawn again at each letter, and as any dialog opened.
+it('draws no card again for a letter in the search box', () => {
+  const assets = Array.from({ length: 24 }, (_, i): Asset => ({ ...cave, id: `a${i}`, name: `Cave ${i}` }));
+  const drawn = watchRowDraws(assets, 'fileSize');
+  asked.assets = assets;
+  renderPage();
+  expect(drawn()).toBe(24);
+
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'd' } });
+  expect(drawn()).toBe(0);
+});
+
+it('opens the details of the card pressed', async () => {
+  asked.assets = [cave, { ...cave, id: 'a2', name: 'Bridge' }];
+  renderPage();
+  fireEvent.click(screen.getByRole('button', { name: 'View Bridge' }));
+  expect(await screen.findByRole('dialog', { name: /Bridge/ })).toBeInTheDocument();
 });

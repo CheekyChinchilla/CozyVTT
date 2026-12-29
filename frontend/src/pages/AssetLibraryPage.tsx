@@ -29,6 +29,7 @@ import Button from '@/components/ui/Button';
 import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
 import ClearSearch from '@/components/common/ClearSearch';
 import Pager from '@/components/common/Pager';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { counted } from '@/utils/format';
 
 type ViewMode = 'grid' | 'list';
@@ -136,7 +137,8 @@ export default function AssetLibraryPage() {
     },
     onError: (message) => setToast({ message, type: 'error' }),
   });
-  const handleDeleteAsset = assetDelete.deleteAsset;
+  // The same function at each draw, so a card is drawn again only for its own asset.
+  const handleDeleteAsset = useStableHandler(assetDelete.deleteAsset);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -388,7 +390,7 @@ export default function AssetLibraryPage() {
                   key={asset.id}
                   asset={asset}
                   viewMode={viewMode}
-                  onView={() => setSelectedAsset(asset)}
+                  onView={setSelectedAsset}
                   onDelete={handleDeleteAsset}
                 />
               ))}

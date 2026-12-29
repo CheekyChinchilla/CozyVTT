@@ -201,6 +201,20 @@ it('draws only the message that changed: not the others as one arrives, or as so
   drawn.mockRestore();
 });
 
+it('draws a message that was not sent once, and not again as the next is typed', async () => {
+  sendChatMessage.mockResolvedValue({ ok: false, error: 'Not connected' });
+  await openPanel();
+  const box = screen.getByRole('textbox', { name: 'Chat message' });
+  fireEvent.change(box, { target: { value: 'Mine' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+  await screen.findByText(/Not sent: Not connected/);
+
+  const drawn = vi.spyOn(Date.prototype, 'toLocaleString');
+  fireEvent.change(box, { target: { value: 'Hello' } });
+  expect(drawn).toHaveBeenCalledTimes(0);
+  drawn.mockRestore();
+});
+
 it('holds at most twice as many while the reader stays scrolled up', async () => {
   await openPanel();
   arrive(range('Live', 1, 400));

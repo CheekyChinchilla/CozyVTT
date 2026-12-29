@@ -7,7 +7,7 @@
  * a user holding the templateEditor permission.
  */
 
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Home, Plus, Loader2, Pencil, Trash2, Copy, Upload, User as UserIcon } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -20,6 +20,7 @@ import { canModifyTemplate } from '@/utils/templatePermissions';
 import { apiErrorMessage } from '@/utils/errors';
 import { FLEXIBLE_SYSTEM_LABEL, UNSUPPORTED_SYSTEM_LABEL, isSupportedOrNoSystem } from '@/constants/game-systems';
 import { isKnownSystem, offeredSystems, systemEntry } from '@/game-systems/registry';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
@@ -29,6 +30,94 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import NewCharacterTemplateModal from '@/components/character/NewCharacterTemplateModal';
 import CharacterTemplateEditorModal from '@/components/character/CharacterTemplateEditorModal';
 import ImportCharacterModal from '@/components/character/ImportCharacterModal';
+
+interface TemplateCardProps {
+  template: CharacterTemplateSummary;
+  canModify: boolean;
+  using: boolean;
+  opening: boolean;
+  onUse: (template: CharacterTemplateSummary) => void;
+  onEdit: (template: CharacterTemplateSummary) => void;
+  onDelete: (template: CharacterTemplateSummary) => void;
+}
+
+/** One template, drawn again only when something of its own changes. */
+const TemplateCard = memo(function TemplateCard({ template, canModify, using, opening, onUse, onEdit, onDelete }: TemplateCardProps) {
+  // Named by its game system, which a package's list may bring later.
+  useInstalledSystems();
+  return (
+    <article
+      className="bg-parchment/50 border border-moss-green/20 rounded-xl p-4 shadow-md hover:shadow-xl transition-shadow flex flex-col"
+    >
+      <div className="flex items-start gap-3 mb-3">
+        <div className="w-12 h-12 rounded-lg bg-moss-green/10 border border-moss-green/30 flex items-center justify-center overflow-hidden shrink-0">
+          {template.tokenImageUrl ? (
+            <img
+              src={template.tokenImageUrl}
+              alt=""
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <UserIcon className="w-5 h-5 text-brand-ink/40" />
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <h2 className="font-semibold text-brand-ink truncate">{template.name}</h2>
+          <p className="text-xs text-warm-gray truncate">
+            {template.gameSystem
+              ? isKnownSystem(template.gameSystem) ? systemEntry(template.gameSystem).shortLabel : UNSUPPORTED_SYSTEM_LABEL
+              : FLEXIBLE_SYSTEM_LABEL}
+            {' · '}
+            {template.createdBy?.displayName ?? 'Unknown author'}
+          </p>
+        </div>
+      </div>
+
+      {template.description && (
+        <p className="text-sm text-stone-gray mb-4 line-clamp-3">{template.description}</p>
+      )}
+
+      <div className="flex items-center gap-2 mt-auto pt-2">
+        {/* A template of a system CozyVTT no longer supports makes no character. */}
+        {isSupportedOrNoSystem(template.gameSystem) && (
+          <Button
+            onClick={() => onUse(template)}
+            aria-label={`Use ${template.name}`}
+            loading={using}
+            className="flex items-center gap-1.5 flex-1"
+          >
+            <Copy className="w-4 h-4" />
+            Use
+          </Button>
+        )}
+
+        {canModify && (
+          <>
+            <Button
+              onClick={() => onEdit(template)}
+              loading={opening}
+              variant="secondary"
+              iconOnly
+              aria-label={`Edit ${template.name}`}
+              title="Edit this template"
+            >
+              <Pencil className="w-4 h-4" />
+            </Button>
+            <Button
+              onClick={() => onDelete(template)}
+              variant="secondary"
+              iconOnly
+              aria-label={`Delete ${template.name}`}
+              title="Delete this template"
+            >
+              <Trash2 className="w-4 h-4" />
+            </Button>
+          </>
+        )}
+      </div>
+    </article>
+  );
+});
 
 export default function CharacterTemplatesPage() {
   // Names an installed package's templates, and filters by it, once the list of systems arrives.
@@ -98,6 +187,9 @@ export default function CharacterTemplatesPage() {
       setUsingId(null);
     }
   };
+
+  const copyTemplate = useStableHandler(handleUse);
+  const openTemplate = useStableHandler(handleEdit);
 
   const handleDelete = async () => {
     if (!deleting) return;
@@ -239,77 +331,16 @@ export default function CharacterTemplatesPage() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {templates.map((template) => (
-              <article
+              <TemplateCard
                 key={template.id}
-                className="bg-parchment/50 border border-moss-green/20 rounded-xl p-4 shadow-md hover:shadow-xl transition-shadow flex flex-col"
-              >
-                <div className="flex items-start gap-3 mb-3">
-                  <div className="w-12 h-12 rounded-lg bg-moss-green/10 border border-moss-green/30 flex items-center justify-center overflow-hidden shrink-0">
-                    {template.tokenImageUrl ? (
-                      <img
-                        src={template.tokenImageUrl}
-                        alt=""
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <UserIcon className="w-5 h-5 text-brand-ink/40" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h2 className="font-semibold text-brand-ink truncate">{template.name}</h2>
-                    <p className="text-xs text-warm-gray truncate">
-                      {template.gameSystem
-                        ? isKnownSystem(template.gameSystem) ? systemEntry(template.gameSystem).shortLabel : UNSUPPORTED_SYSTEM_LABEL
-                        : FLEXIBLE_SYSTEM_LABEL}
-                      {' · '}
-                      {template.createdBy?.displayName ?? 'Unknown author'}
-                    </p>
-                  </div>
-                </div>
-
-                {template.description && (
-                  <p className="text-sm text-stone-gray mb-4 line-clamp-3">{template.description}</p>
-                )}
-
-                <div className="flex items-center gap-2 mt-auto pt-2">
-                  {/* A template of a system CozyVTT no longer supports makes no character. */}
-                  {isSupportedOrNoSystem(template.gameSystem) && (
-                    <Button
-                      onClick={() => handleUse(template)}
-                      aria-label={`Use ${template.name}`}
-                      loading={usingId === template.id}
-                      className="flex items-center gap-1.5 flex-1"
-                    >
-                      <Copy className="w-4 h-4" />
-                      Use
-                    </Button>
-                  )}
-
-                  {canModify(template) && (
-                    <>
-                      <Button
-                        onClick={() => handleEdit(template)}
-                        loading={openingId === template.id}
-                        variant="secondary"
-                        iconOnly
-                        aria-label={`Edit ${template.name}`}
-                        title="Edit this template"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        onClick={() => setDeleting(template)}
-                        variant="secondary"
-                        iconOnly
-                        aria-label={`Delete ${template.name}`}
-                        title="Delete this template"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </article>
+                template={template}
+                canModify={canModify(template)}
+                using={usingId === template.id}
+                opening={openingId === template.id}
+                onUse={copyTemplate}
+                onEdit={openTemplate}
+                onDelete={setDeleting}
+              />
             ))}
           </div>
         )}

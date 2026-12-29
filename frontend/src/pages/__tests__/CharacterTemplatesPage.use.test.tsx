@@ -8,10 +8,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { watchRowDraws } from '@/test/rowDraws';
 import CharacterTemplatesPage from '../CharacterTemplatesPage';
 import { queryKeys } from '@/hooks/queries';
 import type { Character, CharacterTemplate, CharacterTemplateSummary } from '@/types';
@@ -161,4 +162,17 @@ describe('a list of templates that does not load', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load templates');
   });
+});
+
+it('draws no template again as a dialog opens over the list', async () => {
+  const many = Array.from({ length: 40 }, (_, i) => ({ ...summary, id: `tpl-${i}`, name: `Fighter ${i}`, createdById: 'u1' }));
+  const drawn = watchRowDraws(many, 'description');
+  listCharacterTemplates.mockResolvedValue({ templates: many });
+  renderPage(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  await screen.findByText('Fighter 39');
+  expect(drawn()).toBe(40);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Fighter 7' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Fighter 7');
+  expect(drawn()).toBe(0);
 });

@@ -11,6 +11,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { Plus, LogOut, Loader2, RefreshCw, Upload } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import characterService from '@/services/character.service';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useCampaignsQuery, useCharactersQuery, queryKeys, refetchGameSystemsAfterRefusal, toCharacterSummary } from '@/hooks/queries';
 import CharacterCard from '@/components/character/CharacterCard';
 import NewCharacterModal, { type TemplatePublishFailure } from '@/components/character/NewCharacterModal';
@@ -189,6 +190,14 @@ export default function CharactersPage() {
     return campaigns.find((c) => c.id === character.campaignId) || null;
   };
 
+  // The same functions at each draw, so a card is drawn again only for its own character.
+  const viewCard = useStableHandler(handleView);
+  const editCard = useStableHandler(handleEdit);
+  const copyCard = useStableHandler(handleCopy);
+  const deleteCard = useStableHandler(handleDeleteClick);
+  const assignCard = useStableHandler(handleAssignClick);
+  const exportCard = useStableHandler(handleExport);
+
   return (
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
       {/* Header */}
@@ -323,13 +332,13 @@ export default function CharactersPage() {
                     key={character.id}
                     character={character}
                     campaign={getCharacterCampaign(character)}
-                    onView={handleView}
-                    onEdit={handleEdit}
+                    onView={viewCard}
+                    onEdit={editCard}
                     canEdit={user ? canEditCharacterIn(user, character, getCharacterCampaign(character)) : false}
-                    onCopy={handleCopy}
-                    onDelete={handleDeleteClick}
-                    onAssign={handleAssignClick}
-                    onExport={handleExport}
+                    onCopy={copyCard}
+                    onDelete={deleteCard}
+                    onAssign={assignCard}
+                    onExport={exportCard}
                   />
                 ))}
               </div>

@@ -51,6 +51,12 @@ If you become a collaborator, here's what the codebase expects:
   frontend: every hook lists what it reads. An effect that must fire on only
   part of that reads the rest through `useEffectEvent`, or carries
   `// eslint-disable-next-line react-hooks/exhaustive-deps -- <why>` above its list
+- **Long lists** — a row of a list that can grow long, or that stands beside a
+  box someone types in, is a component of its own in `memo`, given a handler
+  through `useStableHandler` (`frontend/src/hooks/useStableHandler.ts`): a
+  function made at each draw draws every row again. `memoisedRows.test.ts` fails
+  on one, and `watchRowDraws` (`frontend/src/test/rowDraws.ts`) counts the rows
+  drawn. A row that names an installed game system calls `useInstalledSystems` itself
 - **Tests** — new features should include tests; bug fixes should include a regression test that fails before the fix. A new HTTP route fails `backend/src/routes/__tests__/routeInventory.test.ts` until it is listed there, with the file of a test that sends a request to it, and `backend/src/routes/__tests__/apiKeyRoutes.e2e.test.ts` until it is placed for API keys: its rule in `backend/src/services/apiKeyPermissions.ts` and its line in that test's `PLACEMENTS`
 - **No new linter warnings** — `npm run lint` must pass cleanly in **both** `backend/` and `frontend/`; both run with `--max-warnings 0`
 - **Run every gate, not a subset** — typecheck, lint, both test suites, the frontend build, and the two documentation checks with their own tests. The full list is in [DEVELOPMENT.md](DEVELOPMENT.md#everything-before-you-call-something-done). CI runs the same commands once for each commit, on a push to `dev`, `main`, a `release/…` branch or a `hotfix/…` branch and on a pull request into `dev`, and also checks the advisories in what an instance runs and builds the production images, starting them for the browser smoke tests. A pull request into `main` starts no run of its own and cannot merge until the CI jobs `main` requires pass on its branch's push; a push to `dev` is reported on, not blocked
