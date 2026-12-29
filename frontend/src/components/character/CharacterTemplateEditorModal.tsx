@@ -148,7 +148,7 @@ export default function CharacterTemplateEditorModal({
     } catch (err) {
       setError(
         (err as { response?: { data?: { message?: string } } }).response?.data?.message ??
-          'Failed to update the template'
+          'Failed to update the template. Try again.'
       );
     } finally {
       setSavingDetails(false);

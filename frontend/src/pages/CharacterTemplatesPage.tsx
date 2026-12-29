@@ -162,7 +162,7 @@ export default function CharacterTemplatesPage() {
     try {
       setEditing(await api.getCharacterTemplate(summary.id));
     } catch {
-      showToast('Failed to open the template', 'error');
+      showToast('Failed to open the template. Try again.', 'error');
     } finally {
       setOpeningId(null);
     }
@@ -185,7 +185,7 @@ export default function CharacterTemplatesPage() {
       navigate(`/characters/${created.character.id}/edit`);
     } catch (err) {
       // The server says why, such as an account already at its most characters.
-      showToast(apiErrorMessage(err) || 'Failed to create a character from this template', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to create a character from this template. Try again.', 'error');
       void refetchGameSystemsAfterRefusal(queryClient, err, summary.gameSystem);
     } finally {
       setUsingId(null);
@@ -204,7 +204,7 @@ export default function CharacterTemplatesPage() {
       setDeleting(null);
       refresh();
     } catch {
-      showToast('Failed to delete the template', 'error');
+      showToast('Failed to delete the template. Try again.', 'error');
     } finally {
       setIsDeleting(false);
     }

@@ -82,7 +82,7 @@ export default function MFASetupPage() {
       setPassword('');
       setStep('scan');
     } catch (err) {
-      setPasswordError(apiErrorMessage(err) || 'Failed to start MFA setup');
+      setPasswordError(apiErrorMessage(err) || 'Failed to start MFA setup. Try again.');
     } finally {
       setStarting(false);
     }

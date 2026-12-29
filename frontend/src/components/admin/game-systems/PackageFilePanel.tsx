@@ -201,7 +201,7 @@ export function PackageFilePanel({ mode, onChanged, onOpenBackups }: PackageFile
       if (asked !== choice.current) return;
       setPreviewed({ file, text, preview: answer.ok ? answer : { ok: false, issues: readIssues(answer.issues) ?? [] } });
     } catch (err) {
-      if (asked === choice.current) setRefusal(readRefusal(err, 'Failed to read the package'));
+      if (asked === choice.current) setRefusal(readRefusal(err, 'Failed to read the package. Choose the file again to try again.'));
     } finally {
       setBusy(null);
     }
@@ -229,7 +229,7 @@ export function PackageFilePanel({ mode, onChanged, onOpenBackups }: PackageFile
         onChanged(mode.system.id);
       }
     } catch (err) {
-      setRefusal(readRefusal(err, mode.kind === 'import' ? 'Failed to import the game system' : 'Failed to update the game system'));
+      setRefusal(readRefusal(err, mode.kind === 'import' ? 'Failed to import the game system. Try again.' : 'Failed to update the game system. Try again.'));
       const sentId = mode.kind === 'update' ? mode.system.id : previewed.preview.ok ? previewed.preview.summary.id : null;
       if (listIsStale(err) && sentId !== null) onChanged(sentId);
     } finally {

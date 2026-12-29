@@ -267,6 +267,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A page that could not load something says so in plain words.** The Admin Panel, the chat, a character's page, **Create Character**, **Import Character** and the connection to a campaign could show a technical line with a status code instead. They show what the server answered, or what failed.
 
+- **A message about something that failed says what to do next.** Many said only that it had failed. They now say whether to try again, reload the page or choose another file, and **Settings** in the Admin Panel has **Try again** where the server's own configuration could not be read. Choosing a file that holds no character, in **Import Character**, says so in plain words.
+
 - **Load more keeps the keyboard in its list.** It stayed on the button, below everything that had come, and with the last of the list the button went and **Tab** started from the top of the page. It now goes to the first of what came each time, in the chat to the oldest message that came.
 
 - **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so holding **Enter** on **Create key** or **Regenerate**, or pressing it twice, closed the window before anyone had read it. It now starts on **Copy**. The button that puts away a key, a temporary password or backup codes does nothing in the first moment.

@@ -491,7 +491,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
       setSightRadius(0);
       setPlaceHidden(tokenType === TokenType.OBJECT);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to add token to map');
+      setError(apiErrorMessage(err) || 'Failed to add token to map. Try again.');
     } finally {
       setIsAdding(false);
     }
@@ -507,7 +507,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
     try {
       await setTokenFlag(campaign.id, viewedMap.id, token, 'visible', !token.visible);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to toggle token visibility');
+      setError(apiErrorMessage(err) || 'Failed to toggle token visibility. Try again.');
     } finally {
       setTogglingVisibilityId(null);
     }
@@ -519,7 +519,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
     try {
       await setTokenFlag(campaign.id, viewedMap.id, token, 'obscured', !token.obscured);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to toggle token identity');
+      setError(apiErrorMessage(err) || 'Failed to toggle token identity. Try again.');
     } finally {
       setTogglingVisibilityId(null);
     }
@@ -533,7 +533,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
       await api.updateToken(campaign.id, viewedMap.id, token.id, { layer: newLayer });
       useGameStore.getState().patchToken(token.id, { layer: newLayer }, viewedMap.id);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to move token between layers');
+      setError(apiErrorMessage(err) || 'Failed to move token between layers. Try again.');
     } finally {
       setTogglingLayerId(null);
     }
@@ -555,7 +555,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
       useGameStore.getState().removeToken(token.id, viewedMap.id);
       setMovingTokenId(null);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to move token to map');
+      setError(apiErrorMessage(err) || 'Failed to move token to map. Try again.');
     } finally {
       setIsMovingTokenMap(false);
     }
@@ -569,7 +569,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
       await api.deleteToken(campaign.id, viewedMap.id, token.id);
       useGameStore.getState().removeToken(token.id, viewedMap.id);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to remove token from map');
+      setError(apiErrorMessage(err) || 'Failed to remove token from map. Try again.');
     } finally {
       setDeletingId(null);
     }

@@ -154,7 +154,7 @@ export default function CampaignSettingsModal({
     try {
       setInvitations((await api.listCampaignInvitations(campaign.id)).invitations);
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Could not load the pending invitations', 'error');
+      showToast(apiErrorMessage(err) ?? 'Could not load the pending invitations. Reload the page to try again.', 'error');
     }
   }, [campaign?.id, showToast]);
 
@@ -203,7 +203,7 @@ export default function CampaignSettingsModal({
       setInvitations((prev) => prev.filter((i) => i.id !== invitation.id));
       showToast(`Withdrew the invitation to ${invitation.user.displayName}`, 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to withdraw the invitation', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to withdraw the invitation. Try again.', 'error');
     } finally {
       setWithdrawingId(null);
     }
@@ -227,7 +227,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast('Campaign settings saved', 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to save settings', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to save settings. Try again.', 'error');
     } finally {
       setSavingGeneral(false);
     }
@@ -241,7 +241,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast(next ? 'Players may draw on the map now' : 'Only you can draw on the map now', 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Could not change who may draw on the map', 'error');
+      showToast(apiErrorMessage(err) ?? 'Could not change who may draw on the map. Try again.', 'error');
     } finally {
       setPlayersMayDrawShown(null);
     }
@@ -257,7 +257,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast('Chat settings saved', 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to save chat settings', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to save chat settings. Try again.', 'error');
     } finally {
       setSavingChat(false);
     }
@@ -280,7 +280,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast(`${CAMPAIGN_ROLE_LABEL[memberToRemove.role]} removed from campaign`, 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to remove member', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to remove member. Try again.', 'error');
     } finally {
       setRemovingMemberId(null);
     }
@@ -301,7 +301,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast(`${membership.user?.displayName ?? 'The member'} is now a ${CAMPAIGN_ROLE_LABEL[role].toLowerCase()}`, 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to change the role', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to change the role. Try again.', 'error');
     } finally {
       setPendingRoles((prev) => {
         const next = { ...prev };
@@ -328,7 +328,7 @@ export default function CampaignSettingsModal({
       // This panel is GM-only, and the caller has just stopped being the GM.
       onClose();
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to transfer the GM role', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to transfer the GM role. Try again.', 'error');
     } finally {
       setPromotingMemberId(null);
     }
@@ -343,7 +343,7 @@ export default function CampaignSettingsModal({
       await campaignService.deleteCampaign(campaign.id, filesToDelete);
       onDeleted({ campaignId: campaign.id, reason: 'campaign-deleted', message: `${campaign.name} was deleted.` });
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to delete campaign', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to delete campaign. Try again.', 'error');
       setDeletingCampaign(false);
     }
   };
@@ -359,7 +359,7 @@ export default function CampaignSettingsModal({
       );
       if (outcome === 'saved') showToast('Campaign exported successfully', 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to export campaign', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to export campaign. Try again.', 'error');
     } finally {
       setExporting(false);
     }

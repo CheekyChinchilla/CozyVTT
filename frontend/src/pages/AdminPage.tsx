@@ -405,7 +405,7 @@ export default function AdminPage() {
     try {
       setStats(await adminService.getStats());
     } catch (err: unknown) {
-      setStatsError(apiErrorMessage(err) ?? 'Failed to load stats');
+      setStatsError(apiErrorMessage(err) ?? 'Failed to load stats. Reload the page to try again.');
     } finally {
       setStatsLoading(false);
     }
@@ -417,7 +417,7 @@ export default function AdminPage() {
     try {
       setUsers(await adminService.getUsers());
     } catch (err: unknown) {
-      setUsersError(apiErrorMessage(err) ?? 'Failed to load users');
+      setUsersError(apiErrorMessage(err) ?? 'Failed to load users. Reload the page to try again.');
     } finally {
       setUsersLoading(false);
     }
@@ -454,7 +454,7 @@ export default function AdminPage() {
     try {
       setBackups(await adminService.listBackups());
     } catch (err: unknown) {
-      setBackupsError(apiErrorMessage(err) ?? 'Failed to load backups');
+      setBackupsError(apiErrorMessage(err) ?? 'Failed to load backups. Reload the page to try again.');
     } finally {
       setBackupsLoading(false);
     }
@@ -466,7 +466,7 @@ export default function AdminPage() {
     try {
       setActivity(await adminService.getActivity());
     } catch (err: unknown) {
-      setActivityError(apiErrorMessage(err) ?? 'Failed to load activity');
+      setActivityError(apiErrorMessage(err) ?? 'Failed to load activity. Reload the page to try again.');
     } finally {
       setActivityLoading(false);
     }
@@ -497,7 +497,7 @@ export default function AdminPage() {
       setAdminAssetsTotalPages(resp.pagination.totalPages);
     } catch (err: unknown) {
       if (request !== adminAssetsRequestRef.current) return;
-      setAdminAssetsError(apiErrorMessage(err) ?? 'Failed to load assets');
+      setAdminAssetsError(apiErrorMessage(err) ?? 'Failed to load assets. Reload the page to try again.');
     } finally {
       if (request === adminAssetsRequestRef.current) setAdminAssetsLoading(false);
     }
@@ -585,7 +585,7 @@ export default function AdminPage() {
       showToast(`API keys ${next ? 'enabled' : 'disabled'} for ${u.displayName}`, 'success');
     } catch (err: unknown) {
       setUsers(prev => prev.map(x => x.id === u.id ? { ...x, apiKeysEnabled: !next } : x));
-      showToast(apiErrorMessage(err) ?? 'Failed to update permission', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to update permission. Try again.', 'error');
     } finally {
       setTogglingApiKeys(null);
     }
@@ -604,7 +604,7 @@ export default function AdminPage() {
       // Revert on error
       setUsers(prev => prev.map(x => x.id === u.id ? { ...x, templateEditor: !next } : x));
       const e = err as { response?: { data?: { message?: string } } };
-      showToast(apiErrorMessage(e) ?? 'Failed to update permission', 'error');
+      showToast(apiErrorMessage(e) ?? 'Failed to update permission. Try again.', 'error');
     } finally {
       setTogglingTemplateEditor(null);
     }
@@ -623,7 +623,7 @@ export default function AdminPage() {
       // Revert on error
       setUsers(prev => prev.map(x => x.id === u.id ? { ...x, globalAssetManager: !next } : x));
       const e = err as { response?: { data?: { message?: string } } };
-      showToast(apiErrorMessage(e) ?? 'Failed to update permission', 'error');
+      showToast(apiErrorMessage(e) ?? 'Failed to update permission. Try again.', 'error');
     } finally {
       setTogglingGlobalAssets(null);
     }
@@ -641,7 +641,7 @@ export default function AdminPage() {
       showToast(`Role updated to ${newRole}`, 'success');
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      showToast(apiErrorMessage(e) ?? 'Failed to change role', 'error');
+      showToast(apiErrorMessage(e) ?? 'Failed to change role. Try again.', 'error');
     } finally {
       setRoleChangingId(null);
     }
@@ -661,7 +661,7 @@ export default function AdminPage() {
         showToast(`The temporary password for ${target.displayName} is ready in Users.`, 'info');
       }
     } catch (err: unknown) {
-      const message = apiErrorMessage(err) ?? 'Failed to reset password';
+      const message = apiErrorMessage(err) ?? 'Failed to reset password. Try again.';
       setResetRefusal({ userId: target.id, message });
       tellIfClosed(`reset:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
@@ -678,7 +678,7 @@ export default function AdminPage() {
       setLinkSentId(target.id);
       if (openPanel.current !== `reset:${target.id}`) showToast(`Reset link sent to ${target.email}`, 'success');
     } catch (err: unknown) {
-      const message = apiErrorMessage(err) ?? 'Failed to send reset link';
+      const message = apiErrorMessage(err) ?? 'Failed to send reset link. Try again.';
       setLinkRefusal({ userId: target.id, message });
       tellIfClosed(`reset:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
@@ -700,7 +700,7 @@ export default function AdminPage() {
       setDeletingUser(prev => (prev?.id === target.id ? null : prev));
       showToast(`User "${target.displayName}" deleted`, 'success');
     } catch (err: unknown) {
-      const message = apiErrorMessage(err) ?? 'Failed to delete user';
+      const message = apiErrorMessage(err) ?? 'Failed to delete user. Try again.';
       setDeleteRefusal({ userId: target.id, message, blockers: apiDeletionBlockers(err) ?? [] });
       tellIfClosed(`delete:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
@@ -828,7 +828,7 @@ export default function AdminPage() {
       const e = err as { response?: { data?: { message?: string } } };
       setCreateUserError(
         apiErrorMessage(e) ??
-          (createUserMode === 'invite' ? 'Failed to send invitation' : 'Failed to create user')
+          (createUserMode === 'invite' ? 'Failed to send invitation. Try again.' : 'Failed to create user. Try again.')
       );
     } finally {
       setCreatingUser(false);
@@ -845,7 +845,7 @@ export default function AdminPage() {
       const e = err as { response?: { data?: { message?: string } } };
       setResendInviteResult({
         id: userId,
-        message: apiErrorMessage(e) ?? 'Failed to resend invitation',
+        message: apiErrorMessage(e) ?? 'Failed to resend invitation. Try again.',
       });
     } finally {
       setResendingInviteId(null);
@@ -870,7 +870,7 @@ export default function AdminPage() {
       if (openPanel.current === `mfa:${target.id}`) focusNext(userControl(target.id, 'reset'));
       setResetMfaConfirmId(prev => (prev === target.id ? null : prev));
     } catch (err: unknown) {
-      const message = apiErrorMessage(err) ?? 'Failed to reset MFA';
+      const message = apiErrorMessage(err) ?? 'Failed to reset MFA. Try again.';
       setMfaRefusal({ userId: target.id, message });
       tellIfClosed(`mfa:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
@@ -885,7 +885,7 @@ export default function AdminPage() {
       setUsers(prev => prev.map(u => u.id === target.id ? { ...u, signInLockedUntil: null } : u));
       showToast(`Sign-in lock cleared for ${target.displayName}`, 'success');
     } catch (err: unknown) {
-      showToast(apiErrorMessage(err) ?? 'Failed to clear the sign-in lock', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to clear the sign-in lock. Try again.', 'error');
     } finally {
       setClearingLock(false);
       setLockToClear(null);
@@ -900,7 +900,7 @@ export default function AdminPage() {
       showToast('User approved!', 'success');
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      showToast(apiErrorMessage(e) ?? 'Failed to approve user', 'error');
+      showToast(apiErrorMessage(e) ?? 'Failed to approve user. Try again.', 'error');
     } finally {
       setApprovingUserId(null);
     }
@@ -921,7 +921,7 @@ export default function AdminPage() {
       setAssetScopePicker(prev => (prev?.assetId === asset.id ? null : prev));
       showToast('Asset scope updated', 'success');
     } catch (err: unknown) {
-      showToast(apiErrorMessage(err) ?? 'Failed to update scope', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to update scope. Try again.', 'error');
     } finally {
       setAssetScopeChanging(null);
     }
@@ -962,7 +962,7 @@ export default function AdminPage() {
       setSmtpTestResult({ ok: true, message });
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      setSmtpTestResult({ ok: false, message: apiErrorMessage(e) ?? 'Test failed' });
+      setSmtpTestResult({ ok: false, message: apiErrorMessage(e) ?? 'Failed to send the test email. Check the email settings on the server and try again.' });
     } finally {
       setSmtpTesting(false);
     }
@@ -983,7 +983,7 @@ export default function AdminPage() {
       if (warning) showToast(warning, 'warning', BACKUP_WARNING_MS);
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      setBackupCreateError(apiErrorMessage(e) ?? 'Failed to create backup');
+      setBackupCreateError(apiErrorMessage(e) ?? 'Failed to create backup. Try again.');
     } finally {
       setCreatingBackup(false);
     }
@@ -997,7 +997,7 @@ export default function AdminPage() {
       setBackups(prev => prev.filter(b => b.filename !== filename));
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      showToast(apiErrorMessage(e) ?? 'Failed to delete backup', 'error');
+      showToast(apiErrorMessage(e) ?? 'Failed to delete backup. Try again.', 'error');
     } finally {
       setDeletingBackupFile(null);
     }
@@ -1039,7 +1039,7 @@ export default function AdminPage() {
       void refreshAppearance();
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      setSettingsError(apiErrorMessage(e) ?? 'Failed to save settings');
+      setSettingsError(apiErrorMessage(e) ?? 'Failed to save settings. Try again.');
     } finally {
       setSettingsSaving(false);
     }
@@ -1925,7 +1925,10 @@ export default function AdminPage() {
                 <span className="ml-auto text-xs text-warm-gray">Read-only - set via environment variables</span>
               </div>
 
-              {configLoading ? (
+              {configFailed && !serverConfig ? (
+                // First, so that the button stays while it is asked again.
+                <LoadFailed onRetry={loadServerConfig}>The SMTP configuration, the upload limits and the session timeouts could not be loaded.</LoadFailed>
+              ) : configLoading ? (
                 <div className="flex items-center gap-2 text-sm text-warm-gray">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   Loading...
@@ -1984,9 +1987,7 @@ export default function AdminPage() {
                     </p>
                   )}
                 </div>
-              ) : (
-                <p className="text-xs text-warm-gray">Could not load SMTP configuration.</p>
-              )}
+              ) : null}
             </section>
 
             {/* ---- Upload Size Limits (read-only) ---- */}
@@ -2033,7 +2034,7 @@ export default function AdminPage() {
                   </p>
                 </div>
               ) : (
-                <p className="text-xs text-warm-gray">Could not load upload limits.</p>
+                <p className="text-xs text-warm-gray">Could not load the upload limits. Press Try again under SMTP Configuration.</p>
               )}
             </section>
 
@@ -2074,7 +2075,7 @@ export default function AdminPage() {
                   </tbody>
                 </table>
               ) : (
-                <p className="text-xs text-warm-gray">Could not load session configuration.</p>
+                <p className="text-xs text-warm-gray">Could not load the session timeouts. Press Try again under SMTP Configuration.</p>
               )}
             </section>
           </div>
@@ -2134,7 +2135,7 @@ export default function AdminPage() {
                     await refreshAppearance();
                     showToast('Appearance saved!', 'success');
                     } catch (err: unknown) {
-                    setAppearanceError(apiErrorMessage(err) || 'Failed to save appearance');
+                    setAppearanceError(apiErrorMessage(err) || 'Failed to save appearance. Try again.');
                     } finally {
                     setAppearanceSaving(false);
                     }

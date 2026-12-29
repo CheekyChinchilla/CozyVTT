@@ -1492,7 +1492,7 @@ describe("the token menu's Hide, Obscure and Spirit Realm actions", () => {
     fireEvent.contextMenu(surface(), square(0, 19));
     fireEvent.click(screen.getByText('Hide from Players'));
 
-    expect(await screen.findByText('Could not hide the token from players')).toBeInTheDocument();
+    expect(await screen.findByText('Could not hide the token from players. Try again.')).toBeInTheDocument();
   });
 });
 
@@ -1518,7 +1518,7 @@ describe('a character dropped from the roster', () => {
 
     drop();
 
-    expect(await screen.findByText('Could not place Aria on the map')).toBeInTheDocument();
+    expect(await screen.findByText('Could not place Aria on the map. Try again.')).toBeInTheDocument();
   });
 });
 

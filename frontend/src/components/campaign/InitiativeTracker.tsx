@@ -646,7 +646,7 @@ export default function InitiativeTracker() {
       const { character } = await api.getCharacter(characterId);
       setSheet({ character, tokenId });
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not open that character sheet.', 'error');
+      showToast(apiErrorMessage(err) || 'Could not open that character sheet. Try again.', 'error');
     }
   };
 

@@ -108,7 +108,7 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
       if (successTimer.current) clearTimeout(successTimer.current);
       successTimer.current = setTimeout(() => setSuccess(''), 6000);
     } catch (err) {
-      refuse(apiErrorMessage(err) || 'Failed to change email');
+      refuse(apiErrorMessage(err) || 'Failed to change email. Try again.');
     } finally {
       setSaving(false);
     }

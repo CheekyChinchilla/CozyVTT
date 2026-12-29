@@ -74,7 +74,7 @@ export default function InvitationModal({
       await api.acceptInvitation(invitation.id, selectedCharacterIds);
       onAccept();
     } catch (error) {
-      showToast(apiErrorMessage(error) || 'Failed to accept invitation', 'error');
+      showToast(apiErrorMessage(error) || 'Failed to accept invitation. Try again.', 'error');
     } finally {
       setProcessing(false);
     }
@@ -87,7 +87,7 @@ export default function InvitationModal({
       await api.declineInvitation(invitation.id);
       onDecline();
     } catch (error) {
-      showToast(apiErrorMessage(error) || 'Failed to decline invitation', 'error');
+      showToast(apiErrorMessage(error) || 'Failed to decline invitation. Try again.', 'error');
     } finally {
       setProcessing(false);
     }

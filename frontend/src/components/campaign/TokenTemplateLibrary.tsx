@@ -137,7 +137,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
       setTemplates(readListed(result.templates));
       setTotal(result.total);
     } catch {
-      setError('Failed to load token templates');
+      setError('Failed to load token templates. Reload the page to try again.');
     } finally {
       setIsLoading(false);
     }
@@ -223,7 +223,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
         setNotice(LIST_REFRESHED);
         return;
       }
-      setError(apiErrorMessage(err) || 'Failed to place token on map');
+      setError(apiErrorMessage(err) || 'Failed to place token on map. Try again.');
     } finally {
       setPlacingId(null);
     }
@@ -239,7 +239,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
       setTotal((prev) => prev - 1);
       if (expandedId === id) setExpandedId(null);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to delete template');
+      setError(apiErrorMessage(err) || 'Failed to delete template. Try again.');
     }
   }, [campaign, expandedId]);
 
@@ -276,7 +276,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
       await api.copyTokenTemplateToCampaign(campaign.id, template.id, target.id);
       setNotice(`Copied "${template.name}" to ${target.name}.`);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to copy template');
+      setError(apiErrorMessage(err) || 'Failed to copy template. Try again.');
     } finally {
       setCopyingId(null);
       setCopyMenuId(null);
@@ -800,7 +800,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
       const { asset } = await api.uploadAsset(formData);
       setImageUrl(asset.id);
     } catch (err) {
-      setFormError(apiErrorMessage(err) || 'Failed to upload image');
+      setFormError(apiErrorMessage(err) || 'Failed to upload image. Try again.');
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -859,11 +859,11 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
           setDrawnWith(statBlockListedWith(stored));
           setReloads((count) => count + 1);
         } catch (readErr) {
-          setFormError(apiErrorMessage(readErr) || 'Failed to read the template again');
+          setFormError(apiErrorMessage(readErr) || 'Failed to read the template. Try again.');
         }
         return;
       }
-      setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update template' : 'Failed to create template'));
+      setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update template. Try again.' : 'Failed to create template. Try again.'));
     } finally {
       setIsSubmitting(false);
     }

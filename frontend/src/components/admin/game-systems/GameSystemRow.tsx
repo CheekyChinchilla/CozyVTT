@@ -65,7 +65,7 @@ export function GameSystemRow({ system, called, onChanged, onOpenBackups }: Game
       showToast(message, 'success');
       onChanged(system.id);
     } catch (err) {
-      setRefusal(readRefusal(err, 'Failed to change the game system'));
+      setRefusal(readRefusal(err, 'Failed to change the game system. Try again.'));
       if (listIsStale(err)) onChanged(system.id);
     } finally {
       setBusy(null);
@@ -79,7 +79,7 @@ export function GameSystemRow({ system, called, onChanged, onOpenBackups }: Game
     try {
       setRemoval(await adminService.gameSystemRemoval(system.id));
     } catch (err) {
-      setRefusal(readRefusal(err, 'Failed to count what is on the game system'));
+      setRefusal(readRefusal(err, 'Failed to count what is on the game system. Try again.'));
       if (listIsStale(err)) onChanged(system.id);
     } finally {
       setBusy(null);
@@ -98,7 +98,7 @@ export function GameSystemRow({ system, called, onChanged, onOpenBackups }: Game
       onChanged(system.id);
     } catch (err) {
       setRemoval(null);
-      setRefusal(readRefusal(err, 'Failed to remove the game system'));
+      setRefusal(readRefusal(err, 'Failed to remove the game system. Try again.'));
       onChanged(system.id);
     } finally {
       setBusy(null);

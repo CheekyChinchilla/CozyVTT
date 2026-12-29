@@ -307,7 +307,7 @@ export default function AssetUploadModal({
         onClose();
       }, 500);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to upload asset');
+      setError(apiErrorMessage(err) || 'Failed to upload asset. Try again.');
       setUploadProgress(0);
     } finally {
       setUploading(false);

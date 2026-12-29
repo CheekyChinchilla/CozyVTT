@@ -361,7 +361,7 @@ export default function ChatPanel() {
         setTimeout(() => scrollToBottom(false), 100);
       } catch (err) {
         console.error('[ChatPanel] Failed to load messages:', errorSummary(err));
-        setError(apiErrorMessage(err) || 'Failed to load messages');
+        setError(apiErrorMessage(err) || 'Failed to load messages. Reload the page to try again.');
       } finally {
         setIsLoading(false);
       }
@@ -475,7 +475,7 @@ export default function ChatPanel() {
       });
     } catch (err) {
       console.error('[ChatPanel] Failed to load more messages:', errorSummary(err));
-      setError(apiErrorMessage(err) || 'Failed to load more messages');
+      setError(apiErrorMessage(err) || 'Failed to load more messages. Press Load More to try again.');
     } finally {
       setIsLoadingMore(false);
     }

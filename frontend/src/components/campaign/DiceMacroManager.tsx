@@ -76,7 +76,7 @@ export default function DiceMacroManager({
       const { macros: fetched } = await api.listDiceMacros(campaignId);
       publish(fetched);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not load your macros.');
+      setError(apiErrorMessage(err) ?? 'Could not load your macros. Reload the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -115,7 +115,7 @@ export default function DiceMacroManager({
     } catch (err) {
       // The server's wording explains itself — "Too many dice. Maximum 100 per
       // expression." — so it is shown rather than replaced with something vague.
-      setError(apiErrorMessage(err) ?? 'Could not save that macro.');
+      setError(apiErrorMessage(err) ?? 'Could not save that macro. Try again.');
     } finally {
       setSaving(false);
     }
@@ -147,7 +147,7 @@ export default function DiceMacroManager({
       publish(macros.map((m) => (m.id === macro.id ? macro : m)));
       setEditingId(null);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not save that change.');
+      setError(apiErrorMessage(err) ?? 'Could not save that change. Try again.');
     } finally {
       setSaving(false);
     }
@@ -163,7 +163,7 @@ export default function DiceMacroManager({
       await api.deleteDiceMacro(campaignId, doomed.id);
       publish(macros.filter((m) => m.id !== doomed.id));
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not delete that macro.');
+      setError(apiErrorMessage(err) ?? 'Could not delete that macro. Try again.');
     } finally {
       setDeletingId(null);
     }

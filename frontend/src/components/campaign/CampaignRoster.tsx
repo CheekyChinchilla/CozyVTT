@@ -109,7 +109,7 @@ export default function CampaignRoster() {
     } catch (error) {
       if (seq !== rosterSeq.current) return;
       setLoadFailed(true);
-      showToast(apiErrorMessage(error) || 'Could not load the roster', 'error');
+      showToast(apiErrorMessage(error) || 'Could not load the roster. Reload the page to try again.', 'error');
     } finally {
       if (seq === rosterSeq.current) setLoading(false);
     }
@@ -154,7 +154,7 @@ export default function CampaignRoster() {
       const { character } = await api.getCharacter(characterId);
       setSelectedCharacter(character);
     } catch (error) {
-      showToast(apiErrorMessage(error) || 'Could not open that character sheet', 'error');
+      showToast(apiErrorMessage(error) || 'Could not open that character sheet. Try again.', 'error');
     } finally {
       setViewerLoading(false);
     }
@@ -203,7 +203,7 @@ export default function CampaignRoster() {
         const { character } = await api.getCharacter(contextMenu.characterId);
         setEditorCharacter(character);
       } catch (error) {
-        showToast(apiErrorMessage(error) || 'Failed to load character for editing', 'error');
+        showToast(apiErrorMessage(error) || 'Failed to load character for editing. Try again.', 'error');
       }
     }
   };
@@ -259,7 +259,7 @@ export default function CampaignRoster() {
       useGameStore.getState().addToken(result.token, viewedMap.id);
       showToast(`${character.name} placed on the map`, 'success');
     } catch (error) {
-      showToast(apiErrorMessage(error) || 'Could not place that character on the map', 'error');
+      showToast(apiErrorMessage(error) || 'Could not place that character on the map. Try again.', 'error');
     }
   };
 
@@ -356,7 +356,7 @@ export default function CampaignRoster() {
     } catch (error) {
       leaving.current = null;
       console.error('Error removing character from campaign:', errorSummary(error));
-      showToast(apiErrorMessage(error) || 'Failed to remove character from campaign', 'error');
+      showToast(apiErrorMessage(error) || 'Failed to remove character from campaign. Try again.', 'error');
     }
   };
 

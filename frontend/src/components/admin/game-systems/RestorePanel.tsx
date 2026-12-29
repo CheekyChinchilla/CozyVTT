@@ -46,7 +46,7 @@ export function RestorePanel({ system, name, version, onChanged, onOpenBackups }
     let current = true;
     adminService.previewGameSystemRestore(system.id).then(
       (summary) => { if (current) setPreview({ kind: 'ready', summary }); },
-      (err: unknown) => { if (current) setPreview({ kind: 'refused', refusal: readRefusal(err, 'Failed to read the earlier version') }); },
+      (err: unknown) => { if (current) setPreview({ kind: 'refused', refusal: readRefusal(err, 'Failed to read the earlier version. Try again.') }); },
     );
     return () => { current = false; };
   }, [system.id]);
@@ -62,7 +62,7 @@ export function RestorePanel({ system, name, version, onChanged, onOpenBackups }
       });
       onChanged(system.id);
     } catch (err) {
-      setRefusal(readRefusal(err, 'Failed to restore the game system'));
+      setRefusal(readRefusal(err, 'Failed to restore the game system. Try again.'));
       if (listIsStale(err)) onChanged(system.id);
     } finally {
       setBusy(false);

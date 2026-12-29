@@ -270,7 +270,7 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
       console.error('[WebSocket] Connection failed:', errorSummary(err));
       if (isMountedRef.current) {
         setStatus('error');
-        setError(messageFor(err) || 'Failed to connect to campaign');
+        setError(messageFor(err) || 'Failed to connect to campaign. Trying again.');
         connectedCampaignRef.current = null;
         // A connect that got no answer at all leaves no socket to retry:
         // try again, waiting longer each time up to 30 seconds.

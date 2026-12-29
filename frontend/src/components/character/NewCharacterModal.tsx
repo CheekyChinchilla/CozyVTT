@@ -222,10 +222,10 @@ export default function NewCharacterModal({
         const errorList = issues
           .map((e) => `• ${e.path}: ${e.message}`)
           .join('\n');
-        setError(`${apiErrorMessage(err) || 'Failed to create character'}\n\n${errorList}`);
+        setError(`${apiErrorMessage(err) || 'Failed to create character. Change what is listed here and try again.'}\n\n${errorList}`);
         console.error('Validation errors:', issues);
       } else {
-        setError(apiErrorMessage(err) || 'Failed to create character');
+        setError(apiErrorMessage(err) || 'Failed to create character. Try again.');
       }
       // A package disabled or updated meanwhile: the list is fetched again,
       // and outside a campaign a package it no longer offers is no longer

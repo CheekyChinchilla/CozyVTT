@@ -62,7 +62,7 @@ export default function DocumentsPage() {
       showToast(`"${doc.name}" deleted`, 'success');
     },
     onError: (message) => showToast(message, 'error'),
-    failureMessage: 'Could not delete that document.',
+    failureMessage: 'Could not delete that document. Try again.',
   });
 
   const handleDelete = async () => {

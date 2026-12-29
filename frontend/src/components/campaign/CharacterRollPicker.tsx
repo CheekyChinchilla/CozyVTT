@@ -265,7 +265,7 @@ export default function CharacterRollPicker({
 
     api.getCharacter(characterId)
       .then(({ character: c }) => setFetched(c))
-      .catch(() => setError('Failed to load character data'))
+      .catch(() => setError('Failed to load character data. Reload the page to try again.'))
       .finally(() => setLoading(false));
   }, [initialCharacter, characterId]);
 

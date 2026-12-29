@@ -494,7 +494,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
         setError('Campaign not found');
         redirectTimer.current = setTimeout(() => navigate('/dashboard', { replace: true }), 2000);
       } else {
-        setError(apiErrorMessage(err) || 'Failed to load campaign');
+        setError(apiErrorMessage(err) || 'Failed to load campaign. Reload the page to try again.');
       }
     } finally {
       if (isNewest()) setLoading(false);

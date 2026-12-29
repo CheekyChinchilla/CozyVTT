@@ -76,7 +76,7 @@ export default function SignInPanel() {
       try {
         setData(await api.getAdminSignIn());
       } catch (err) {
-        setError(apiErrorMessage(err) || 'Failed to load the sign-in settings');
+        setError(apiErrorMessage(err) || 'Failed to load the sign-in settings. Reload the page to try again.');
       }
     };
     void load();
@@ -118,7 +118,7 @@ export default function SignInPanel() {
     setPassword('');
     setDiscovered(null);
     setSaved(true);
-  }, 'Failed to save the sign-in settings');
+  }, 'Failed to save the sign-in settings. Try again.');
 
   const autopopulate = async () => {
     setWorking(true);
@@ -133,7 +133,7 @@ export default function SignInPanel() {
       setDiscovered({ filled: labels.join(', ') });
       if (ENDPOINT_KEYS.some((key) => key in changed)) setEndpointsOpen(true);
     } catch (err) {
-      setDiscovered({ failed: byLabel(apiErrorMessage(err) ?? '') || 'Failed to read the provider\'s settings' });
+      setDiscovered({ failed: byLabel(apiErrorMessage(err) ?? '') || 'Failed to read the provider\'s settings. Try again.' });
     } finally {
       setWorking(false);
     }

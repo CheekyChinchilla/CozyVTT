@@ -1412,7 +1412,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
   /** What a refused turn says; a ref, so the turns made once keep the newest. */
   const turnRefusedRef = useRef<(err: unknown) => void>(() => undefined);
-  turnRefusedRef.current = (err) => showToast(apiErrorMessage(err) || 'Could not turn the token', 'error');
+  turnRefusedRef.current = (err) => showToast(apiErrorMessage(err) || 'Could not turn the token. Try again.', 'error');
   /**
    * A token's turns, sent one at a time (map/tokenChanges.ts), told each
    * facing the server sends by the map.changed listener below.
@@ -3508,7 +3508,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       );
       useGameStore.getState().addToken(result.token, currentMap.id);
     } catch (err) {
-      showToast(apiErrorMessage(err) || `Could not place ${dragData.name} on the map`, 'error');
+      showToast(apiErrorMessage(err) || `Could not place ${dragData.name} on the map. Try again.`, 'error');
     }
   };
 
@@ -3560,7 +3560,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       await api.updateToken(campaign.id, currentMap.id, target.tokenId, { hp });
       useGameStore.getState().patchToken(target.tokenId, { hp }, currentMap.id);
     } catch (err) {
-      showToast(apiErrorMessage(err) || `Could not give the token temporary ${words.text}`, 'error');
+      showToast(apiErrorMessage(err) || `Could not give the token temporary ${words.text}. Try again.`, 'error');
     }
   };
 
@@ -3845,7 +3845,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         setViewingSheet({ character, tokenId: token.id });
       } catch (err) {
         console.error('Failed to load character sheet:', errorSummary(err));
-        showToast(apiErrorMessage(err) || 'Could not open that character sheet.', 'error');
+        showToast(apiErrorMessage(err) || 'Could not open that character sheet. Try again.', 'error');
       }
     },
     rollCharacter: (token) => {
@@ -3889,7 +3889,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         }
         // A copy is a new token, so an older one whose fields predate
         // validation is refused: say which, so the GM can fix it in Edit Token.
-        showToast(apiErrorMessage(err) || 'Failed to duplicate the token', 'error');
+        showToast(apiErrorMessage(err) || 'Failed to duplicate the token. Try again.', 'error');
       }
     },
     saveAsTemplate: async (token) => {
@@ -3912,7 +3912,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         const note = newSizeNote(token.size, 'template');
         if (note) showToast(note, 'warning');
       } catch (err) {
-        showToast(apiErrorMessage(err) || 'Could not save the token as a template', 'error');
+        showToast(apiErrorMessage(err) || 'Could not save the token as a template. Try again.', 'error');
       }
     },
     setVisible: async (token, visible) => {
@@ -3920,7 +3920,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       try {
         await setTokenFlag(campaign.id, currentMap.id, token, 'visible', visible);
       } catch (err) {
-        showToast(apiErrorMessage(err) || (visible ? 'Could not show the token to players' : 'Could not hide the token from players'), 'error');
+        showToast(apiErrorMessage(err) || (visible ? 'Could not show the token to players. Try again.' : 'Could not hide the token from players. Try again.'), 'error');
       }
     },
     setObscured: async (token, obscured) => {
@@ -3928,7 +3928,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       try {
         await setTokenFlag(campaign.id, currentMap.id, token, 'obscured', obscured);
       } catch (err) {
-        showToast(apiErrorMessage(err) || (obscured ? "Could not obscure the token's identity" : "Could not reveal the token's identity"), 'error');
+        showToast(apiErrorMessage(err) || (obscured ? "Could not obscure the token's identity. Try again." : "Could not reveal the token's identity. Try again."), 'error');
       }
     },
     setLayer: async (token, layer) => {
@@ -3939,8 +3939,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         useGameStore.getState().patchToken(token.id, { layer }, currentMap.id);
       } catch (err) {
         showToast(apiErrorMessage(err) || (layer === TokenLayer.SPIRIT
-          ? 'Could not send the token to the spirit realm'
-          : 'Could not return the token to the material plane'), 'error');
+          ? 'Could not send the token to the spirit realm. Try again.'
+          : 'Could not return the token to the material plane. Try again.'), 'error');
       } finally {
         setIsMovingTokenLayer(false);
       }
@@ -3954,7 +3954,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         await api.moveTokens(campaign.id, currentMap.id, [token.id], mapId);
         useGameStore.getState().removeToken(token.id, currentMap.id);
       } catch (err) {
-        showToast(apiErrorMessage(err) || 'Failed to move the token to that map', 'error');
+        showToast(apiErrorMessage(err) || 'Failed to move the token to that map. Try again.', 'error');
       } finally {
         setIsMoveToMapLoading(false);
       }
@@ -5056,7 +5056,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 // Say why: a map stored larger than the size limits is
                 // refused fog, and the box would otherwise just untick.
                 updateMap(mapId, (latest) => ({ ...latest, fogEnabled: before }));
-                showToast(apiErrorMessage(err) || 'Could not change fog of war for this map', 'error');
+                showToast(apiErrorMessage(err) || 'Could not change fog of war for this map. Try again.', 'error');
               }
             }}
             onCollapse={() => {
@@ -5145,7 +5145,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 await mapService.updateMap(campaign.id, mapId, { globalIllumination: on });
               } catch (err) {
                 updateMap(mapId, (latest) => ({ ...latest, globalIllumination: before }));
-                showToast(apiErrorMessage(err) || 'Could not change Global Illumination', 'error');
+                showToast(apiErrorMessage(err) || 'Could not change Global Illumination. Try again.', 'error');
               }
             }}
             placementDefaults={lightPlacementDefaults}
@@ -5477,7 +5477,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <div className={`absolute inset-0 flex items-center justify-center ${shownImageState === 'kept' ? 'pointer-events-none' : 'bg-parchment/80'}`}>
           <div role="alert" className="glass-panel bg-parchment p-4 text-center">
             <p className="text-sm text-danger-ink mb-2">{imageError}</p>
-            <p className="text-xs text-stone-gray">Check map image URL</p>
+            <p className="text-xs text-stone-gray">Reload the page to try again.</p>
           </div>
         </div>
       )}
@@ -5641,7 +5641,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             await api.deleteToken(campaign.id, currentMap.id, token.id);
             useGameStore.getState().removeToken(token.id, currentMap.id);
           } catch (err) {
-            showToast(apiErrorMessage(err) || 'Failed to remove the token', 'error');
+            showToast(apiErrorMessage(err) || 'Failed to remove the token. Try again.', 'error');
           }
         }}
       />

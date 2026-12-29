@@ -159,6 +159,8 @@ A failure is told in the server's sentence (`apiErrorMessage` in `src/utils/erro
 never in an error's own message, which a library or the browser worded. An error of ours with a sentence for
 the person is a `SaidError`, and `messageFor` reads either. `src/__tests__/errorWords.test.ts` finds any other
 message on its way to a page.
+Our sentence says what failed and what to do next, `Failed to load users. Reload the page to try again.`;
+the same test finds one that stops at the first part.
 
 Something shown once, such as a new API key, has the focus on its Copy as it comes, and the button that puts
 it away does so through `useOnceSeen` (`src/hooks/useOnceSeen.ts`), so a second Enter cannot lose it.

@@ -67,7 +67,7 @@ export default function DeletionBlockers({ campaigns, onCleared, onError }: Dele
                 </select>
                 <button
                   type="button"
-                  onClick={() => act(c.id, () => api.transferGM(c.id, heir), 'Failed to hand over the campaign')}
+                  onClick={() => act(c.id, () => api.transferGM(c.id, heir), 'Failed to hand over the campaign. Try again.')}
                   disabled={busy || heir === ''}
                   aria-label={`Make GM of ${called[index]}`}
                   className="flex items-center gap-1 px-3 py-1.5 rounded-lg font-medium bg-moss-green text-brand-text disabled:opacity-50"
@@ -84,7 +84,7 @@ export default function DeletionBlockers({ campaigns, onCleared, onError }: Dele
                 <span className="text-danger-ink">Its maps, tokens, chat and rolls go with it.</span>
                 <button
                   type="button"
-                  onClick={() => act(c.id, () => api.deleteCampaign(c.id), 'Failed to delete the campaign')}
+                  onClick={() => act(c.id, () => api.deleteCampaign(c.id), 'Failed to delete the campaign. Try again.')}
                   disabled={busy}
                   className="px-3 py-1.5 rounded-lg font-medium bg-danger-fill text-white disabled:opacity-50"
                 >

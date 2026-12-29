@@ -471,7 +471,7 @@ export default function ProfilePage() {
       setProfileSuccess('Profile updated!');
       setTimeout(() => { setProfileSuccess(''); setEditingProfile(false); }, 1500);
     } catch (err) {
-      setProfileError(apiErrorMessage(err) || 'Failed to update profile');
+      setProfileError(apiErrorMessage(err) || 'Failed to update profile. Try again.');
     } finally {
       setProfileSaving(false);
     }
@@ -527,7 +527,7 @@ export default function ProfilePage() {
       setAvatarSuccess('Avatar updated!');
       setTimeout(() => setAvatarSuccess(''), 3000);
     } catch (err) {
-      setAvatarError(apiErrorMessage(err) || 'Failed to upload avatar');
+      setAvatarError(apiErrorMessage(err) || 'Failed to upload avatar. Try again.');
       setAvatarPreview(null);
     } finally {
       setAvatarUploading(false);
@@ -545,7 +545,7 @@ export default function ProfilePage() {
       setAvatarSuccess('Avatar removed');
       setTimeout(() => setAvatarSuccess(''), 3000);
     } catch (err) {
-      setAvatarError(apiErrorMessage(err) || 'Failed to remove avatar');
+      setAvatarError(apiErrorMessage(err) || 'Failed to remove avatar. Try again.');
     } finally {
       setAvatarUploading(false);
     }
@@ -574,7 +574,7 @@ export default function ProfilePage() {
       setPwConfirm('');
       setTimeout(() => setPwSuccess(''), 4000);
     } catch (err) {
-      setPwError(apiErrorMessage(err) || 'Failed to change password');
+      setPwError(apiErrorMessage(err) || 'Failed to change password. Try again.');
     } finally {
       setPwSaving(false);
     }
@@ -594,7 +594,7 @@ export default function ProfilePage() {
         prefsRef.current = fetched ?? {};
         setPrefs(prefsRef.current);
       } catch (err) {
-        if (!cancelled) setPrefsError(apiErrorMessage(err) || 'Failed to load preferences');
+        if (!cancelled) setPrefsError(apiErrorMessage(err) || 'Failed to load preferences. Reload the page to try again.');
       } finally {
         if (!cancelled) setPrefsLoaded(true);
       }
@@ -626,7 +626,7 @@ export default function ProfilePage() {
         if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
         savedTimerRef.current = setTimeout(() => setPrefsSaved(false), 2000);
       } catch (err) {
-        if (count === saveCountRef.current) setPrefsError(apiErrorMessage(err) || 'Failed to save preferences');
+        if (count === saveCountRef.current) setPrefsError(apiErrorMessage(err) || 'Failed to save preferences. Try again.');
       } finally {
         if (count === saveCountRef.current) setPrefsSaving(false);
       }
@@ -704,7 +704,7 @@ export default function ProfilePage() {
       await logout({ accountGone: true });
       navigate('/auth/login', { replace: true });
     } catch (err) {
-      setDeleteError(apiErrorMessage(err) || 'Failed to delete account');
+      setDeleteError(apiErrorMessage(err) || 'Failed to delete account. Try again.');
     } finally {
       setDeleting(false);
     }

@@ -63,7 +63,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
         setMine(await listEveryAsset({ type: AssetType.DOCUMENT }));
       }
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not load the documents.');
+      setError(apiErrorMessage(err) ?? 'Could not load the documents. Reload the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -92,7 +92,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
       await api.linkCampaignDocument(campaignId, asset.id);
       await load();
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not share that document.');
+      setError(apiErrorMessage(err) ?? 'Could not share that document. Try again.');
     } finally {
       setBusyId(null);
     }
@@ -108,7 +108,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
       await api.unlinkCampaignDocument(campaignId, doc.id);
       setShared((prev) => prev.filter((d) => d.id !== doc.id));
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not unshare that document.');
+      setError(apiErrorMessage(err) ?? 'Could not unshare that document. Try again.');
     } finally {
       setBusyId(null);
     }
@@ -117,7 +117,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
   const documentDelete = useAssetDelete({
     onDeleted: (deleted) => setShared((prev) => prev.filter((d) => d.id !== deleted.id)),
     onError: setError,
-    failureMessage: 'Could not delete that document.',
+    failureMessage: 'Could not delete that document. Try again.',
   });
 
   /**

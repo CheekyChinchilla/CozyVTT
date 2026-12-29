@@ -419,7 +419,7 @@ export default function ConfigureVibeModal({ onClose }: ConfigureVibeModalProps)
       setTimeout(onClose, 900);
     } catch (err) {
       console.error('Failed to save vibe settings:', errorSummary(err));
-      showToast(apiErrorMessage(err) || 'Failed to save vibe settings', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to save vibe settings. Try again.', 'error');
     } finally {
       setIsSaving(false);
     }

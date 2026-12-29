@@ -366,7 +366,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
       } while (followed !== campaignMapsRef.current);
       setMaps(fetched);
     } catch {
-      setError('Failed to load maps.');
+      setError('Failed to load maps. Reload the page to try again.');
     } finally {
       setIsLoading(false);
     }
@@ -413,7 +413,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
     try {
       await api.downloadUVTTExport(campaign.id, map.id, `${map.name}.uvtt`);
     } catch (err: unknown) {
-      setError(apiErrorMessage(err) || 'Failed to export map.');
+      setError(apiErrorMessage(err) || 'Failed to export map. Try again.');
     }
   };
 
@@ -448,7 +448,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
       const campaignId = campaign.id;
       void dropDrafts(paintDraftStore(), (draft) => draft.campaignId === campaignId && draft.mapId === map.id);
     } catch (err: unknown) {
-      setError(apiErrorMessage(err) || 'Failed to delete map.');
+      setError(apiErrorMessage(err) || 'Failed to delete map. Try again.');
       return;
     }
     // Without force: a picture something else still uses stays.
@@ -499,7 +499,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
           return;
         }
       }
-      setError(apiErrorMessage(err) || 'Failed to import UVTT file.');
+      setError(apiErrorMessage(err) || 'Failed to import UVTT file. Try again.');
     } finally {
       setIsImportingUVTT(false);
     }

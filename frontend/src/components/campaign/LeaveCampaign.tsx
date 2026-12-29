@@ -65,7 +65,7 @@ export default function LeaveCampaign({ campaign, userRole, onLeft }: LeaveCampa
       onLeft({ campaignId: campaign.id, reason: 'left', message });
     } catch (err) {
       setAsking(false);
-      showToast(apiErrorMessage(err) ?? 'Failed to leave the campaign', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to leave the campaign. Try again.', 'error');
     } finally {
       setLeaving(false);
     }

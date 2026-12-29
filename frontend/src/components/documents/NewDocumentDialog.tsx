@@ -91,7 +91,7 @@ export default function NewDocumentDialog({
       onCreated(asset);
       onClose();
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not create the document.');
+      setError(apiErrorMessage(err) ?? 'Could not create the document. Try again.');
     } finally {
       setSaving(false);
     }

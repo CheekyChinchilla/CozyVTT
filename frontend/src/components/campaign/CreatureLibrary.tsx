@@ -266,7 +266,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       }
       setTotal(result.total);
     } catch {
-      setError('Failed to load creature library');
+      setError('Failed to load creature library. Reload the page to try again.');
     } finally {
       setIsLoading(false);
     }
@@ -395,7 +395,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         setPlaceNotice(LIST_REFRESHED);
         return;
       }
-      setError(apiErrorMessage(err) || 'Failed to place creature on map');
+      setError(apiErrorMessage(err) || 'Failed to place creature on map. Try again.');
     } finally {
       setPlacingId(null);
     }
@@ -409,7 +409,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       setCreatures((prev) => [duplicate, ...prev]);
       setTotal((prev) => prev + 1);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to duplicate creature');
+      setError(apiErrorMessage(err) || 'Failed to duplicate creature. Try again.');
     }
   }, [campaign]);
 
@@ -430,7 +430,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       setTotal((prev) => prev - 1);
       if (expandedId === creatureId) setExpandedId(null);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to delete creature');
+      setError(apiErrorMessage(err) || 'Failed to delete creature. Try again.');
     }
   }, [campaign, expandedId]);
 
@@ -493,7 +493,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         setFavoriteCreatures((prev) => prev.filter((c) => c.id !== creatureId));
       }
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Could not change your favourites');
+      setError(apiErrorMessage(err) || 'Could not change your favourites. Try again.');
     }
   }, [campaign, creatures]);
 
@@ -1404,7 +1404,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           setDrawnWith(statBlockListedWith(stored));
           setReloads((count) => count + 1);
         } catch (readErr) {
-          setFormError(apiErrorMessage(readErr) || 'Failed to read the creature again');
+          setFormError(apiErrorMessage(readErr) || 'Failed to read the creature. Try again.');
         }
         return;
       }
@@ -1423,11 +1423,11 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           setReloadedLines(lines);
           setReloads((count) => count + 1);
         } catch (readErr) {
-          setFormError(apiErrorMessage(readErr) || 'Failed to read the game system again');
+          setFormError(apiErrorMessage(readErr) || 'Failed to read the game system. Try again.');
         }
         return;
       }
-      setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update creature' : 'Failed to create creature'));
+      setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update creature. Try again.' : 'Failed to create creature. Try again.'));
     } finally {
       setIsSubmitting(false);
     }

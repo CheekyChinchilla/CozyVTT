@@ -50,7 +50,7 @@ export default function CharactersPage() {
   const loading = charactersQuery.isPending || campaignsQuery.isPending;
   const queryError = charactersQuery.error || campaignsQuery.error;
   const error = queryError
-    ? (apiErrorMessage(queryError) || 'Failed to load characters')
+    ? (apiErrorMessage(queryError) || 'Failed to load characters. Reload the page to try again.')
     : '';
 
   const loadData = () => {
@@ -93,7 +93,7 @@ export default function CharactersPage() {
     try {
       setViewingCharacter(await characterService.getCharacter(character.id));
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to open the character', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to open the character. Try again.', 'error');
     }
   };
 
@@ -107,7 +107,7 @@ export default function CharactersPage() {
       setCharactersData((prev) => [toCharacterSummary(copiedCharacter), ...prev]);
       showSuccess(`${character.name} copied successfully`);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to copy character', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to copy character. Try again.', 'error');
       void refetchGameSystemsAfterRefusal(queryClient, err, character.gameSystem);
     }
   };
@@ -159,7 +159,7 @@ export default function CharactersPage() {
       await characterService.exportCharacterJSON(await characterService.getCharacter(character.id));
       showSuccess(`Exported ${character.name}`);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to export the character', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to export the character. Try again.', 'error');
     }
   };
 

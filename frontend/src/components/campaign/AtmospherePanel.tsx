@@ -107,7 +107,7 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
     setAssetError(null);
     listEveryAsset({ type: 'AUDIO' })
       .then((assets) => setAudioAssets(settableAudioAssets(assets, user?.id, campaign.id)))
-      .catch(() => setAssetError('Failed to load audio assets'))
+      .catch(() => setAssetError('Failed to load audio assets. Reload the page to try again.'))
       .finally(() => setLoadingAssets(false));
   }, [isOpen, campaign, user?.id]);
 

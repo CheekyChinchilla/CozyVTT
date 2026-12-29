@@ -117,7 +117,7 @@ const TokenRow = memo(function TokenRow({ token, called, campaignId, mapId, onEd
       }
       // A copy is a new token, so an older one whose fields predate validation
       // is refused: say which, so the GM can fix it in Edit Token.
-      showToast(apiErrorMessage(err) || 'Failed to duplicate the token', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to duplicate the token. Try again.', 'error');
     } finally {
       setIsDuplicating(false);
     }
@@ -127,7 +127,7 @@ const TokenRow = memo(function TokenRow({ token, called, campaignId, mapId, onEd
     try {
       await setTokenFlag(campaignId, mapId, token, 'visible', !token.visible);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to change whether players can see the token', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to change whether players can see the token. Try again.', 'error');
     }
   }, [token, campaignId, mapId, showToast]);
 
@@ -135,7 +135,7 @@ const TokenRow = memo(function TokenRow({ token, called, campaignId, mapId, onEd
     try {
       await setTokenFlag(campaignId, mapId, token, 'obscured', !token.obscured);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to change whether the token\'s identity is hidden', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to change whether the token\'s identity is hidden. Try again.', 'error');
     }
   }, [token, campaignId, mapId, showToast]);
 
@@ -147,7 +147,7 @@ const TokenRow = memo(function TokenRow({ token, called, campaignId, mapId, onEd
       await api.deleteToken(campaignId, mapId, token.id);
       useGameStore.getState().removeToken(token.id, mapId);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to remove the token', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to remove the token. Try again.', 'error');
       setIsDeleting(false);
     }
   }, [token, campaignId, mapId, isDeleting, showToast]);

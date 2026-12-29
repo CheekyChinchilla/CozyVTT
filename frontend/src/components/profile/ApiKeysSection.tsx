@@ -63,7 +63,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       setKeys(list.apiKeys);
       setPermissions(offer.permissions);
     } catch (err) {
-      setLoadError(apiErrorMessage(err) || 'Failed to load your API keys');
+      setLoadError(apiErrorMessage(err) || 'Failed to load your API keys. Reload the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -100,7 +100,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       }
       setEditing(null);
     } catch (err) {
-      setEditError(apiErrorMessage(err) || 'Failed to save the API key');
+      setEditError(apiErrorMessage(err) || 'Failed to save the API key. Try again.');
     } finally {
       setSaving(false);
       setMaking(false);
@@ -129,7 +129,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       }
       closeConfirm();
     } catch (err) {
-      const message = apiErrorMessage(err) || `Failed to ${action} the API key`;
+      const message = apiErrorMessage(err) || `Failed to ${action} the API key. Try again.`;
       if (action === 'regenerate') {
         // Kept open, so a mistyped password can be typed again.
         setConfirmError(message);

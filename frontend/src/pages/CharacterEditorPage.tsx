@@ -108,7 +108,7 @@ export default function CharacterEditorPage() {
         if (fetchedCharacter.campaignId) await loadCampaign(fetchedCharacter.campaignId);
       } catch (err: unknown) {
         console.error('Failed to fetch character:', errorSummary(err));
-        setError(apiErrorMessage(err) || 'Failed to load character');
+        setError(apiErrorMessage(err) || 'Failed to load character. Reload the page to try again.');
       } finally {
         setLoading(false);
       }
@@ -437,7 +437,7 @@ export default function CharacterEditorPage() {
             <Button
               onClick={() => {
                 characterService.exportCharacterJSON(character).catch((err: unknown) => {
-                  showToast(apiErrorMessage(err) || 'Failed to export the character', 'error');
+                  showToast(apiErrorMessage(err) || 'Failed to export the character. Try again.', 'error');
                 });
               }}
               variant="secondary" className="flex items-center gap-2"

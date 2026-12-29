@@ -89,7 +89,7 @@ export default function AssetLibraryPage() {
 
   useEffect(() => {
     if (assetsQuery.isError) {
-      setToast({ message: 'Failed to load assets', type: 'error' });
+      setToast({ message: 'Failed to load assets. Check your connection and try again.', type: 'error' });
     }
   }, [assetsQuery.isError]);
 

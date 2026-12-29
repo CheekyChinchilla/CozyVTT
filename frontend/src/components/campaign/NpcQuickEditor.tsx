@@ -172,7 +172,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     // an earlier release can hold more than the server now accepts (notes
     // past 5,000 characters, a name past 200), and the reason names the field.
     console.error('NpcQuickEditor: failed to update token', errorSummary(err));
-    answered.current.showToast(apiErrorMessage(err) || 'Could not save that change to the token', 'error');
+    answered.current.showToast(apiErrorMessage(err) || 'Could not save that change to the token. Try again.', 'error');
   }, []);
 
   // Each quick control shows the GM's change at once, in place of the
@@ -500,7 +500,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       await saveUpdate({ imageUrl: asset.id });
       setShowImagePicker(false);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not upload that picture', 'error');
+      showToast(apiErrorMessage(err) || 'Could not upload that picture. Try again.', 'error');
     } finally {
       setIsUploadingImage(false);
     }
@@ -519,7 +519,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       if (status !== 403) {
-        showToast(apiErrorMessage(err) || 'Could not save the picture to the creature', 'error');
+        showToast(apiErrorMessage(err) || 'Could not save the picture to the creature. Try again.', 'error');
         setIsSavingToCreature(false);
         return;
       }
@@ -571,7 +571,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       setDuplicateWarning(null);
       setShowImagePicker(false);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not make a custom copy of the creature', 'error');
+      showToast(apiErrorMessage(err) || 'Could not make a custom copy of the creature. Try again.', 'error');
     } finally {
       setIsSavingToCreature(false);
     }
@@ -656,7 +656,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       await api.deleteToken(campaignId, mapId, token.id);
       onClose();
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to remove the token', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to remove the token. Try again.', 'error');
       setIsRemoving(false);
     }
   }, [campaignId, mapId, token.id, onClose, isRemoving, showToast]);

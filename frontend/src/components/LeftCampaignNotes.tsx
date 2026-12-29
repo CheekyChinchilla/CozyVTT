@@ -37,7 +37,7 @@ function NoteText({ campaignId, note }: { campaignId: string; note: PersonalNote
       <h3 className="text-base font-semibold text-brand-ink mb-2 wrap-break-word">{note.title}</h3>
       {error ? (
         <p role="alert" className="text-sm text-danger-ink">
-          {apiErrorMessage(error) ?? 'Failed to load this note'}
+          {apiErrorMessage(error) ?? 'Failed to load this note. Reload the page to try again.'}
         </p>
       ) : !data ? (
         <p className="flex items-center gap-2 text-sm text-warm-gray">
@@ -82,7 +82,7 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
         setSelectedId(loaded.notes[0]?.id ?? null);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(apiErrorMessage(err) ?? 'Failed to load your notes');
+        if (!cancelled) setError(apiErrorMessage(err) ?? 'Failed to load your notes. Reload the page to try again.');
       });
     return () => {
       cancelled = true;
@@ -108,7 +108,7 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
       );
     } catch (err: unknown) {
       if (opening.current !== started) return;
-      setDownloadError(apiErrorMessage(err) ?? 'Failed to fetch your notes');
+      setDownloadError(apiErrorMessage(err) ?? 'Failed to fetch your notes. Try again.');
     } finally {
       if (opening.current === started) setDownloading(false);
     }

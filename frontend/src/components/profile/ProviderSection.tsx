@@ -53,7 +53,7 @@ export default function ProviderSection() {
     try {
       loadPage(await api.connectProvider(password));
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to connect your sign-in provider');
+      setError(apiErrorMessage(err) || 'Failed to connect your sign-in provider. Try again.');
       setWorking(false);
     }
   };

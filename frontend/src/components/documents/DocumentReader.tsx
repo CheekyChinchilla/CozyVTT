@@ -134,7 +134,7 @@ export default function DocumentReader({
       .then(async (res) => {
         if (!res.ok) {
           throw new SaidError(
-            res.status === 404 ? 'This document is not available to you.' : 'Could not load the document.'
+            res.status === 404 ? 'This document is not available to you.' : 'Could not load the document. Reload the page to try again.'
           );
         }
         return res.text();
@@ -143,7 +143,7 @@ export default function DocumentReader({
         if (!cancelled) setText(body);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setLoadError(messageFor(err) ?? 'Could not load the document.');
+        if (!cancelled) setLoadError(messageFor(err) ?? 'Could not load the document. Reload the page to try again.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

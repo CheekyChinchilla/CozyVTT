@@ -90,7 +90,7 @@ export default function PersonalNotes() {
       setNotes(fetched);
       return fetched;
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not load your notes.');
+      setError(apiErrorMessage(err) ?? 'Could not load your notes. Reload the page to try again.');
       return [];
     }
   }, [campaignId]);
@@ -187,7 +187,7 @@ export default function PersonalNotes() {
         draftRef.current = { noteId: note.id, title: note.title, content: note.content };
         setSavedSnapshot({ noteId: note.id, title: note.title, content: note.content });
       } catch (err) {
-        setError(apiErrorMessage(err) ?? 'Could not open that note.');
+        setError(apiErrorMessage(err) ?? 'Could not open that note. Reload the page to try again.');
       } finally {
         setLoading(false);
         // Cleared after the state above has been applied, so the effect that
@@ -249,7 +249,7 @@ export default function PersonalNotes() {
       setSavedSnapshot({ noteId: note.id, title: note.title, content: '' });
       setEditing(true);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not create a note.');
+      setError(apiErrorMessage(err) ?? 'Could not create a note. Try again.');
     }
   };
 
@@ -284,7 +284,7 @@ export default function PersonalNotes() {
       setContent('');
       await loadList();
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not delete that note.');
+      setError(apiErrorMessage(err) ?? 'Could not delete that note. Try again.');
     }
   };
 

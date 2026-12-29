@@ -185,7 +185,7 @@ export default function SessionHistory() {
       const { sessions: fetched } = await api.listSessions(campaignId);
       setSessions(fetched);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not load past sessions.');
+      setError(apiErrorMessage(err) ?? 'Could not load past sessions. Reload the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -207,7 +207,7 @@ export default function SessionHistory() {
       setSessions((prev) => prev.map((s) => (s.id === sessionId ? session : s)));
       editNotesOf(null);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not save those notes.');
+      setError(apiErrorMessage(err) ?? 'Could not save those notes. Try again.');
     } finally {
       setSavingNotes(false);
     }

@@ -70,7 +70,7 @@ export default function GameSystemsTab({ onOpenBackups }: GameSystemsTabProps = 
         </div>
         {error ? (
           <div role="alert" className="m-4 bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
-            {apiErrorMessage(error) || 'Failed to list the game systems'}
+            {apiErrorMessage(error) || 'Failed to list the game systems. Reload the page to try again.'}
           </div>
         ) : isLoading || !systems ? (
           <div className="flex items-center justify-center py-12">

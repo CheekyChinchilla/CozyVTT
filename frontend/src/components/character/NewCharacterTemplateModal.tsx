@@ -100,7 +100,7 @@ export default function NewCharacterTemplateModal({
     } catch (err) {
       const message =
         (err as { response?: { data?: { message?: string } } }).response?.data?.message ??
-        'Failed to create the template';
+        'Failed to create the template. Try again.';
       setError(message);
       // A package disabled or updated meanwhile: the list is fetched again,
       // and a package it no longer offers is no longer chosen, unless the

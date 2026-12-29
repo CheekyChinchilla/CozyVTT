@@ -53,7 +53,7 @@ export default function DashboardPage() {
   const loading = campaignsQuery.isPending || charactersQuery.isPending || invitationsQuery.isPending;
   const queryError = campaignsQuery.error || charactersQuery.error || invitationsQuery.error;
   const error = queryError
-    ? (apiErrorMessage(queryError) || 'Failed to load data')
+    ? (apiErrorMessage(queryError) || 'Failed to load data. Check your connection and try again.')
     : '';
 
   // Refresh button + post-invitation-response resync

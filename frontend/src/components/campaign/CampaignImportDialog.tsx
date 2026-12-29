@@ -129,7 +129,7 @@ export default function CampaignImportDialog({
       setCampaignName(previewData.campaignName);
       setStep('preview');
     } catch (err) {
-      setErrorMessage(refusalMessage(err, 'Failed to read archive.'));
+      setErrorMessage(refusalMessage(err, 'Failed to read archive. Choose it again, or another one.'));
       setStep('error');
     } finally {
       setLoading(false);
@@ -161,7 +161,7 @@ export default function CampaignImportDialog({
       setStep('done');
       onSuccess?.();
     } catch (err) {
-      setErrorMessage(refusalMessage(err, 'Import failed.'));
+      setErrorMessage(refusalMessage(err, 'Failed to import the campaign. Try again.'));
       setStep('error');
     }
   };

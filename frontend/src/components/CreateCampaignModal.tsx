@@ -81,7 +81,7 @@ export default function CreateCampaignModal({
       // Close modal
       onClose();
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to create campaign');
+      setError(apiErrorMessage(err) || 'Failed to create campaign. Try again.');
       // A package refused here may have been disabled since the list was
       // fetched: the list is fetched again, and a package it no longer
       // offers is no longer chosen. The server's message stays shown.

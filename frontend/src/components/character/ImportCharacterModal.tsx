@@ -7,7 +7,7 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Upload, AlertCircle, CheckCircle, FileText } from 'lucide-react';
-import { fileNamesPackage, GAME_SYSTEMS_UNCHECKED, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
+import { fileNamesPackage, GAME_SYSTEMS_UNCHECKED, NOT_A_CHARACTER, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
 import { fetchGameSystemsNow } from '@/hooks/queries';
 import { queryClient } from '@/lib/queryClient';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
@@ -123,7 +123,7 @@ export default function ImportCharacterModal({
       const validation = validateImportedCharacter(jsonData);
 
       if (!validation.valid) {
-        setError(validation.error || 'Invalid character data');
+        setError(validation.error || NOT_A_CHARACTER);
         return;
       }
 
@@ -142,7 +142,7 @@ export default function ImportCharacterModal({
         }
       }
     } catch (err: unknown) {
-      if (current()) setError(messageFor(err) || 'Failed to read file');
+      if (current()) setError(messageFor(err) || 'Failed to read file. Choose it again, or another one.');
     } finally {
       if (current()) setIsLoading(false);
     }
@@ -204,7 +204,7 @@ export default function ImportCharacterModal({
       else onClose();
     } catch (err: unknown) {
       setError(
-        messageFor(err) || `Failed to import ${noun.toLowerCase()}`
+        messageFor(err) || `Failed to import ${noun.toLowerCase()}. Try again.`
       );
     } finally {
       setIsLoading(false);

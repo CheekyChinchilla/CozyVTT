@@ -28,7 +28,7 @@ export default function ApiKeysPanel() {
     try {
       setKeys((await api.listApiKeys(true)).apiKeys);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to load the API keys');
+      setError(apiErrorMessage(err) || 'Failed to load the API keys. Reload the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -46,7 +46,7 @@ export default function ApiKeysPanel() {
       await api.deleteApiKey(revoking.id);
       setKeys((prev) => prev?.filter((k) => k.id !== revoking.id) ?? null);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to revoke the API key');
+      setError(apiErrorMessage(err) || 'Failed to revoke the API key. Try again.');
     } finally {
       setWorking(false);
       setRevoking(null);

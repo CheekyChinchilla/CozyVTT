@@ -36,6 +36,30 @@ const LET_THROUGH: Record<string, string[]> = {
 const unlogged = (src: string): string => src
   .replace(/\/\*[\s\S]*?\*\/|console\.\w+\((?:[^;]*?)\)+;|(?<=^|\s)\/\/.*$/gm, (text) => text.replace(/[^\n]/g, ' '));
 
+/**
+ * The words of a failure that say what failed and stop there: "Failed to load
+ * stats" left a person with nothing to do about it. A second sentence says
+ * what to do ("Try again.", "Reload the page to try again.") or what comes next.
+ */
+function terse(src: string): string[] {
+  const said = unlogged(src).replace(/new DiceParserError\([^;]*/g, '');
+  return [...said.matchAll(/'((?:[^'\\\n]|\\.)*)'|"([^"\n]*)"|`([^`\n]*)`|>([^<>{}\n]+)</g)]
+    .map(([, ...words]) => words.find((word) => word !== undefined)?.trim() ?? '')
+    .filter((words) => /^(?:(?:Failed to|Could not|Couldn't|Unable to) \S.*|[A-Z][a-z]+(?: [a-z]+)* failed\.?|Invalid \w+(?: \w+)?\.?)$/.test(words))
+    .filter((words) => !/[.!] \S|\s[-:] \w/.test(words));
+}
+
+/** The words of that shape that are let be, by file, and why. */
+const TERSE_LET_BE: Record<string, string[]> = {
+  // Headings, with what to do in the line and the button under them.
+  'components/campaign/MapCanvas.tsx': ['Failed to load map image'],
+  'pages/AssetLibraryPage.tsx': ['Failed to load assets'],
+  'pages/CharacterTemplatesPage.tsx': ['Failed to load templates'],
+  'pages/auth/ResetPasswordPage.tsx': ['Invalid link'],
+  // Said of the box it is typed in, which is where it is put right.
+  'utils/diceExpression.ts': ['Invalid dice expression'],
+};
+
 /** Each line that reads the message of an error, or writes the error out. */
 function reads(src: string): string[] {
   // A callback given the words themselves calls them `message`.
@@ -92,5 +116,35 @@ describe("an error's own message", () => {
     }
     const classes = Object.values(SOURCES).join('\n');
     for (const name of SAID) expect(classes).toMatch(new RegExp(`class ${name} extends Error\\b`));
+  });
+});
+
+describe('the words of a failure', () => {
+  it('say what to do about it as well as what failed', () => {
+    const found = Object.entries(SOURCES).flatMap(([path, src]) => terse(src).map((words) => ({ file: path.slice('/src/'.length), words })));
+    expect(found.filter(({ file, words }) => !(TERSE_LET_BE[file] ?? []).includes(words))).toEqual([]);
+    for (const [file, words] of Object.entries(TERSE_LET_BE)) {
+      expect(found.filter((one) => one.file === file).map((one) => one.words), file).toEqual(expect.arrayContaining(words));
+    }
+  });
+
+  it.each([
+    "showToast(apiErrorMessage(err) ?? 'Failed to load stats', 'error');",
+    'setError(`Could not place ${name} on the map.`);',
+    '<p>Could not load the notes</p>',
+    "setError(refusalMessage(err, 'Import failed.'));",
+    "setError('Invalid JSON format');",
+  ])('are found to stop short in %s', (src) => {
+    expect(terse(src)).toHaveLength(1);
+  });
+
+  it.each([
+    "showToast('Failed to load stats. Reload the page to try again.', 'error');",
+    "console.error('Failed to load stats:', err);",
+    "// 'Failed to load stats'",
+    "throw new DiceParserError('Invalid expression');",
+    "showToast('The map was saved', 'success');",
+  ])('are let be in %s', (src) => {
+    expect(terse(src)).toEqual([]);
   });
 });

@@ -205,7 +205,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
           newTokenImageUrl = await uploadTokenPicture(uploadedPicture, typedName || character.name, character.campaignId);
         } catch (uploadError: unknown) {
           console.error('Error uploading token image:', errorSummary(uploadError));
-          setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image');
+          setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.');
           return;
         }
       }

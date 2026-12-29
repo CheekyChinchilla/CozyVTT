@@ -208,7 +208,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
 
   const handleStyleSelect = (styleId: SpiritStyleId) => {
     setSelectedStyle(styleId);
-    void saveStyle(encodeStyle(styleId, customColor, customEffect), 'Failed to save style');
+    void saveStyle(encodeStyle(styleId, customColor, customEffect), 'Failed to save style. Try again.');
   };
 
   // Whether a hue was picked since the box was last left: focus passing
@@ -218,12 +218,12 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
     if (!huePicked.current) return;
     huePicked.current = false;
     setCustomColor(color);
-    void saveStyle(encodeStyle('custom', color, customEffect), 'Failed to save colour');
+    void saveStyle(encodeStyle('custom', color, customEffect), 'Failed to save colour. Try again.');
   };
 
   const handleCustomEffectChange = (effect: CustomEffectId) => {
     setCustomEffect(effect);
-    void saveStyle(encodeStyle('custom', customColor, effect), 'Failed to save effect');
+    void saveStyle(encodeStyle('custom', customColor, effect), 'Failed to save effect. Try again.');
   };
 
   // ============================================
@@ -239,7 +239,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
       try {
         socket.emitSpiritLayerTokenToggle(viewedMap.id, token.id, !token.visible);
       } catch {
-        setErrorMsg('Failed to toggle token visibility');
+        setErrorMsg('Failed to toggle token visibility. Try again.');
       } finally {
         setTokenTogglingIds((prev) => {
           const next = new Set(prev);

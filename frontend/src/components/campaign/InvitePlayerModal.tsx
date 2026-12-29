@@ -87,7 +87,7 @@ export default function InvitePlayerModal({
         setError('');
       } catch (err) {
         if (!current) return;
-        setError(apiErrorMessage(err) || 'Failed to search for people to invite');
+        setError(apiErrorMessage(err) || 'Failed to search for people to invite. Try again.');
       } finally {
         if (current) setSearching(false);
       }
@@ -127,7 +127,7 @@ export default function InvitePlayerModal({
       onClose();
     } catch (err) {
       console.error('Error sending invitation:', errorSummary(err));
-      setError(apiErrorMessage(err) || 'Failed to send invitation');
+      setError(apiErrorMessage(err) || 'Failed to send invitation. Try again.');
     } finally {
       setSending(false);
     }
