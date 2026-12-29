@@ -1210,7 +1210,7 @@ uploads/
   avatars/      {uuid}.{ext}
   documents/    global/…, campaigns/{campaignId}/…   No thumbnails
   temp/         campaign-imports/: campaign imports still in progress (the archive and a staging folder)
-    uvtt/       Universal VTT uploads waiting their turn (one is read at a time across the server, then removed)
+    uvtt/       Universal VTT uploads waiting their turn (one is read at a time across the server, its picture written beside it, then removed)
 ```
 
 `Asset.filePath` and `Asset.thumbnailPath` record where each file is. Nothing
@@ -1456,9 +1456,9 @@ time the proxy waits. sharp's cache of what it has unpacked is off.
 
 ### Universal VTT imports
 
-Reading a Universal VTT import holds the file and its decoded picture in
-memory, well over 50 MB for the largest, so imports are read one at a time
-across the server (`uvttImportQueue` in `services/uvttImportQueue.ts`, over
+A Universal VTT file is JSON with its picture inside it as base64, over 70 MB
+for the largest. Imports are read one at a time across the server
+(`uvttImportQueue` in `services/uvttImportQueue.ts`, over
 `utils/serialQueue.ts`), and a user may have only one under way. Each upload
 waits its turn on disk in `uploads/temp/uvtt/` and is removed when its import
 ends, however it ends. The queue always moves on:
@@ -1471,8 +1471,15 @@ ends, however it ends. The queue always moves on:
 - An import whose request has closed while it waits is dropped without being
   read.
 
-The import reads the file (`readUVTT` in `services/uvttParser.ts`), checks and
-measures its picture, and makes the map (`mapFromUVTT`). That lines the grid up
+Neither the file nor its picture is ever held whole. `services/uvttScan.ts`
+goes through the file a piece at a time, writes the picture beside it as it is
+decoded, and keeps the rest of the text, which may be 8 MB. The picture is
+checked and measured on the disk, and moved into the campaign's folder once the
+file has become a map. The rest is read as JSON (`contentsOfUVTT` in
+`services/uvttParser.ts`) and made into a map (`mapFromUVTT`) in every one of the
+places maps are read in at once (`inEveryPlaceToRead` in `utils/longWork.ts`), as
+it may come to as much as those hold together; it is refused unread where its
+text says it would come to more. `mapFromUVTT` lines the grid up
 with the picture where the file's square size, times its number of squares,
 comes to the size read from the picture itself, and leaves the picture stretched
 anywhere else. The numbers go through the checks a map's placement has on

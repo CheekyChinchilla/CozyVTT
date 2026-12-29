@@ -76,7 +76,7 @@ import {
   type ArchiveEntry,
   UnpackedTotal,
 } from '../utils/archive';
-import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
+import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, moveFile, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
 import { errorMessage } from '../utils/errors';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
 import { GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
@@ -689,17 +689,6 @@ async function stageAssets(
     });
   }
   return staged;
-}
-
-/** Move a file, copying it when it has to cross from one disk to another. */
-async function moveFile(from: string, to: string): Promise<void> {
-  try {
-    await fs.promises.rename(from, to);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
-    await fs.promises.copyFile(from, to);
-    await fs.promises.rm(from, { force: true });
-  }
 }
 
 /** Move every staged file to where its asset row says it is. */

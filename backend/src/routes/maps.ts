@@ -20,7 +20,7 @@ import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
 import { LEFT_OFF, unlessGone } from '../utils/inSteps';
-import { inPlaceToRead, inRoom, isForWantOfPlace } from '../utils/longWork';
+import { inEveryPlaceToRead, inPlaceToRead, inRoom, isForWantOfPlace } from '../utils/longWork';
 import { writeChunk } from '../utils/answerInPieces';
 import { TurnNotInTime } from '../utils/turnQueue';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
@@ -34,15 +34,17 @@ import { placeOf } from '../utils/tokenCentre';
 import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PicturedMap, type PictureMove, type PictureSize } from '../utils/picturePlacement';
 import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
-import { mapFromUVTT, readUVTT, type UVTTContents } from '../services/uvttParser';
+import { contentsOfUVTT, mapFromUVTT, type UVTTParseResult } from '../services/uvttParser';
+import { MAX_UVTT_TEXT_BYTES, scanUvttFile, UVTTRefused } from '../services/uvttScan';
 import { buildUVTT, openStoredPicture, pictureAsText, uvttBytes, type OpenPicture, type UVTTText } from '../services/uvttExporter';
-import { fileTypeFromBuffer } from 'file-type';
+import { fileTypeFromFile, type FileTypeResult } from 'file-type';
 import {
   getFilePath,
   ensureDirectory,
   getFileSizeLimit,
   getTempDirectory,
   deleteFile,
+  moveFile,
 } from '../utils/fileUtils';
 import { generateThumbnail } from '../utils/thumbnails';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
@@ -83,8 +85,7 @@ import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, Dis
  * four thirds of its size, so this follows the map size limit instead of
  * being a number of its own, with room for the walls and lights around it.
  */
-const UVTT_GEOMETRY_ALLOWANCE_BYTES = 8 * 1024 * 1024;
-const UVTT_MAX_FILE_BYTES = Math.ceil((getFileSizeLimit('MAP') * 4) / 3) + UVTT_GEOMETRY_ALLOWANCE_BYTES;
+const UVTT_MAX_FILE_BYTES = Math.ceil((getFileSizeLimit('MAP') * 4) / 3) + MAX_UVTT_TEXT_BYTES;
 
 /** What the UVTT export answers for a map whose picture is not one the image library may read. */
 const UVTT_EXPORT_NOT_A_PICTURE_MESSAGE =
@@ -575,6 +576,49 @@ router.post(
 );
 
 /**
+ * What a map picture taken out of a file is, or why no map can have it.
+ *
+ * This route stores the picture itself instead of going through the upload
+ * middleware, so the checks every other upload gets have to be made here or
+ * not at all. The bytes are read, and the file is not trusted: a UVTT is JSON,
+ * and the base64 inside it can be anything. Its kind comes first, so that
+ * nothing else is opened, then the limits on its pixels and frames that an
+ * uploaded map has. Its size in bytes was held to the map limit as it was
+ * taken out.
+ */
+async function pictureOfUvtt(picturePath: string): Promise<{ imageType: FileTypeResult; size: PictureSize } | { problem: string }> {
+  const imageType = await fileTypeFromFile(picturePath);
+  if (!imageType || !UVTT_IMAGE_TYPES.includes(imageType.mime)) {
+    return { problem: `The picture inside this file is not an image CozyVTT can use. Maps must be one of: ${UVTT_IMAGE_EXTENSIONS}.` };
+  }
+  const measured = await measureNewPicture(picturePath, 'MAP');
+  return 'problem' in measured ? { problem: `The picture inside this file cannot be used as a map. ${measured.problem}` } : { imageType, size: measured.size };
+}
+
+/** What a file comes to: the map it makes and the kind of its picture, or what is wrong with that. */
+type UvttRead = { parsed: UVTTParseResult; imageType: FileTypeResult } | { problem: string };
+
+/**
+ * Read an uploaded file, which is removed, and put its picture at `picturePath`.
+ * Neither is ever held whole: the file is gone through a piece at a time, and
+ * what is not the picture is read as JSON in every place maps are read in.
+ * Throws UVTTRefused for a file no map can be made of, whatever its picture is.
+ */
+async function readUvttFile(
+  filePath: string, picturePath: string, { includeObjectWalls, gridSizePx, signal }: { includeObjectWalls: boolean; gridSizePx: number; signal: AbortSignal },
+): Promise<UvttRead> {
+  const scanned = await scanUvttFile(filePath, picturePath, getFileSizeLimit('MAP'));
+  await fs.rm(filePath, { force: true });
+  signal.throwIfAborted();
+  const picture = await pictureOfUvtt(picturePath);
+  return inEveryPlaceToRead(() => {
+    const contents = contentsOfUVTT(scanned, { includeObjectWalls });
+    // The grid is lined up with the picture by the size it really has.
+    return 'problem' in picture ? picture : { parsed: mapFromUVTT(contents, gridSizePx, picture.size), imageType: picture.imageType };
+  });
+}
+
+/**
  * The import itself, run in its turn: read, check, store, answer.
  *
  * `signal` aborts when the import runs past its time limit, by which time
@@ -583,9 +627,15 @@ router.post(
  * it saved, so a stopped import leaves nothing behind.
  */
 async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: AbortSignal): Promise<unknown> {
-    /** Answer, unless the route already has. */
-    const answer = (status: number, body: unknown) =>
-      signal.aborted || res.headersSent ? undefined : res.status(status).json(body);
+    /** The file's picture, from when it is taken out of the file until it is the map's. */
+    const picturePath = `${req.file?.path}.picture`;
+    const removePicture = () => fs.rm(picturePath, { force: true })
+      .catch((err) => logger.warn("[uvtt-import] Could not remove an import's picture", { err }));
+    /** Answer, unless the route already has, with nothing left of a file that was refused. */
+    const answer = async (status: number, body: unknown) => {
+      await removePicture();
+      return signal.aborted || res.headersSent ? undefined : res.status(status).json(body);
+    };
     try {
       const { campaignId } = req.params;
       const userId = req.session?.userId;
@@ -594,12 +644,6 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       if (!req.file?.path) {
         return answer(400, { error: 'Validation Error', message: 'No UVTT file uploaded' });
       }
-      // Read in its turn, and removed from disk at once: from here on only
-      // this copy is used, and it is let go of once parsed.
-      let fileBuffer: Buffer | null = await fs.readFile(req.file.path);
-      await fs.rm(req.file.path, { force: true });
-      signal.throwIfAborted();
-
       // A field sent twice arrives as a list, which is not a name.
       const rawName: unknown = req.body.name;
       if (rawName !== undefined && typeof rawName !== 'string') {
@@ -619,46 +663,15 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       const includeObjectWalls =
         req.body.includeObjectWalls === 'true' || req.body.includeObjectWalls === true;
 
-      // Only the picture and the geometry are kept once the file is parsed.
-      let contents: UVTTContents | null;
+      let read: UvttRead;
       try {
-        contents = readUVTT(fileBuffer, { includeObjectWalls, maxImageBytes: getFileSizeLimit('MAP') });
+        read = await readUvttFile(req.file.path, picturePath, { includeObjectWalls, gridSizePx, signal });
       } catch (parseErr) {
-        const msg = parseErr instanceof Error ? parseErr.message : 'Failed to parse UVTT file';
-        return answer(400, { error: 'Parse Error', message: msg });
-      } finally {
-        fileBuffer = null;
+        if (!(parseErr instanceof UVTTRefused)) throw parseErr;
+        return answer(400, { error: 'Parse Error', message: parseErr.message });
       }
-      const { imageBuffer } = contents;
-
-      // ── Check the picture before it reaches disk ─────────────────────────
-      // This route writes the image itself instead of going through the upload
-      // middleware, so the checks every other upload gets have to be made here
-      // or not at all. Read the bytes rather than trusting the file: a UVTT is
-      // JSON, and the base64 inside it can be anything. Its kind comes first,
-      // so that nothing else is opened.
-      const imageType = await fileTypeFromBuffer(imageBuffer);
-      if (!imageType || !UVTT_IMAGE_TYPES.includes(imageType.mime)) {
-        return answer(400, {
-          error: 'Validation Error',
-          message:
-            'The picture inside this file is not an image CozyVTT can use. ' +
-            `Maps must be one of: ${UVTT_IMAGE_EXTENSIONS}.`,
-        });
-      }
-      // The limits on its pixels and frames that an uploaded map has. Its size
-      // in bytes was held to the map limit as the file was read.
-      const measured = await measureNewPicture(imageBuffer, 'MAP');
-      if ('problem' in measured) {
-        return answer(400, {
-          error: 'Validation Error',
-          message: `The picture inside this file cannot be used as a map. ${measured.problem}`,
-        });
-      }
-
-      // The grid is lined up with the picture by the size it really has.
-      const parsed = mapFromUVTT(contents, gridSizePx, measured.size);
-      contents = null;
+      if ('problem' in read) return answer(400, { error: 'Validation Error', message: read.problem });
+      const { parsed, imageType } = read;
 
       // ── A map the app can hold ───────────────────────────────────────────
       // The same limits as Create Map, checked before anything is asked or
@@ -750,7 +763,8 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
 
       let asset;
       try {
-        await fs.writeFile(filePath, imageBuffer);
+        await moveFile(picturePath, filePath);
+        const { size: fileSize } = await fs.stat(filePath);
         thumbnailPath = await generateThumbnail(filePath, userId);
         signal.throwIfAborted();
 
@@ -764,7 +778,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
             filename,
             originalName: `${mapName}${ext}`,
             mimeType: imageType.mime,
-            fileSize: imageBuffer.length,
+            fileSize,
             filePath,
             thumbnailPath,
             name: mapName,
@@ -825,7 +839,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         `[uvtt-import] Created map "${mapName}" (${parsed.mapWidth}×${parsed.mapHeight}) ` +
         `with ${parsed.wallCount} walls + ${parsed.portalCount} doors + ${parsed.lightCount} lights`
       );
-      const answered = answer(201, {
+      const answered = await answer(201, {
         map,
         wallCount: parsed.wallCount,
         portalCount: parsed.portalCount,
@@ -842,10 +856,16 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         logger.warn('[uvtt-import] An import that ran past its time limit has stopped');
         return undefined;
       }
+      if (isForWantOfPlace(error)) {
+        if (!res.headersSent) res.setHeader('Retry-After', '60');
+        return answer(NO_TURN.status, { error: NO_TURN.error, message: NO_TURN.message });
+      }
       const refused = gmRefusal(error);
       if (refused) return answer(refused.status, { error: refused.error, message: refused.message });
       logger.error('Error importing UVTT file:', error);
       return answer(500, { error: 'Internal Server Error', message: 'Failed to import UVTT file' });
+    } finally {
+      await removePicture();
     }
 }
 

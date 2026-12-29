@@ -297,6 +297,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Exporting a map as a Universal VTT file no longer holds its picture in memory.** The picture was read whole and written out as text beside itself, twice over, so a few large exports at once could stop the backend. It now goes from the disk into the download a piece at a time, and the file is the same.
 
+- **Importing a Universal VTT file no longer holds the file in memory.** The whole file was read at once with its picture beside it, and one made up of something other than walls could take all the memory the server has. It is now read a piece at a time, and a file with far more in it than any map uses is refused.
+
 - **What a program may keep in a campaign's vibe settings is limited.** It could store as much there as one request can carry, and everyone who listed their campaigns was sent it. The limit is far above what the vibe periods take, and a campaign that already holds more keeps it.
 
 - **Only someone signed in can open a connection to the live table.** Anyone could open one before the server looked at their sign-in, and leave long messages half sent on it until the backend ran out of memory. The sign-in is now checked first, and what may wait half sent is limited.

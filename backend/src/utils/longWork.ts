@@ -220,5 +220,23 @@ export async function inPlaceToRead<T>(owner: string, work: () => Promise<T>, wa
   }
 }
 
+/**
+ * Do `work`, which has as much in hand as all of those places may together, in
+ * every one of them. Only imports of a Universal VTT file ask for that, and
+ * they are made one at a time, so that no two wait for what the other has.
+ * Fails with NoPlaceInTime, with nothing begun, where they did not all come free.
+ */
+export async function inEveryPlaceToRead<T>(work: () => T, waitMs = LONG_WORK_LIMITS.waitMs): Promise<T> {
+  const until = performance.now() + waitMs;
+  const has: Array<() => void> = [];
+  try {
+    // Each asked for as somebody else's, as one owner may not have them all.
+    while (has.length < READING.inAll) has.push(await reading.wait(`every place, ${has.length}`, until - performance.now()));
+    return work();
+  } finally {
+    for (const giveBack of has) giveBack();
+  }
+}
+
 /** Whether work failed for want of a place, with nothing done: whoever asked is to ask again. */
 export const isForWantOfPlace = (error: unknown): boolean => error instanceof NoPlaceInTime;
