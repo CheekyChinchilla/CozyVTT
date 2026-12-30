@@ -1,12 +1,9 @@
 /**
- * What changes an account while something else has its row, as its deletion
- * has it while it waits for something itself.
- *
- * Each such request waited in the database with no limit, on a connection of
- * its own: ten changes of one's own profile were enough to leave the server
- * with none. Now it waits as any change does, and is answered that nothing was
- * changed where that is too long. What a request does beside its answer, such
- * as the stamp of a sign-in, keeps nobody from the answer.
+ * What is an account's alone, while something else has its row as its deletion
+ * has it: the confirmation of a change with a password, two-factor sign-in, the
+ * making of an account, and what a request does beside its answer, such as the
+ * stamp of a sign-in, which keeps nobody from the answer. changesThatWait has
+ * what is asked of every change of one.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -34,21 +31,24 @@ import type { NextFunction, Request, Response } from 'express';
 import { generateSync } from 'otplib';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { packageOf } from '../../__tests__/helpers/installedPackage';
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { restored } from '../../__tests__/helpers/restored';
-import { askedBy } from '../../__tests__/helpers/signedIn';
+import { askedBy, NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
 import { soon } from '../../__tests__/helpers/soon';
-import { passwordCheckLimiter } from '../../middleware/authLimiters';
+import { prisma as appDb } from '../../config/database';
+import { accountLoginKey, accountLoginLimiter, passwordCheckLimiter } from '../../middleware/authLimiters';
 import { registerUser, REGISTRATION_LOCK_KEY } from '../../services/auth';
-import { changesWaiting, LIVE_CHANGE, WaitedTooLong, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { changesWaiting, LIVE_CHANGE, WaitedTooLong, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { NOT_MADE } from '../../utils/refused';
 import { issueApiKey } from '../../services/apiKeys';
+import * as accountUses from '../../services/assetUsage';
 import { importGameSystem } from '../../services/installedGameSystems';
 import { accountFor, connectAccount } from '../../services/openid/account';
 import { issueResetToken } from '../../services/passwordResetTokens';
 import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { RESTORING_MESSAGE } from '../../services/restoreState';
 import { getSignInConfig } from '../../services/signInSettings';
 import { backgroundWork } from '../../utils/backgroundWork';
@@ -72,20 +72,12 @@ const newcomer = testEmail('newcomer');
 /** The account whose row is held, one with two-factor sign-in, and an administrator's. */
 const agents = {} as { person: Agent; guarded: Agent; admin: Agent };
 const ids = { person: '', guarded: '', admin: '', other: '', key: '', template: '' };
-let personEmail = '';
-let guardedEmail = '';
-let link = '';
+let [personEmail, guardedEmail, adminEmail]: string[] = [];
 let theKey = '';
 /** The accounts as each test finds them. */
 let accounts: Prisma.UserUncheckedUpdateInput[] = [];
 
 const accountIds = () => [ids.person, ids.guarded, ids.admin, ids.other];
-
-async function signedIn(email: string): Promise<Agent> {
-  const agent = request.agent(app);
-  expect((await agent.post('/api/auth/login').send({ email, password: TEST_PASSWORD })).status).toBe(200);
-  return agent;
-}
 
 beforeAll(async () => {
   const person = await createTestUser({ displayName: 'Ferrier' });
@@ -94,9 +86,9 @@ beforeAll(async () => {
   // Another administrator, so that neither is the only one.
   const other = await createTestUser({ displayName: 'Second keeper', role: 'ADMIN' });
   [ids.person, ids.guarded, ids.admin, ids.other] = [person.id, guarded.id, admin.id, other.id];
-  [personEmail, guardedEmail] = [person.email, guarded.email];
+  [personEmail, guardedEmail, adminEmail] = [person.email, guarded.email, admin.email];
   await prisma.user.update({ where: { id: ids.person }, data: { apiKeysEnabled: true } });
-  [agents.person, agents.guarded, agents.admin] = [await signedIn(person.email), await signedIn(guarded.email), await signedIn(admin.email)];
+  for (const [who, { email }] of [['person', person], ['guarded', guarded], ['admin', admin]] as const) agents[who] = (await signedIn(app, email)).agent;
   await prisma.user.update({ where: { id: ids.guarded }, data: { mfaEnabled: true, mfaSecret: secret, mfaBackupCodes: await hashBackupCodes([BACKUP_CODE]) } });
   accounts = await prisma.user.findMany({ where: { id: { in: accountIds() } } }) as Prisma.UserUncheckedUpdateInput[];
 });
@@ -105,7 +97,7 @@ beforeEach(async () => {
   emails.mockClear();
   forgetTotpSteps(ids.person);
   forgetTotpSteps(ids.guarded);
-  link = await issueResetToken(ids.person, 60 * 60 * 1000);
+  await issueResetToken(ids.person, 60 * 60 * 1000);
   const { key, keyHash, prefix } = issueApiKey();
   theKey = key;
   ids.key = (await prisma.apiKey.create({ data: { userId: ids.person, name: 'Tally', permissions: { '*': 'read' }, keyHash, prefix } })).id;
@@ -150,72 +142,6 @@ const itsTemplate: Lock = (tx) => tx.$queryRaw`SELECT id FROM "CharacterTemplate
 const itsLinks: Lock = (tx) => tx.$queryRaw`SELECT id FROM "PasswordResetToken" WHERE "userId" = ${ids.person} FOR UPDATE`;
 const code = () => generateSync({ secret });
 
-type Write = [what: string, lock: Lock, asked: () => request.Test, before?: () => Promise<unknown>];
-/** Rows with all four of them, since a test takes a parameter left out for the callback that ends it. */
-const whole = (writes: Write[]) => writes.map(([what, lock, asked, before = () => Promise.resolve()]) => [what, lock, asked, before] as const);
-
-/** Each change an account's owner makes, or someone with their link, and the row it waits for. */
-const OWN_WRITES: Write[] = [
-  ['a change of one\'s profile', person, () => agents.person.put(`/api/users/${ids.person}`).send({ displayName: 'Farrier' })],
-  ['a change of one\'s address', person, () => agents.person.put(`/api/users/${ids.person}`).send({ email: newcomer, currentPassword: TEST_PASSWORD })],
-  ['a change of one\'s preferences', person, () => agents.person.put(`/api/users/${ids.person}/preferences`).send({ fontId: 'default' })],
-  ['a change of one\'s password', person, () => agents.person.post('/api/auth/change-password').send({ currentPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD })],
-  ['a new password by a link', person, () => request(app).post('/api/auth/reset-password').send({ token: link, newPassword: NEW_PASSWORD })],
-  ['the start of two-factor setup', person, () => agents.person.post('/api/auth/mfa/setup').send({ password: TEST_PASSWORD })],
-  ['the end of two-factor setup', person, () => agents.person.post('/api/auth/mfa/verify').send({ token: code() }), () => prisma.user.update({ where: { id: ids.person }, data: { mfaSecret: secret } })],
-  ['turning two-factor sign-in off', guarded, () => agents.guarded.post('/api/auth/mfa/disable').send({ password: TEST_PASSWORD, token: code() })],
-  ['new backup codes', guarded, () => agents.guarded.post('/api/auth/mfa/backup-codes').send({ password: TEST_PASSWORD })],
-  ['a new API key', person, () => agents.person.post('/api/api-keys').send({ name: 'Second', permissions: { '*': 'read' }, currentPassword: TEST_PASSWORD, expiresAt: null })],
-  ['a change of an API key', itsKey, () => agents.person.patch(`/api/api-keys/${ids.key}`).send({ name: 'Tallies' })],
-  ['a new secret for an API key', itsKey, () => agents.person.post(`/api/api-keys/${ids.key}/regenerate`).send({ currentPassword: TEST_PASSWORD })],
-  ['the end of an API key', itsKey, () => agents.person.delete(`/api/api-keys/${ids.key}`)],
-  ['a new character template', person, () => agents.person.post('/api/character-templates').send({ name: 'Smith', data: {} })],
-  ['a change of a character template', itsTemplate, () => agents.person.put(`/api/character-templates/${ids.template}`).send({ name: 'Ferryman' })],
-  ['the deletion of a character template', itsTemplate, () => agents.person.delete(`/api/character-templates/${ids.template}`)],
-];
-
-/** Each change an administrator makes of someone's account. */
-const ADMIN_WRITES: Write[] = [
-  ['an administrator\'s change of an account', person, () => agents.admin.put(`/api/users/${ids.person}`).send({ templateEditor: true })],
-  ['a change of someone\'s role', person, () => agents.admin.put(`/api/users/${ids.person}`).send({ platformRole: 'USER' }), () => prisma.user.update({ where: { id: ids.person }, data: { platformRole: 'ADMIN' } })],
-  ['someone else\'s preferences', person, () => agents.admin.put(`/api/users/${ids.person}/preferences`).send({ fontId: 'default' })],
-  ['a temporary password', person, () => agents.admin.post(`/api/users/${ids.person}/reset-password`).send({})],
-  ['a reset link', itsLinks, () => agents.admin.post(`/api/users/${ids.person}/send-reset-link`).send({})],
-  ['an approval', person, () => agents.admin.post(`/api/admin/users/${ids.person}/approve`).send({}), () => prisma.user.update({ where: { id: ids.person }, data: { isApproved: false } })],
-  ['a reset of two-factor sign-in', guarded, () => agents.admin.post(`/api/admin/users/${ids.guarded}/reset-mfa`).send({})],
-  ['another invitation', itsLinks, () => agents.admin.post(`/api/admin/users/${ids.person}/resend-invite`).send({}), () => prisma.user.update({ where: { id: ids.person }, data: { lastLoginAt: null } })],
-  ['the end of someone\'s API key', itsKey, () => agents.admin.delete(`/api/api-keys/${ids.key}`)],
-];
-
-const WRITES = whole([...OWN_WRITES, ...ADMIN_WRITES]);
-
-it.each(WRITES)('%s says that it was not made once it has waited its time, changes nothing, and gives its connection back', async (what, lock, asked, before) => {
-  jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400);
-  await before();
-  const was = await stored();
-  const hold = takeRows(prisma, lock);
-  const pid = await hold.taken();
-  try {
-    const { status, body } = await asked().timeout(4_000);
-    expect({ what, status, body: body as unknown }).toEqual({ what, status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
-    expect(await waitingFor(prisma, pid)).toEqual([]);
-  } finally {
-    await hold.letGo();
-  }
-  expect(await stored()).toEqual(was);
-  expect(emails).not.toHaveBeenCalled();
-});
-
-it.each(WRITES)('%s is made once nobody has the row', async (_what, lock, asked, before) => {
-  await before();
-  const was = await stored();
-  const { status } = await askedWhileHeld(prisma, {
-    lock, ask: asked, meanwhile: async () => { expect(await stored()).toEqual(was); },
-  });
-  expect([200, 201, 204]).toContain(status);
-  expect(await stored()).not.toEqual(was);
-});
-
 it('counts an account\'s API keys as each new one is made, so that two sent together leave no more than there may be', async () => {
   await prisma.apiKey.createMany({
     data: Array.from({ length: MAX_API_KEYS_PER_ACCOUNT - 2 }, () => { const { keyHash, prefix } = issueApiKey(); return { userId: ids.person, name: 'Old', permissions: {}, keyHash, prefix }; }),
@@ -227,36 +153,6 @@ it('counts an account\'s API keys as each new one is made, so that two sent toge
   });
   expect(statuses.sort()).toEqual([201, 409]);
   expect((await stored()).keys).toHaveLength(MAX_API_KEYS_PER_ACCOUNT);
-});
-
-it('answers one with too many changes waiting that this one was not made', async () => {
-  jest.replaceProperty(WAITING_AT_ONCE, 'each', 0);
-  const { status, body } = await agents.person.put(`/api/users/${ids.person}`).send({ displayName: 'Farrier' });
-  expect({ status, body: body as unknown }).toEqual({ status: 429, body: { error: 'Too Many Requests', message: NOT_MADE.yours } });
-});
-
-describe('an administrator who is none by the time their change of an account is made', () => {
-  const demote = () => prisma.user.update({ where: { id: ids.admin }, data: { platformRole: 'USER' } });
-  const DELETION: Write = ['the deletion of an account', person, () => agents.admin.delete(`/api/users/${ids.person}`)];
-  /** One's own key is one's own to end, so an administrator's right to end anyone's is asked apart. */
-  const [ENDS_A_KEY] = ADMIN_WRITES.slice(-1);
-
-  it.each(whole([...ADMIN_WRITES.filter((write) => write !== ENDS_A_KEY), DELETION]))('is refused %s', async (_what, lock, asked, before) => {
-    await before();
-    const was = await stored();
-    const { status, body } = await askedWhileHeld(prisma, { lock, ask: asked, meanwhile: demote });
-    expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } });
-    const others = (all: Awaited<ReturnType<typeof stored>>) => ({ ...all, accounts: all.accounts.filter(({ id }) => id !== ids.admin) });
-    expect(others(await stored())).toEqual(others(was));
-    expect(emails).not.toHaveBeenCalled();
-  });
-
-  it('is told that someone else\'s API key is not there, as anyone is', async () => {
-    const [, lock, asked] = ENDS_A_KEY;
-    const { status } = await askedWhileHeld(prisma, { lock, ask: asked, meanwhile: demote });
-    expect(status).toBe(404);
-    expect(await prisma.apiKey.count({ where: { id: ids.key } })).toBe(1);
-  });
 });
 
 it('imports no game system for an administrator who is none by the time it is stored', async () => {
@@ -315,7 +211,7 @@ describe('a change its owner confirmed with a password that is replaced by the t
   it('keeps the account that was to be deleted', async () => {
     const { id, email } = await createTestUser({ displayName: 'Going' });
     try {
-      const agent = await signedIn(email);
+      const { agent } = await signedIn(app, email);
       const counted = jest.spyOn(passwordCheckLimiter, 'recordFailure').mockImplementation(() => undefined);
       const { status, body } = await askedWhileHeld(prisma, { lock: replaced(() => id), ask: () => agent.delete('/api/auth/account').send({ password: TEST_PASSWORD }), meanwhile: () => Promise.resolve() });
       expect({ status, body: body as unknown }).toEqual({ status: 401, body: { error: 'Authentication Failed', message: INCORRECT } });
@@ -594,5 +490,42 @@ describe('a sign-in through a provider', () => {
     expect(answer).toBeInstanceOf(WaitedTooLong);
     expect(waiting).toEqual([]);
     expect(await stored()).toEqual(was);
+  });
+});
+
+describe('one who signed out while something was looked up for them', () => {
+  beforeEach(() => { jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0); });
+
+  it.each([
+    ['their own account', () => personEmail, (agent: Agent) => agent.delete('/api/auth/account').send({ password: TEST_PASSWORD })],
+    ['somebody else’s account', () => adminEmail, (agent: Agent) => agent.delete(`/api/users/${ids.person}`)],
+  ])('is told of no campaign that keeps %s', async (_whose, email, asked) => {
+    const { agent, signOut } = await signedIn(app, email());
+    const { id: campaignId } = await createTestCampaign(ids.person, { name: 'The Quiet Forge' });
+    try {
+      await prisma.campaignMembership.create({ data: { userId: ids.person, campaignId, role: 'GM', characterIds: [] } });
+      await prisma.asset.create({ data: { name: 'Map', filename: 'map.png', originalName: 'map.png', type: 'OTHER', scope: 'USER', filePath: '/none', mimeType: 'image/png', fileSize: 1, uploadedById: ids.person } });
+      // What uses the account's files is looked up first, which takes long where there are many.
+      const find = accountUses.findUsesOfEach;
+      jest.spyOn(accountUses, 'findUsesOfEach').mockImplementationOnce(async (...args) => { await signOut(); return find(...args); });
+      const { status, body } = await asked(agent);
+      expect({ status, body: body as unknown }).toEqual(NOT_SIGNED_IN);
+      expect(await prisma.user.count({ where: { id: ids.person } })).toBe(1);
+    } finally {
+      await prisma.asset.deleteMany({ where: { uploadedById: ids.person } });
+      await prisma.campaign.delete({ where: { id: campaignId } });
+    }
+  });
+
+  it('lifts nobody’s sign-in lock', async () => {
+    const { agent, signOut } = await signedIn(app, adminEmail);
+    const lockedOut = jest.spyOn(accountLoginLimiter, 'forget');
+    const find = appDb.user.findUnique.bind(appDb.user) as (...args: unknown[]) => unknown;
+    jest.spyOn(appDb.user, 'findUnique').mockImplementation(((args: { where: { id?: string } }) => (
+      args.where.id === ids.person ? signOut().then(() => find(args)) : find(args)
+    )) as never);
+    const { status, body } = await agent.delete(`/api/admin/users/${ids.person}/sign-in-lock`);
+    expect({ status, body: body as unknown }).toEqual(NOT_SIGNED_IN);
+    expect(lockedOut).not.toHaveBeenCalledWith(accountLoginKey(personEmail));
   });
 });

@@ -1,9 +1,8 @@
 /**
- * A change of a campaign's members, the deletion of one and the import of one
- * wait for whoever holds the rows they write, as every change here does. Whoever
- * signed out meanwhile, or whose API key was taken away, has nothing changed
- * for them (demotedWhileWaiting, gmWritesWhileWaiting and assetsJudgedAgain
- * have the other changes, each beside what else is asked of it).
+ * Two ways of having no sign-in any more that are asked about apart from the
+ * changes of changesThatWait: whoever sends an import may sign out while its
+ * archive is still on its way, and an API key may be taken away, or may do
+ * less, while a change made with it waits for the row it writes.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -28,7 +27,6 @@ import { getFilePath } from '../../utils/fileUtils';
 jest.setTimeout(30_000);
 
 const app = createTestApp();
-type Agent = ReturnType<typeof request.agent>;
 type Person = { id: string; email: string };
 let [gm, player, watcher]: Person[] = [];
 let campaignId: string;
@@ -75,8 +73,6 @@ const stored = async () => ({
 type Lock = (tx: Prisma.TransactionClient) => Promise<unknown>;
 const seatOf = (who: () => Person): Lock => (tx) => tx.$queryRaw`SELECT id FROM "CampaignMembership" WHERE "campaignId" = ${campaignId} AND "userId" = ${who().id} FOR UPDATE`;
 const campaign: Lock = (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
-/** A new campaign names its owner, so it waits for whoever holds them. */
-const owner: Lock = (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${gm.id} FOR UPDATE`;
 const at = (rest = '') => `/api/campaigns/${campaignId}${rest}`;
 
 const archive = () => zipBuffer({
@@ -85,31 +81,6 @@ const archive = () => zipBuffer({
     mapCount: 0, tokenCount: 0, creatureCount: 0, tokenTemplateCount: 0, assetCount: 0, includesAudio: false, totalSizeBytes: 0,
   }),
   'campaign.json': JSON.stringify({ name: 'Brought in', gameSystem: 'FIFTH_EDITION' }),
-});
-
-const CHANGES: [what: string, by: () => Person, lock: Lock, asked: (agent: Agent) => PromiseLike<request.Response>][] = [
-  ['taking a member out', () => gm, seatOf(() => player), (agent) => agent.delete(at(`/members/${player.id}`))],
-  ['leaving', () => player, seatOf(() => player), (agent) => agent.post(at('/leave')).send({})],
-  ['changing a member’s role', () => gm, seatOf(() => watcher), (agent) => agent.put(at(`/members/${watcher.id}/role`)).send({ role: 'PLAYER' })],
-  ['handing the GM seat over', () => gm, seatOf(() => player), (agent) => agent.put(at('/gm')).send({ userId: player.id })],
-  ['deleting the campaign', () => gm, campaign, (agent) => agent.delete(at()).send({})],
-  ['importing a campaign', () => gm, owner, async (agent) => agent.post('/api/campaigns/import').attach('file', await archive(), 'brought-in.cozyvtt')],
-];
-
-it.each(CHANGES)('%s is not done for one who signed out while it waited', async (_what, by, lock, asked) => {
-  const { agent, signOut } = await signedIn(app, by().email);
-  const before = await stored();
-  const { status, body } = await askedWhileHeld(prisma, { lock, ask: () => asked(agent), meanwhile: signOut });
-  expect({ status, body: body as unknown }).toEqual(NOT_SIGNED_IN);
-  expect(await stored()).toEqual(before);
-});
-
-it.each(CHANGES)('%s is done for one who is signed in still', async (what, by, lock, asked) => {
-  const { agent } = await signedIn(app, by().email);
-  const before = await stored();
-  const { status } = await askedWhileHeld(prisma, { lock, ask: () => asked(agent), meanwhile: async () => undefined });
-  expect({ what, status }).toEqual({ what, status: [200, 201].includes(status) ? status : 'done' });
-  expect(await stored()).not.toEqual(before);
 });
 
 it('reads no archive of one who signed out as it was on its way', async () => {

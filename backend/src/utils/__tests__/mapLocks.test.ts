@@ -398,7 +398,7 @@ describe("a map's turn", () => {
     process.on('unhandledRejection', unhandled);
     try {
       const saving = withMapsLocked([randomUUID()], async () => '', { timeout: 50, telling: () => { throw new Error('no such token'); } });
-      await expect(saving).rejects.toThrow(WaitedTooLong);
+      await expect(saving).rejects.toThrow('took longer');
       save.settle('late');
       await pause(20);
       expect(logged).toHaveBeenCalledWith(expect.stringContaining('could not be worked out'), expect.anything());
