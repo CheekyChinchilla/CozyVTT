@@ -17,6 +17,7 @@ import EndSessionModal from '@/components/campaign/EndSessionModal';
 import Button from '@/components/ui/Button';
 import { useFocusNext } from '@/hooks/useFocusNext';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
@@ -147,6 +148,7 @@ export default function SessionControls() {
       focusNext(panelId);
       showToast(`Session ${activeSession.sessionNumber} ended.${saveState ? ' State saved.' : ''}`, 'success');
     } catch (err) {
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) || 'Failed to end session. Try again.', 'error');
     } finally {
       setIsLoading(false);

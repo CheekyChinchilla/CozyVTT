@@ -17,7 +17,8 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createTestCampaign, createTestUser, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { askedWhileHeld, mapHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
-import { within, writersWaitingFor } from '../../utils/mapTokens';
+import { writersWaitingFor } from '../../utils/mapTokens';
+import { within } from '../../utils/within';
 import { toJson } from '../../utils/prisma-json';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { clearState } from '../initiativeState';
@@ -46,7 +47,7 @@ const clients: Client[] = [];
 /** Until every page here has all that it was sent. */
 async function arrived(): Promise<void> {
   await Promise.all(clients.map((client) => {
-    const pong = waitForEvent(client, 'pong', 4000);
+    const pong = waitForEvent(client, 'pong');
     client.emit('ping');
     return pong;
   }));

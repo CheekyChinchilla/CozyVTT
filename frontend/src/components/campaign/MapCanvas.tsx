@@ -11,13 +11,18 @@ import { useAuth } from '@/contexts/AuthContext';
 import { campaignHasCharacter as campaignHasTokenCharacter, canRollTokenCharacter } from '@/utils/tokenCharacter';
 import { tokenTemporaryHp, type TemporaryHpTarget } from '@/utils/temporaryHp';
 import { useTableRoll } from '@/hooks/useTableRoll';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { fromToken, secretRoll } from '@/utils/secretRolls';
 import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, useCharacterHp, useSelectedTokenId } from '@/stores/gameStore';
 import { useMapControls } from '@/hooks/useMapControls';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { useSignedOut } from '@/hooks/useSignedOut';
+import { isSignedOut } from '@/services/signInEnded';
 import { useCoarsePointer, useMediaQuery } from '@/hooks/useMediaQuery';
 import { SHORT_SCREEN_QUERY } from '@/constants/layout';
 import type {
+  AccessRevoked,
   Token,
   TokenMoveStartEvent,
   TokenMoveEvent,
@@ -118,6 +123,7 @@ import { isAnyTrapOpen } from '@/hooks/useFocusTrap';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
 import { ownReach, placeOf, tokenCentre } from '@/utils/tokenCentre';
 import { createOwnEdits } from './map/ownEdits';
+import { useMapEdits } from './map/useMapEdits';
 import mapService from '@/services/map.service';
 import { isHexColor, isSafeVibeFilter, parseSpiritStyle } from '@/utils/styleAllowlists';
 import { isSeen, type Viewer, type Lit, type InsideFn } from '@/utils/visibilityRule';
@@ -141,7 +147,7 @@ import { doorMenuItems, doorMenuName } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
 import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
-import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { apiErrorMessage, apiErrorStatus, errorSummary, SavedAndNotSent } from '@/utils/errors';
 import { useRenderLoop, type MapLayer } from './map/useRenderLoop';
 import { applyViewport, clearLayer, drawSaved, effectiveDpr, resetLayer, sizeBackingStore } from './map/layerCanvas';
 import api from '@/services/api';
@@ -167,6 +173,8 @@ import { extractAssetId } from '@/utils/assetUrl';
 import { preparingHoldsBack } from '@/components/campaign/PreparingBanner';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { canDraw, canEraseDrawing, drawingSentTo } from '@/utils/drawingRules';
+import { isNotSent } from '@/utils/offTable';
+import { whyNotDraw, whyNotMeasure, whyNotMove, whyOffTable, type AtTable } from '@/utils/whyNot';
 import HeldTokenBar from '@/components/campaign/HeldTokenBar';
 import DockParts, { type DockPart } from '@/components/campaign/DockParts';
 import TokenDetailsCard from '@/components/campaign/TokenDetailsCard';
@@ -208,9 +216,6 @@ function getSpiritAccentColor(style: string | null | undefined): string {
  * side, or clear of a phone's notch on a side where it has one.
  */
 const COMPACT_BAND = 'absolute top-2 left-[max(0.5rem,env(safe-area-inset-left))] right-[max(0.5rem,env(safe-area-inset-right))] flex flex-wrap items-start gap-2 pointer-events-none';
-
-/** What the ruler says to a player with no token of theirs on the map. */
-const RULER_NEEDS_TOKEN = 'Place your character token on the map to use the ruler';
 
 /**
  * What a lit map says to a player who controls no token on the plane they
@@ -313,7 +318,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // and a new number after each rejoin. Anything that asks the server for map
   // state watches it, because a request sent before the campaign is joined is
   // dropped unanswered.
-  const { socket, joinedEpoch } = useWebSocket();
+  const { socket, joinedEpoch, status: connection } = useWebSocket();
   const tableRoll = useTableRoll(socket);
   const { user } = useAuth();
   const isGM = userRole === 'GM';
@@ -615,8 +620,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // Right-mouse button panning while a GM tool is active (left-click is reserved for tools)
   const rightPanActiveRef = useRef(false);
   const { toast, showToast, hideToast } = useToast();
-  // Why a wall or light tool drew nothing, or took back what the server refused.
-  const refuseMapEdit = useCallback((message: string) => showToast(message, 'error'), [showToast]);
+  // Why a wall, light or fog edit was not drawn, or was not made.
+  // One that was not sent at all is told of with everything else that was not (TableRefusals).
+  const refuseMapEdit = useCallback((message: string) => {
+    if (isNotSent(message)) socket?.sayNotSent();
+    else showToast(message, 'error');
+  }, [socket, showToast]);
+  const mapEdits = useMapEdits({ socket, mapId: currentMap?.id, fogEnabled, ownEdits, refuse: refuseMapEdit });
   /** GM "Preview player view" toggle — when true, GM sees lighting as players do. */
   const [gmPreviewPlayerView, setGmPreviewPlayerView] = useState(false);
   const [previewSelection, setPreviewSelection] = useState<PreviewSelection | null>(null);
@@ -773,23 +783,24 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const {
     tool: lightTool,
     selectedLightId, setSelectedLightId,
+    updateLight, deleteSelectedLight, clearLights, hearLight,
     lightPlacementDefaults, setLightPlacementDefaults,
     draggingLightRef,
   } = useLightTool({
     isGM, previewing, mapId: currentMap?.id, lightMode, setLightMode, lightSources, setLightSources, lightSourcesRef,
-    socket, ownEdits, mapControls, rightPanActiveRef, markDirty, refuse: refuseMapEdit,
+    socket, edits: mapEdits, mapControls, rightPanActiveRef, markDirty, refuse: refuseMapEdit,
   });
 
   // The fog boxes (map/tools/useFogTool.ts).
-  const { tool: fogTool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag } = useFogTool({
-    isGM, map: currentMap, fogMode, setFogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty,
+  const { tool: fogTool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag, fogWholeMap } = useFogTool({
+    isGM, map: currentMap, fogMode, setFogMode, fogState, setFogState, edits: mapEdits, mapControls, rightPanActiveRef, markDirty,
   });
 
   // The map's drawings and the strokes on their way (map/useMapDrawings.ts),
   // and the traced outline of each, kept for every repaint.
   const mapDrawings = useMapDrawings({
     socket, mapId: currentMap?.id, joinedEpoch, role: userRole, userId: user?.id, markDirty,
-    onRefused: (message) => showToast(message, 'error'),
+    onRefused: refuseMapEdit,
   });
   const [drawingCache] = useState(createDrawingCache);
   // The lines of a hex map with many hexes in view, kept while it is moved.
@@ -805,6 +816,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const hasOwnToErase = mapDrawings.drawings.some((d) => d.layer === 'MARKUP' && !d.id.startsWith('pending:')
     && d.authorId === user?.id && canEraseDrawing(userRole ?? undefined, user?.id, d));
   const eraseOnly = !mayDraw && hasOwnToErase;
+  // What the reasons shown for an action that is off are found from (utils/whyNot.ts).
+  const signedOut = useSignedOut();
+  const atTable: AtTable = { role: userRole, session: campaign?.status, offTable: whyOffTable(connection, signedOut) };
+  const notDrawing = whyNotDraw(atTable, { playersMayDraw: campaign?.playersMayDraw ?? false });
   const drawOffered = (mayDraw || eraseOnly) && !!currentMap?.imageUrl && imageState !== 'error';
   useEffect(() => {
     if (!drawOffered) setDrawKind(null);
@@ -827,6 +842,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     role: userRole, userId: user?.id, drawnDrawings: drawingsShown, mapControls, markDirty, drawings: mapDrawings,
     hoverAt: () => hoverMapPxRef.current, hint: (message) => showToast(message, 'info'),
   });
+  // A label's words are held as a chat message's are; the top of the page says so.
+  const labelSignedOut = useUnsavedWorkGuard(drawTool.labelUnsaved, { ofCampaign: true });
 
   // Paint (map/paint/usePaintSurface.ts): the GM painting the picture of a
   // map drawn in CozyVTT, or of a map with no picture, which it gives one.
@@ -1015,11 +1032,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     wallInProgress, polygonPoints, splitHoverPoint, hoveredWallId, nearEndpoint,
     wallErasedIdsRef, wallBrushPointsRef, WALL_ERASE_RADIUS, POLYGON_CLOSE_RADIUS,
     selectedWallIds, setSelectedWallIds, wallMarquee, wallDragEndpointRef, selectedEndpoint,
-    carryIntoDrags,
+    sendWall, carryIntoDrags,
   } = useWallTool({
     isGM, currentMap, wallMode, setWallMode, wallSegments,
     pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
-    socket, ownEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement: shownPlacement, markDirty, refuse: refuseMapEdit,
+    socket, edits: mapEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement: shownPlacement, markDirty, refuse: refuseMapEdit,
   });
 
   // Player's own token on the current map — used as ruler origin for non-GM users
@@ -1320,6 +1337,25 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     };
   }, [socket]);
 
+  // Where each token put down here stood before, until the server says where
+  // it went: the sign-in is found to have ended as a move or an edit comes,
+  // and nothing that was on its way then was made.
+  const putDownFromRef = useRef(new Map<string, Position>());
+  useEffect(() => { putDownFromRef.current.clear(); }, [currentMap?.id, joinedEpoch]);
+  useEffect(() => {
+    if (!socket) return;
+    const handleRevoked = ({ reason }: AccessRevoked) => {
+      if (reason !== 'signed-out') return;
+      for (const [tokenId, from] of putDownFromRef.current) useGameStore.getState().applyTokenMove(tokenId, from);
+      putDownFromRef.current.clear();
+      arrowSentRef.current.clear();
+      markDirty('tokens');
+      mapEdits.signInEnded();
+    };
+    socket.on('campaign.access.revoked', handleRevoked);
+    return () => { socket.off('campaign.access.revoked', handleRevoked); };
+  }, [socket, mapEdits, markDirty]);
+
   /**
    * Listen for token.moved events from other clients
    */
@@ -1339,6 +1375,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       const store = useGameStore.getState();
       const token = store.tokens[event.tokenId];
       if (!token) return;
+      if (!event.dragging) putDownFromRef.current.delete(event.tokenId);
       // A drop while this page waits to hear back about arrow moves of the
       // token: its own echo of an earlier square is not drawn
       // (map/selection.ts).
@@ -1412,7 +1449,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
   /** What a refused turn says; a ref, so the turns made once keep the newest. */
   const turnRefusedRef = useRef<(err: unknown) => void>(() => undefined);
-  turnRefusedRef.current = (err) => showToast(apiErrorMessage(err) || 'Could not turn the token. Try again.', 'error');
+  turnRefusedRef.current = (err) => {
+    // Shown as it is made, as a move is, so it is told of as one where the sign-in or the connection has gone.
+    if (isSignedOut() || (apiErrorStatus(err) === undefined && socket?.isAtTable() === false)) socket?.sayNotSent();
+    else showToast(apiErrorMessage(err) || 'Could not turn the token. Try again.', 'error');
+  };
   /**
    * A token's turns, sent one at a time (map/tokenChanges.ts), told each
    * facing the server sends by the map.changed listener below.
@@ -1632,6 +1673,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleWallAdded = (data: { mapId: string; segment: WallSegment; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      mapEdits.heard('walls', data.segment.id);
       carryIncoming((walls) => walls.some((s) => s.id === data.segment.id)
         ? walls.map((s) => s.id === data.segment.id ? data.segment : s)
         : [...walls, data.segment]);
@@ -1640,12 +1682,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleWallRemoved = (data: { mapId: string; segmentId: string; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      mapEdits.heard('walls', data.segmentId);
       carryIncoming((walls) => walls.filter((s) => s.id !== data.segmentId));
     };
 
     const handleWallUpdated = (data: { mapId: string; segment: WallSegment; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      mapEdits.heard('walls', data.segment.id);
       carryIncoming((walls) => walls.map((s) => s.id === data.segment.id ? data.segment : s));
     };
 
@@ -1654,6 +1698,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (!currentMapId || data.mapId !== currentMapId) return;
       // The full stored list, from another page, the API or walls:request.
       carryIncoming(() => data.segments);
+      mapEdits.tookWhole('walls');
     };
 
     const handleFogUpdated = (data: { mapId: string; fogState: FogState }) => {
@@ -1669,6 +1714,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         }
         return data.fogState;
       });
+      mapEdits.tookWhole('fog');
     };
 
     const handleFogCells = (data: { mapId: string; revealedCells: number[] }) => {
@@ -1681,6 +1727,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         });
         return newSet;
       });
+      mapEdits.tookWhole('fog');
     };
 
     // A token came into this player's sight or out of the fog (or moved while
@@ -1734,6 +1781,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleLightAdded = (data: { mapId: string; light: LightSource; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      hearLight(data.light.id, data.light);
       setLightSources((prev) => prev.some((l) => l.id === data.light.id)
         ? prev.map((l) => l.id === data.light.id ? data.light : l)
         : [...prev, data.light]);
@@ -1741,17 +1789,20 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleLightRemoved = (data: { mapId: string; lightId: string; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      hearLight(data.lightId, null);
       setLightSources((prev) => prev.filter((l) => l.id !== data.lightId));
     };
     const handleLightUpdated = (data: { mapId: string; light: LightSource; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      hearLight(data.light.id, data.light);
       setLightSources((prev) => prev.map((l) => l.id === data.light.id ? data.light : l));
     };
     const handleLightsReplaced = (data: { mapId: string; lights: LightSource[]; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
       setLightSources(data.lights);
+      mapEdits.tookWhole('lights');
     };
 
     socketInstance.on('wall:added', handleWallAdded);
@@ -1780,7 +1831,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       socketInstance.off('light:updated', handleLightUpdated);
       socketInstance.off('lights:replaced', handleLightsReplaced);
     };
-  }, [socket, currentMapId, joinedEpoch, ownEdits, updateMap, carryWallHistory, carryIntoDrags, revealOpacityRef, tokenTurns]);
+  }, [socket, currentMapId, joinedEpoch, ownEdits, mapEdits, updateMap, carryWallHistory, carryIntoDrags, hearLight, revealOpacityRef, tokenTurns]);
 
   // ============================================
   // Map pings — receive, name, and expire
@@ -1993,7 +2044,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     mapId: currentMap?.id, wallSegments, doorViewer, zoom: mapControls.zoom,
     wallMode, fogMode, lightMode, holdingToken: draggedToken !== null,
     tokenTakesClick: (at) => draggedToken !== null || getMovableTokenAt(at) !== null,
-    carryWallHistory, socket, ownEdits, showToast, markDirty,
+    carryWallHistory, canSend: mapEdits.canSend, sendWall, showToast, markDirty,
   });
 
   /** The door whose menu is open, drawn lit as one pointed at is. */
@@ -2236,6 +2287,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               // more than a report may name.
               const sock = socket?.getSocket();
               for (const cells of explorationReports(fresh)) {
+                // The page's own: what is seen is sent again as it is seen again.
                 sock?.emit('exploration:reveal', { mapId: currentMap.id, cells, userId: exploringAs, ...drawnMapOf(currentMap) });
               }
             }
@@ -2606,19 +2658,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const canMoveToken = useCallback(
     (token: Token): boolean => {
       if (!campaign) return false;
-
-      // GM can move any token (even when paused/inactive)
-      if (userRole === 'GM') return true;
-
-      // Players cannot move tokens when session is paused or inactive
-      if (campaign.status === 'PAUSED' || campaign.status === 'INACTIVE') {
-        return false;
-      }
-
-      // A player moves the tokens they control, the same rule the server
-      // applies to the move; a character binding alone is not control, and a
-      // spectator controls nothing.
-      return controlsToken(token, user?.id, userRole);
+      // The GM any, at any time; a player those they control, the same rule
+      // the server applies to the move, while the session lets players act; a
+      // character binding alone is not control, and a spectator controls
+      // nothing. The details card gives the reason by the same function. One
+      // put down while nothing reaches the table goes back (putDown).
+      return whyNotMove({ role: userRole, session: campaign.status, offTable: null }, controlsToken(token, user?.id, userRole)) === null;
     },
     [campaign, userRole, user?.id]
   );
@@ -2700,7 +2745,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     }
 
     // Emit token.move.end event
-    const sendable = canEmit() && !!currentMap.id;
+    const sendable = !!socket && !!currentMap.id;
     if (sendable) {
       if (start) {
         const pickUp: TokenMoveStartEvent = { tokenId: token.id, mapId: currentMap.id };
@@ -2712,7 +2757,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         x: square.x,
         y: square.y,
       };
-      socket!.emitTokenMoveEnd(event);
+      // Not sent, which the person is told: the token stays where it was.
+      if (socket!.emitTokenMoveEnd(event) === false) {
+        if (draggedToken?.id === token.id || carryRef.current?.tokenId === token.id) cancelHold();
+        markDirty('tokens');
+        return false;
+      }
+      const stood = useGameStore.getState().tokens[token.id]?.position ?? token.position;
+      if (!putDownFromRef.current.has(token.id)) putDownFromRef.current.set(token.id, stood);
     } else {
       console.warn('⚠️ Cannot emit token.move.end - socket not connected');
     }
@@ -4424,7 +4476,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       variant="secondary" iconOnly className={drawKind ? TOOL_ON : undefined}
       aria-label="Draw"
       aria-pressed={drawKind !== null}
-      title={eraseOnly ? 'Draw: drawing is off for now; erase your own drawings' : 'Draw: a pen, shapes, labels and the laser pointer'}
+      title={eraseOnly ? `Draw: erase your own drawings. ${notDrawing}.` : 'Draw: a pen, shapes, labels and the laser pointer'}
     >
       <Pencil className="w-4 h-4" />
     </Button>
@@ -4508,7 +4560,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     onSettingsChange: (patch) => setDrawSettings((prev) => ({ ...prev, ...patch })),
     canSnap: hasGrid,
     isGM,
-    onlyErase: eraseOnly,
+    onlyErase: eraseOnly ? notDrawing : null,
     polygonCorners: drawTool.polygonCorners,
     onPolygonDone: drawTool.finishPolygon,
     onPolygonCancel: drawTool.cancelPolygon,
@@ -4522,8 +4574,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (compact) drawButtonRef.current?.focus({ preventScroll: true });
     },
   };
-  // A player with no token of theirs on the map measures from nothing.
-  const rulerNeedsToken = showRuler && !isGM && !effectiveRulerOrigin;
+  // Anyone but the GM with no token of theirs on the map measures from nothing.
+  const notMeasuring = showRuler ? whyNotMeasure(userRole, effectiveRulerOrigin !== null) : null;
   // Whether the viewer looks at the spirit realm: a player, or the player
   // the GM previews.
   const viewerInSpiritRealm = previewing
@@ -4596,7 +4648,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           hp={visibleTokenHp(hoverToken, characterHpCache, isGM && !previewing)}
           hpLabel={tokenHitPointWords(hoverToken, campaign?.gameSystem).short}
           imageSrc={cachedTokenImage(hoverToken, tokenImages)?.src}
-          mayMove={canMoveToken(hoverToken)}
+          cannotMove={whyNotMove(atTable, controlsToken(hoverToken, user?.id, userRole))}
           docked={docked}
           {...heldDistancePlace}
         />
@@ -4613,7 +4665,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           hp={visibleTokenHp(selectionDetails, characterHpCache, isGM && !previewing)}
           hpLabel={tokenHitPointWords(selectionDetails, campaign?.gameSystem).short}
           imageSrc={cachedTokenImage(selectionDetails, tokenImages)?.src}
-          mayMove={canMoveToken(selectionDetails)}
+          cannotMove={whyNotMove(atTable, controlsToken(selectionDetails, user?.id, userRole))}
           onClose={() => setSelectionDetailsClosedFor(selectionDetails.id)}
           docked={docked}
           {...heldDistancePlace}
@@ -4634,7 +4686,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const mapNote = lowDock ? MAP_NOTE_LOW : MAP_NOTE;
   const dockParts: (DockPart | null)[] = compact ? [
     noTokenNote ? { name: 'no-token', rank: 1, content: <div className={`self-center ${mapNote}`}>{noTokenNote}</div> } : null,
-    rulerNeedsToken ? { name: 'ruler', rank: 2, content: <div className={`self-center ${mapNote}`}>{RULER_NEEDS_TOKEN}</div> } : null,
+    notMeasuring ? { name: 'ruler', rank: 2, content: <div className={`self-center ${mapNote}`}>{notMeasuring}</div> } : null,
     lowDock && detailsCardShown && heldDistanceCard
       ? { name: 'carried', rank: 4, insteadOf: 'details', content: <div className="self-start">{heldDistanceCard}</div> }
       : null,
@@ -5039,7 +5091,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             fogMode={fogMode}
             fogEnabled={fogEnabled}
             onResetExploration={(currentMap.lightingEnabled ?? false) && explorationEnabled
-              ? () => { socket?.getSocket()?.emit('exploration:reset', { mapId: currentMap.id }); }
+              ? () => { socket?.emitExplorationReset(currentMap.id); }
               : undefined}
             onFogEnabledChange={async (enabled) => {
               if (!campaign || !currentMap) return;
@@ -5055,7 +5107,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               } catch (err) {
                 // Say why: a map stored larger than the size limits is
                 // refused fog, and the box would otherwise just untick.
-                updateMap(mapId, (latest) => ({ ...latest, fogEnabled: before }));
+                if (!(err instanceof SavedAndNotSent)) updateMap(mapId, (latest) => ({ ...latest, fogEnabled: before }));
                 showToast(apiErrorMessage(err) || 'Could not change fog of war for this map. Try again.', 'error');
               }
             }}
@@ -5074,20 +5126,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 setSelectedWallIds(new Set());
               }
             }}
-            onRevealAll={() => {
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('fog:operation', { mapId: currentMap.id, operation: { op: 'reveal_all' }, ...drawnMapOf(currentMap) });
-              }
-              setFogState((prev) => prev ? { ...prev, revealed: new Array(prev.revealed.length).fill(true) } : prev);
-            }}
-            onHideAll={() => {
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('fog:operation', { mapId: currentMap.id, operation: { op: 'hide_all' }, ...drawnMapOf(currentMap) });
-              }
-              setFogState((prev) => prev ? { ...prev, revealed: new Array(prev.revealed.length).fill(false) } : prev);
-            }}
+            onRevealAll={() => fogWholeMap(true)}
+            onHideAll={() => fogWholeMap(false)}
           />
           <GmWallControls
             {...wallPanel}
@@ -5110,31 +5150,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               setSelectedLightId(null);
             }}
             lightCount={lightSources.length}
-            onClearAll={() => {
-              setLightSources([]);
-              setSelectedLightId(null);
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('lights:replace', ownEdits.tag({ mapId: currentMap.id, lights: [] }));
-              }
-            }}
+            onClearAll={clearLights}
             selectedLight={selectedLightId ? lightSources.find((l) => l.id === selectedLightId) ?? null : null}
-            onSelectedLightChange={(updated) => {
-              setLightSources((prev) => prev.map((l) => l.id === updated.id ? updated : l));
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('light:update', ownEdits.tag({ mapId: currentMap.id, light: updated }));
-              }
-            }}
-            onDeleteSelected={() => {
-              if (!selectedLightId || !currentMap) return;
-              setLightSources((prev) => prev.filter((l) => l.id !== selectedLightId));
-              const socketInstance = socket?.getSocket();
-              if (socketInstance) {
-                socketInstance.emit('light:remove', ownEdits.tag({ mapId: currentMap.id, lightId: selectedLightId }));
-              }
-              setSelectedLightId(null);
-            }}
+            onSelectedLightChange={updateLight}
+            onDeleteSelected={deleteSelectedLight}
             lightingEnabled={currentMap.lightingEnabled ?? false}
             globalIllumination={currentMap.globalIllumination ?? true}
             onGlobalIlluminationChange={async (on) => {
@@ -5144,7 +5163,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               try {
                 await mapService.updateMap(campaign.id, mapId, { globalIllumination: on });
               } catch (err) {
-                updateMap(mapId, (latest) => ({ ...latest, globalIllumination: before }));
+                if (!(err instanceof SavedAndNotSent)) updateMap(mapId, (latest) => ({ ...latest, globalIllumination: before }));
                 showToast(apiErrorMessage(err) || 'Could not change Global Illumination. Try again.', 'error');
               }
             }}
@@ -5190,6 +5209,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             fontFamily: "'Inter', system-ui, sans-serif",
             color: drawSettings.color,
           }}
+        />
+      )}
+
+      {labelSignedOut && drawTool.textBox && currentMap && (
+        <SignedOutNotice
+          className="absolute z-30 top-16 left-1/2 -translate-x-1/2 mb-0 w-[min(28rem,calc(100%-1rem))]"
+          kept="Your label is still here, but it can't be added until you sign in again."
+          then="then come back and press Enter in its box."
         />
       )}
 
@@ -5243,10 +5270,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       {/* Why a lit map is dark for a player with no token on it, and the
           ruler's hint for one with no token, stacked up from the foot. In
           Player Preview they sit above Preview's controls (bottom-20). */}
-      {(noTokenNote || rulerNeedsToken) && !compact && (
+      {(noTokenNote || notMeasuring) && !compact && (
         <div className={`absolute ${previewing ? 'bottom-32' : 'bottom-16'} left-1/2 -translate-x-1/2 w-max max-w-[calc(100%-2rem)] flex flex-col items-center gap-2 pointer-events-none`}>
           {noTokenNote && <div className={MAP_NOTE}>{noTokenNote}</div>}
-          {rulerNeedsToken && <div className={MAP_NOTE}>{RULER_NEEDS_TOKEN}</div>}
+          {notMeasuring && <div className={MAP_NOTE}>{notMeasuring}</div>}
         </div>
       )}
 

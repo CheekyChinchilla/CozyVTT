@@ -1,0 +1,171 @@
+/**
+ * Where changes that wait for a row someone has are kept meanwhile: in this
+ * process's memory, holding no database connection.
+ *
+ * Nothing in the database limits how many wait here, and one signed-in user
+ * can send many changes a second. So each may have so many waiting and no
+ * more, as may everyone together, and one past that is refused
+ * (TooManyWaiting). A few who fill the places there are keep nobody else out:
+ * where all are taken, whoever has the most waiting gives up their latest for
+ * one who has fewer. Those that wait ask again one at a time, and whoever has
+ * the fewest turns behind them is not kept waiting by whoever has the most
+ * changes: each has one turn, and then the next of the others. What they keep
+ * in memory is counted with what is under way (utils/underWay.ts).
+ *
+ * Changes that belong in one line, such as one member's changes of one
+ * character, are made in the order they came: each waits for the ones before
+ * it, and only the first of a line asks.
+ */
+
+import { NOT_MADE, NotMade } from './refused';
+import { createTurnQueue } from './turnQueue';
+import { orLate } from './within';
+
+/** Which limit a change is past: how many the sender may have waiting, or how many everyone may. */
+export type PastLimit = 'yours' | 'everyones';
+
+/** Refused past a limit. Nothing of the change was made. */
+export class TooManyWaiting extends NotMade {
+  constructor(readonly limit: PastLimit) { super(NOT_MADE[limit]); }
+}
+
+/** How many may wait at once: of one sender, and of everyone. */
+export interface WaitingLimits { each: number; all: number }
+
+/** Where one change stands, from its start until `leave`. */
+export interface Place {
+  /** Once everything before it in its line has left; false where that was not by `until`. */
+  first(until: number): Promise<boolean>;
+  /** Count it among those that wait, once however often it is said. Throws TooManyWaiting past a limit, and where it gave way since. */
+  waits(): void;
+  /** Its turn to ask: what gives the turn back, or null where it had none by `until`. */
+  turn(until: number): Promise<(() => void) | null>;
+  /**
+   * What `wait` comes to, or a TooManyWaiting as soon as the change gives way:
+   * its sender had the most waiting where all the places were taken. `first`,
+   * `turn` and `pause` fail so by themselves. One that is asking as it
+   * gives way is made all the same where it has what it needs.
+   */
+  unlessItGivesWay<T>(wait: Promise<T>): Promise<T>;
+  /** Wait `ms` before asking again. */
+  pause(ms: number): Promise<void>;
+  leave(): void;
+}
+
+export interface WaitingRoom {
+  /**
+   * A place for a change of `sender`'s, last in `line` where it names one.
+   * Throws TooManyWaiting where the sender has as many waiting as they may.
+   * One that is `neverRefused` is counted and has its turns as the others do,
+   * and never gives way: for what must be put right once something else has
+   * been done.
+   */
+  enter(sender: string, line?: string, neverRefused?: boolean): Place;
+  /** How many wait: of one sender, or of everyone. */
+  waiting(sender?: string): number;
+}
+
+/** A change that waits: what has it give way, or null for one that never does. */
+interface Waiting { giveWay: (() => void) | null }
+
+/** A promise and what settles it. */
+function signal(): { given: Promise<void>; give: () => void } {
+  let give!: () => void;
+  const given = new Promise<void>((resolve) => { give = resolve; });
+  return { given, give };
+}
+
+export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
+  /** What each sender has waiting, in the order it began to. */
+  const bySender = new Map<string, readonly Waiting[]>();
+  let all = 0;
+  /** Turns to ask, one at a time whatever each asks for, sender after sender. */
+  const turns = createTurnQueue(1);
+  /** The last of each line: when it and all before it have left, and when it is known to wait. */
+  const lastInLine = new Map<string, { left: Promise<void>; held: Promise<void> }>();
+  const waitingOf = (sender: string) => bySender.get(sender) ?? [];
+  /** Has whoever has the most waiting give up their latest, while that is more than `sender` would have with one more. Says whether anyone did. */
+  const madeRoomFor = (sender: string): boolean => {
+    let most = waitingOf(sender).length + 1;
+    let latest: Waiting | undefined;
+    for (const theirs of bySender.values()) {
+      const last = theirs.filter(({ giveWay }) => giveWay !== null).at(-1);
+      if (last === undefined || theirs.length <= most) continue;
+      most = theirs.length;
+      latest = last;
+    }
+    latest?.giveWay?.();
+    return latest !== undefined;
+  };
+
+  return {
+    waiting: (sender) => (sender === undefined ? all : waitingOf(sender).length),
+    enter(sender, line, neverRefused = false) {
+      const holdToTheirs = () => { if (!neverRefused && waitingOf(sender).length >= limits.each) throw new TooManyWaiting('yours'); };
+      holdToTheirs();
+      const key = line === undefined ? null : JSON.stringify([sender, line]);
+      const before = key === null ? undefined : lastInLine.get(key);
+      const left = signal();
+      const held = signal();
+      const mine = { left: before ? before.left.then(() => left.given) : left.given, held: held.given };
+      if (key !== null) lastInLine.set(key, mine);
+      const gaveWay = signal();
+      let counted = false;
+      let hasGivenWay = false;
+      const uncount = () => {
+        if (!counted) return;
+        counted = false;
+        all -= 1;
+        const others = waitingOf(sender).filter((one) => one !== counts);
+        if (others.length > 0) bySender.set(sender, others);
+        else bySender.delete(sender);
+      };
+      const counts: Waiting = { giveWay: neverRefused ? null : () => { hasGivenWay = true; uncount(); gaveWay.give(); } };
+
+      const place: Place = {
+        async first(until) {
+          if (!before) return true;
+          const gone = before.left.then(() => 'gone' as const);
+          const now = await orLate(until - Date.now(), Promise.race([gone, before.held.then(() => 'held' as const)]), () => 'late' as const);
+          if (now !== 'held') return now === 'gone';
+          // What the one before it waits for, it waits for too.
+          place.waits();
+          return (await place.unlessItGivesWay(orLate(until - Date.now(), gone, () => 'late' as const))) === 'gone';
+        },
+        waits() {
+          if (counted) return;
+          // Said before it can be refused: those behind it wait, whether it does or not.
+          held.give();
+          if (hasGivenWay) throw new TooManyWaiting('yours');
+          holdToTheirs();
+          if (!neverRefused && all >= limits.all && !madeRoomFor(sender)) throw new TooManyWaiting('everyones');
+          counted = true;
+          all += 1;
+          bySender.set(sender, [...waitingOf(sender), counts]);
+        },
+        async turn(until) {
+          const asked = turns.askFor('to ask', sender);
+          const release = await orLate(until - Date.now(), Promise.race([asked.turn, gaveWay.given.then(() => null)]), () => null);
+          if (release === null) asked.giveUp();
+          if (release === null && hasGivenWay) throw new TooManyWaiting('yours');
+          return release;
+        },
+        unlessItGivesWay: (wait) => Promise.race([wait, gaveWay.given.then(() => { throw new TooManyWaiting('yours'); })]),
+        async pause(ms) {
+          let timer: NodeJS.Timeout | undefined;
+          try {
+            await place.unlessItGivesWay(new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); }));
+          } finally {
+            clearTimeout(timer);
+          }
+        },
+        leave() {
+          left.give();
+          if (key !== null && lastInLine.get(key) === mine) lastInLine.delete(key);
+          uncount();
+        },
+      };
+      return place;
+    },
+  };
+}

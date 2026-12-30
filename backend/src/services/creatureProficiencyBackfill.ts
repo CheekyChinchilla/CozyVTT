@@ -150,6 +150,7 @@ export async function backfillCreatureProficiency(
   // The filter that keeps this off anyone's homebrew.
   const creatures = await prisma.creatureTemplate.findMany({
     where: { source: 'srd' },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
     select: { id: true, name: true, statBlock: true },
   });
 
@@ -179,6 +180,8 @@ export async function backfillCreatureProficiency(
     result.customEntries += plan.customCount;
     result.changes.push({ creatureId: creature.id, name: creature.name, ...plan.change });
 
+    // Run by hand from the command line, on a connection of the script's own:
+    // where it waits for a row, nobody waits for it.
     if (!dryRun) {
       await prisma.creatureTemplate.update({
         where: { id: creature.id },

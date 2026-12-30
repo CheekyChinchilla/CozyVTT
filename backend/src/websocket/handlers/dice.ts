@@ -7,17 +7,21 @@ import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import { rollDice, parseDiceExpression, DiceParserError } from '../../utils/dice-parser';
 import logger from '../../utils/logger';
-import { withinCeiling } from '../shared';
+import { toldNotMade, withinCeiling } from '../shared';
 import { toJson } from '../../utils/prisma-json';
 import { canRollDice } from '../../services/permissions';
 import { campaignSockets } from '../utils';
+import { LIVE_CHANGE } from '../../services/changeThatWaits';
 import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { DiceRollSchema } from '../../validators/dice';
 import { ackFrom, refuseRequest } from '../ack';
-import { playersToldOfRoll, storedForTold } from '../tokenRolls';
-import { NOT_IN_CAMPAIGN, refusalFor, roleIn, roleSince } from '../mapAccess';
+import { MayNotRollNow, playersToldOfRoll, storedForTold, storeRoll } from '../tokenRolls';
+import { isRefused, NOT_IN_CAMPAIGN, oneForMember, refusalFor, roleIn, sentOn } from '../mapAccess';
+import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 const CLEAR_GM_ONLY = 'Only the GM can clear roll history';
+const SPECTATORS_CANNOT_ROLL = 'Spectators cannot roll dice';
 
 export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -36,6 +40,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         refuse(NOT_IN_CAMPAIGN);
         return;
       }
+      const sender = sentOn(socket, { campaignId, role });
 
       // Counted before anything else is checked, so a flood of rolls that
       // would be refused (malformed, or from a spectator) is held to the
@@ -44,7 +49,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
 
       // Spectators watch: they may talk in chat, and they may not roll.
       if (!canRollDice(role)) {
-        refuse('Spectators cannot roll dice');
+        refuse(SPECTATORS_CANNOT_ROLL);
         return;
       }
 
@@ -54,7 +59,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       // they are bounded here (validators/dice.ts).
       const parsed = DiceRollSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Dice expression required');
+        refuse(firstIssueMessage(parsed.error, 'Dice expression required'));
         return;
       }
       const { expression, characterName, purpose, tokenId, mapId } = parsed.data;
@@ -95,31 +100,24 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       // over while it waits still rolled for a creature a player may not see.
       const asksSecret = parsed.data.secret === true;
       const fromToken = role === 'GM' && !asksSecret && tokenId !== undefined && mapId !== undefined
-        ? await playersToldOfRoll(campaignId, mapId, tokenId)
+        ? await oneForMember(userId, () => playersToldOfRoll(campaignId, mapId, tokenId))
         : null;
+      if (isRefused(fromToken)) {
+        refuse(fromToken.refused);
+        return;
+      }
       const visibility = fromToken ? storedForTold(fromToken) : { secret: asksSecret };
       const { secret } = visibility;
 
-      // Asked again of a member whose role or campaign changed meanwhile.
-      const roleByNow = await roleSince(socket, { campaignId, userId, role });
-      if (!canRollDice(roleByNow)) {
-        refuse(refusalFor(roleByNow, 'Spectators cannot roll dice'));
-        return;
-      }
-
       // SECURITY: Save ALL rolls to database (including secret rolls for audit)
       // Secret rolls are marked but still saved for GM oversight and dispute resolution
-      const diceRoll = await prisma.diceRoll.create({
-        data: {
-          campaignId,
-          userId: userId!,
-          expression,
-          result: rollResult.total,
-          breakdown: toJson(rollResult), // Store full RollResult
-          characterName: characterName || null,
-          purpose: purpose || null,
-          ...visibility, // What the history goes by
-        },
+      const diceRoll = await storeRoll(sender, {
+        expression,
+        result: rollResult.total,
+        breakdown: toJson(rollResult), // Store full RollResult
+        characterName: characterName || null,
+        purpose: purpose || null,
+        ...visibility, // What the history goes by
       });
 
       // A roll is not a chat message, and no second row is written for it.
@@ -189,8 +187,13 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
 
       logger.debug('dice.roll', { expression, result: rollResult.total, userId, secret, campaignId });
     } catch (error) {
+      if (toldNotMade(socket, ack, 'dice.roll', error)) return;
+      if (error instanceof MayNotRollNow) {
+        refuse(refusalFor(error.role, SPECTATORS_CANNOT_ROLL));
+        return;
+      }
       logger.error('dice.roll failed', { err: error });
-      refuse(error instanceof DiceParserError ? `Dice roll failed: ${error.message}` : 'Failed to roll dice');
+      refuse(error instanceof DiceParserError ? `Dice roll failed: ${error.message}` : failedTo('roll dice'));
     }
   });
 
@@ -225,8 +228,8 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       // A watermark, not a delete: secret rolls are stored deliberately for
       // audit, and clearing the panel should not destroy that record.
       const { campaignId, userId, role } = socket;
-      await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
-        tx.campaign.update({ where: { id: campaignId }, data: { rollHistoryClearedAt: new Date() } }));
+      await changeCampaignAsGm(sentOn(socket, { campaignId, role }), (tx) =>
+        tx.campaign.update({ where: { id: campaignId }, data: { rollHistoryClearedAt: new Date() } }), LIVE_CHANGE);
 
       // Broadcast to all campaign members (including GM)
       io.to(campaignId).emit('dice.historyCleared');
@@ -234,13 +237,14 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
 
       logger.info('dice.clearHistory', { campaignId, userId });
     } catch (error) {
+      if (toldNotMade(socket, ack, 'dice.clearHistory', error)) return;
       const refused = gmEventRefusal(error, CLEAR_GM_ONLY);
       if (refused) {
         refuse(refused);
         return;
       }
       logger.error('dice.clearHistory failed', { err: error });
-      refuse('Failed to clear dice history');
+      refuse(failedTo('clear dice history'));
     }
   });
 }

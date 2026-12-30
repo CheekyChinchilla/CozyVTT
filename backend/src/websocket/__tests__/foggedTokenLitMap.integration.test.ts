@@ -203,14 +203,14 @@ describe('a door or a light changed while the fog is on', () => {
     tokens: [token(SCOUT, 3, 3, { controlledBy: table.ids.player }), token(GOBLIN, 12, 3), token(LURKER, 13, 3)],
   });
 
-  it.each<[string, Setting, () => void]>([
-    ['a door opens', door('door-closed'), () => doorTo('door-open')],
-    ['a light is put there', dark([]), () => say('gm', 'light:add', { light: TORCH })],
-  ])('gives them a token on a revealed square as %s, and never one under the fog', async (_what, setting, change) => {
+  // The door itself, and then the map, to all of them; what a light does, to the one who sees it.
+  it.each<[string, Setting, () => void, Sent]>([
+    ['a door opens', door('door-closed'), () => doorTo('door-open'), 2],
+    ['a light is put there', dark([]), () => say('gm', 'light:add', { light: TORCH }), { player: 2 }],
+  ])('gives them a token on a revealed square as %s, and never one under the fog', async (_what, setting, change, sent) => {
     await beyond(setting);
     expect(await fetchedBy('player')).toEqual([SCOUT]);
-    // The door or the light itself, and then the map.
-    await table.told(change, 2);
+    await table.told(change, sent);
     expect(table.gm.events('error')).toEqual([]);
     expect(table.player.storyOf(GOBLIN)).toEqual(['map']);
     expect(table.player.storyOf(LURKER)).toEqual(['map without']);
@@ -218,15 +218,15 @@ describe('a door or a light changed while the fog is on', () => {
     for (const member of [table.other, table.spectator]) expect(member.heardOf(GOBLIN)).toBe(false);
   });
 
-  const goings: Array<[string, Setting, () => void]> = [
-    ['a door closes', door('door-open'), () => doorTo('door-closed')],
-    ['the light there goes', dark([TORCH]), () => say('gm', 'light:remove', { lightId: TORCH.id })],
+  const goings: Array<[string, Setting, () => void, Sent]> = [
+    ['a door closes', door('door-open'), () => doorTo('door-closed'), 2],
+    ['the light there goes', dark([TORCH]), () => say('gm', 'light:remove', { lightId: TORCH.id }), { player: 2 }],
   ];
 
-  it.each(goings)('takes it from them as %s, without a word of the one under the fog', async (_what, setting, change) => {
+  it.each(goings)('takes it from them as %s, without a word of the one under the fog', async (_what, setting, change, sent) => {
     await beyond(setting);
     expect(await fetchedBy('player')).toEqual([SCOUT, GOBLIN]);
-    await table.told(change, 2);
+    await table.told(change, sent);
     expect(table.player.storyOf(GOBLIN)).toEqual(['map without']);
     for (const member of table.members()) expect(member.heardOf(LURKER)).toBe(false);
   });

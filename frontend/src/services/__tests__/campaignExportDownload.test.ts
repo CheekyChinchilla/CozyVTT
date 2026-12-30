@@ -95,6 +95,39 @@ describe('downloadCampaignExport', () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1);
   });
 
+  /** An archive that stops coming part-way, as where the server ends the export: the browser fails the body with a TypeError. */
+  const cutOff = () => new Response(new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(ARCHIVE.subarray(0, 4)); },
+    pull(controller) { controller.error(new TypeError('network error')); },
+  }), { status: 200 });
+  const failed = () => api.downloadCampaignExport('c1', { includeAudio: false }, 'Keep-export.cozyvtt').catch((e: unknown) => e);
+
+  it('says that an archive stopped coming, and leaves no file of it', async () => {
+    fetchMock.mockResolvedValue(cutOff());
+    const abort = vi.fn();
+    (window as PickerWindow).showSaveFilePicker = vi.fn().mockResolvedValue({ createWritable: async () => new WritableStream<Uint8Array>({ abort }) });
+
+    expect(apiErrorMessage(await failed())).toMatch(/stopped before all of it had arrived, so nothing was saved/);
+    expect(abort).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the same where the browser's own download is used", async () => {
+    fetchMock.mockResolvedValue(cutOff());
+
+    expect(apiErrorMessage(await failed())).toMatch(/stopped before all of it had arrived, so nothing was saved/);
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('does not say it of a file that cannot be written', async () => {
+    fetchMock.mockResolvedValue(archiveResponse());
+    const full = new DOMException('The disk is full', 'QuotaExceededError');
+    (window as PickerWindow).showSaveFilePicker = vi.fn().mockResolvedValue({
+      createWritable: async () => new WritableStream<Uint8Array>({ write: () => Promise.reject(full) }),
+    });
+
+    expect(await failed()).toBe(full);
+  });
+
   it("rejects with the server's own refusal, readable like any other request's", async () => {
     const refusal = { error: 'Export Too Large', message: "This campaign's files add up to 734 MB." };
     fetchMock.mockResolvedValue(new Response(JSON.stringify(refusal), { status: 422, headers: { 'Content-Type': 'application/json' } }));

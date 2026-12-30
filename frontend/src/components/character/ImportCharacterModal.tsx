@@ -14,11 +14,14 @@ import ErrorLine from '@/components/common/ErrorLine';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import type { SystemId } from '@/types';
 import { Button, Modal } from '@/components/ui';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { messageFor } from '@/utils/errors';
 import { isFocusOnNothing } from '@/utils/focusLost';
+import { saidByNotice } from '@/utils/signedOut';
 import type { CharacterData } from '@/types';
 import { canNamePackage } from '@/constants/game-systems';
 import { packageRetiredEntries, packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
+import { SHEET_NAME_MAX, TEMPLATE_DESCRIPTION_MAX } from '@/constants/sheetLimits';
 
 interface ImportCharacterModalProps {
   onClose: () => void;
@@ -204,6 +207,7 @@ export default function ImportCharacterModal({
       if (kept > 0) setKeptOff(kept);
       else onClose();
     } catch (err: unknown) {
+      if (saidByNotice(err)) return;
       setError(
         messageFor(err) || `Failed to import ${noun.toLowerCase()}. Try again.`
       );
@@ -277,6 +281,7 @@ export default function ImportCharacterModal({
           </div>
         )}
 
+        <KeptWhileSignedOut typed={previewData !== null && keptOff === null} then={`then come back and press ${isTemplate ? 'Publish as Template' : 'Import Character'}.`} />
         {/* Error Display */}
         {error && (
           <ErrorLine className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">
@@ -370,7 +375,7 @@ export default function ImportCharacterModal({
                     type="text"
                     value={importName}
                     onChange={(e) => setImportName(e.target.value)}
-                    maxLength={200}
+                    maxLength={SHEET_NAME_MAX}
                     className="w-full px-3 py-2 rounded-lg field-edge bg-paper text-ink
                             "
                   />
@@ -387,7 +392,7 @@ export default function ImportCharacterModal({
                       value={importDescription}
                       onChange={(e) => setImportDescription(e.target.value)}
                       rows={2}
-                      maxLength={2000}
+                      maxLength={TEMPLATE_DESCRIPTION_MAX}
                       placeholder="What this template is for, and who it suits."
                       className="w-full px-3 py-2 rounded-lg field-edge bg-paper text-ink
                                resize-none"

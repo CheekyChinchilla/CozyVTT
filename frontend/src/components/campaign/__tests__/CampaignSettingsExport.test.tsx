@@ -24,6 +24,7 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'dm', p
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('@/services/api', () => ({ default: { downloadCampaignExport } }));
 
+import { DownloadCutOff } from '@/utils/errors';
 import CampaignSettingsModal from '../CampaignSettingsModal';
 
 beforeEach(() => {
@@ -44,6 +45,26 @@ describe('Export Campaign', () => {
     fireEvent.click(exportButton());
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(reason, 'error'));
+  });
+
+  it('says what to do where something other than the server answered', async () => {
+    downloadCampaignExport.mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 502'), { response: { status: 502, data: null } })
+    );
+    render(<CampaignSettingsModal onDeleted={() => undefined} isOpen onClose={() => undefined} />);
+
+    fireEvent.click(exportButton());
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/^Failed to export the campaign\. .*proxy.*\(error 502\)\. Try again in a moment/), 'error'));
+  });
+
+  it('says why where the download was cut off', async () => {
+    downloadCampaignExport.mockRejectedValue(new DownloadCutOff('The export stopped before all of it had arrived.'));
+    render(<CampaignSettingsModal onDeleted={() => undefined} isOpen onClose={() => undefined} />);
+
+    fireEvent.click(exportButton());
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('The export stopped before all of it had arrived.', 'error'));
   });
 
   it('asks for the archive under the campaign name, with the audio choice', async () => {

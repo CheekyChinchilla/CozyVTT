@@ -310,8 +310,10 @@ export default function NpcRollPicker({
       </div>
 
       <CustomRollFooter
+        key={token.id}
         compact={compact}
-        onRoll={(expression, purpose) => { onRoll(expression, purpose, tokenPublicName(token)); onClose(); }}
+        onRoll={(expression, purpose) => onRoll(expression, purpose, tokenPublicName(token))}
+        onRolled={onClose}
       />
     </>
   );

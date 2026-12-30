@@ -1,8 +1,8 @@
 /**
  * Who may delete a campaign is asked again once its deletion has its row.
  *
- * The deletion waits for whoever holds the campaign, for as long as two
- * minutes. An administrator who lost the role in that time, or an owner whose
+ * The deletion waits for whoever holds the campaign, for as long as 40
+ * seconds. An administrator who lost the role in that time, or an owner whose
  * campaign had become someone else's, still deleted it with its files, and a
  * second delete that waited for the first was answered 500.
  *

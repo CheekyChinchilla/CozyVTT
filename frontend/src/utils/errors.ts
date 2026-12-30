@@ -46,6 +46,12 @@ function errorResponse(err: unknown): { status?: unknown; data?: ApiErrorBody } 
   return response as { status?: unknown; data?: ApiErrorBody };
 }
 
+/** Thrown for a change that is saved where the server has nothing to answer it with: the thing has gone since, is not the sender's to see any more, or could not be read. */
+export class SavedAndNotSent extends Error {}
+
+/** Thrown for a download that stopped before all of it had arrived, which no answer says: the server ended it, or the connection was lost. */
+export class DownloadCutOff extends Error {}
+
 /**
  * Whether the web proxy in front of CozyVTT refused what was sent for its
  * size: it answers with a page of its own, before the server has seen
@@ -59,8 +65,9 @@ export function isTooLargeForProxy(err: unknown): boolean {
 /** Said of what a proxy refused for its size: the same again is refused again. */
 const TOO_LARGE_FOR_PROXY = 'That is larger than this server takes. Send something smaller, or ask its administrator to raise the limit.';
 
-/** `err.response.data.message` when it is a string, or ours where a proxy refused the size and sent none. */
+/** `err.response.data.message` when it is a string, or ours where a proxy refused the size and sent none, or what SavedAndNotSent or DownloadCutOff says. */
 export function apiErrorMessage(err: unknown): string | undefined {
+  if (err instanceof SavedAndNotSent || err instanceof DownloadCutOff) return err.message;
   const message = errorResponse(err)?.data?.message;
   if (isTooLargeForProxy(err)) return TOO_LARGE_FOR_PROXY;
   return typeof message === 'string' ? message : undefined;
@@ -95,6 +102,15 @@ export function apiErrorStatus(err: unknown): number | undefined {
 export function apiErrorCode(err: unknown): string | undefined {
   const code = errorResponse(err)?.data?.code;
   return typeof code === 'string' ? code : undefined;
+}
+
+/**
+ * Whether the server refused because nobody is signed in any more. A wrong
+ * password or code is answered 401 too, on the calls whose 401 is the form's
+ * to show (`skipAuthRedirect`).
+ */
+export function signInHasEnded(err: unknown): boolean {
+  return apiErrorStatus(err) === 401 && ['NOT_SIGNED_IN', 'SIGN_IN_EXPIRED'].includes(apiErrorCode(err) ?? '');
 }
 
 /** One entry from the backend's Zod validation report. */
@@ -209,6 +225,12 @@ export function errorMessage(err: unknown): string | undefined {
   }
   return undefined;
 }
+
+/** What a request fails with once the server has not answered it in the time it has (services/api.ts). */
+export const NO_ANSWER_IN_TIME = 'The server did not answer in time. Check your connection, then try again.';
+
+/** Those words where that is why it failed, for a form that has none of its own for it. */
+export const noAnswerInTime = (err: unknown): string | undefined => (errorMessage(err) === NO_ANSWER_IN_TIME ? NO_ANSWER_IN_TIME : undefined);
 
 /**
  * A line to log for a caught error: its status and the server's message, or

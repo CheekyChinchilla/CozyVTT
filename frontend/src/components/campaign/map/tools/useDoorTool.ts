@@ -13,9 +13,8 @@ import type { FogToolMode } from '@/components/campaign/GmFogControls';
 import type { LightToolMode } from '@/components/campaign/GmLightControls';
 import type { ToastType } from '@/components/Toast';
 import { offeredDoorAt, type DoorViewer } from '../doorAccess';
-import type { OwnEdits } from '../ownEdits';
 import type { MapLayer } from '../useRenderLoop';
-import type { MapTool, PointerAt, ToolSocketSource } from './types';
+import type { MapTool, PointerAt } from './types';
 
 interface UseDoorToolArgs {
   mapId: string | undefined;
@@ -34,15 +33,17 @@ interface UseDoorToolArgs {
    */
   tokenTakesClick: (at: PointerAt) => boolean;
   carryWallHistory: (change: (walls: WallSegment[]) => WallSegment[]) => void;
-  socket: ToolSocketSource | null | undefined;
-  ownEdits: OwnEdits;
+  /** Whether a change would reach the table now; whoever makes one is told where it would not. */
+  canSend: () => boolean;
+  /** Send the door as it is drawn now; one the server refuses is shown as it is stored (useWallTool). */
+  sendWall: (door: WallSegment) => void;
   showToast: (message: string, type?: ToastType) => void;
   markDirty: (...layers: MapLayer[]) => void;
 }
 
 export function useDoorTool({
   mapId, wallSegments, doorViewer, zoom, wallMode, fogMode, lightMode, holdingToken, tokenTakesClick,
-  carryWallHistory, socket, ownEdits, showToast, markDirty,
+  carryWallHistory, canSend, sendWall, showToast, markDirty,
 }: UseDoorToolArgs) {
   const [hoveredDoorId, setHoveredDoorId] = useState<string | null>(null); // for pointer cursor in pan mode
 
@@ -52,13 +53,13 @@ export function useDoorTool({
 
   /** Change a door's type and send it to everyone. */
   const setDoorType = useCallback((door: WallSegment, newType: WallType) => {
-    if (!mapId) return;
+    if (!mapId || !canSend()) return;
     const updated = { ...door, type: newType };
     // Opening or closing a door is not an undoable edit: carried into the
     // whole history, so undo never closes a door again.
     carryWallHistory((walls) => walls.map((s) => s.id === door.id ? updated : s));
-    socket?.getSocket()?.emit('wall:update', ownEdits.tag({ mapId, segment: updated }));
-  }, [mapId, socket, carryWallHistory, ownEdits]);
+    sendWall(updated);
+  }, [mapId, carryWallHistory, canSend, sendWall]);
 
   const tool: MapTool = {
     // Click or tap near a door segment to toggle open/closed. A finger's drag

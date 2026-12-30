@@ -15,9 +15,14 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import type { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { restored } from '../../__tests__/helpers/restored';
+import { statementsDuring } from '../../__tests__/helpers/statements';
+import type { AssetUseKind } from '../../services/assetUsage';
+import * as fileUtils from '../../utils/fileUtils';
 
 jest.setTimeout(30000);
 
@@ -178,6 +183,20 @@ describe('DELETE /api/campaigns/:campaignId with deleteFiles', () => {
     }
   });
 
+  it('leaves the files it has not reached when a restore replaces the database, which may name them', async () => {
+    const campaign = await campaignWithGmAndPlayer('Overtaken');
+    const files = [await file(campaign.id, gmId, 'first'), await file(campaign.id, gmId, 'second'), await file(campaign.id, gmId, 'third')];
+    const { deleteFile } = fileUtils;
+    const removed = jest.spyOn(fileUtils, 'deleteFile').mockImplementationOnce(async (filePath) => { await restored(); return deleteFile(filePath); });
+    try {
+      const { status, body } = await gm.delete(`/api/campaigns/${campaign.id}`).send({ deleteFiles: files.map(({ id }) => id) });
+      expect({ status, deletedFiles: (body as { deletedFiles: number }).deletedFiles }).toEqual({ status: 200, deletedFiles: 1 });
+      expect(files.filter(({ filePath }) => fs.existsSync(filePath))).toHaveLength(2);
+    } finally {
+      removed.mockRestore();
+    }
+  });
+
   it('moves every file and deletes none when nothing is asked for', async () => {
     const campaign = await campaignWithGmAndPlayer('Keeps all');
     const one = await file(campaign.id, gmId, 'kept-one');
@@ -211,6 +230,103 @@ describe('DELETE /api/campaigns/:campaignId with deleteFiles', () => {
     expect(res.status).toBe(200);
     expect(res.body.deletedFiles).toBe(0);
     expect(await prisma.asset.findUnique({ where: { id: picture.id }, select: { scope: true } })).toEqual({ scope: 'USER' });
+  });
+
+  it('deletes what only the campaign uses, whatever uses it, and keeps what anything else does', async () => {
+    const campaign = await campaignWithGmAndPlayer('Every use');
+    const other = await campaignWithGmAndPlayer('Every use elsewhere');
+    const token = (imageUrl: string | number) => ({ id: 't', name: 'Rat', imageUrl, position: { x: 0, y: 0 }, size: { width: 1, height: 1 } });
+    const map = (campaignId: string, pictures: { imageUrl?: string; baseLayerUrl?: string; spiritLayerUrl?: string; tokens?: Prisma.InputJsonValue }) => prisma.map.create({
+      data: { campaignId, name: 'Uses it', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, annotations: [], tokens: [], ...pictures },
+    });
+    const creature = (campaignId: string | null, imageUrl: string) => prisma.creatureTemplate.create({ data: { name: 'Rat', gameSystem: 'FIFTH_EDITION', campaignId, createdById: gmId, statBlock: {}, imageUrl } });
+    /** What each campaign's vibe settings hold so far. */
+    const held: Record<string, Prisma.InputJsonObject> = {};
+    const vibe = (campaignId: string, settings: Prisma.InputJsonObject) => {
+      held[campaignId] = { ...held[campaignId], ...settings };
+      return prisma.campaign.update({ where: { id: campaignId }, data: { vibeSettings: held[campaignId] } });
+    };
+    const document = await prisma.asset.update({ where: { id: (await file(campaign.id, gmId, 'document')).id }, data: { type: 'DOCUMENT', scope: 'USER', campaignId: null, picturesReadAt: new Date() } });
+    /**
+     * Every use findUses names, so that one added there has to be added here,
+     * made in the campaign given: whether it goes with this one, and what
+     * makes it. A use that is in no campaign is made once.
+     */
+    const uses: Record<AssetUseKind, { goes: boolean; ways: Array<(id: string, campaignId: string) => Promise<unknown>> }> = {
+      map: {
+        goes: true,
+        ways: [
+          (id, campaignId) => map(campaignId, { imageUrl: address(id) }),
+          (id, campaignId) => map(campaignId, { imageUrl: id }),
+          (id, campaignId) => map(campaignId, { baseLayerUrl: `${address(id)}?v=7` }),
+          (id, campaignId) => map(campaignId, { spiritLayerUrl: address(id) }),
+        ],
+      },
+      token: { goes: true, ways: [(id, campaignId) => map(campaignId, { tokens: ['no token', token(42), token(`/api/assets/tokens/${id}`)] })] },
+      character: {
+        goes: false,
+        ways: [(id, campaignId) => prisma.character.create({ data: { name: 'Its own', userId: playerId, campaignId, gameSystem: null, data: {}, tokenImageUrl: address(id) } })],
+      },
+      characterTemplate: {
+        goes: false,
+        ways: [(id) => prisma.characterTemplate.create({ data: { name: 'Shared', gameSystem: 'FIFTH_EDITION', createdById: gmId, data: {}, tokenImageUrl: address(id) } })],
+      },
+      creature: { goes: true, ways: [(id, campaignId) => creature(campaignId, `/api/assets/tokens/${id}`)] },
+      tokenTemplate: {
+        goes: true,
+        ways: [(id, campaignId) => prisma.tokenTemplate.create({ data: { name: 'Rat', campaignId, createdById: gmId, imageUrl: `/api/assets/tokens/${id}` } })],
+      },
+      campaignSetting: { goes: true, ways: [(id, campaignId) => vibe(campaignId, { atmosphereAudio: { assetId: id } })] },
+      vibePeriod: { goes: true, ways: [(id, campaignId) => vibe(campaignId, { periods: ['odd', { name: 'Dawn', audio: 5 }, { name: 'Dusk', audio: id }] })] },
+      document: { goes: false, ways: [(id) => prisma.documentPicture.create({ data: { documentId: document.id, pictureId: id } })] },
+    };
+    const [goes, stays]: [string[], string[]] = [[], []];
+    const named = async (name: string, list: string[]) => {
+      const { id } = await file(campaign.id, gmId, name);
+      list.push(id);
+      return id;
+    };
+    for (const [kind, { goes: goesWithIt, ways }] of Object.entries(uses)) {
+      for (const [i, use] of ways.entries()) {
+        await use(await named(`${kind}-${i}-here`, goesWithIt ? goes : stays), campaign.id);
+        await use(await named(`${kind}-${i}-there`, stays), other.id);
+      }
+    }
+    await creature(null, address(await named('creature-of-everyone', stays)));
+    await prisma.campaignDocument.create({ data: { campaignId: other.id, assetId: await named('shared-there', stays), linkedById: gmId } });
+    await prisma.campaignDocument.create({ data: { campaignId: campaign.id, assetId: await named('shared-here', goes), linkedById: gmId } });
+    // None of these names the file: a longer id, an address of something else, and an id in a query.
+    const mentioned = await named('only-mentioned', goes);
+    await map(other.id, { imageUrl: `${mentioned}0`, baseLayerUrl: `/api/assets/other/${mentioned}`, spiritLayerUrl: `/api/assets/maps/x?of=${mentioned}` });
+    await named('unused', goes);
+
+    const listed = await gm.get(`/api/campaigns/${campaign.id}/deletion-files`);
+    expect((listed.body.files as Array<{ id: string }>).map(({ id }) => id).sort()).toEqual([...goes].sort());
+    expect(listed.body.kept).toBe(stays.length);
+
+    const res = await gm.delete(`/api/campaigns/${campaign.id}`).send({ deleteFiles: [...goes, ...stays] });
+    expect(res.body.deletedFiles).toBe(goes.length);
+    const left = await prisma.asset.findMany({ where: { id: { in: [...goes, ...stays] } }, select: { id: true, scope: true } });
+    expect(left.map(({ id }) => id).sort()).toEqual([...stays].sort());
+    expect(new Set(left.map(({ scope }) => scope))).toEqual(new Set(['USER']));
+    await prisma.creatureTemplate.deleteMany({ where: { createdById: gmId } });
+    await prisma.characterTemplate.deleteMany({ where: { createdById: gmId } });
+  });
+
+  it('asks as much of the database while it holds the campaign however many files are to go', async () => {
+    const whileHeld = async (files: number) => {
+      const campaign = await campaignWithGmAndPlayer(`Holds for ${files}`);
+      const ids: string[] = [];
+      for (let i = 0; i < files; i += 1) ids.push((await file(campaign.id, gmId, `held-${i}`)).id);
+      const { result, statements } = await statementsDuring(() => gm.delete(`/api/campaigns/${campaign.id}`).send({ deleteFiles: ids }));
+      expect(result.body.deletedFiles).toBe(files);
+      const from = statements.findIndex((text) => /FROM "Campaign".*FOR UPDATE/s.test(text));
+      const to = statements.findIndex((text) => /^DELETE FROM .*"Campaign"/s.test(text));
+      expect(from).toBeGreaterThan(-1);
+      expect(to).toBeGreaterThan(from);
+      return to - from;
+    };
+    expect(await whileHeld(9)).toBe(await whileHeld(1));
   });
 
   it('refuses a deleteFiles that is not a list of ids, and deletes nothing', async () => {

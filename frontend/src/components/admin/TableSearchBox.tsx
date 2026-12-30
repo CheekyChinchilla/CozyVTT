@@ -23,6 +23,7 @@ interface TableSearchBoxProps {
   className?: string;
 }
 
+// Not kept here: it narrows what is shown, and sends nothing.
 export default function TableSearchBox({ id, label, placeholder, initial, onSearch, className }: TableSearchBoxProps) {
   const [typed, setTyped] = useState(initial);
   const settled = useDebounce(typed, 250);
@@ -32,6 +33,7 @@ export default function TableSearchBox({ id, label, placeholder, initial, onSear
   return (
     <div className={cn('relative', className)}>
       <input
+        // No shared limit: what is searched for is kept nowhere.
         id={id}
         type="text"
         aria-label={label}

@@ -241,7 +241,7 @@ beforeAll(async () => {
   });
   mapId = map.id;
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
-  server = await createWsTestServer();
+  server = await createWsTestServer({ joinLimit: true });
   gm = { id: created[0].id, cookie: await server.loginAs(created[0].id) };
   for (let i = 1; i < created.length; i += 1) {
     players.push({ id: created[i].id, cookie: await server.loginAs(created[i].id), characterId: characters[i - 1].id, tokenId: `hero-${i - 1}` });

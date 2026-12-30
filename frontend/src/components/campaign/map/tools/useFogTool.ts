@@ -5,12 +5,13 @@
 // ============================================
 
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { FogState } from '@/types/walls';
+import type { FogOperation, FogState } from '@/types/walls';
 import type { FogToolMode } from '@/components/campaign/GmFogControls';
 import { fogRectFromDrag, fogCellsInRect, type FogRect } from '../fogSelection';
 import { fogOperationsForBox } from '../fogSends';
 import type { MapLayer } from '../useRenderLoop';
-import type { MapControls, MapTool, PointerAt, ToolSocketSource } from './types';
+import type { MapControls, MapTool, PointerAt } from './types';
+import type { MapEdits } from '../useMapEdits';
 import { drawnMapOf, type DrawnMap } from '../picturePlacement';
 
 interface UseFogToolArgs {
@@ -20,14 +21,14 @@ interface UseFogToolArgs {
   setFogMode: (mode: FogToolMode) => void;
   fogState: FogState | null;
   setFogState: Dispatch<SetStateAction<FogState | null>>;
-  socket: ToolSocketSource | null | undefined;
+  edits: MapEdits;
   mapControls: MapControls;
   /** True while the right button pans the map under a GM tool (MapCanvas starts it). */
   rightPanActiveRef: RefObject<boolean>;
   markDirty: (...layers: MapLayer[]) => void;
 }
 
-export function useFogTool({ isGM, map, fogMode, setFogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty }: UseFogToolArgs) {
+export function useFogTool({ isGM, map, fogMode, setFogMode, fogState, setFogState, edits, mapControls, rightPanActiveRef, markDirty }: UseFogToolArgs) {
   const mapId = map?.id;
   // Fog selection drag: anchor is fixed on mousedown, current follows the
   // cursor. Both in map pixels — the fog raster is top-left origin like map
@@ -43,6 +44,33 @@ export function useFogTool({ isGM, map, fogMode, setFogMode, fogState, setFogSta
     setFogDragCurrentState(point);
   }, []);
 
+  // A refusal is told of only while its map is on screen.
+  const mapIdRef = useRef(mapId);
+  mapIdRef.current = mapId;
+
+  /**
+   * Send operations that are drawn already, of the fog as it is held here.
+   * If the server refuses one, the fog is asked for again once all are
+   * answered, as those before and after it may have been stored, and the GM
+   * is told why (useMapEdits.ts).
+   */
+  const sendFog = useCallback((operations: FogOperation[], grid?: { width: number; height: number }) => {
+    if (!map) return;
+    // The squares are numbered on the grid held here. The server drops them
+    // when the map has another, or its picture has moved, since.
+    const drawn = { ...drawnMapOf(map), ...grid };
+    for (const operation of operations) {
+      edits.send('fog', 'fog:operation', { mapId: map.id, operation, ...drawn }, () => mapIdRef.current !== map.id);
+    }
+  }, [map, edits]);
+
+  /** Reveal or hide every square of the map. */
+  const fogWholeMap = useCallback((reveal: boolean) => {
+    if (!edits.canSend()) return;
+    sendFog([{ op: reveal ? 'reveal_all' : 'hide_all' }]);
+    setFogState((prev) => (prev ? { ...prev, revealed: new Array<boolean>(prev.revealed.length).fill(reveal) } : prev));
+  }, [edits, sendFog, setFogState]);
+
   /**
    * Apply a fog box: optimistic local update, then its operations: one for
    * an ordinary box, reveal_all or hide_all for the whole map, and parts for
@@ -53,7 +81,7 @@ export function useFogTool({ isGM, map, fogMode, setFogMode, fogState, setFogSta
    * only to batch the continuous stream a brush stroke produced.
    */
   const applyFogBox = useCallback((fog: FogState, rect: FogRect) => {
-    if (!map || !fogMode) return;
+    if (!map || !fogMode || !edits.canSend()) return;
 
     const reveal = fogMode === 'fog-reveal';
     const cells = fogCellsInRect(fog, rect);
@@ -67,14 +95,8 @@ export function useFogTool({ isGM, map, fogMode, setFogMode, fogState, setFogSta
       return { ...prev, revealed };
     });
 
-    const sock = socket?.getSocket();
-    // The squares are numbered on the grid held here. The server drops them
-    // when the map has another, or its picture has moved, since.
-    const drawn = { ...drawnMapOf(map), width: fog.fogCols, height: fog.fogRows };
-    for (const operation of fogOperationsForBox(fog, rect, reveal)) {
-      sock?.emit('fog:operation', { mapId: map.id, operation, ...drawn });
-    }
-  }, [map, fogMode, socket, setFogState]);
+    sendFog(fogOperationsForBox(fog, rect, reveal), { width: fog.fogCols, height: fog.fogRows });
+  }, [map, fogMode, edits, sendFog, setFogState]);
 
   /** Finish a fog drag: compute the snapped rectangle once and apply it. */
   const commitFogDrag = useCallback((endX: number, endY: number) => {
@@ -144,5 +166,5 @@ export function useFogTool({ isGM, map, fogMode, setFogMode, fogState, setFogSta
     },
   };
 
-  return { tool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag };
+  return { tool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag, fogWholeMap };
 }

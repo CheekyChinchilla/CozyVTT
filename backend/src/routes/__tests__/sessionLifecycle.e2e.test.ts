@@ -45,7 +45,7 @@ jest.mock('../../services/sessionState', () => {
 
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
-import { MAX_SESSION_NOTES_LENGTH } from '../../validators/sessionNotes';
+import { MAX_SESSION_NOTES_LENGTH } from '../../validators/noteLimits';
 import { captureGameState, sessionStepsWaitingFor } from '../../services/sessionState';
 import {
   prisma,

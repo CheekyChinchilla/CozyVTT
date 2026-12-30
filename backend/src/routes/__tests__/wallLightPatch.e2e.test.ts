@@ -15,6 +15,7 @@ import { randomUUID } from 'crypto';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { toJson } from '../../utils/prisma-json';
+import { DIM_UNDER_BRIGHT_MESSAGE } from '../../validators/walls';
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 
 const app = createTestApp();
@@ -64,7 +65,7 @@ describe('PATCH /lights/:lightId', () => {
     const res = await gm.patch(`${base(mapId)}/lights/${torch.id}`).send(patch);
 
     expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/dimRadius must be >= brightRadius/);
+    expect(res.body.message).toBe(DIM_UNDER_BRIGHT_MESSAGE);
     expect((await stored(mapId)).lights).toEqual([torch]);
   });
 
@@ -101,4 +102,17 @@ describe('PATCH /walls/:sid', () => {
 
     expect((await gm.patch(`${base(mapId)}/walls/${door.id}`).send({ type: 'portcullis' })).status).toBe(400);
   });
+});
+
+it.each<[what: string, method: 'post' | 'put' | 'patch', path: string, body: object, said: string]>([
+  ['a light without its place', 'post', '/lights', { brightRadius: 4, dimRadius: 8, color: '#ffcc66' }, 'X must be given'],
+  ['a change of a light to one of no colour', 'patch', `/lights/${torch.id}`, { color: 7 }, 'Color must be text'],
+  ['a list with such a light', 'put', '/lights', { lights: [torch, { ...torch, id: randomUUID(), y: null }] }, 'Lights 2 y must be a number'],
+  ['no list of lights', 'put', '/lights', {}, 'Lights must be given'],
+  ['a wall without its end', 'post', '/walls', { x1: 0, y1: 0, x2: 50, type: 'wall' }, 'Y2 must be given'],
+  ['no list of walls', 'put', '/walls', {}, 'Segments must be given'],
+  ['a fog change of no squares', 'post', '/fog/operation', { op: 'reveal' }, 'Cells must be given'],
+])('names the field: %s', async (_what, method, path, body, said) => {
+  const { status, body: answer } = await gm[method](`${base(await newMap())}${path}`).send(body);
+  expect({ status, message: (answer as { message: string }).message }).toEqual({ status: 400, message: said });
 });

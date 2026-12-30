@@ -26,8 +26,12 @@ import fs from 'fs/promises';
 import type { Dirent } from 'fs';
 import { prisma } from '../config/database';
 import { deleteFile, getUploadsDirectory } from '../utils/fileUtils';
+import { beginAsAdmin, type Asker } from './platformAdmins';
+import { restoreRunning } from './restoreState';
 import logger from '../utils/logger';
 import { errorCode } from '../utils/errors';
+import { noteDone } from '../utils/whoseWork';
+import { Refused } from '../utils/refused';
 
 /** The folders under the uploads folder that asset files are written to. */
 export const ASSET_FOLDERS = ['maps', 'tokens', 'audio', 'avatars', 'documents'] as const;
@@ -61,6 +65,8 @@ export interface OrphanDeletion {
   skipped: string[];
   /** Leftover files that could not be removed. */
   failed: string[];
+  /** Those of `failed` that nobody tried to remove, as a backup had begun to be restored. */
+  leftForRestore: string[];
 }
 
 interface FoundFile {
@@ -146,18 +152,35 @@ export async function findOrphanedFiles(now: number = Date.now()): Promise<Orpha
 /**
  * Delete the named files that are leftover files now. The names are only
  * looked up in a fresh scan, so nothing outside the asset folders, and
- * nothing a row names, can be reached through them.
+ * nothing a row names, can be reached through them. `admin`, who asked, is
+ * asked for their role and their sign-in once more after the scan, which reads
+ * the whole folder.
+ *
+ * That question can wait for the account's row, and a restore can bring back
+ * the row of a file the scan found without one. So the rows are read again
+ * after it, and nothing is deleted while a restore runs: RestoreUnderWay
+ * before the first file, and the files still to come are left, as `failed`
+ * and `leftForRestore`, when one starts later.
  */
-export async function deleteOrphanedFiles(paths: string[], now: number = Date.now()): Promise<OrphanDeletion> {
+export async function deleteOrphanedFiles(paths: string[], admin: Asker, now: number = Date.now()): Promise<OrphanDeletion> {
   const { orphans } = await scan(now);
-  const byPath = new Map(orphans.map((f) => [f.relative, f]));
-  const result: OrphanDeletion = { deleted: [], skipped: [], failed: [] };
+  await beginAsAdmin(admin.id, (tx) => admin.stillSentBy(tx));
+  const named = await namedFileNames();
+  if (restoreRunning()) throw new Refused({ status: 409, error: 'Conflict', message: 'A restore is running, so nothing was deleted. Check again once it has finished.' });
+  const byPath = new Map(orphans.filter((f) => !named.has(path.basename(f.absolute))).map((f) => [f.relative, f]));
+  const result: OrphanDeletion = { deleted: [], skipped: [], failed: [], leftForRestore: [] };
   for (const requested of new Set(paths)) {
     const file = byPath.get(requested);
     if (!file) {
       result.skipped.push(requested);
       continue;
     }
+    if (restoreRunning()) {
+      result.failed.push(requested);
+      result.leftForRestore.push(requested);
+      continue;
+    }
+    noteDone();
     try {
       if (await deleteFile(file.absolute)) result.deleted.push(requested);
       else result.skipped.push(requested);
@@ -166,5 +189,6 @@ export async function deleteOrphanedFiles(paths: string[], now: number = Date.no
       result.failed.push(requested);
     }
   }
+  if (result.leftForRestore.length > 0) logger.warn('Left leftover uploads in place, as a backup is being restored', { files: result.leftForRestore.length });
   return result;
 }

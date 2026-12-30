@@ -2,8 +2,8 @@
  * Keeping a session from running out while it is in use.
  *
  * A session ends after an hour with no requests. Some activity makes none:
- * play over the live connection, and typing into a character sheet. Those
- * places ping the session instead, which starts its hour again.
+ * play over the live connection, typing into a character sheet, and a file on
+ * its way. Those places ping the session instead, which starts its hour again.
  */
 
 import api from '@/services/api';
@@ -27,4 +27,25 @@ export async function keepSessionAlive(): Promise<void> {
     // holds unsaved changes, the signed-out notice. Anything else, such as a
     // dropped connection, is tried again on the next ping.
   }
+}
+
+let asking: Promise<void> | null = null;
+
+/**
+ * Asks at once whether the browser is signed in again, for a page that stayed
+ * where it is with unsaved changes. Asked as the page is come back to, by each
+ * editor on it: one question is under way at a time, and all wait for it.
+ */
+export function askWhetherSignedInAgain(): Promise<void> {
+  asking ??= (async () => {
+    try {
+      // The API client reports what the answer says of the sign-in.
+      await api.pingSession();
+    } catch {
+      // Signed out still, or no answer: asked again the next time.
+    } finally {
+      asking = null;
+    }
+  })();
+  return asking;
 }

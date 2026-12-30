@@ -16,6 +16,7 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { readTokens } from '../../utils/prisma-json';
+import { TOKEN_CONTROLLER_NOT_A_PLAYER } from '../../validators/tokens';
 import {
   prisma,
   createTestUser,
@@ -123,7 +124,7 @@ describe('a spectator never controls a token', () => {
     it('refuses to place a token controlled by a spectator', async () => {
       const res = await place({ name: 'For the watcher', controlledBy: spectatorId });
       expect(res.status).toBe(400);
-      expect(res.body.message).toMatch(/controlledBy/);
+      expect(res.body.message).toBe(TOKEN_CONTROLLER_NOT_A_PLAYER);
       const row = await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
       expect(readTokens(row.tokens).some((t) => t.name === 'For the watcher')).toBe(false);
     });
@@ -135,7 +136,7 @@ describe('a spectator never controls a token', () => {
 
       const toSpectator = await gm.put(url).send({ controlledBy: spectatorId });
       expect(toSpectator.status).toBe(400);
-      expect(toSpectator.body.message).toMatch(/controlledBy/);
+      expect(toSpectator.body.message).toBe(TOKEN_CONTROLLER_NOT_A_PLAYER);
       const toOutsider = await gm.put(url).send({ controlledBy: outsiderId });
       expect(toOutsider.status).toBe(400);
       expect((await storedToken(placed.body.token.id))?.controlledBy).toBe(playerId);

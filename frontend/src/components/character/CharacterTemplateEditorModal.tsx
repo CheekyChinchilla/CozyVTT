@@ -12,13 +12,16 @@ import { useRef, useState } from 'react';
 import { FileText } from 'lucide-react';
 import api from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { sheetNotSaved } from '@/utils/sheetSaveRefusal';
 import type { Character, CharacterData, CharacterTemplate } from '@/types';
 import { TEMPLATE_PICTURE_NOT_USED } from '@/utils/templatePicture';
 import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 import Modal from '@/components/ui/Modal';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import { Input, Textarea } from '@/components/ui/Input';
@@ -27,6 +30,7 @@ import { isOutdatedSave, isStaleCharacterSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
 import { discardKeepsForm, packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
+import { SHEET_NAME_MAX, TEMPLATE_DESCRIPTION_MAX } from '@/constants/sheetLimits';
 
 interface CharacterTemplateEditorModalProps {
   template: CharacterTemplate;
@@ -66,6 +70,7 @@ export default function CharacterTemplateEditorModal({
 
   // Ask before closing, or leaving the page, only when something would be lost.
   const unsaved = sheetDirty || detailsDirty;
+  const signedOut = useUnsavedWorkGuard(unsaved);
   const leaving = useLeaveQuestion(unsaved);
   const requestClose = () => {
     if (unsaved) {
@@ -146,6 +151,7 @@ export default function CharacterTemplateEditorModal({
       // open for them.
       if (!sheetDirty) onClose();
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(
         apiErrorMessage(err) ??
           'Failed to update the template. Try again.'
@@ -195,8 +201,8 @@ export default function CharacterTemplateEditorModal({
         carriedOver = true;
       }
     } catch (err) {
-      // The user chose to keep editing; the dialog has said why.
-      if (isOutdatedSave(err)) throw err;
+      // The user chose to keep editing and the dialog has said why, or the notice has.
+      if (isOutdatedSave(err) || saidByNotice(err)) throw err;
       // Name each box the server refused, as the character editors do, so
       // whoever is over a limit knows what to shorten.
       showToast(sheetNotSaved(err, 'The sheet could not be saved. Please try again.'), 'error');
@@ -230,6 +236,7 @@ export default function CharacterTemplateEditorModal({
       size="xl"
       closeDisabled={savingDetails}
     >
+      {signedOut && <SignedOutNotice then="then come back and save again." />}
       <div className="space-y-6">
         <div className="space-y-4">
           <Field label="Template name" required error={error}>
@@ -238,7 +245,7 @@ export default function CharacterTemplateEditorModal({
                 {...props}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                maxLength={200}
+                maxLength={SHEET_NAME_MAX}
               />
             )}
           </Field>
@@ -250,7 +257,7 @@ export default function CharacterTemplateEditorModal({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 rows={2}
-                maxLength={2000}
+                maxLength={TEMPLATE_DESCRIPTION_MAX}
               />
             )}
           </Field>

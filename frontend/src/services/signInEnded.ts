@@ -2,10 +2,7 @@
 // stays where it is: one holding unsaved work (services/unsavedWork.ts), or a
 // form that checks the password and shows the refusal itself. The API client
 // (services/api.ts) reports what each answer says of it. Editors show it with
-// SignedOutNotice, other pages with SignInAgain.
-
-/** What the server's 401 is called when nobody is signed in. A wrong password or code has another name. */
-export const NOT_SIGNED_IN = 'Unauthorized';
+// SignedOutNotice, other pages with SignInAgain, and both ask useSignedOut.
 
 let signedOut = false;
 const listeners = new Set<() => void>();

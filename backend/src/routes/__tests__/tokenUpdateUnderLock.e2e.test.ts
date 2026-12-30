@@ -201,7 +201,7 @@ describe('a drop while the GM hides the token', () => {
     const other = await server.connectAndAuth(await server.loginAs(otherPlayerId), campaignId);
     const gmPage = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
     try {
-      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved', 5000);
+      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved');
       const otherSaw = recordEvents(other, ['token.moved']);
       await changeTokenWhileWaiting(
         async () => { page.emit('token.move.end', { tokenId: HERO, mapId, x: 5, y: 1 }); },
@@ -226,7 +226,7 @@ describe('a drop while the GM turns dynamic lighting on', () => {
     const other = await server.connectAndAuth(await server.loginAs(otherPlayerId), campaignId);
     const gmPage = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
     try {
-      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved', 5000);
+      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved');
       const otherSaw = recordEvents(other, ['token.moved', 'token:appeared']);
       await whileWriteWaits(
         async () => { page.emit('token.move.end', { tokenId: HERO, mapId, x: 5, y: 1 }); },
@@ -259,7 +259,7 @@ describe('a drop while the GM closes a door on a lit map', () => {
     const other = await server.connectAndAuth(await server.loginAs(otherPlayerId), campaignId);
     const gmPage = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
     try {
-      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved', 5000);
+      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved');
       const otherSaw = recordEvents(other, ['token.moved', 'token:appeared']);
       await whileWriteWaits(
         async () => { page.emit('token.move.end', { tokenId: HERO, mapId, x: 7, y: 1 }); },

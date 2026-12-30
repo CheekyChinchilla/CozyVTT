@@ -23,9 +23,13 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { sessionOf, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { restored } from '../../__tests__/helpers/restored';
 import { prisma as appPrisma } from '../../config/database';
+import { WAITING_AT_ONCE } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
-import { WAITING_TRANSACTION } from '../../services/gmNow';
+import * as permissions from '../../services/permissions';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 import { readSomeUnreadDocuments } from '../../services/sharedDocumentPictures';
 import { getFilePath } from '../../utils/fileUtils';
 import * as thumbnails from '../../utils/thumbnails';
@@ -142,7 +146,7 @@ describe.each(SAVES)('many %s saved at once to a slow disk', (_what, type, which
 describe.each(SAVES)('a save of %s that the disk never finishes', (_what, type, which, save) => {
   it('gives the file up to the next save, and writes nothing over it later', async () => {
     const its = await file(type);
-    const limits = jest.replaceProperty(FILE_SAVE_LIMITS, 'writeMs', 1_000);
+    const limits = jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 1_000);
     const disk = slowDisk(which, 1);
     const stuck = save(its);
     try {
@@ -160,9 +164,30 @@ describe.each(SAVES)('a save of %s that the disk never finishes', (_what, type, 
   });
 });
 
+it.each<[string, number, number, string]>([
+  ['whose turn at the document does not come in time', 20, 503, NOT_MADE.tooLong],
+  ['past the ones of its sender that wait already', 0, 429, NOT_MADE.yours],
+])('a save %s is refused, and changes nothing', async (_which, each, status, message) => {
+  const its = await file('DOCUMENT');
+  const disk = slowDisk('writeFile', 1);
+  const first = saveText(its, 'First.');
+  try {
+    await until(() => disk.waits.writing === 1, 'the first write');
+    // The first has read how long it is given.
+    const limits = [jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 300), jest.replaceProperty(WAITING_AT_ONCE, 'each', each)];
+    const second = await saveText(its, 'Second.');
+    expect({ status: second.status, message: (second.body as { message: string }).message }).toEqual({ status, message });
+    for (const limit of limits) limit.restore();
+  } finally {
+    disk.free();
+  }
+  expect((await first).status).toBe(200);
+  expect(text(its)).toBe('First.');
+});
+
 it('a save of a picture is answered where the disk removes nothing either', async () => {
   const its = await file('MAP');
-  jest.replaceProperty(FILE_SAVE_LIMITS, 'writeMs', 1_000);
+  jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 1_000);
   jest.replaceProperty(FILE_SAVE_LIMITS, 'tidyMs', 300);
   const disk = slowDisk('copyFile');
   let free!: () => void;
@@ -171,7 +196,7 @@ it('a save of a picture is answered where the disk removes nothing either', asyn
   const unlink = jest.spyOn(fs.promises, 'unlink').mockImplementation(async (target) => { await freed; return remove(target); });
   try {
     const { status, body } = await agent.put(`/api/assets/${its.id}/picture`).attach('file', PNG, 'cellar.png').timeout(8_000);
-    expect({ status, body: body as unknown }).toEqual({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save the picture' } });
+    expect({ status, body: body as unknown }).toEqual({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save the picture. Try again in a moment.' } });
     expect(unlink).toHaveBeenCalled();
   } finally {
     free();
@@ -184,11 +209,11 @@ it('a save of a picture is answered where the disk removes nothing either', asyn
 
 it('a save of a picture whose thumbnail the disk never gives ends with its write', async () => {
   const its = await file('MAP');
-  const limits = jest.replaceProperty(FILE_SAVE_LIMITS, 'writeMs', 1_000);
+  const limits = jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 1_000);
   let free!: () => void;
   const freed = new Promise<void>((resolve) => { free = resolve; });
   const make = thumbnails.generateThumbnail;
-  const making = jest.spyOn(thumbnails, 'generateThumbnail').mockImplementationOnce(async (path) => { await freed; return make(path); });
+  const making = jest.spyOn(thumbnails, 'generateThumbnail').mockImplementationOnce(async (...asked) => { await freed; return make(...asked); });
   const stuck = agent.put(`/api/assets/${its.id}/picture`).attach('file', PNG, 'cellar.png').timeout(8_000).then((res) => res);
   try {
     await until(() => making.mock.calls.length === 1, 'the first thumbnail');
@@ -206,8 +231,11 @@ describe.each(SAVES)('a save of %s whose change cannot be stored once its file i
     const its = await file(type);
     const shown = await file('MAP');
     const real = appPrisma.$transaction.bind(appPrisma) as (work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => Promise<unknown>;
-    jest.spyOn(appPrisma, '$transaction').mockImplementationOnce(((work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => real(async (tx) => {
-      await work(tx);
+    let lost = false;
+    jest.spyOn(appPrisma, '$transaction').mockImplementation(((work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => real(async (tx) => {
+      const made = await work(tx);
+      if (lost || text(its) === 'as it was') return made;
+      lost = true;
       throw new Error('Connection terminated unexpectedly');
     }, options)) as never);
 
@@ -223,9 +251,64 @@ describe.each(SAVES)('a save of %s whose change cannot be stored once its file i
   });
 });
 
+/** A restore that begins when `begins` is called, and has failed once `ends` has come back: the database is the one there was. */
+function restoreThatFails() {
+  let over!: () => void;
+  const isOver = new Promise<void>((resolve) => { over = resolve; });
+  let restore: Promise<void> | undefined;
+  return {
+    begins: () => { restore ??= restored(() => isOver, true); },
+    ends: async () => { over(); await restore; return restore !== undefined; },
+  };
+}
+
+describe.each(SAVES)('a save of %s that a restore overtakes, which then fails', (_what, type, _which, save) => {
+  const rowOf = async (its: File) => {
+    const { fileSize, thumbnailPath } = await prisma.asset.findUniqueOrThrow({ where: { id: its.id } });
+    return { fileSize, thumbnailPath };
+  };
+
+  it('is made where its file is in place by then, and the row says what the file is', async () => {
+    const its = await file(type);
+    const restore = restoreThatFails();
+    const rename = fs.promises.rename.bind(fs.promises);
+    jest.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      await rename(from, to);
+      if (String(from).endsWith('.tmp')) restore.begins();
+    });
+    const { status } = await save(its);
+    expect(await restore.ends()).toBe(true);
+
+    const row = await rowOf(its);
+    expect({ status, size: row.fileSize }).toEqual({ status: 200, size: fs.readFileSync(its.filePath).length });
+    expect(text(its)).not.toBe('as it was');
+    expect(row.thumbnailPath !== null && fs.existsSync(row.thumbnailPath)).toBe(type === 'MAP');
+    expect(leftBeside()).toEqual([]);
+  });
+
+  it('is refused where its file is not in place yet, which stays as it was', async () => {
+    const its = await file(type);
+    const restore = restoreThatFails();
+    const { isAdminNow } = permissions;
+    let asked = 0;
+    // Asked in each change of the file, a document's of which the second puts the new text in place.
+    jest.spyOn(permissions, 'isAdminNow').mockImplementation(async (db, ...who) => {
+      const answer = await isAdminNow(db, ...who);
+      if (db !== appPrisma && (asked += 1) === (type === 'DOCUMENT' ? 2 : 1)) restore.begins();
+      return answer;
+    });
+    const { status, body } = await save(its);
+    expect(await restore.ends()).toBe(true);
+
+    expect({ status, message: (body as { message: string }).message }).toEqual({ status: 503, message: RESTORING_MESSAGE });
+    expect({ text: text(its), row: await rowOf(its) }).toEqual({ text: 'as it was', row: { fileSize: 9, thumbnailPath: null } });
+    expect(leftBeside()).toEqual([]);
+  });
+});
+
 it('a change of a file gives its connection back where the row is held for longer than any change waits', async () => {
   const its = await file('DOCUMENT');
-  jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 1_500);
+  jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 1_500);
   let letGo!: () => void;
   const free = new Promise<void>((resolve) => { letGo = resolve; });
   let held!: (pid: number) => void;
@@ -239,7 +322,7 @@ it('a change of a file gives its connection back where the row is held for longe
     const pid = await session;
     const saving = saveText(its);
     await untilBlockedBy(prisma, pid, 'the save');
-    expect((await saving).status).toBe(500);
+    expect((await saving).status).toBe(503);
     expect(await waitingFor(prisma, pid)).toEqual([]);
   } finally {
     letGo();
@@ -248,26 +331,42 @@ it('a change of a file gives its connection back where the row is held for longe
   }
 });
 
-it('a save the database never answers gives the document up too, and writes nothing over the next one', async () => {
+// A save makes two changes: what the document shows no more, and then its new text.
+it.each([1, 2])('a save whose change %i the database never answers gives the document up too, and writes nothing over the next one', async (stuckAt) => {
   const its = await file('DOCUMENT');
-  const limits = [jest.replaceProperty(FILE_SAVE_LIMITS, 'writeMs', 1_000), jest.replaceProperty(FILE_SAVE_LIMITS, 'changeMs', 1_000)];
+  const limits = [jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 1_000), jest.replaceProperty(FILE_SAVE_LIMITS, 'maxWait', 200), jest.replaceProperty(FILE_SAVE_LIMITS, 'workMs', 300)];
   let free!: () => void;
   const freed = new Promise<void>((resolve) => { free = resolve; });
   const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
   let late: Promise<unknown> | undefined;
-  jest.spyOn(appPrisma, '$transaction').mockImplementationOnce(((...args: unknown[]) => {
+  let change = 0;
+  jest.spyOn(appPrisma, '$transaction').mockImplementation(((...args: unknown[]) => {
+    change += 1;
+    if (change !== stuckAt) return real(...args);
     late = freed.then(() => real(...args));
     return late;
   }) as never);
+  const shown = await file('MAP');
+  const second = `Second, and longer: /api/assets/maps/${shown.id}`;
 
   const stuck = saveText(its, 'First.');
-  await until(() => late !== undefined, 'the first change');
+  await until(() => late !== undefined, 'the change that is never answered');
   for (const limit of limits) limit.restore();
-  expect((await saveText(its, 'Second, and longer.')).status).toBe(200);
+  expect((await saveText(its, second)).status).toBe(200);
   expect((await stuck).status).toBe(500);
   free();
-  await expect(late).rejects.toThrow();
-  expect(text(its)).toBe('Second, and longer.');
-  expect((await prisma.asset.findUniqueOrThrow({ where: { id: its.id } })).fileSize).toBe('Second, and longer.'.length);
+  // The first undoes nothing of the next save's text; the second is refused its place.
+  expect(await Promise.resolve(late).then(() => 'made', () => 'refused')).toBe(stuckAt === 1 ? 'made' : 'refused');
   await until(() => leftBeside().length === 0, 'the removal of what was not wanted');
+  expect(text(its)).toBe(second);
+  expect((await prisma.asset.findUniqueOrThrow({ where: { id: its.id } })).fileSize).toBe(second.length);
+  // The one given up in its first change does not begin its second, and the next one makes two.
+  await until(() => change >= stuckAt + 2, 'the last change');
+  expect(change).toBe(stuckAt + 2);
+  const shows = async () => (await prisma.documentPicture.findMany({ where: { documentId: its.id }, select: { pictureId: true } })).map(({ pictureId }) => pictureId);
+  for (let tries = 0; tries < 100 && (await shows()).length === 0; tries += 1) {
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await readSomeUnreadDocuments({ ownerId: gmId, campaignIds: [] });
+  }
+  expect(await shows()).toEqual([shown.id]);
 });

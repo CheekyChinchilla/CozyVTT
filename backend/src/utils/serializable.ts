@@ -65,6 +65,7 @@ export async function inSerializableTransaction<T>(
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
+      // Asks nobody: the change it is handed asks.
       return await prisma.$transaction(work, { ...options, isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (error) {
       if (!isSerializationFailure(error)) throw error;

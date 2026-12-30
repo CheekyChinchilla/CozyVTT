@@ -65,7 +65,7 @@ describe('the SRD import in an empty library', () => {
 
     await userEvent.click(button);
 
-    const said = 'Seeded 3 SRD creatures (1 already existed).';
+    const said = 'Imported 3 SRD creatures (1 already there).';
     await screen.findByText(said);
     const holding = places.filter((at) => at.textContent === said);
     expect(holding).toHaveLength(1);

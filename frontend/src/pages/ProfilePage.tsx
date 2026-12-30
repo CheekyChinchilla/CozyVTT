@@ -36,15 +36,20 @@ import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import ErrorLine from '@/components/common/ErrorLine';
 import { AboutButton } from '@/components/common/AboutDialog';
 import SignInAgain from '@/components/common/SignInAgain';
 import { cn } from '@/utils/cn';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useSignedOut } from '@/hooks/useSignedOut';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { SIDEWAYS_QUERY } from '@/constants/layout';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorMessage, signInHasEnded } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { isStrongPassword } from '@/utils/validation';
-import { DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
+import { BIO_MAX_LENGTH, DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 import { unlessBusy } from '@/utils/unlessBusy';
 
 /** How long a dragged custom colour has to stay put before it is saved. */
@@ -376,6 +381,10 @@ export default function ProfilePage() {
   const [profileSuccess, setProfileSuccess] = useState('');
   const [profileError, setProfileError] = useState('');
 
+  // Saved with the ends trimmed, so those alone are no change.
+  const profileUnsaved = editingProfile && user !== null && (displayName.trim() !== user.displayName || bio.trim() !== (user.bio ?? ''));
+  const signedOut = useUnsavedWorkGuard(profileUnsaved);
+
   // ── Avatar crop ──
   const [cropSrc, setCropSrc] = useState<string | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
@@ -404,6 +413,8 @@ export default function ProfilePage() {
   const prefsRef = useRef<UserPreferences>({});
   // Changes not yet sent, and the timer that sends them (see savePref).
   const unsentPrefsRef = useRef<Partial<UserPreferences>>({});
+  // From a change until the server has it, so a lost sign-in does not take it.
+  const [prefsUnsaved, setPrefsUnsaved] = useState(false);
   const sendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Which save is the latest: an answer to an older one is ignored.
   const saveCountRef = useRef(0);
@@ -457,7 +468,7 @@ export default function ProfilePage() {
       setProfileError(`Display name must be ${DISPLAY_NAME_MAX_LENGTH} characters or fewer`);
       return;
     }
-    if (bio.length > 500) {
+    if (bio.length > BIO_MAX_LENGTH) {
       setProfileError('Bio must be 500 characters or less');
       return;
     }
@@ -473,6 +484,7 @@ export default function ProfilePage() {
       setProfileSuccess('Profile updated!');
       setTimeout(() => { setProfileSuccess(''); setEditingProfile(false); }, 1500);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setProfileError(apiErrorMessage(err) || 'Failed to update profile. Try again.');
     } finally {
       setProfileSaving(false);
@@ -577,6 +589,7 @@ export default function ProfilePage() {
       setPwConfirm('');
       setTimeout(() => setPwSuccess(''), 4000);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setPwError(apiErrorMessage(err) || 'Failed to change password. Try again.');
     } finally {
       setPwSaving(false);
@@ -618,6 +631,7 @@ export default function ProfilePage() {
       try {
         const persisted = await api.updateUserPreferences(user.id, updates);
         if (count !== saveCountRef.current) return;
+        setPrefsUnsaved(Object.keys(unsentPrefsRef.current).length > 0);
         prefsRef.current = persisted;
         setPrefs(persisted);
         // Refresh AuthContext so user.preferences in /auth/me stays in sync —
@@ -629,7 +643,14 @@ export default function ProfilePage() {
         if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
         savedTimerRef.current = setTimeout(() => setPrefsSaved(false), 2000);
       } catch (err) {
-        if (count === saveCountRef.current) setPrefsError(apiErrorMessage(err) || 'Failed to save preferences. Try again.');
+        if (signInHasEnded(err)) {
+          // Sent again once signed in, beneath anything changed since.
+          unsentPrefsRef.current = { ...updates, ...unsentPrefsRef.current };
+          setPrefsUnsaved(true);
+        } else if (count === saveCountRef.current) {
+          setPrefsUnsaved(Object.keys(unsentPrefsRef.current).length > 0);
+          setPrefsError(apiErrorMessage(err) || 'Failed to save preferences. Try again.');
+        }
       } finally {
         if (count === saveCountRef.current) setPrefsSaving(false);
       }
@@ -653,7 +674,7 @@ export default function ProfilePage() {
    * the colour picker changes many times a second, so `wait` holds the save
    * until the changes stop for PREFS_SAVE_DELAY_MS, and sends them as one.
    * On failure the error is shown and the value kept; reloading the page
-   * reconciles.
+   * reconciles. Signed out, the change waits here and is sent once signed in.
    */
   const savePref = useCallback(
     (updates: Partial<UserPreferences>, { wait = false }: { wait?: boolean } = {}) => {
@@ -663,6 +684,7 @@ export default function ProfilePage() {
       prefsRef.current = merged;
       setPrefs(merged);
       applyUserPreferences(merged);
+      setPrefsUnsaved(true);
 
       unsentPrefsRef.current = { ...unsentPrefsRef.current, ...updates };
       if (sendTimerRef.current) clearTimeout(sendTimerRef.current);
@@ -679,6 +701,12 @@ export default function ProfilePage() {
   const sendUnsentPrefsRef = useRef(sendUnsentPrefs);
   sendUnsentPrefsRef.current = sendUnsentPrefs;
   useEffect(() => () => sendUnsentPrefsRef.current(), []);
+  const isSignedOut = useSignedOut();
+  const wasSignedOut = useRef(isSignedOut);
+  useEffect(() => {
+    if (wasSignedOut.current && !isSignedOut) sendUnsentPrefsRef.current();
+    wasSignedOut.current = isSignedOut;
+  }, [isSignedOut]);
 
   useEffect(() => {
     return () => {
@@ -707,6 +735,7 @@ export default function ProfilePage() {
       await logout({ accountGone: true });
       navigate('/auth/login', { replace: true });
     } catch (err) {
+      if (saidByNotice(err)) return;
       setDeleteError(apiErrorMessage(err) || 'Failed to delete account. Try again.');
     } finally {
       setDeleting(false);
@@ -754,6 +783,8 @@ export default function ProfilePage() {
               </Button>
             )}
           </div>
+
+          {signedOut && <SignedOutNotice then="then come back and press Save Changes." />}
 
           <div className="flex items-start gap-6">
             {/* Avatar */}
@@ -869,12 +900,12 @@ export default function ProfilePage() {
                       id={`${fieldId}-bio`}
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
-                      maxLength={500}
+                      maxLength={BIO_MAX_LENGTH}
                       rows={3}
                       placeholder="Tell the table a bit about yourself..."
                       className="input-cozy w-full resize-none text-sm"
                     />
-                    <p className="text-xs text-warm-gray mt-0.5 text-right">{bio.length}/500</p>
+                    <p className="text-xs text-warm-gray mt-0.5 text-right">{bio.length}/{BIO_MAX_LENGTH}</p>
                   </>
                 ) : (
                   <p className="text-sm text-warm-gray">
@@ -920,6 +951,7 @@ export default function ProfilePage() {
           <div className="border-t border-moss-green/10 pt-6" hidden={user?.hasPassword === false}>
             <h3 className="text-sm font-semibold text-brand-ink mb-4">Change Password</h3>
             <form onSubmit={handleChangePassword} className="space-y-3 max-w-sm">
+              <KeptWhileSignedOut typed={pwCurrent !== '' || pwNew !== '' || pwConfirm !== ''} then="then come back and press Change Password." />
               {pwError && (
                 <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}<SignInAgain /></ErrorLine>
               )}
@@ -1033,6 +1065,11 @@ export default function ProfilePage() {
             </div>
           </div>
 
+          <KeptWhileSignedOut
+            typed={prefsUnsaved}
+            kept="Your theme, colors and font are still here, but they can't be saved until you sign in again."
+            then="then come back: they are saved by themselves."
+          />
           {prefsError && (
             <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
               {prefsError}<SignInAgain />
@@ -1128,6 +1165,7 @@ export default function ProfilePage() {
                   </div>
                 </div>
 
+                <KeptWhileSignedOut typed={deletePassword !== '' || deleteConfirmText !== ''} then="then come back and press Delete My Account." />
                 {deleteError && (
                   <ErrorLine className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-3">{deleteError}<SignInAgain /></ErrorLine>
                 )}
@@ -1137,6 +1175,7 @@ export default function ProfilePage() {
                     Type <strong>DELETE</strong> to confirm
                   </label>
                   <input
+                    // No shared limit: it confirms a deletion.
                     id={`${fieldId}-delete-word`}
                     type="text"
                     aria-label="Type DELETE to confirm"

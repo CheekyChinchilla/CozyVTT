@@ -66,7 +66,6 @@ function ordersHeld(): { orders: () => number; letGo: () => void } {
   });
   return { orders: () => spy.mock.calls.length, letGo };
 }
-const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 it.each(REQUESTS)('%s is answered before the order is read', async (_what, request) => {
   await start();
@@ -75,9 +74,9 @@ it.each(REQUESTS)('%s is answered before the order is read', async (_what, reque
   let answered = false;
   const asked = request().then(({ status }) => { answered = true; return status; });
   try {
-    for (let waited = 0; waited < 5000 && !answered; waited += 20) await pause(20);
+    await soon(() => answered);
     expect(answered).toBe(true);
-    for (let waited = 0; waited < 3000 && held.orders() === 0; waited += 20) await pause(20);
+    await soon(() => held.orders() > 0);
     expect(held.orders()).toBe(1);
   } finally {
     held.letGo();
@@ -128,7 +127,7 @@ describe('their token put down again and again', () => {
     setState(table.campaignId, { active: true, round: 1, currentTokenId: GOBLIN, combatants: [combatant(GOBLIN), combatant(SCOUT)] });
     const held = ordersHeld();
     drop(4);
-    for (let waited = 0; waited < 3000 && held.orders() === 0; waited += 20) await pause(20);
+    await soon(() => held.orders() > 0);
     // It joins as the first is being read, and that one is sent as it was then.
     drop(5);
     await table.player.toldOf(SCOUT, 4);
@@ -146,6 +145,6 @@ it('an order that could not be read is sent a moment later', async () => {
   unseenFight();
   jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockRejectedValueOnce(new Error('Can’t reach the database server'));
   expect((await REQUESTS[1][1]()).status).toBe(200);
-  for (let waited = 0; waited < 5000 && table.gm.events('initiative.state').length === 0; waited += 50) await pause(50);
+  await table.gm.came(1, 'initiative.state');
   expect(table.gm.events('initiative.state')).toHaveLength(1);
 });

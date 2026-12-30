@@ -59,7 +59,7 @@ import type {
   ServerUploadLimits,
   AdminBackup,
   Asset,
-  Campaign,
+  ListedCampaign,
   DeletionBlocker,
 } from '@/types';
 import { PlatformRole, AssetScope } from '@/types';
@@ -75,6 +75,7 @@ import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
 import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import Pager from '@/components/common/Pager';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import SignInAgain from '@/components/common/SignInAgain';
@@ -82,7 +83,10 @@ import { useOnceSeen } from '@/hooks/useOnceSeen';
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import LoadFailed from '@/components/common/LoadFailed';
-import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers, errorSummary } from '@/utils/errors';
+import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers, errorSummary, signInHasEnded } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
+import { DISPLAY_NAME_MAX_LENGTH, INSTANCE_NAME_MAX_LENGTH } from '@/constants/accountLimits';
+import { MAX_EMAIL_LENGTH } from '@/utils/validation';
 import Modal from '@/components/ui/Modal';
 import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/ScrollCue';
 import { cn } from '@/utils/cn';
@@ -320,6 +324,8 @@ export default function AdminPage() {
   });
   const [appearanceSaving, setAppearanceSaving] = useState(false);
   const [appearanceError, setAppearanceError] = useState('');
+  const [appearanceUnsaved, setAppearanceUnsaved] = useState(false);
+  const [isDeleteEmailTyped, setDeleteEmailTyped] = useState(false);
 
   // ---- Server Config (read-only) ----
   const [serverConfig, setServerConfig] = useState<AdminServerConfig | null>(null);
@@ -341,6 +347,8 @@ export default function AdminPage() {
   const [restoring, setRestoring] = useState(false);
   const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
   const [restoreError, setRestoreError] = useState('');
+  /** Whether the restore was refused because the administrator is signed out. */
+  const [restoreSignedOut, setRestoreSignedOut] = useState(false);
   const [restoreResult, setRestoreResult] = useState<RestoreReply | null>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
@@ -362,7 +370,7 @@ export default function AdminPage() {
   const [adminAssetsOwner, setAdminAssetsOwner] = useState('');
   // What the search box holds once typing pauses (TableSearchBox).
   const [adminAssetsSearch, setAdminAssetsSearch] = useState('');
-  const [adminCampaigns, setAdminCampaigns] = useState<Campaign[]>([]);
+  const [adminCampaigns, setAdminCampaigns] = useState<ListedCampaign[]>([]);
   const [adminCampaignsFailed, setAdminCampaignsFailed] = useState(false);
   // Which asset list request is the newest: an older answer is ignored.
   const adminAssetsRequestRef = useRef(0);
@@ -536,8 +544,15 @@ export default function AdminPage() {
           text: '#1F2937',
         },
       });
+      setAppearanceUnsaved(false);
     }
   }, [settings]);
+  const settingsUnsaved = settings !== null && (
+    settingsForm.instanceName !== settings.instanceName ||
+    settingsForm.allowRegistration !== settings.allowRegistration ||
+    settingsForm.requireAdminApproval !== settings.requireAdminApproval ||
+    settingsForm.apiKeysEnabled !== (settings.apiKeysEnabled ?? false)
+  );
 
   // Lazy-load per tab
   useEffect(() => {
@@ -701,6 +716,7 @@ export default function AdminPage() {
       setDeletingUser(prev => (prev?.id === target.id ? null : prev));
       showToast(`User "${target.displayName}" deleted`, 'success');
     } catch (err: unknown) {
+      if (saidByNotice(err)) return;
       const message = apiErrorMessage(err) ?? 'Failed to delete user. Try again.';
       setDeleteRefusal({ userId: target.id, message, blockers: apiDeletionBlockers(err) ?? [] });
       tellIfClosed(`delete:${target.id}`, `${target.displayName}: ${message}`);
@@ -827,6 +843,7 @@ export default function AdminPage() {
       }
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
+      if (saidByNotice(err)) return;
       setCreateUserError(
         apiErrorMessage(e) ??
           (createUserMode === 'invite' ? 'Failed to send invitation. Try again.' : 'Failed to create user. Try again.')
@@ -1018,8 +1035,8 @@ export default function AdminPage() {
       setRestoreResult(await adminService.restoreBackup(restoreFile));
       setRestoreFile(null);
     } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setRestoreError(apiErrorMessage(e) ?? 'Restore failed. Check server logs for details.');
+      setRestoreError(apiErrorMessage(err) ?? 'Restore failed. Check server logs for details.');
+      setRestoreSignedOut(signInHasEnded(err));
     } finally {
       setRestoring(false);
     }
@@ -1040,6 +1057,7 @@ export default function AdminPage() {
       void refreshAppearance();
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
+      if (saidByNotice(err)) return;
       setSettingsError(apiErrorMessage(e) ?? 'Failed to save settings. Try again.');
     } finally {
       setSettingsSaving(false);
@@ -1229,6 +1247,12 @@ export default function AdminPage() {
       {/* ---- Main ---- */}
       <main id="main-content" className="max-w-7xl mx-auto px-4 py-8">
         <SignInAgain notice />
+
+        {/* The two settings forms keep what is in them while another tab is open. */}
+        <KeptWhileSignedOut
+          typed={settingsUnsaved || appearanceUnsaved || isDeleteEmailTyped}
+          then={settingsUnsaved || appearanceUnsaved ? 'then come back and save them in Settings or Appearance.' : 'then come back and press Delete.'}
+        />
 
         {/* ===== DASHBOARD TAB ===== */}
         {activeTab === 'dashboard' && (
@@ -1507,7 +1531,7 @@ export default function AdminPage() {
                                     Reset MFA for <strong>{u.displayName}</strong>?
                                   </p>
                                   <p className="text-xs text-warning-ink mb-3">
-                                    This clears their authenticator app enrollment. They sign in with their password alone until they set it up again; an administrator is asked to set it up within 7 days.
+                                    This clears their authenticator app enrollment and signs them out everywhere. They sign in with their password alone until they set it up again; an administrator is asked to set it up within 7 days.
                                   </p>
                                   {mfaRefusal?.userId === u.id && (
                                     <p role="alert" className="text-xs text-danger-ink mb-2">{mfaRefusal.message}</p>
@@ -1637,6 +1661,7 @@ export default function AdminPage() {
                                     deleting={isDeleting}
                                     onConfirm={() => handleDeleteUser(u)}
                                     onCancel={() => { closeDeleteModal(); focusNext(userControl(u.id, 'delete')); }}
+                                    onTyped={setDeleteEmailTyped}
                                   />
                                 </PanelUnderRow>
                               )}
@@ -1854,7 +1879,7 @@ export default function AdminPage() {
                     id="admin-instance-name"
                     type="text"
                     value={settingsForm.instanceName}
-                    maxLength={100}
+                    maxLength={INSTANCE_NAME_MAX_LENGTH}
                     onChange={e => setSettingsForm(f => ({ ...f, instanceName: e.target.value }))}
                     className="input-cozy w-full"
                     placeholder="CozyVTT"
@@ -2108,6 +2133,7 @@ export default function AdminPage() {
                   fontId={appearanceForm.fontId}
                   customColors={appearanceForm.customColors}
                   onChange={(next) => {
+                    setAppearanceUnsaved(true);
                     setAppearanceForm(f => ({
                       ...f,
                       themeId: next.themeId,
@@ -2134,9 +2160,11 @@ export default function AdminPage() {
                     updateData.customThemeColors = appearanceForm.customColors;
                     }
                     await adminService.updateSettings(updateData);
+                    setAppearanceUnsaved(false);
                     await refreshAppearance();
                     showToast('Appearance saved!', 'success');
                     } catch (err: unknown) {
+                    if (saidByNotice(err)) return;
                     setAppearanceError(apiErrorMessage(err) || 'Failed to save appearance. Try again.');
                     } finally {
                     setAppearanceSaving(false);
@@ -2255,6 +2283,7 @@ export default function AdminPage() {
                           <td className="px-4 py-2.5">
                             <div className="flex items-center justify-end gap-1.5">
                               <a
+                                // Tells no failure: it is the browser's own download, which says its own.
                                 href={adminService.getBackupDownloadUrl(b.filename)}
                                 download={b.filename}
                                 aria-label={`Download ${b.filename}`}
@@ -2350,7 +2379,16 @@ export default function AdminPage() {
                     {restoreError && (
                       <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-xs flex items-start gap-2">
                         <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                        {restoreError}
+                        <div>
+                          {restoreError}
+                          {/* In a tab of its own: this one keeps the chosen file. */}
+                          {restoreSignedOut && (
+                            <>
+                              {' '}
+                              <a href="/auth/login" target="_blank" rel="noopener" className="underline font-medium">Open the sign-in page in a new tab</a>
+                            </>
+                          )}
+                        </div>
                       </div>
                     )}
 
@@ -2663,6 +2701,10 @@ export default function AdminPage() {
                   : 'A temporary password is generated for you to pass on. They must replace it before they can use the account.'}
             </p>
 
+            <KeptWhileSignedOut
+              typed={createUserForm.email !== '' || createUserForm.displayName !== ''}
+              then={`then come back and press ${createUserMode === 'invite' ? 'Send Invitation' : 'Create User'}.`}
+            />
             {createUserError && (
               <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
                 {createUserError}
@@ -2677,6 +2719,7 @@ export default function AdminPage() {
                 id="create-user-email"
                 type="email"
                 value={createUserForm.email}
+                maxLength={MAX_EMAIL_LENGTH}
                 onChange={e => setCreateUserForm(f => ({ ...f, email: e.target.value }))}
                 className="input-cozy w-full"
                 placeholder="user@example.com"
@@ -2695,7 +2738,7 @@ export default function AdminPage() {
                 onChange={e => setCreateUserForm(f => ({ ...f, displayName: e.target.value }))}
                 className="input-cozy w-full"
                 placeholder="Defaults to email username"
-                maxLength={50}
+                maxLength={DISPLAY_NAME_MAX_LENGTH}
               />
             </div>
 

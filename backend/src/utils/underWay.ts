@@ -1,0 +1,84 @@
+/**
+ * What the server has been sent and is not done with: a request until it is
+ * answered (middleware/changesUnderWay.ts), and a live message until its
+ * handler is done (websocket/messagesUnderWay.ts).
+ *
+ * Each keeps what it was sent with while it waits for its turn on a map and for
+ * the database, and a person may send dozens a second. So each counts for the
+ * most it can take in memory, by how long it was, and one more than there is
+ * room for is refused as it comes, with nothing done.
+ */
+
+/**
+ * In bytes of memory. `perByteSent`: the most that a byte of JSON takes once it
+ * is read, in lists inside lists; an ordinary body takes four to six, its checked
+ * copy included. `perSquare`: what one square of a map takes in a live message
+ * that names them by number: eight bytes, and eight in the checked copy. By
+ * its digits it would count for close on 200, and one sight of the largest map
+ * for more than a person may have. `each`: what one takes besides, its headers
+ * above all.
+ *
+ * `ofOne`: how much one person may have under way, which is one of the largest
+ * bodies there may be, or 800 small things, or two lists of all the walls a map
+ * may have, or a sight of the whole of the largest map from each of four pages.
+ * `inAll`: everybody together. `forLittle`: besides that, for those who have no
+ * more than `little` under way, so that those who fill the rest do not stop
+ * everybody else's dragging and rolling. `inAllSignedOut`: apart from both, for
+ * all who are not signed in, of whom each address may have `ofOneSignedOut`,
+ * eight sign-ins at once, so that neither they nor those who are signed in can
+ * fill the other's. The three are what the other limits leave of the heap
+ * (memoryLimits.test.ts).
+ *
+ * `atMostMs`: how long one counts at most, should what was begun with it never
+ * end: longer than any change takes.
+ */
+export const UNDER_WAY = {
+  perByteSent: 28,
+  perSquare: 16,
+  each: 40_000,
+  ofOne: 32_000_000,
+  inAll: 44_000_000,
+  forLittle: 8_000_000,
+  little: 1_000_000,
+  ofOneSignedOut: 400_000,
+  inAllSignedOut: 4_000_000,
+  atMostMs: 10 * 60_000,
+};
+
+const by = new Map<string, number>();
+const all = { signedIn: 0, signedOut: 0 };
+
+/** What is under way now, for the tests. */
+export const bytesUnderWay = (): number => all.signedIn + all.signedOut;
+
+/** What one that was sent with so many bytes of JSON counts for, and with so many squares of a map besides. */
+export const bytesTaken = (sent: number, squares = 0): number =>
+  UNDER_WAY.each + sent * UNDER_WAY.perByteSent + squares * UNDER_WAY.perSquare;
+
+/**
+ * Count one more thing of this person's as under way, sent with so many bytes
+ * and squares: what ends it, or null where there is no room for it. One whose
+ * sender is still being looked up counts as one of somebody signed in.
+ */
+export function beginUnderWay(who: string, sent: number, squares = 0, room: keyof typeof all = 'signedIn'): (() => void) | null {
+  const takes = bytesTaken(sent, squares);
+  const theirs = (by.get(who) ?? 0) + takes;
+  const [ofOne, inAll] = room === 'signedOut'
+    ? [UNDER_WAY.ofOneSignedOut, UNDER_WAY.inAllSignedOut]
+    : [UNDER_WAY.ofOne, UNDER_WAY.inAll + (theirs <= UNDER_WAY.little ? UNDER_WAY.forLittle : 0)];
+  if (theirs > ofOne || all[room] + takes > inAll) return null;
+  by.set(who, theirs);
+  all[room] += takes;
+  let isOver = false;
+  const end = () => {
+    if (isOver) return;
+    isOver = true;
+    clearTimeout(overdue);
+    all[room] -= takes;
+    const left = (by.get(who) ?? takes) - takes;
+    if (left > 0) by.set(who, left);
+    else by.delete(who);
+  };
+  const overdue = setTimeout(end, UNDER_WAY.atMostMs).unref();
+  return end;
+}

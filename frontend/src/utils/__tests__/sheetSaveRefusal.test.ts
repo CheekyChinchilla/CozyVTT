@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { fieldInWords, refusedSaveMessage, REFUSED_BOXES_NAMED } from '../sheetSaveRefusal';
+import { fieldInWords, fieldSentence } from '../rules/fieldInWords';
+import { refusedSaveMessage, REFUSED_BOXES_NAMED } from '../sheetSaveRefusal';
 
 const issue = (path: string, message = 'Too long') => ({ path, message });
 
 describe('refusedSaveMessage', () => {
   it('names a single box with its reason', () => {
     expect(refusedSaveMessage([issue('backstory', 'Can be at most 100,000 characters')], 'schema', 'x')).toBe(
-      'Not saved. Backstory: Can be at most 100,000 characters'
+      'Not saved. Backstory can be at most 100,000 characters'
     );
   });
 
@@ -27,17 +28,15 @@ describe('refusedSaveMessage', () => {
     expect(refusedSaveMessage([], undefined, 'Failed to save')).toBe('Failed to save');
   });
 
-  // A 5E Strength of 35 was refused as "stats.strength.modifier: Too big:
-  // expected number to be <=10", the server's path and words.
   it('names each field and its bound in a player\'s words', () => {
     expect(refusedSaveMessage([
-      issue('stats.strength.modifier', 'Too big: expected number to be <=10'),
-      issue('attributes.dexterity.score', 'Too small: expected number to be >=1'),
-      issue('hitDice.0.remaining', 'Too big: expected number to be <=3'),
+      issue('stats.strength.modifier', 'Can be at most 10'),
+      issue('attributes.dexterity.score', 'Must be at least 1'),
+      issue('hitDice.0.remaining', 'Can be at most 3'),
       issue('spellcasting.cantrips', 'Can hold at most 500 entries'),
     ], 'schema', 'x')).toBe(
-      'Not saved. Strength modifier: Can be at most 10; Dexterity score: Must be at least 1; '
-      + 'Hit dice 1 remaining: Can be at most 3; Spellcasting cantrips: Can hold at most 500 entries'
+      'Not saved. Strength modifier can be at most 10; Dexterity score must be at least 1; '
+      + 'Hit dice 1 remaining can be at most 3; Spellcasting cantrips can hold at most 500 entries'
     );
   });
 
@@ -56,7 +55,22 @@ describe('fieldInWords', () => {
     ['skills.animalHandling.otherBonus', 'Animal Handling other bonus'],
     ['skills.crafting.bonus', 'Crafting bonus'],
     ['experiencePoints', 'Experience points'],
+    ['statBlock.abilities.str', 'Stat block STR'],
+    ['statBlock.traits.0.description', 'Stat block traits 1 description'],
+    [`notes.${'x'.repeat(500)}`, `Notes ${'x'.repeat(60)}…`],
   ])('reads %j as %j', (path, words) => {
     expect(fieldInWords(path)).toBe(words);
+  });
+});
+
+describe('fieldSentence', () => {
+  it.each([
+    ['notes', 'Can be at most 5,000 characters', 'Notes can be at most 5,000 characters'],
+    ['position.x', 'must be a whole number of squares', 'Position x must be a whole number of squares'],
+    ['traits', 'Only the first three are used', 'Traits: Only the first three are used'],
+    ['name', 'Name is required', 'Name is required'],
+    ['', 'must be an object', 'Must be an object'],
+  ])('of %j and %j says %j', (path, reason, sentence) => {
+    expect(fieldSentence(path, reason)).toBe(sentence);
   });
 });

@@ -73,6 +73,7 @@ export async function refuseNulCharacters(req: Request, res: Response, next: Nex
     return;
   }
   if (req.file?.path) {
+    // No noteDone: it is the file the request sent.
     await fs.rm(req.file.path, { force: true }).catch((err: unknown) => logger.warn('Could not remove a refused upload', { err }));
   }
   res.status(400).json({ error: 'Validation Error', message: NUL_REFUSAL });

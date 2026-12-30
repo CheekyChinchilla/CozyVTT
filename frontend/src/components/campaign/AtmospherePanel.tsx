@@ -33,9 +33,11 @@ import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/Slide
 import Switch from '@/components/ui/Switch';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/contexts/ToastContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { formatFileSize } from '@/utils/format';
+import { isNotSent } from '@/utils/offTable';
 import { settableAudioAssets } from '@/utils/audioAssets';
 import { listEveryAsset } from '@/services/assetPages';
 import { currentVibeTrack, stopTarget } from '@/utils/ambientFallback';
@@ -79,6 +81,7 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
   const { campaign, currentVibe, activeAtmosphereEffect, activeAtmosphereAudio } = useCampaign();
   const { user } = useAuth();
   const { socket } = useWebSocket();
+  const { showToast } = useToast();
 
   // Audio asset list
   const [audioAssets, setAudioAssets] = useState<Asset[]>([]);
@@ -127,6 +130,26 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
     });
   };
 
+  /** The track as the table has it. */
+  const playing = useRef(activeAtmosphereAudio);
+  useEffect(() => {
+    playing.current = activeAtmosphereAudio;
+  });
+
+  /** Change how the playing track sounds. The panel shows it already, and goes back to what the table has where it is refused. */
+  const changePlaying = (to: { volume: number; loop: boolean }) => {
+    if (!activeAtmosphereAudio || !socket) return;
+    void socket.changeAtmosphereAudio({ assetId: activeAtmosphereAudio.assetId, ...to }).then((answer) => {
+      if (answer.ok) return;
+      if (!isNotSent(answer.error)) showToast(answer.error, 'error');
+      const now = playing.current;
+      if (!now) return;
+      setVolume(now.volume);
+      setIsMuted(now.volume === 0);
+      setLoop(now.loop !== false);
+    });
+  };
+
   // The slider moves locally while it is dragged, and the table is told once
   // its value is committed. Each send rewrites the campaign's atmosphere
   // settings and restarts every player's fade, so one per step of a drag
@@ -136,15 +159,7 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
     setIsMuted(newVolume === 0);
   };
 
-  const commitVolume = (newVolume: number) => {
-    if (activeAtmosphereAudio) {
-      socket?.emitAtmosphereAudioSet({
-        assetId: activeAtmosphereAudio.assetId,
-        volume: newVolume,
-        loop,
-      });
-    }
-  };
+  const commitVolume = (newVolume: number) => changePlaying({ volume: newVolume, loop });
 
   // Committed is the slider's native `change` event, which a browser fires
   // when a drag is let go, a key moves it, or touch or a screen reader sets
@@ -171,37 +186,19 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
       setIsMuted(false);
       const restoreVol = prevVolume > 0 ? prevVolume : 0.5;
       setVolume(restoreVol);
-      if (activeAtmosphereAudio) {
-        socket?.emitAtmosphereAudioSet({
-          assetId: activeAtmosphereAudio.assetId,
-          volume: restoreVol,
-          loop,
-        });
-      }
+      changePlaying({ volume: restoreVol, loop });
     } else {
       setPrevVolume(volume);
       setIsMuted(true);
       setVolume(0);
-      if (activeAtmosphereAudio) {
-        socket?.emitAtmosphereAudioSet({
-          assetId: activeAtmosphereAudio.assetId,
-          volume: 0,
-          loop,
-        });
-      }
+      changePlaying({ volume: 0, loop });
     }
   };
 
   const handleLoopToggle = () => {
     const newLoop = !loop;
     setLoop(newLoop);
-    if (activeAtmosphereAudio) {
-      socket?.emitAtmosphereAudioSet({
-        assetId: activeAtmosphereAudio.assetId,
-        volume: isMuted ? 0 : volume,
-        loop: newLoop,
-      });
-    }
+    changePlaying({ volume: isMuted ? 0 : volume, loop: newLoop });
   };
 
   // ============================================

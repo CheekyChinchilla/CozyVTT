@@ -13,7 +13,7 @@ import { useTableRoll } from '@/hooks/useTableRoll';
 import { useRollFeedback } from '@/hooks/useRollFeedback';
 import { canEditCharacter, canEditCharacterIn, canRollAsCharacter } from '@/services/permissions';
 import { api } from '@/services/api';
-import type { Campaign, Character, CampaignMembership, GameSystemChangedBroadcast } from '@/types';
+import type { Character, CampaignMembership, GameSystemChangedBroadcast, ListedCampaign } from '@/types';
 import { gameSystemName, isBuiltInOrNoSystem } from '@/constants/game-systems';
 import { systemEntry } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -55,7 +55,7 @@ interface CharacterSheetViewerModalProps {
    */
   campaignId?: string;
   membership?: CampaignMembership;
-  campaign?: Campaign | null;
+  campaign?: ListedCampaign | null;
   /**
    * The name rolls go under in the dice log, when the sheet was opened from a
    * token that may not be named in front of everyone. The character's name
@@ -384,8 +384,9 @@ export default function CharacterSheetViewerModal({
           </CharacterSheetErrorBoundary>
         </div>
 
-        {/* Footer */}
-        <div data-sheet-shell="footer" className="flex items-center justify-end gap-3 p-2 sm:p-4 short:p-2 border-t border-moss-green/20 bg-parchment/30">
+        {/* Footer: Close at its right, and at its left the message of a roll,
+            two lines of which fit in it (data-toasts, index.css). */}
+        <div data-sheet-shell="footer" className="flex items-center justify-end gap-3 min-h-18 p-2 sm:p-4 short:p-2 border-t border-moss-green/20 bg-parchment/30">
           <button
             onClick={onClose}
             className="touch-target px-6 py-2 rounded-lg bg-stone-gray/10 text-stone-gray hover:bg-stone-gray/20 hover:text-ink transition-colors"

@@ -39,7 +39,7 @@ import { watchLabelFonts } from './drawingGeometry';
 
 /** The slice of the socket client the drawings need; the real one is services/socket.ts. */
 export interface MapDrawingsSocket {
-  addDrawing(data: DrawingAddEvent): Promise<DrawingAddAck>;
+  addDrawing(data: DrawingAddEvent, tells?: 'here' | 'caller'): Promise<DrawingAddAck>;
   removeDrawing(data: DrawingRemoveEvent): Promise<DoneAck>;
   clearMyDrawings(data: DrawingClearMineEvent): Promise<DoneAck>;
   clearDrawings(data: DrawingClearEvent): Promise<DoneAck>;
@@ -70,8 +70,14 @@ export interface MapDrawings {
   drawings: Drawing[];
   /** The strokes on their way and the laser pointers to show, by key. */
   previews: RefObject<Map<string, ActivePreview>>;
-  /** Draw `drawing` on `mapId`; `previewId` is the stroke's preview it ends. */
-  add(mapId: string, drawing: NewDrawing, previewId?: string): void;
+  /**
+   * Draw `drawing` on `mapId`; `previewId` is the stroke's preview it ends.
+   * A refusal is told of on the page, or to `refused` where it is given, for a
+   * caller that keeps what it sent and may have another word for it.
+   */
+  add(mapId: string, drawing: NewDrawing, previewId?: string, refused?: (message: string) => void): Promise<boolean>;
+  /** Says on the page why something drawn was not kept. */
+  tellRefused(message: string): void;
   erase(drawing: Drawing): void;
   /** This member's own drawings on the map on screen. */
   clearMine(): void;
@@ -182,8 +188,8 @@ export function useMapDrawings({ socket, mapId, joinedEpoch, role, userId, markD
     if (latest.current.mapId === forMap) socket?.requestDrawings({ mapId: forMap });
   }, [socket]);
 
-  const add = useCallback((forMap: string, drawing: NewDrawing, previewId?: string) => {
-    if (!socket) return;
+  const add = useCallback(async (forMap: string, drawing: NewDrawing, previewId?: string, refused?: (message: string) => void): Promise<boolean> => {
+    if (!socket) return false;
     const { role: viewer, userId: me } = latest.current;
     const opId = randomId();
     const tempId = `pending:${opId}`;
@@ -204,24 +210,26 @@ export function useMapDrawings({ socket, mapId, joinedEpoch, role, userId, markD
     };
     pending.current.set(opId, tempId);
     if (latest.current.mapId === forMap) useGameStore.getState().putDrawing(shown);
-    void socket.addDrawing({ mapId: forMap, drawing, opId, ...(previewId ? { previewId } : {}) }).then((answer) => {
-      const stillOnItsWay = pending.current.get(opId) === tempId;
-      pending.current.delete(opId);
-      if (answer.ok) {
-        // No echo came first: the answer names the stored drawing.
-        if (stillOnItsWay && latest.current.mapId === forMap) useGameStore.getState().putDrawing({ ...shown, id: answer.id }, tempId);
-        return;
-      }
-      useGameStore.getState().removeDrawing(tempId);
-      if (previewId) {
-        socket.sendDrawingPreview({
-          mapId: forMap,
-          preview: { previewId, kind: drawing.kind, color: drawing.color, width: drawing.width, points: [], end: true },
-        });
-      }
-      latest.current.onRefused(answer.error);
-    });
+    const answer = await socket.addDrawing({ mapId: forMap, drawing, opId, ...(previewId ? { previewId } : {}) }, refused ? 'caller' : 'here');
+    const stillOnItsWay = pending.current.get(opId) === tempId;
+    pending.current.delete(opId);
+    if (answer.ok) {
+      // No echo came first: the answer names the stored drawing.
+      if (stillOnItsWay && latest.current.mapId === forMap) useGameStore.getState().putDrawing({ ...shown, id: answer.id }, tempId);
+      return true;
+    }
+    useGameStore.getState().removeDrawing(tempId);
+    if (previewId) {
+      socket.sendDrawingPreview({
+        mapId: forMap,
+        preview: { previewId, kind: drawing.kind, color: drawing.color, width: drawing.width, points: [], end: true },
+      });
+    }
+    (refused ?? latest.current.onRefused)(answer.error);
+    return false;
   }, [socket]);
+
+  const tellRefused = useCallback((message: string) => { latest.current.onRefused(message); }, []);
 
   const erase = useCallback((drawing: Drawing) => {
     const forMap = latest.current.mapId;
@@ -237,39 +245,44 @@ export function useMapDrawings({ socket, mapId, joinedEpoch, role, userId, markD
     });
   }, [socket, askAgain]);
 
-  const clearMine = useCallback(() => {
-    const { mapId: forMap, role: viewer, userId: me } = latest.current;
-    if (!socket || !forMap || !me) return;
-    useGameStore.getState().removeDrawings((d) => d.layer === 'MARKUP' && d.authorId === me && canEraseDrawing(viewer ?? undefined, me, d));
-    void socket.clearMyDrawings({ mapId: forMap }).then((answer) => {
+  /**
+   * Take drawings off the screen as their clear is on its way. Refused, they
+   * are put back at once, and the server's list asked for, which drops any
+   * that someone else erased meanwhile.
+   */
+  const clear = useCallback((forMap: string, match: (drawing: Drawing) => boolean, answered: Promise<DoneAck>) => {
+    const taken = useGameStore.getState().drawings.filter(match);
+    useGameStore.getState().removeDrawings(match);
+    void answered.then((answer) => {
       if (answer.ok) return;
+      if (latest.current.mapId === forMap) {
+        const now = useGameStore.getState().drawings;
+        const kept = new Set(now.map((d) => d.id));
+        useGameStore.getState().setDrawings(forMap, [...now, ...taken.filter((d) => !kept.has(d.id))]);
+      }
       askAgain(forMap);
       latest.current.onRefused(answer.error);
     });
-  }, [socket, askAgain]);
+  }, [askAgain]);
+
+  const clearMine = useCallback(() => {
+    const { mapId: forMap, role: viewer, userId: me } = latest.current;
+    if (!socket || !forMap || !me) return;
+    clear(forMap, (d) => d.layer === 'MARKUP' && d.authorId === me && canEraseDrawing(viewer ?? undefined, me, d), socket.clearMyDrawings({ mapId: forMap }));
+  }, [socket, clear]);
 
   const clearAll = useCallback(() => {
     const forMap = latest.current.mapId;
     if (!socket || !forMap) return;
-    useGameStore.getState().removeDrawings((d) => d.layer === 'MARKUP');
-    void socket.clearDrawings({ mapId: forMap, layer: 'MARKUP' }).then((answer) => {
-      if (answer.ok) return;
-      askAgain(forMap);
-      latest.current.onRefused(answer.error);
-    });
-  }, [socket, askAgain]);
+    clear(forMap, (d) => d.layer === 'MARKUP', socket.clearDrawings({ mapId: forMap, layer: 'MARKUP' }));
+  }, [socket, clear]);
 
   const clearMember = useCallback((authorId: string) => {
     const { mapId: forMap, role: viewer, userId: me } = latest.current;
     if (!socket || !forMap) return;
     const event = { mapId: forMap, layer: 'MARKUP', authorId } as const;
-    useGameStore.getState().removeDrawings(clearedBy(event, { role: viewer, userId: me }));
-    void socket.clearDrawings(event).then((answer) => {
-      if (answer.ok) return;
-      askAgain(forMap);
-      latest.current.onRefused(answer.error);
-    });
-  }, [socket, askAgain]);
+    clear(forMap, clearedBy(event, { role: viewer, userId: me }), socket.clearDrawings(event));
+  }, [socket, clear]);
 
   const sendPreview = useCallback((forMap: string, preview: DrawingPreview) => {
     socket?.sendDrawingPreview({ mapId: forMap, preview });
@@ -286,7 +299,7 @@ export function useMapDrawings({ socket, mapId, joinedEpoch, role, userId, markD
   }, [markDirty]);
 
   return useMemo(
-    () => ({ drawings, previews, add, erase, clearMine, clearAll, clearMember, sendPreview, showPreview, dropPreview }),
-    [drawings, add, erase, clearMine, clearAll, clearMember, sendPreview, showPreview, dropPreview],
+    () => ({ drawings, previews, add, tellRefused, erase, clearMine, clearAll, clearMember, sendPreview, showPreview, dropPreview }),
+    [drawings, add, tellRefused, erase, clearMine, clearAll, clearMember, sendPreview, showPreview, dropPreview],
   );
 }

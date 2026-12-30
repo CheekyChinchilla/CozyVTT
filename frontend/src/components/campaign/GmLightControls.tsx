@@ -93,6 +93,7 @@ function useDebouncedCallback<T extends (...args: never[]) => unknown>(
   }, [delay]) as T;
 }
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function GmLightControls({
   lightMode,
   onLightModeChange,
@@ -411,6 +412,7 @@ export default function GmLightControls({
                     title="Pick custom color"
                   />
                   <input
+                    // No shared limit: it is a colour, as #RRGGBB.
                     type="text"
                     value={colourDraft ?? displayColor}
                     onChange={(e) => {

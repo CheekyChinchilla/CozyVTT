@@ -19,7 +19,9 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { randomBytes } from 'crypto';
 import request from 'supertest';
+import sharp from 'sharp';
 
 const UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-uvtt-image-'));
 process.env.UPLOAD_DIR = UPLOAD_DIR;
@@ -33,6 +35,9 @@ import {
   cleanupCampaigns,
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
+
+import { NO_TURN } from '../../utils/refused';
+import { inPlaceToRead, LONG_WORK_LIMITS, piecesWaiting } from '../../utils/longWork';
 
 const app = createTestApp();
 
@@ -124,6 +129,69 @@ describe('a UVTT carrying a real picture', () => {
     });
     expect(asset?.thumbnailPath).toBeTruthy();
     expect(fs.existsSync(asset!.thumbnailPath!)).toBe(true);
+  });
+});
+
+describe('a UVTT whose picture is most of it', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('is read a piece at a time, and its picture is stored byte for byte', async () => {
+    // Noise, which does not get smaller for being a PNG: some 600 KB.
+    const picture = await sharp(randomBytes(450 * 450 * 3), { raw: { width: 450, height: 450, channels: 3 } }).png().toBuffer();
+    const file = uvttWithImage(picture);
+    const readFile = jest.spyOn(fs.promises, 'readFile');
+    const toString = Buffer.prototype.toString;
+    let longest = 0;
+    jest.spyOn(Buffer.prototype, 'toString').mockImplementation(function (this: Buffer, ...args) {
+      const made = Reflect.apply(toString, this, args) as string;
+      longest = Math.max(longest, made.length);
+      return made;
+    });
+
+    const res = await importUvtt(file, 'large');
+
+    const wholeFiles = readFile.mock.calls.map(([file]) => String(file)).filter((file) => file.startsWith(UPLOAD_DIR));
+    jest.restoreAllMocks();
+    expect(res.status).toBe(201);
+    expect(wholeFiles).toEqual([]);
+    expect(longest).toBeLessThanOrEqual(64 * 1024);
+    const asset = await prisma.asset.findFirstOrThrow({ where: { campaignId }, orderBy: { createdAt: 'desc' } });
+    expect(asset.fileSize).toBe(picture.length);
+    expect(fs.readFileSync(asset.filePath).equals(picture)).toBe(true);
+  });
+});
+
+describe('a UVTT while maps are being read', () => {
+  const wait = LONG_WORK_LIMITS.waitMs;
+  afterEach(() => { LONG_WORK_LIMITS.waitMs = wait; });
+
+  /** Every place but one taken, until what is answered is called. */
+  function takePlace(): () => void {
+    let giveBack: () => void = () => undefined;
+    void inPlaceToRead('somebody', () => new Promise<void>((resolve) => { giveBack = resolve; }));
+    return () => giveBack();
+  }
+
+  it('is read once every place is free', async () => {
+    const giveBack = takePlace();
+    let isAnswered = false;
+    const importing = importUvtt(uvttWithImage(PNG), 'waiting').then((res) => { isAnswered = true; return res; });
+    while (piecesWaiting() === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(isAnswered).toBe(false);
+    giveBack();
+    expect((await importing).status).toBe(201);
+    expect(piecesWaiting()).toBe(0);
+  });
+
+  it('is given up where they do not all come free, with nothing kept of it and every place given back', async () => {
+    const giveBack = takePlace();
+    LONG_WORK_LIMITS.waitMs = 100;
+    const res = await importUvtt(uvttWithImage(PNG), 'given-up');
+    expect([res.status, res.headers['retry-after'], res.body.message]).toEqual([503, '60', NO_TURN.message]);
+    expect(await mapCount()).toBe(0);
+    expect(fs.readdirSync(path.join(UPLOAD_DIR, 'temp', 'uvtt'))).toEqual([]);
+    giveBack();
+    expect((await importUvtt(uvttWithImage(PNG), 'again')).status).toBe(201);
   });
 });
 

@@ -49,6 +49,7 @@ function overLabel(tool: PaintTool, colour: string, width: number, stampSize: nu
   return { aria: `Colour and width: ${colour}, ${width} px`, shown: `${colour}, ${width} px` };
 }
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function PaintStrip({ settings, onSettingsChange, canUndo, canRedo, onUndo, onRedo, unsaved, onSave, saving, onDownload, signedOut = false, onClose, selection }: PaintControlsProps) {
   const [overOpen, setOverOpen] = useState(false);
   const overRef = useRef<HTMLDivElement>(null);
@@ -358,7 +359,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
       {unsaved && !saving && (
         <p className="pr-2 text-sm leading-snug text-ink-muted">Not saved yet: on your screen only. Done keeps it on the map until you save.</p>
       )}
-      {signedOut && unsaved && <SignedOutNotice />}
+      {signedOut && <SignedOutNotice />}
     </ToolStrip>
   );
 }

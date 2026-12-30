@@ -46,9 +46,11 @@ beforeAll(async () => {
       { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] },
     ],
   });
+  // The player's own, where each test puts its light.
+  const scout = { id: randomUUID(), name: 'Scout', imageUrl: '', position: { x: 0, y: 3 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: playerId };
   const base = {
     campaignId, imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x', width: 4, height: 4, gridSize: 50,
-    tokens: [], annotations: [], fogEnabled: true, lightingEnabled: true, explorationEnabled: true,
+    tokens: [scout], annotations: [], fogEnabled: true, lightingEnabled: true, explorationEnabled: true,
   };
   shownId = (await prisma.map.create({ data: { ...base, name: 'Shown' } })).id;
   preparedId = (await prisma.map.create({ data: { ...base, name: 'Prepared' } })).id;
@@ -104,6 +106,10 @@ const SOURCES: Array<[string, string, string, (mapId: string) => Promise<unknown
     const wall = await withWall(mapId, wallFor());
     gm.emit('wall:remove', { mapId, segmentId: wall.id });
   }],
+  ['wall:split', 'walls:replaced', 'GM', async (mapId) => {
+    const wall = await withWall(mapId, wallFor());
+    gm.emit('wall:split', { mapId, segmentId: wall.id, segments: [wallFor(), wallFor()] });
+  }],
   ["wall:update, the GM's door", 'wall:updated', 'GM', async (mapId) => {
     const door = await withWall(mapId, doorFor());
     gm.emit('wall:update', { mapId, segment: { ...door, type: 'door-open' } });
@@ -117,7 +123,7 @@ const SOURCES: Array<[string, string, string, (mapId: string) => Promise<unknown
     const light = await withLight(mapId, lightFor());
     gm.emit('light:remove', { mapId, lightId: light.id });
   }],
-  ['lights:replace', 'lights:replaced', 'GM', (mapId) => { gm.emit('lights:replace', { mapId, lights: [lightFor()] }); }],
+  ['lights:replace', 'lights:replaced', 'GM', (mapId) => { gm.emit('lights:replace', { mapId, lights: [lightFor(), lightFor()] }); }],
   ['PUT walls', 'walls:replaced', 'GM', (mapId) => rest.put(`${maps(mapId)}/walls`).send({ segments: [wallFor()] })],
   ['POST walls', 'wall:added', 'GM', (mapId) => rest.post(`${maps(mapId)}/walls`).send(wallFor())],
   ['POST walls/batch', 'walls:replaced', 'GM', (mapId) => rest.post(`${maps(mapId)}/walls/batch`).send({ segments: [wallFor()] })],
@@ -266,6 +272,15 @@ describe('a change made over REST to a map the table is not on', () => {
       ['token:appeared', { token: tokenOf('ash'), mapId: otherId }],
     ]));
     expect(toPlayer).toEqual([]);
+  });
+
+  it('moves a token whose id is sent several times once, and tells of it once', async () => {
+    await holds(preparedId, tokenOf('ash'), tokenOf('birch'));
+    const { toGm } = await sentWhile(async () => {
+      const { moved, message } = ok(await rest.post(`${maps(preparedId)}/tokens/move`).send({ tokenIds: ['ash', 'ash', 'ash'], targetMapId: otherId })).body;
+      expect([moved, message]).toEqual([[tokenOf('ash')], '1 token(s) moved']);
+    });
+    expect(toGm.map(([event]) => event).sort()).toEqual(['token:appeared', 'token:disappeared']);
   });
 
   it('reads each map once, in its turn, to say which tokens stand there and which have gone', async () => {

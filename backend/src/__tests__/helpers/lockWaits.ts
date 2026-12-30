@@ -8,6 +8,7 @@
  */
 
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { changesWaiting } from '../../services/changeThatWaits';
 import { withMapsLocked } from '../../utils/mapTokens';
 
 type Reader = { $queryRaw: Prisma.TransactionClient['$queryRaw'] };
@@ -33,10 +34,17 @@ export async function waitingFor(db: Reader, pid: number): Promise<string[]> {
   return sessions.map(({ query }) => query);
 }
 
-/** Until another session waits on a lock the session `pid` holds (waitingFor). Throws when nothing has waited after five seconds. */
-export async function untilBlockedBy(db: Reader, pid: number, what: string): Promise<void> {
+/**
+ * Until another session waits on a lock the session `pid` holds (waitingFor),
+ * or a change of this test file's own server has met a row someone has and
+ * waits for it on no connection (changesWaiting). Which row a change waits
+ * for is not known, so a test that has others waiting says how many had met
+ * one before `what` was asked (`others`). Throws when nothing has waited after
+ * five seconds.
+ */
+export async function untilBlockedBy(db: Reader, pid: number, what: string, others = 0): Promise<void> {
   for (let tries = 0; tries < 200; tries += 1) {
-    if ((await waitingFor(db, pid)).length > 0) return;
+    if (changesWaiting() > others || (await waitingFor(db, pid)).length > 0) return;
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
   throw new Error(`${what} never waited on the lock this test holds`);
@@ -58,15 +66,73 @@ export async function askedWhileHeld<T>(
   }, { timeout: 15_000 });
   try {
     const pid = await session;
+    const others = changesWaiting();
     // `then` is what sends a supertest request.
     const answer = ask().then((given) => given);
-    await untilBlockedBy(db, pid, 'what was asked');
+    await untilBlockedBy(db, pid, 'what was asked', others);
     await meanwhile();
     letGo();
     return await answer;
   } finally {
     letGo();
     await holding;
+  }
+}
+
+/** Rows a test takes as soon as nobody has them, and keeps until `letGo`. */
+export interface RowsTaken {
+  /** The session that takes them, once it has them or waits in line for them: whoever has them by then lets them go to it. */
+  asked(): Promise<number>;
+  /** That session, once it has them. */
+  taken(): Promise<number>;
+  letGo(): Promise<void>;
+}
+
+/** Take the rows of files, as a change of them does, and keep them. */
+export const takeFiles = (db: PrismaClient, ids: string[]): RowsTaken =>
+  takeRows(db, (tx) => tx.asset.updateMany({ where: { id: { in: ids } }, data: { description: 'Held' } }));
+
+/** Take the rows `lock` takes, and keep them. */
+export function takeRows(db: PrismaClient, lock: (tx: Prisma.TransactionClient) => Promise<unknown>): RowsTaken {
+  let free!: () => void;
+  const freed = new Promise<void>((resolve) => { free = resolve; });
+  let started!: (pid: number) => void;
+  const session = new Promise<number>((resolve) => { started = resolve; });
+  let has = false;
+  const holding = db.$transaction(async (tx) => {
+    started(await sessionOf(tx));
+    await lock(tx);
+    has = true;
+    await freed;
+  }, { timeout: 25_000 });
+  const inLine = async (pid: number): Promise<boolean> =>
+    (await db.$queryRaw<{ waits: boolean }[]>`SELECT cardinality(pg_blocking_pids(${pid}::int)) > 0 AS waits`)[0].waits;
+  const once = async (so: (pid: number) => boolean | Promise<boolean>): Promise<number> => {
+    const pid = await session;
+    while (!(await so(pid))) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    return pid;
+  };
+  return {
+    asked: () => once((pid) => has || inLine(pid)),
+    taken: () => once(() => has),
+    letGo: () => { free(); return holding; },
+  };
+}
+
+/**
+ * Take the rows of documents that nobody has read for what they name, as they
+ * were stored before that was kept. Another test file's request may read one
+ * before it is taken, so they are made unread until none has been; while they
+ * are taken none can say it did.
+ */
+export async function takeUnreadDocuments(db: PrismaClient, ids: string[]): Promise<RowsTaken> {
+  for (;;) {
+    await db.asset.updateMany({ where: { id: { in: ids } }, data: { picturesReadAt: null } });
+    await db.documentPicture.deleteMany({ where: { documentId: { in: ids } } });
+    const hold = takeFiles(db, ids);
+    await hold.taken();
+    if ((await db.asset.count({ where: { id: { in: ids }, picturesReadAt: null } })) === ids.length) return hold;
+    await hold.letGo();
   }
 }
 

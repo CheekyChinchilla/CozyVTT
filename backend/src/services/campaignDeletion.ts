@@ -13,26 +13,31 @@
  *   character outlives the campaign, a character template is everyone's,
  *   and another campaign's map is not this one's, so each keeps the file;
  * - no document shows it and no other campaign has it shared, which the
- *   uses above do not cover. Documents stored before 1.6.0 are read for the
+ *   uses above do not cover. Documents not read yet are read for the
  *   pictures they show first: every one of the campaign's members and the
  *   files' uploaders, and while any of those is still to be read no file is
  *   offered or deleted (as mayRemoveAsset holds an uploader to); others'
  *   as far as one request reads, as the Asset Library's delete does.
  *
- * The uses are read again inside the deletion, under the lock on the
- * campaign's row, so a file that came to be used elsewhere after the list
- * was shown moves to its uploader as the others do. The rows go with the
- * campaign in one transaction and the files after it commits.
+ * What uses the files is read again by the deletion, so a file that came to
+ * be used elsewhere after the list was shown moves to its uploader as the
+ * others do. That is a long look, taken for all the files at once before the
+ * deletion has any row; once it has them it looks only at what has changed
+ * since (namedElsewhereSince). The rows go with the campaign in one
+ * transaction and the files after it commits.
  */
 
-import type { Asset, AssetType, Prisma } from '@prisma/client';
+import { Prisma, type Asset, type AssetType } from '@prisma/client';
 import { prisma } from '../config/database';
-import { findUses, type AssetUseKind } from './assetUsage';
+import { namedElsewhereSince, thisMoment, usedOutsideCampaign } from './assetUsage';
 import { mayRemoveAsset } from './assetRemoval';
+import { changeThatWaits, gaveUp } from './changeThatWaits';
+import { deleteFilesOf } from './filesOfDeletedRows';
 import { isAdminNow } from './permissions';
-import { readSomeUnreadDocuments, readUnreadDocumentsBy } from './sharedDocumentPictures';
-import { deleteFile } from '../utils/fileUtils';
+import { isHeldAsAdmin } from './platformAdmins';
+import { readSomeUnreadDocuments, readUnreadDocumentsBy, type NamedUnkept } from './sharedDocumentPictures';
 import logger from '../utils/logger';
+import { Refused } from '../utils/refused';
 
 /** A file the person deleting a campaign may have deleted with it. */
 export interface DeletableCampaignFile {
@@ -48,33 +53,23 @@ export interface CampaignFilesOnDeletion {
   kept: number;
 }
 
-/** Uses that are deleted with the campaign they belong to. */
-const GOES_WITH_THE_CAMPAIGN: ReadonlySet<AssetUseKind> = new Set<AssetUseKind>([
-  'map', 'token', 'creature', 'tokenTemplate', 'campaignSetting', 'vibePeriod',
-]);
-
-/** Whether everything that uses the asset goes with the campaign, read through `db`. */
-async function usedOnlyBy(campaignId: string, assetId: string, db: Prisma.TransactionClient): Promise<boolean> {
-  const [uses, shownInDocuments, sharedElsewhere] = await Promise.all([
-    findUses(assetId, db),
-    db.documentPicture.count({ where: { pictureId: assetId } }),
-    db.campaignDocument.count({ where: { assetId, campaignId: { not: campaignId } } }),
-  ]);
-  if (shownInDocuments > 0 || sharedElsewhere > 0) return false;
-  return uses.every((use) => GOES_WITH_THE_CAMPAIGN.has(use.kind) && use.campaignId === campaignId);
+/** Of the campaign's `files`, those that nothing uses which stays when it goes, by what documentsRead read just before (`unkept`) too. */
+async function onlyItsOwn(campaignId: string, files: CampaignFile[], unkept: NamedUnkept): Promise<CampaignFile[]> {
+  const usedElsewhere = await usedOutsideCampaign(campaignId, files.map((f) => f.id));
+  return files.filter(({ id }) => !usedElsewhere.has(id) && ![...unkept.values()].some((named) => named.has(id)));
 }
 
 /**
- * Whether the documents most likely to show one of the campaign's files,
- * its members' and the files' uploaders', have all been read for the
- * pictures they show. Other documents are read as far as one request does.
+ * Read the documents most likely to show one of the campaign's files, its
+ * members' and the files' uploaders', for the pictures they show: null where
+ * any of them is still to be read. Other documents are read as far as one
+ * request does, and the answer is what those name that are not read after it.
  */
-async function documentsAllRead(campaignId: string, files: CampaignFile[], viewerId: string): Promise<boolean> {
+async function documentsRead(campaignId: string, files: CampaignFile[], viewerId: string): Promise<NamedUnkept | null> {
   const members = await prisma.campaignMembership.findMany({ where: { campaignId }, select: { userId: true } });
   const writers = [...members.map((m) => m.userId), ...files.flatMap((f) => (f.uploadedById ? [f.uploadedById] : []))];
-  if ((await readUnreadDocumentsBy(writers)) === 'some-unread') return false;
-  await readSomeUnreadDocuments({ ownerId: viewerId, campaignIds: [campaignId], othersToo: true });
-  return true;
+  if ((await readUnreadDocumentsBy(writers)) === 'some-unread') return null;
+  return readSomeUnreadDocuments({ ownerId: viewerId, campaignIds: [campaignId], othersToo: true });
 }
 
 type CampaignFile = Pick<Asset, 'id' | 'name' | 'type' | 'scope' | 'uploadedById' | 'campaignId'>;
@@ -88,11 +83,11 @@ async function filesTheyMayRemove(files: CampaignFile[], viewer: { userId: strin
   return allowed;
 }
 
-function campaignFiles(campaignId: string, db: Prisma.TransactionClient = prisma): Promise<CampaignFile[]> {
-  return db.asset.findMany({
+function campaignFiles(campaignId: string): Promise<CampaignFile[]> {
+  return prisma.asset.findMany({
     where: { campaignId, scope: 'CAMPAIGN' },
     select: { id: true, name: true, type: true, scope: true, uploadedById: true, campaignId: true },
-    orderBy: { name: 'asc' },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
   });
 }
 
@@ -103,26 +98,27 @@ export async function campaignFilesOnDeletion(
 ): Promise<CampaignFilesOnDeletion> {
   const files = await campaignFiles(campaignId);
   const deletable: DeletableCampaignFile[] = [];
-  if (!(await documentsAllRead(campaignId, files, viewer.userId))) return { files: deletable, kept: files.length };
-  for (const file of await filesTheyMayRemove(files, viewer)) {
-    if (await usedOnlyBy(campaignId, file.id, prisma)) deletable.push({ id: file.id, name: file.name, type: file.type });
-  }
+  const unkept = await documentsRead(campaignId, files, viewer.userId);
+  if (unkept === null) return { files: deletable, kept: files.length };
+  for (const { id, name, type } of await onlyItsOwn(campaignId, await filesTheyMayRemove(files, viewer), unkept)) deletable.push({ id, name, type });
   return { files: deletable, kept: files.length - deletable.length };
 }
 
-/** How long the deletion may take: a large campaign's cascade is a long write. */
-export const CAMPAIGN_DELETION_TIMEOUT_MS = 120_000;
-const DELETION_MAX_WAIT_MS = 10_000;
+/**
+ * How long the deletion may take. `timeout`: to look at what uses the files,
+ * and to go on asking for what someone else has; one that has not all it needs
+ * by then deletes nothing, and says so before the bundled proxy stops waiting
+ * after 60 seconds. `maxWait`: for a connection. `workMs`: once it has its
+ * rows, for the deletion itself, which nobody else holds up: a large
+ * campaign's cascade is a long write, and one that was cut off could never be
+ * made. The proxy may answer 504 while that goes on.
+ */
+export const CAMPAIGN_DELETION = { maxWait: 5_000, timeout: 40_000, workMs: 120_000 };
 
-/** Thrown where the caller may not delete the campaign by the time the deletion has its row, or there is none any more. Nothing has changed. */
-export class NotDeleted extends Error {
-  constructor(readonly why: 'gone' | 'not-theirs') {
-    super('The campaign was not deleted');
-  }
-}
+export const NOT_THEIRS_TO_DELETE = { status: 403, error: 'Forbidden', message: 'Only the campaign owner or admin can delete this campaign' } as const;
 
 /** What decides which of the campaign's files the caller may delete, beside the files themselves (mayRemoveAsset). */
-async function standingOf(db: Prisma.TransactionClient, campaignId: string, viewer: { userId: string; isAdmin: boolean }) {
+export async function standingOf(db: Prisma.TransactionClient, campaignId: string, viewer: { userId: string; isAdmin: boolean }) {
   const membership = await db.campaignMembership.findUnique({ where: { userId_campaignId: { userId: viewer.userId, campaignId } }, select: { role: true } });
   return { isAdmin: await isAdminNow(db, viewer.userId, viewer.isAdmin), role: membership?.role };
 }
@@ -133,60 +129,85 @@ async function standingOf(db: Prisma.TransactionClient, campaignId: string, view
  * the campaign moves to its uploader's personal library. An id that is not
  * one of the campaign's files is ignored. Answers how many files went.
  *
- * It may wait a long time for the campaign's row. Throws NotDeleted where the
+ * It takes every row it changes or deletes at once, for that change alone, and
+ * waits for them holding nothing (changeThatWaits). It gives up at
+ * CAMPAIGN_DELETION's limit with nothing deleted. It is refused where the
  * caller is neither its owner nor an administrator by then. One who still is,
  * but has lost a role that let them delete its files, deletes none.
+ * `stillSentBy` is asked then too, and throws where the caller may not send
+ * the request any more (holdToSignIn in middleware/stillAllowed.ts). Both
+ * are asked again once all of it is deleted: what goes with the campaign, its
+ * messages and rolls among it, can be somebody's for a long while.
  */
 export async function deleteCampaignAndFiles(
   campaignId: string,
   viewer: { userId: string; isAdmin: boolean },
-  deleteFiles: readonly string[]
+  deleteFiles: readonly string[],
+  stillSentBy?: (tx: Prisma.TransactionClient) => Promise<void>,
 ): Promise<{ deletedFiles: number }> {
   const asked = new Set(deleteFiles);
-  // Decided before the transaction: it reads other tables and may read older
-  // documents for the pictures they show, which is no work to hold a lock for.
-  let mayGo = new Set<string>();
+  const until = Date.now() + CAMPAIGN_DELETION.timeout;
+  // Decided before the transaction: it reads every table that can name a file
+  // and may read older documents for the pictures they show, which is no work
+  // to hold a lock for.
+  const mayGo: string[] = [];
+  const moment = await thisMoment();
   const judged = await standingOf(prisma, campaignId, viewer);
   if (asked.size > 0) {
     const files = await campaignFiles(campaignId);
-    if (await documentsAllRead(campaignId, files, viewer.userId)) {
-      mayGo = new Set((await filesTheyMayRemove(files.filter((f) => asked.has(f.id)), { userId: viewer.userId, isAdmin: judged.isAdmin })).map((f) => f.id));
+    const unkept = await documentsRead(campaignId, files, viewer.userId);
+    if (unkept !== null) {
+      const theirs = await filesTheyMayRemove(files.filter((f) => asked.has(f.id)), { userId: viewer.userId, isAdmin: judged.isAdmin });
+      mayGo.push(...(await onlyItsOwn(campaignId, theirs, unkept)).map(({ id }) => id));
+      if (Date.now() > until) throw gaveUp('What uses the campaign\'s files took too long to read');
     }
   }
 
-  const gone = await prisma.$transaction(async (tx) => {
+  const gone = await changeThatWaits(viewer.userId, async (tx, waitForTheRest) => {
     // An asset written into the campaign holds a share lock on this row
     // until it commits, so none lands between the reads and the delete.
     const [campaign] = await tx.$queryRaw<{ ownerId: string }[]>`SELECT "ownerId" FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
-    if (!campaign) throw new NotDeleted('gone');
+    await stillSentBy?.(tx);
+    if (!campaign) throw new Refused({ status: 404, error: 'Not Found', message: 'Campaign not found' });
+    // Their role in it stays what it is from here on.
+    await tx.$queryRaw`SELECT id FROM "CampaignMembership" WHERE "campaignId" = ${campaignId} AND "userId" = ${viewer.userId} FOR UPDATE`;
     const now = await standingOf(tx, campaignId, viewer);
-    if (campaign.ownerId !== viewer.userId && !now.isAdmin) throw new NotDeleted('not-theirs');
-    if (now.isAdmin !== judged.isAdmin || now.role !== judged.role) mayGo.clear();
-    const doomed: Array<Pick<Asset, 'id' | 'filePath' | 'thumbnailPath'>> = [];
-    if (mayGo.size > 0) {
-      const candidates = await tx.asset.findMany({
-        where: { id: { in: [...mayGo] }, campaignId, scope: 'CAMPAIGN' },
+    if (campaign.ownerId !== viewer.userId && !now.isAdmin) throw new Refused(NOT_THEIRS_TO_DELETE);
+    // Everything of the campaign's that something else changes for long: its
+    // files, and what an update of its game system rewrites.
+    for (const table of ['Asset', 'Map', 'Character', 'CreatureTemplate', 'TokenTemplate']) {
+      await tx.$queryRaw`SELECT id FROM ${Prisma.raw(`"${table}"`)} WHERE "campaignId" = ${campaignId} ORDER BY id FOR UPDATE`;
+    }
+    await waitForTheRest();
+    const may = now.isAdmin === judged.isAdmin && now.role === judged.role ? mayGo : [];
+    let doomed: Array<Pick<Asset, 'id' | 'filePath' | 'thumbnailPath'>> = [];
+    if (may.length > 0) {
+      const usedByNow = await namedElsewhereSince(moment, campaignId, may, tx);
+      doomed = await tx.asset.findMany({
+        where: { id: { in: may.filter((id) => !usedByNow.has(id)) }, campaignId, scope: 'CAMPAIGN' },
+        orderBy: { id: 'asc' },
         select: { id: true, filePath: true, thumbnailPath: true },
       });
-      for (const file of candidates) {
-        if (await usedOnlyBy(campaignId, file.id, tx)) doomed.push(file);
-      }
       await tx.asset.deleteMany({ where: { id: { in: doomed.map((f) => f.id) } } });
     }
     await tx.asset.updateMany({ where: { campaignId, scope: 'CAMPAIGN' }, data: { scope: 'USER', campaignId: null } });
     await tx.campaign.delete({ where: { id: campaignId } });
-    return doomed;
-  }, { timeout: CAMPAIGN_DELETION_TIMEOUT_MS, maxWait: DELETION_MAX_WAIT_MS });
-
-  // The rows are gone; a file that cannot be removed is left for the Admin
-  // Panel's leftover files check.
-  for (const file of gone) {
-    for (const filePath of [file.filePath, file.thumbnailPath]) {
-      if (!filePath) continue;
-      await deleteFile(filePath).catch((err: unknown) =>
-        logger.error('A file deleted with its campaign is still on disk', { err, assetId: file.id })
-      );
+    const isOwner = campaign.ownerId === viewer.userId;
+    // Last, so that the row of their account is held for a moment.
+    if ((!isOwner || (now.isAdmin && doomed.length > 0)) && !(await isHeldAsAdmin(tx, viewer.userId))) {
+      throw isOwner ? gaveUp('Its owner is no administrator any more, as whom its files were theirs to delete') : new Refused(NOT_THEIRS_TO_DELETE);
     }
+    await stillSentBy?.(tx);
+    return doomed;
+  }, { ...CAMPAIGN_DELETION, until });
+
+  let deletedFiles = 0;
+  for (const file of gone) {
+    if (!(await deleteFilesOf(file))) {
+      logger.warn('The files of a deleted campaign are not all deleted, as a restore began', { campaignId, left: gone.length - deletedFiles });
+      break;
+    }
+    deletedFiles += 1;
   }
-  return { deletedFiles: gone.length };
+  return { deletedFiles };
 }

@@ -18,6 +18,7 @@ import { resolveBackupDir } from './utils/backupDir';
 import { setupTokenHint } from './services/setupToken';
 import { backupsInProgress } from './services/backupsInProgress';
 import { personalFilesBeingRemoved } from './services/accountDeletion';
+import { nameFilesWithNoOwner } from './services/filesWithNoOwner';
 import { makeDummyPasswordHash } from './services/auth';
 import { backgroundWork } from './utils/backgroundWork';
 import { convertStoredHorrorD100SheetsAtStart } from './legacy/storedHorrorD100Sheets';
@@ -95,6 +96,10 @@ async function start(): Promise<void> {
     // A backend stopped mid-restore left the uploaded backup in the backups
     // folder; nothing can finish restoring it now.
     void removeLeftoverRestoreUploads(resolveBackupDir());
+
+    // One stopped while it removed a deleted account's files left them with
+    // no owner; the activity log names them for an administrator.
+    void nameFilesWithNoOwner();
 
     // Until setup has run, the wizard asks for a token only the owner can
     // read, so a stranger who finds the instance first cannot become its

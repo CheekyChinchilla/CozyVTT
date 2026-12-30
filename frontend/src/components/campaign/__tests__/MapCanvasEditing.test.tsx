@@ -32,6 +32,8 @@ const h = vi.hoisted(() => {
   const deleteToken = vi.fn();
   const getCharacter = vi.fn();
   const updateToken = vi.fn();
+  const sayNotSent = vi.fn();
+  const table = { joined: true };
   const raw = {
     on(event: string, fn: (data: never) => void) {
       if (!handlers.has(event)) handlers.set(event, new Set());
@@ -53,6 +55,8 @@ const h = vi.hoisted(() => {
     deleteToken,
     getCharacter,
     updateToken,
+    sayNotSent,
+    table,
     handlers,
     emitted,
     raw,
@@ -107,6 +111,8 @@ vi.mock('@/contexts/WebSocketContext', async () => {
     getSocket: () => h.raw,
     onMapChanged: (cb: (data: never) => void) => { h.raw.on('map.changed', cb); },
     off: (event: string, cb: (data: never) => void) => { h.raw.off(event, cb); },
+    isAtTable: () => h.table.joined,
+    sayNotSent: h.sayNotSent,
   } as Record<string, unknown>, {
     get(target, prop: string) {
       if (prop in target) return target[prop];
@@ -142,6 +148,8 @@ vi.mock('@/services/api', () => {
 
 import MapCanvas from '../MapCanvas';
 import { useGameStore } from '@/stores/gameStore';
+import { reportSignedIn, reportSignedOut } from '@/services/signInEnded';
+import { holdUnsavedWork } from '@/services/unsavedWork';
 import type { Token } from '@/types';
 
 const wall = (id: string, x: number, type: WallSegment['type'] = 'wall'): WallSegment => ({ id, x1: x, y1: 100, x2: x + 100, y2: 100, type });
@@ -188,6 +196,8 @@ beforeEach(() => {
   h.deleteToken.mockReset().mockResolvedValue({});
   h.getCharacter.mockReset();
   h.updateToken.mockReset().mockResolvedValue({});
+  h.sayNotSent.mockClear();
+  h.table.joined = true;
   useGameStore.getState().setTokens([]);
   h.handlers.clear();
   h.set({ userRole: 'GM', joinedEpoch: 1, characters: [], currentMap: mapWith('map-a', [wall('a1', 100), wall('a2', 300)]) });
@@ -649,6 +659,25 @@ describe("the token menu's Rotate Left and Rotate Right", () => {
 
     expect(useGameStore.getState().tokens['tok-w'].rotation).toBe(90);
     expect(await screen.findByText(/Network down|Could not turn the token/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the connection is down', () => { h.table.joined = false; return () => undefined; }, new Error('Network Error')],
+    ['the sign-in has ended', () => { const release = holdUnsavedWork(); reportSignedOut(); return () => { release(); reportSignedIn(); }; }, { response: { status: 401, data: { message: 'No' } } }],
+  ])('puts the token back and has it told of as anything not sent is, where %s', async (_why, leave, refusal) => {
+    h.updateToken.mockRejectedValue(refusal);
+    render(<MapCanvas />);
+    openMenuOn(wolf({ rotation: 90 }));
+    const back = leave();
+    try {
+      await act(async () => { fireEvent.click(screen.getByText('Rotate Right')); });
+
+      expect(useGameStore.getState().tokens['tok-w'].rotation).toBe(90);
+      expect(h.sayNotSent).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/^No$|Could not turn the token/)).toBeNull();
+    } finally {
+      act(back);
+    }
   });
 
   it('is offered to a player on a token they control, with nothing of the GM\'s', async () => {

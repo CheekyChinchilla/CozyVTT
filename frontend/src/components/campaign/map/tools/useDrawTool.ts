@@ -26,9 +26,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DRAWING_LIMITS, type DrawingKind } from '@/constants/drawingLimits';
+import { askWhetherSignedInAgain } from '@/services/sessionKeepAlive';
+import { isSignedOut } from '@/services/signInEnded';
 import type { Drawing, DrawingPreview } from '@/types/drawings';
 import { canEraseDrawing, eraseRefusal } from '@/utils/drawingRules';
 import { douglasPeucker } from '@/utils/geometry';
+import { isNotSent } from '@/utils/offTable';
 import { randomId } from '@/utils/uuid';
 import type { MapControls, MapTool, PointerAt } from './types';
 import type { MapLayer } from '../useRenderLoop';
@@ -119,7 +122,7 @@ export interface DrawToolOptions {
   drawnDrawings: () => readonly Drawing[];
   mapControls: MapControls;
   markDirty: (...layers: MapLayer[]) => void;
-  drawings: Pick<MapDrawings, 'add' | 'erase' | 'sendPreview' | 'showPreview' | 'dropPreview'>;
+  drawings: Pick<MapDrawings, 'add' | 'tellRefused' | 'erase' | 'sendPreview' | 'showPreview' | 'dropPreview'>;
   /** Where the pointer is over the map, for a polygon's next side. */
   hoverAt: () => { x: number; y: number } | null;
   /** Tells the person why a press did nothing. */
@@ -147,6 +150,8 @@ export function useDrawTool(options: DrawToolOptions) {
   const polygonTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [textBox, setTextBox] = useState<DrawTextBox | null>(null);
   const textRef = useRef<(DrawTextBox & { mapId: string }) | null>(null);
+  /** Labels sent and not answered yet: their words are nowhere else. */
+  const [labelsSent, setLabelsSent] = useState(0);
   const latest = useRef({ settings, mapId, isGM, grid });
   useEffect(() => {
     latest.current = { settings, mapId, isGM, grid };
@@ -271,7 +276,7 @@ export function useDrawTool(options: DrawToolOptions) {
     }
     // A tap of the pen is a dot.
     if (points.length === 1) points.push([points[0][0], points[0][1]]);
-    drawings.add(s.mapId, { kind: 'pen', color: s.color, width: s.width, audience: s.audience, points }, s.previewId);
+    void drawings.add(s.mapId, { kind: 'pen', color: s.color, width: s.width, audience: s.audience, points }, s.previewId);
   }, [drawings, mapControls.zoom]);
 
   /** Let go of the stroke being drawn, unstored, and tell the other screens. */
@@ -338,7 +343,7 @@ export function useDrawTool(options: DrawToolOptions) {
     cornersRef.current = null;
     setCorners([]);
     const { settings: look } = latest.current;
-    drawings.add(p.mapId, {
+    void drawings.add(p.mapId, {
       kind: 'polygon', color: look.color, width: look.width, audience: audience(), points: p.points,
       fillColor: look.fill ? look.color : null,
     }, p.previewId);
@@ -350,15 +355,34 @@ export function useDrawTool(options: DrawToolOptions) {
     setTextBox(null);
   }, []);
 
-  /** Store the label being written, if it has any words, and close its box. */
+  /**
+   * Store the label being written, if it has any words, and close its box.
+   * Signed out, the box stays with its words, and one refused for that, or
+   * for want of a connection, opens again, to be stored once that is back.
+   */
   const commitText = useCallback(() => {
     const box = textRef.current;
     if (!box) return;
-    closeText();
     const text = box.draft.trim();
+    if (text && isSignedOut()) return;
+    closeText();
     if (!text) return;
     const { settings: look } = latest.current;
-    drawings.add(box.mapId, { kind: 'text', color: look.color, width: look.width, audience: audience(), points: [box.at], text });
+    setLabelsSent((n) => n + 1);
+    let why = '';
+    void drawings.add(box.mapId, { kind: 'text', color: look.color, width: look.width, audience: audience(), points: [box.at], text }, undefined, (message) => { why = message; }).then(async (stored) => {
+      if (!stored) {
+        await askWhetherSignedInAgain();
+        const back = (isSignedOut() || isNotSent(why)) && textRef.current === null && latest.current.mapId === box.mapId;
+        if (back) {
+          textRef.current = box;
+          setTextBox({ at: box.at, draft: box.draft });
+        }
+        // Signed out, the notice by the box says why.
+        if (!back || !isSignedOut()) drawings.tellRefused(why);
+      }
+      setLabelsSent((n) => n - 1);
+    });
   }, [drawings, closeText, audience]);
 
   const setDraft = useCallback((draft: string) => {
@@ -424,6 +448,8 @@ export function useDrawTool(options: DrawToolOptions) {
           erase(at);
           return true;
         case 'text':
+          // Its words could not be stored: they keep their box.
+          if (textRef.current) return true;
           textRef.current = { at: point, draft: '', mapId: forMap };
           setTextBox({ at: point, draft: '' });
           return true;
@@ -521,7 +547,7 @@ export function useDrawTool(options: DrawToolOptions) {
         // A shape of no size: nothing is drawn.
         sendEnd({ mapId: s.mapId, previewId: s.previewId, kind: s.kind });
       } else {
-        drawings.add(s.mapId, {
+        void drawings.add(s.mapId, {
           kind: s.kind, color: s.color, width: s.width, audience: s.audience, points: [s.start, s.end],
           ...(FILLED.has(s.kind) && s.fill ? { fillColor: s.color } : {}),
         }, s.previewId);
@@ -585,6 +611,8 @@ export function useDrawTool(options: DrawToolOptions) {
     cancelPolygon: dropPolygon,
     /** The label being written, and its box's actions. */
     textBox,
+    /** Whether a label's words are only in this browser: being written, or on their way. */
+    labelUnsaved: labelsSent > 0 || (textBox !== null && textBox.draft.trim() !== ''),
     setTextDraft: setDraft,
     commitText,
     cancelText: closeText,

@@ -1,4 +1,4 @@
-import { SHEET_LIST_MAX } from '@/constants/sheetLimits';
+import { SHEET_LIST_MAX, SHEET_SHORT_TEXT_MAX } from '@/constants/sheetLimits';
 
 /**
  * Whether a list on a character sheet already holds as many entries as the
@@ -16,6 +16,18 @@ export function listIsFull(list: readonly unknown[] | undefined | null, max: num
  */
 export function listChangeAllowed(nextCount: number, currentCount: number, max: number = SHEET_LIST_MAX): boolean {
   return nextCount <= max || nextCount <= currentCount;
+}
+
+/** Whether an entry of a list is as short as the server keeps one: a line of text, unless the list says otherwise. */
+const lineFits = (entry: unknown): boolean => typeof entry !== 'string' || entry.length <= SHEET_SHORT_TEXT_MAX;
+
+/**
+ * Whether the entries of a box that says a list may change as they do. The box
+ * stops at an entry's longest, as a box for one text does; an entry stored
+ * longer can still be shortened.
+ */
+export function entryChangeAllowed<T>(next: readonly T[], current: readonly T[], fits: (entry: T) => boolean = lineFits): boolean {
+  return next.every(fits) || JSON.stringify(next).length <= JSON.stringify(current).length;
 }
 
 /** What to say where a list is full. */

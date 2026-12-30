@@ -262,8 +262,8 @@ export function creatureValuesText(values: Readonly<Record<string, unknown>>, de
 export type CreatureForVersion =
   /** Every value fits the new version: the stat block stays as stored. */
   | { readonly kind: 'unchanged' }
-  /** The stat block to store, its values that fit kept and the rest written into its notes and traits; `cut` when it could not hold them all. */
-  | { readonly kind: 'changed'; readonly statBlock: Record<string, unknown>; readonly cut: boolean }
+  /** The stat block to store, its values that fit kept and the rest written into its notes and traits; `cut` when it could not hold them all; and `bare`, the same with none written. */
+  | { readonly kind: 'changed'; readonly statBlock: Record<string, unknown>; readonly cut: boolean; readonly bare: Record<string, unknown> }
   /** What it would keep is still not values the new version takes, so it is not stored. */
   | { readonly kind: 'failed' };
 
@@ -309,7 +309,7 @@ export function creatureForVersion(statBlock: Readonly<Record<string, unknown>>,
   const holding = Object.keys(kept).length > 0 ? { ...rest, values: kept } : rest;
   const lines = creatureValuesText(left, before, isRecord(stored) ? stored : {});
   const written = statBlockWithText(holding, `${valuesMovedLine(made.beforeVersion, after.version, made.at)}\n${lines}`);
-  return { kind: 'changed', statBlock: written.statBlock, cut: written.cut };
+  return { kind: 'changed', statBlock: written.statBlock, cut: written.cut, bare: holding };
 }
 
 // ── A stat block whose package is removed ───────────────────────────────────
@@ -321,13 +321,16 @@ export function creatureForVersion(statBlock: Readonly<Record<string, unknown>>,
  * read, and by its stored key anything that cannot label, or every value
  * where it cannot be read) after its notes, and into further traits past
  * them (statBlockWithText), and its values and label taken away. `cut`
- * says whether the stat block could not hold them all.
+ * says whether the stat block could not hold them all, and `bare` is it
+ * with none written.
  */
-export function creatureAsNoSystem(definition: SystemPackage | null, statBlock: Readonly<Record<string, unknown>>): { statBlock: Record<string, unknown>; cut: boolean } {
+export function creatureAsNoSystem(
+  definition: SystemPackage | null, statBlock: Readonly<Record<string, unknown>>,
+): { statBlock: Record<string, unknown>; cut: boolean; bare: Record<string, unknown> } {
   const rest = Object.fromEntries(Object.entries(statBlock).filter(([key]) => key !== 'values' && key !== 'gameSystem'));
   const values = own(statBlock, 'values') ? statBlock.values : undefined;
   const text = isRecord(values) ? creatureValuesText(values, definition) : isEmpty(values) ? '' : storedValuesAsText({ values });
-  return statBlockWithText(rest, text);
+  return { ...statBlockWithText(rest, text), bare: rest };
 }
 
 /**

@@ -13,16 +13,12 @@
 import { Download } from 'lucide-react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button, Modal } from '@/components/ui';
+import { listed } from '@/utils/format';
 import { leavingQuestion, type PaintLeaveAnswer, type PaintLeaving } from './map/paint/usePaintGuards';
 import type { PaintLeftover } from './map/paint/usePaintSurface';
 import { unlessBusy } from '@/utils/unlessBusy';
 
 const DISCARD_LINK = 'touch-target text-sm text-danger-ink underline underline-offset-2 hover:no-underline disabled:opacity-50';
-
-/** Names as a sentence lists them: "A", "A and B", "A, B and C". */
-function listed(names: readonly string[]): string {
-  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
 
 /** What Save asks before it writes over the picture of `mapName`. */
 export function saveQuestion(mapName: string): string {

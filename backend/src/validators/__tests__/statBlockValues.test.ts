@@ -129,8 +129,8 @@ describe('a package creature\'s values in its stat block', () => {
 describe('values refused on a token', () => {
   it('are named in the token routes\' own words', () => {
     expect(validateTokenShapes({ statBlock: block({ gameSystem: 'FIFTH_EDITION', values: { grit: 60 } }) }))
-      .toEqual({ ok: false, message: `Invalid token statBlock (values): ${STAT_BLOCK_VALUES_REFUSED}` });
+      .toEqual({ ok: false, message: STAT_BLOCK_VALUES_REFUSED });
     const tooHigh = validateTokenShapes({ statBlock: block({ values: { grit: 301 } }) });
-    expect(tooHigh.ok ? '' : tooHigh.message).toMatch(/^Invalid token statBlock \(values\.grit\): /);
+    expect(tooHigh.ok ? '' : tooHigh.message).toMatch(/^Token stat block values grit /);
   });
 });

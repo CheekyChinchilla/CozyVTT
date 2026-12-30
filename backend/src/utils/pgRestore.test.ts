@@ -29,6 +29,8 @@ import {
   isOwnershipStatement,
   isPrivilegeStatement,
   isSettingUnknownToServer,
+  LOAD_BEGINS,
+  loadCertainlyFailed,
   prepareDumpForRestore,
   restorePreamble,
   restoreTrailer,
@@ -63,6 +65,23 @@ describe('buildRestoreArgs', () => {
   it('runs the whole restore in one transaction', () => {
     // So a failure rolls the drops back instead of leaving the tables gone.
     expect(args).toContain('--single-transaction');
+  });
+});
+
+describe('loadCertainlyFailed', () => {
+  const begun = `${LOAD_BEGINS}\nDROP SCHEMA\n`;
+
+  it.each([
+    ['a statement failed, and all of it was undone', { code: 3, stdout: begun }, true],
+    ['there is no psql', { code: 'ENOENT' }, true],
+    ['psql never connected, and so read nothing of the file', { code: 2, stdout: '' }, true],
+    ['it lost its connection once it had begun', { code: 2, stdout: begun }, false],
+    ['it ended without a connection, and what it printed was not read', { code: 2 }, false],
+    ['it had an error of its own', { code: 1, stdout: '' }, false],
+    ['it was killed, which may lose what it printed', { code: null, signal: 'SIGKILL', stdout: '' }, false],
+    ['it printed more than is read', { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', stdout: '' }, false],
+  ])('where %s', (_how, end, isCertain) => {
+    expect(loadCertainlyFailed(Object.assign(new Error('psql failed'), end))).toBe(isCertain);
   });
 });
 
@@ -320,7 +339,7 @@ describe('prepareDumpForRestore', () => {
     return file;
   };
 
-  /** The line the restore opens with: psql's restricted mode, under a key the backup cannot know. */
+  /** The line ahead of everything of the backup's: psql's restricted mode, under a key the backup cannot know. */
   const RESTRICT_LINE = /^\\restrict [A-Za-z0-9]{32,}$/;
 
   const NEWER_CLIENT_DUMP = [
@@ -394,8 +413,8 @@ describe('prepareDumpForRestore', () => {
 
     const result = await prepareDumpForRestore(src, dest, PUBLIC_DB);
 
-    const [restrict, ...rest] = (await fs.readFile(dest, 'utf8')).split('\n');
-    expect(restrict).toMatch(RESTRICT_LINE);
+    const [begins, restrict, ...rest] = (await fs.readFile(dest, 'utf8')).split('\n');
+    expect([begins, restrict]).toEqual([`\\echo ${LOAD_BEGINS}`, expect.stringMatching(RESTRICT_LINE)]);
     expect(rest.join('\n')).toBe([...RESTORE_PREAMBLE, ...expectedBody(NEWER_CLIENT_DUMP), ...RESTORE_TRAILER].join('\n') + '\n');
     expect(result.skipped).toEqual({ settings: ['SET transaction_timeout = 0;'], ownership: 3, privileges: 1 });
     expect(result.refused).toBeNull();
@@ -427,7 +446,7 @@ describe('prepareDumpForRestore', () => {
       const result = await prepareDumpForRestore(src, dest, COZY_DB);
 
       expect(result.refused).toBeNull();
-      const [, ...rest] = (await fs.readFile(dest, 'utf8')).split('\n');
+      const [, , ...rest] = (await fs.readFile(dest, 'utf8')).split('\n');
       expect(rest.join('\n')).toBe([...restorePreamble('cozy'), ...COZY_DUMP, ...restoreTrailer('cozy')].join('\n') + '\n');
       expect(rest.join('\n')).not.toMatch(/SCHEMA public/);
     });
@@ -511,8 +530,8 @@ describe('prepareDumpForRestore', () => {
 
     const result = await prepareDumpForRestore(src, dest, PUBLIC_DB);
 
-    const [restrict, ...rest] = (await fs.readFile(dest, 'utf8')).split('\n');
-    expect(restrict).toMatch(RESTRICT_LINE);
+    const [begins, restrict, ...rest] = (await fs.readFile(dest, 'utf8')).split('\n');
+    expect([begins, restrict]).toEqual([`\\echo ${LOAD_BEGINS}`, expect.stringMatching(RESTRICT_LINE)]);
     expect(rest.join('\n')).toBe([...RESTORE_PREAMBLE, ...clean, ...RESTORE_TRAILER].join('\n') + '\n');
     expect(result.skipped).toEqual({ settings: [], ownership: 0, privileges: 0 });
     expect(result.refused).toBeNull();
@@ -528,7 +547,7 @@ describe('prepareDumpForRestore', () => {
   });
 
   describe('what psql is allowed to run', () => {
-    it('opens with a restricted-mode line under a new key each time, so psql runs no command the backup holds', async () => {
+    it('has a restricted-mode line ahead of the backup, under a new key each time, so psql runs no command the backup holds', async () => {
       const src = await write('database.sql', NEWER_CLIENT_DUMP);
       const first = path.join(dir, 'first.sql');
       const second = path.join(dir, 'second.sql');
@@ -536,8 +555,8 @@ describe('prepareDumpForRestore', () => {
       await prepareDumpForRestore(src, first, PUBLIC_DB);
       await prepareDumpForRestore(src, second, PUBLIC_DB);
 
-      const a = (await fs.readFile(first, 'utf8')).split('\n')[0];
-      const b = (await fs.readFile(second, 'utf8')).split('\n')[0];
+      const a = (await fs.readFile(first, 'utf8')).split('\n')[1];
+      const b = (await fs.readFile(second, 'utf8')).split('\n')[1];
       expect(a).toMatch(RESTRICT_LINE);
       expect(b).toMatch(RESTRICT_LINE);
       expect(a).not.toBe(b);
@@ -551,7 +570,7 @@ describe('prepareDumpForRestore', () => {
 
       const out = await fs.readFile(dest, 'utf8');
       expect(out).not.toContain('k3y');
-      expect(out.match(/^\\/gm)?.length).toBe(2); // the restore's own \restrict, and the COPY block's \.
+      expect(out.match(/^\\/gm)?.length).toBe(3); // the restore's own \echo and \restrict, and the COPY block's \.
     });
 
     it.each([

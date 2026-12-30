@@ -61,6 +61,19 @@ export function lockWaitRanOut(error: unknown): boolean {
   return look(error, 0);
 }
 
+/** What a query or a transaction fails with that had no connection to the database in the time it could wait for one (config/sharedPool.ts): there were none free, and it was not asked. */
+export class NoConnectionInTime extends Error {}
+
+/** What the pool itself says of a connection not had in time, and the database client of a transaction that could not begin for want of one. */
+const NO_CONNECTION_IN_TIME = /^timeout exceeded when trying to connect$|^Connection terminated due to connection timeout$|Unable to start a transaction in the given time/;
+
+/** Whether `error` says that there was no connection to the database in time. */
+export function noConnectionInTime(error: unknown): boolean {
+  if (error instanceof NoConnectionInTime) return true;
+  const message = errorMessage(error);
+  return message !== undefined && NO_CONNECTION_IN_TIME.test(message);
+}
+
 /**
  * The constraint a Prisma foreign key failure (`P2003`) names, or undefined
  * for any other error. Prisma 7's PostgreSQL adapter reports it as
@@ -102,10 +115,20 @@ export function errorStack(err: unknown): string | undefined {
  * useful diagnostic is the tool's own stderr rather than the wrapper message
  * Node builds.
  */
-export function errorStderr(err: unknown): string | undefined {
-  if (err && typeof err === 'object') {
-    const stderr = (err as { stderr?: unknown }).stderr;
-    if (typeof stderr === 'string') return stderr;
-  }
-  return undefined;
+export const errorStderr = (err: unknown): string | undefined => printed(err, 'stderr');
+
+/** What a program that `err` came of had printed by its end; undefined where it was not run or nothing was read of it. */
+export const errorStdout = (err: unknown): string | undefined => printed(err, 'stdout');
+
+function printed(err: unknown, to: 'stdout' | 'stderr'): string | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const text = (err as { stdout?: unknown; stderr?: unknown })[to];
+  return typeof text === 'string' ? text : undefined;
+}
+
+/** How a program that `err` came of ended: its exit code, or why it was not run or not read to its end, and the signal that ended it. */
+export function programEnd(err: unknown): { code?: unknown; signal?: unknown } {
+  if (!err || typeof err !== 'object') return {};
+  const { code, signal } = err as { code?: unknown; signal?: unknown };
+  return { code, signal };
 }

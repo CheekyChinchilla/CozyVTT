@@ -62,17 +62,17 @@ const routes: Array<[string, (statBlock: object) => request.Test]> = [
 it.each(routes)('names a refused trait description when %s', async (_route, send) => {
   const res = await send(longTrait);
   expect(res.status).toBe(400);
-  expect(res.body.message).toMatch(/^statBlock\.traits\.0\.description: /);
+  expect(res.body.message).toMatch(/^Stat block traits 1 description can be at most [\d,]+ characters$/);
 });
 
 it.each(routes)('says a stat block is over 64 KB when %s', async (_route, send) => {
   const res = await send(tooLarge);
   expect(res.status).toBe(400);
-  expect(res.body.message).toBe('statBlock: Stat block is too large (64 KB maximum)');
+  expect(res.body.message).toBe('Stat block is too large (64 KB maximum)');
 });
 
 it('names a refused name', async () => {
   const res = await gm.post(`/api/campaigns/${campaignId}/creatures`).send({ name: 'x'.repeat(201), statBlock });
   expect(res.status).toBe(400);
-  expect(res.body.message).toMatch(/^name: /);
+  expect(res.body.message).toMatch(/^Name /);
 });

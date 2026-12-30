@@ -8,7 +8,7 @@
 
 import { z } from 'zod';
 import { DrawnWithChecksumSchema, GameSystemSchema, PackageVersionSchema, SavedOnGameSystemSchema } from './gameSystem';
-import { SHEET_NAME_MAX } from './game-systems/sheetLimits';
+import { SHEET_NAME_MAX, TEMPLATE_DESCRIPTION_MAX } from './game-systems/sheetLimits';
 
 /** POST /api/character-templates */
 export const CreateCharacterTemplateSchema = z.object({
@@ -17,7 +17,7 @@ export const CreateCharacterTemplateSchema = z.object({
     .trim()
     .min(1, 'Template name is required')
     .max(SHEET_NAME_MAX, `Template name must be ${SHEET_NAME_MAX} characters or fewer`),
-  description: z.string().trim().max(2000, 'Description must be 2000 characters or fewer').nullish(),
+  description: z.string().trim().max(TEMPLATE_DESCRIPTION_MAX, `Description must be ${TEMPLATE_DESCRIPTION_MAX.toLocaleString('en-US')} characters or fewer`).nullish(),
   data: z.any().optional(),
   tokenImageUrl: z.string().max(500).nullish(),
   gameSystem: GameSystemSchema.nullish(),
@@ -37,7 +37,7 @@ export const UpdateCharacterTemplateSchema = z
       .min(1, 'Template name cannot be empty')
       .max(SHEET_NAME_MAX, `Template name must be ${SHEET_NAME_MAX} characters or fewer`)
       .optional(),
-    description: z.string().trim().max(2000).nullish(),
+    description: z.string().trim().max(TEMPLATE_DESCRIPTION_MAX).nullish(),
     data: z.any().optional(),
     tokenImageUrl: z.string().max(500).nullish(),
     // The game system the sheet was drawn on, and for a package the checksum

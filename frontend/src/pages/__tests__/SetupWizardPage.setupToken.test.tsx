@@ -68,6 +68,14 @@ function fillAccount(withToken: boolean) {
   if (withToken) fireEvent.change(screen.getByLabelText('Setup token'), { target: { value: TOKEN } });
 }
 
+/** Enter in a box, as a browser takes it: a click on the first submit button its form owns, which need not be inside the form. */
+function pressEnter(box: HTMLElement) {
+  const owned = box instanceof HTMLInputElement ? [...(box.form?.elements ?? [])] : [];
+  const button = owned.find((el) => el instanceof HTMLButtonElement && el.type === 'submit');
+  if (!button) throw new Error('Enter does nothing here');
+  fireEvent.click(button);
+}
+
 async function reachReview() {
   fireEvent.click(screen.getByRole('button', { name: /next/i }));
   await screen.findByText('System Configuration');
@@ -124,6 +132,22 @@ describe('SetupWizardPage', () => {
       expect.objectContaining({ email: 'admin@example.com', password: PASSWORD, displayName: 'First Admin', setupToken: TOKEN })
     );
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/dashboard', { replace: true }));
+  });
+
+  it('goes on by Enter in a box, one step at a time, as by Next', async () => {
+    await openAccountStep();
+    fillAccount(false);
+
+    pressEnter(screen.getByLabelText('Confirm Password'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Setup token is required');
+
+    fireEvent.change(screen.getByLabelText('Setup token'), { target: { value: TOKEN } });
+    pressEnter(screen.getByLabelText('Setup token'));
+    await screen.findByText('System Configuration');
+
+    pressEnter(screen.getByLabelText(/Instance Name/));
+    await screen.findByText('Review & Confirm');
+    expect(setupService.initializeSetup).not.toHaveBeenCalled();
   });
 
   // Nothing used the timezone the wizard asked for, so it no longer asks.

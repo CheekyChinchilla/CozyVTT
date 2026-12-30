@@ -503,7 +503,7 @@ An ability score on a 5E or Fantasy d20 sheet goes from 1 to 30. Leaving its box
 
 Click **Save** to save your progress. A timestamp in the header shows when your character was last saved. If you try to leave with changes you haven't saved, you'll be asked to confirm first — that covers **Cancel**, the back arrow, your browser's Back and closing or reloading the browser tab. With nothing changed, **Cancel** goes straight back to the sheet to read. After a save, leaving is silent. Anything you type while a save is still going through stays in the editor, which then stays open with it, counted as unsaved, until you press **Save** again.
 
-**If a save is refused because a box is too long, a list has too many entries or a number is out of range**, a message starting "Not saved." names the first five boxes at fault and what is wrong with each, such as `Backstory: Can be at most 100,000 characters` or `Strength modifier: Can be at most 10`, and says how many more there are. Nothing you typed is lost; the editor stays open. Shorten or remove what the message names, then press **Save** again. A sheet saved before a limit existed still opens as it was; the limit is checked the next time you save. This works the same in the editor that opens over a character sheet on the Characters page or at the table.
+**If a save is refused because a box is too long, a list has too many entries or a number is out of range**, a message starting "Not saved." names the first five boxes at fault and what is wrong with each, such as `Backstory can be at most 100,000 characters` or `Strength modifier can be at most 10`, and says how many more there are. Nothing you typed is lost; the editor stays open. Shorten or remove what the message names, then press **Save** again. A sheet saved before a limit existed still opens as it was; the limit is checked the next time you save. This works the same in the editor that opens over a character sheet on the Characters page or at the table.
 
 **The 5E editor checks a sheet before saving it.** If **Race** or **Class** is empty, maximum hit points or **Armor Class** is below 1, an attack, item or spell you typed in has no name, a hit die has no class, or the spell save DC or passive Perception would be below 1, nothing is saved. A red box above the sheet lists what to fix, the editor opens the tab the first one is on, and a note under each box says what is wrong; it goes as soon as you change that box. The boxes also stop at what a sheet stores when you leave them: **Armor Class** and maximum hit points at 1, a custom skill's **Other** at -30 to +30, and the **Other bonus** of the spell save DC and of passive Perception where either would reach 1; the text boxes stop at the length a sheet stores. An attack holds at most 20 properties. A sheet stored with more than 20 spell slots of a level, or an initiative, passive Perception or spellcasting bonus outside -30 to +30, opens with that number brought within range and a note above the sheet naming each one, such as "level 3 spell slots (24 to 20)"; saving keeps the new values.
 
@@ -719,14 +719,14 @@ Click any asset card to open its **detail panel** on the right, with its preview
 
 Two kinds of file can end up reachable by administrators alone. Both are found on the **Assets** tab of the Admin Panel.
 
-**Files with no owner.** When an account is deleted, its avatar and the personal files nothing uses are deleted with it, and the files it uploaded that a campaign still uses stay, with no owner. A personal file that only one campaign uses or shares becomes that campaign's own when the account was in that campaign, so its table goes on seeing it; one that several campaigns use, a campaign the account was not in, or something outside a campaign such as a character template, stays personal with no owner, and the **Activity** tab gets a line naming it. A campaign's own files that outlive their uploader and then their campaign end up the same way. To list them, set the **Uploader** filter to **No Uploader (account deleted)**. Documents are listed only when the **Type** filter is set to **Document**. From there each one can be moved to Global or into a campaign, so people can use it again, or deleted.
+**Files with no owner.** When an account is deleted, its avatar and the personal files nothing uses are deleted with it, and the files it uploaded that a campaign still uses stay, with no owner. A personal file that only one campaign uses or shares becomes that campaign's own when the account was in that campaign, so its table goes on seeing it; one that several campaigns use, a campaign the account was not in, or something outside a campaign such as a character template, stays personal with no owner, and the **Activity** tab gets a line naming it. A campaign's own files that outlive their uploader and then their campaign end up the same way. Each time the backend starts, one line in the **Activity** tab names those no line has named before, such as the files a deletion had not reached when the backend was stopped. To list them, set the **Uploader** filter to **No Uploader (account deleted)**. Documents are listed only when the **Type** filter is set to **Document**. From there each one can be moved to Global or into a campaign, so people can use it again, or deleted.
 
 **Leftover files.** These are files in the uploads folder that no asset names at all: for example a file that could not be removed when its asset was deleted, or one that a restored backup brought back although the restored database does not know it. Nothing in CozyVTT shows or uses them; they only take up disk space.
 
 1. Under **Leftover Files**, press **Check for Leftover Files**. You see the list, each file's size and when it last changed, and the total. Checking deletes nothing. At most 5,000 files are listed at a time; once those are deleted, check again for the rest.
 2. If you want them gone, press **Delete *N* Files** and confirm. Each file is checked again first and kept if an asset names it by then. You are told how many were deleted and how many were kept.
 
-A file changed in the last hour is not listed, since an upload may still be finishing; the check tells you how many it left out, and checking again later lists them. A deleted file cannot be brought back without a backup of the uploads folder. Only the folders CozyVTT writes uploads to are looked at; anything else you keep in the uploads folder is left alone. Do not run the check while a backup is being restored.
+A file changed in the last hour is not listed, since an upload may still be finishing; the check tells you how many it left out, and checking again later lists them. A deleted file cannot be brought back without a backup of the uploads folder. Only the folders CozyVTT writes uploads to are looked at; anything else you keep in the uploads folder is left alone. Nothing is deleted while a backup is being restored: once it has finished, check again and delete what is listed then.
 
 **How full the disk is.** CozyVTT does not limit how much one account uploads in total, so keep an eye on the disk. The **System Overview** on the Admin Panel's **Dashboard** tab shows, under **Storage**, how much space is free on the disk that holds the uploads. Once that disk is more than 80% full, a red warning at the top of the page says how full it is and what to do: delete files nobody needs from the **Assets** tab, delete old backups, or move the uploads folder to a larger disk (see [File Storage](DEPLOYMENT.md#file-storage)).
 
@@ -911,7 +911,7 @@ Notes are written in **Markdown**, so headings, lists, bold, quotes and links
 all work, and the eye button switches to a laid-out preview. Pick between them
 from the dropdown, and **+** starts a new one. They save themselves a moment
 after you stop typing; the line underneath tells you whether everything is
-saved.
+saved. If you are signed out meanwhile, see [I was signed out while I was writing](#i-was-signed-out-while-i-was-writing).
 
 **These are private.** Nobody else can read them — your GM included. That is
 enforced by the server, not just hidden in the page. A single note can run to
@@ -1129,7 +1129,7 @@ emailed and not used.
 
 ### Multi-Factor Authentication (MFA)
 
-For extra account security, press **Enable** beside **Two-Factor Authentication** in the **Security** section. You'll be asked for your current password first, then use an authenticator app (like Google Authenticator, Authy, or 1Password) to scan a QR code. After that, every login will ask for a one-time code.
+For extra account security, press **Enable** beside **Two-Factor Authentication** in the **Security** section. You'll be asked for your current password first, then use an authenticator app (like Google Authenticator, Authy, or 1Password) to scan a QR code. After that, every login will ask for a one-time code. A new password ends a setup you have not finished: delete its entry in your app, then press **Start again**.
 
 **Turning MFA on signs you out everywhere else**, as turning it off does: any other browser or device signed in to your account is signed out, and the one you are using stays where it is.
 
@@ -1249,7 +1249,25 @@ If a character sheet window says **Error Loading Character Sheet**, that sheet h
 
 CozyVTT reconnects by itself for as long as the connection is away, trying again every few seconds at first and then every 30 seconds, and at once when you come back to a tab or a phone screen you had left. The connection indicator shows **Connecting...** meanwhile. Your session state (token positions, etc.) is preserved, and chat messages other people sent while you were away, the tokens as they now stand (moved, placed, removed, hurt or given a condition), each character's hit points in the roster and on the map, a pause or the end of the session, the map the table moved to, the vibe, the weather and ambient track, the spirit layer, a dice history the GM cleared, and a game system your administrator updated or removed are all brought up to date once you're back. A chat message you send while disconnected is marked **Not sent**; click **Retry** once you are back. If the indicator shows **Connection Error** or **Disconnected**, press **Retry**, or refresh the page; everything should be right where you left it.
 
+If **The map could not be loaded in full, so tokens may be missing or out of place.** shows over the map, press **Try again** beside it. The page has asked the server for the map several times by then. The line goes once the map is loaded, or once the server sends it again by itself.
+
 If the page says "You were removed from this campaign." or "This campaign was deleted.", the GM has removed you or the campaign is gone, and the page takes you to your dashboard. It says "You left this campaign." when you have left it, from this tab or another. A page that reconnects more than a minute after you left or were removed says "You are not a member of this campaign." instead, and one that reconnects after the campaign was deleted says "This campaign does not exist. It may have been deleted." See [If you leave or are removed](PLAYER_GUIDE.md#if-you-leave-or-are-removed).
+
+### I was signed out while I was writing
+
+You can be signed out with a page open: your computer slept for over an hour, you signed out in another tab, or your password was changed on another device. What you were writing stays on the page, and a red box beside it says "You've been signed out."
+
+This covers a character sheet, a new or imported character, a character template, a chat message, a note, a roll or a saved roll, a label for the map, an upload, a document, and your profile, password, email address and API keys. For a GM it also covers a creature, a token and a token template, an invitation, a session's notes, the campaign's settings and vibe periods, and a new, edited or imported map or campaign; for an administrator, the forms of the Admin Panel. A chat message sent just then is marked **Not sent**. A password stays only in its box: CozyVTT keeps it nowhere else.
+
+1. Click **Sign in in a new tab** in the box, or **Sign in** beside **Signed out** at the top of a campaign page.
+2. Sign in there, then come back to the first tab. The box goes, and a campaign page connects again.
+3. Press **Save**, **Send** or **Retry** as you would have. A note saves itself, and so do your colours and font, and what you typed in **Edit Token**.
+
+What you do at the table while you are signed out, or while its connection is down, is not sent, then or later. A token goes back to where it stood, a line you drew or a wall you placed goes, and a message says why. Do it again once you are back.
+
+If you go to another page of CozyVTT while a note could not be saved, **Leave without your note?** asks first: **Stay** keeps the page and the note, **Leave** loses what was not saved. Nothing is asked where the note could be saved on the way.
+
+A page with nothing unsaved goes to the sign-in page instead, and signing in brings you back to it. An invitation you were answering is on your dashboard as before.
 
 ### Someone else is editing my character
 

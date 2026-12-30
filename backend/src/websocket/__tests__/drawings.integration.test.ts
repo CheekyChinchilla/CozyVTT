@@ -27,6 +27,7 @@ import {
   DRAW_PAUSED_REFUSAL, DRAW_SETTING_REFUSAL, DRAW_SPECTATOR_REFUSAL, ERASE_OTHERS_REFUSAL, ERASE_SPECTATOR_REFUSAL,
 } from '../../utils/drawingRules';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 
 jest.setTimeout(60000);
 
@@ -46,7 +47,7 @@ const line = (points: Array<[number, number]> = [[10, 10], [200, 120]]) => ({ ki
 
 /** Send an event with an acknowledgement, and the answer. */
 function ask(client: ClientSocket, event: string, payload: unknown): Promise<AckAnswer> {
-  return client.timeout(5000).emitWithAck(event, payload) as Promise<AckAnswer>;
+  return client.timeout(ON_ITS_WAY_MS).emitWithAck(event, payload) as Promise<AckAnswer>;
 }
 
 /** The id an accepted add was answered with. */

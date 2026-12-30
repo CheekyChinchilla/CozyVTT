@@ -51,6 +51,7 @@ export const DEFAULT_CUSTOM_COLORS: ThemePickerColors = {
   text: '#3A2E26',
 };
 
+// Not kept here: the form it is a part of keeps it.
 export default function ThemePicker({
   themeId,
   fontId,

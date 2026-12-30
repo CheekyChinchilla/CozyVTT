@@ -14,7 +14,8 @@
 # The restore is all or nothing. The file is checked before the database is
 # touched, and the load runs as one transaction that is undone entirely if any
 # statement fails, so a backup that cannot be applied leaves the existing data
-# as it was.
+# as it was. Where the connection to the database is lost meanwhile, the script
+# cannot tell whether the load was finished, and says so.
 
 set -euo pipefail
 
@@ -168,7 +169,18 @@ confirm_or_abort() {
   fi
 }
 
+# How psql ended ($1) says whether anything was changed: 3 is a statement that
+# failed, which it undoes with all before it, and 127 that there is no psql. One
+# that lost its connection or was killed may have sent the commit by then. One
+# that never connected ends with 2, as one that lost it does. It is not told
+# apart here, since Docker's own client can end with 2 as well.
 report_failure() {
+  if [[ "$1" -ne 3 && "$1" -ne 127 ]]; then
+    echo "❌ The restore stopped without saying how it ended, so the database may have been replaced by the backup."
+    echo "   The reason is in the messages above. Restart the backend now, then sign in to see which data is there."
+    echo "   To have the backup for certain, run this restore again."
+    return
+  fi
   echo "❌ Restore failed. Your existing data is unchanged: the load is undone as a whole when any part of it fails."
   echo "   The reason is in the messages above. If it says 'invalid command \\restrict', psql is too old:"
   echo "   the restore needs PostgreSQL 13.22, 14.19, 15.14, 16.10, 17.6 or 18"
@@ -216,7 +228,7 @@ if [[ -z "${DATABASE_URL:-}" ]] && command -v docker >/dev/null 2>&1; then
       echo "    curl http://localhost:8080/health for HTTP_PORT=8080 or HTTP_PORT=127.0.0.1:8080."
       exit 0
     else
-      report_failure
+      report_failure "$?"
       exit 1
     fi
   fi
@@ -308,6 +320,6 @@ if psql \
   echo "  - Verify the app:                            curl http://localhost:PORT/health"
   echo "    where PORT is the backend's PORT setting (4000 if it is not set)."
 else
-  report_failure
+  report_failure "$?"
   exit 1
 fi

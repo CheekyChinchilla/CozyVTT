@@ -15,6 +15,7 @@ import { prisma } from '../../config/database';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createTestUser, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 import type { AckAnswer } from '../../websocket/ack';
 import { LEGACY_GM } from '../gameSystemAliases';
 
@@ -29,7 +30,7 @@ let mapId: string;
 let gmRest: ReturnType<typeof request.agent>;
 
 function ask(client: ClientSocket, event: string, payload: unknown): Promise<AckAnswer> {
-  return client.timeout(5000).emitWithAck(event, payload) as Promise<AckAnswer>;
+  return client.timeout(ON_ITS_WAY_MS).emitWithAck(event, payload) as Promise<AckAnswer>;
 }
 
 beforeAll(async () => {

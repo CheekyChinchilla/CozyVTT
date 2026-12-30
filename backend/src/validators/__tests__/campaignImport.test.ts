@@ -180,3 +180,20 @@ describe('TokenTemplateImportSchema allowlists', () => {
     expect(t.size).toBeUndefined();
   });
 });
+
+// What is made of a map and what was read of it are never both in memory
+// whole: the largest there may be would take twice its room.
+it('lets go of each token, wall, light and drawing as it is made', () => {
+  const token = { name: 'Heron', position: { x: 1, y: 1 }, size: { width: 1, height: 1 } };
+  const read = {
+    name: 'Reeds', width: 10, height: 10, gridSize: 50, feetPerSquare: 5,
+    tokens: [token, { ...token, name: 'Otter' }], wallSegments: [{ x1: 0, y1: 0, x2: 50, y2: 0, type: 'wall' }],
+    lights: [{ x: 10, y: 10, brightRadius: 1, dimRadius: 2, color: '#ffffff' }], drawings: [{}], annotations: [{}],
+  };
+  const { tokens, wallSegments, lights, drawings, annotations } = read;
+  const prepared = prepareMap(read, { index: 0, importTokens: true, remapAsset: () => null, isMapPicture: () => true, isTokenPicture: () => true, report: new ImportReport(), campaignSystem: null });
+  expect(prepared?.tokenCount).toBe(2);
+  expect(prepared?.data.wallSegments).toHaveLength(1);
+  expect(prepared?.data.lights).toHaveLength(1);
+  expect([tokens, wallSegments, lights, drawings, annotations].map((list) => list.length)).toEqual([0, 0, 0, 0, 0]);
+});

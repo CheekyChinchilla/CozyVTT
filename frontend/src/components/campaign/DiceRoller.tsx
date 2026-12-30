@@ -2,24 +2,29 @@ import { Fragment, useState, useEffect, useEffectEvent, useLayoutEffect, useRef,
 import { motion, AnimatePresence } from 'framer-motion';
 import { Dices, Send, AlertCircle, RotateCcw, Trash2, EyeOff, Eye, Plus, ChevronDown } from 'lucide-react';
 import { useWebSocket } from '@/contexts/WebSocketContext';
+import { useOnRejoin } from '@/hooks/useOnRejoin';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { getDiceRolls } from '@/services/dice.service';
+import { isSignedOut } from '@/services/signInEnded';
 import api from '@/services/api';
 import { mayDisplayRoll, visibleRolls } from '@/utils/secretRolls';
 import type { DiceRolledEvent, DiceRolledSecretEvent, DiceMacro } from '@/types';
-import { rollDice as rollExpression } from '@/utils/dice-parser';
+import { MAX_EXPRESSION_LENGTH, rollDice as rollExpression } from '@/utils/dice-parser';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { CampaignStatus } from '@/types';
 import DiceResult from './DiceResult';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import ErrorBoundary from '@/components/common/ErrorBoundary';
 import LoadFailed from '@/components/common/LoadFailed';
 import Modal from '@/components/ui/Modal';
 import DiceMacroManager from './DiceMacroManager';
 import JumpToNewest from './JumpToNewest';
 import { errorSummary } from '@/utils/errors';
+import { isNotSent, notSentWords } from '@/utils/offTable';
+import { whyNotRoll } from '@/utils/whyNot';
 import { rollLabels, savedRollDetail } from '@/utils/savedRolls';
 import { formatRollTime } from '@/utils/format';
 import { MAX_ROLL_CHARACTER_NAME_LENGTH, MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
@@ -97,13 +102,14 @@ const SPECIAL_ROLLS = [
  */
 export default function DiceRoller() {
   const { socket, joinedEpoch, status } = useWebSocket();
-  // Joins after the first; see the history load below.
-  const rejoins = Math.max(0, joinedEpoch - 1);
+  // Joins since the history was first read; see its load below.
+  const [rejoins, setRejoins] = useState(0);
+  useOnRejoin(joinedEpoch, () => setRejoins((n) => n + 1));
   const { user } = useAuth();
   const { userRole, campaign } = useCampaign();
-  const isPaused = campaign?.status === CampaignStatus.PAUSED && userRole !== 'GM';
   // A spectator watches the dice; the server refuses their rolls, and so does this.
   const isSpectator = userRole === 'SPECTATOR';
+  const isPaused = campaign?.status === CampaignStatus.PAUSED && userRole !== 'GM' && !isSpectator;
 
   /**
    * Which campaign members are GMs, so a roll made on someone else's behalf can
@@ -120,6 +126,8 @@ export default function DiceRoller() {
   const [characterName, setCharacterName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [isSecret, setIsSecret] = useState(false);
+  /** Whether a box was typed in since the last roll that was made: a lost sign-in then keeps the page. */
+  const [typed, setTyped] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   /**
@@ -202,8 +210,8 @@ export default function DiceRoller() {
 
   /**
    * Load roll history from the server on mount, and again after the page
-   * rejoins the campaign: not on the transport's reconnect, which comes
-   * before the socket is back in the room, so a roll sent in that gap would
+   * joins the campaign (useOnRejoin): not on the transport's reconnect, which
+   * comes before the socket is in the room, so a roll sent in that gap would
    * be missed by a read made then.
    *
    * Rolls have always been stored server-side; nothing read them back, so this
@@ -405,11 +413,17 @@ export default function DiceRoller() {
   // Roll Handlers
   // ============================================
 
+  /** Say here why a roll was not made, unless the notice kept with the words typed says already that nobody is signed in. */
+  const refuseRoll = (why: string) => {
+    if (!(typed && isSignedOut() && isNotSent(why))) setError(why);
+  };
+
   /** `saved` is the saved roll whose button was pressed; see rollLabels for what it changes. */
   const rollDice = (expr: string, saved?: DiceMacro) => {
     const { characterName: rollCharacter, purpose: rollPurpose } = rollLabels({ characterName, purpose }, saved);
-    if (isSpectator) {
-      setError('Spectators watch the dice; they cannot roll.');
+    const watching = whyNotRoll({ role: userRole, offTable: null });
+    if (watching) {
+      setError(watching);
       return;
     }
     // When session is paused, roll entirely client-side — no server, no DB, no GM visibility
@@ -421,6 +435,7 @@ export default function DiceRoller() {
       setIsRolling(true);
       const localResult = rollLocally(expr, user, rollCharacter, rollPurpose);
       setRolls((prev) => [localResult, ...prev]);
+      setTyped(false);
       clearPendingRoll();
       return;
     }
@@ -431,7 +446,7 @@ export default function DiceRoller() {
     }
 
     if (!socket?.isConnected()) {
-      setError('Not connected to server');
+      refuseRoll(notSentWords());
       return;
     }
 
@@ -455,11 +470,16 @@ export default function DiceRoller() {
         characterName: rollCharacter || undefined,
         purpose: rollPurpose || undefined,
         secret: isSecret,
-      })
+      }, 'caller')
       .then((answer) => {
         clearPendingRoll();
-        if (answer.ok) return;
-        setError(answer.error);
+        if (answer.ok) {
+          setTyped(false);
+          return;
+        }
+        refuseRoll(answer.error);
+        // Pressed again, a secret roll is still one.
+        if (isSecret) setIsSecret(true);
         // The server's flood ceiling: wait it out before rolling again.
         if (answer.error.startsWith('Rate limit exceeded') && !isInCooldown.current) {
           isInCooldown.current = true;
@@ -493,6 +513,7 @@ export default function DiceRoller() {
   };
 
   const handleClear = () => {
+    setTyped(false);
     setExpression('');
     setCharacterName('');
     setPurpose('');
@@ -586,7 +607,7 @@ export default function DiceRoller() {
   const handleConfirmClear = () => {
     setConfirmClear(false);
     void socket?.clearDiceHistory().then((answer) => {
-      if (!answer.ok) setError(answer.error);
+      if (!answer.ok && !isNotSent(answer.error)) setError(answer.error);
     });
   };
 
@@ -674,7 +695,8 @@ export default function DiceRoller() {
       id="expression"
       type="text"
       value={expression}
-      onChange={(e) => setExpression(e.target.value)}
+      maxLength={MAX_EXPRESSION_LENGTH}
+      onChange={(e) => { setExpression(e.target.value); setTyped(true); }}
       onKeyDown={handleKeyDown}
       placeholder="e.g., 2d6+3, 1d20+5, 4d6kh3"
       aria-label="Dice expression"
@@ -692,7 +714,7 @@ export default function DiceRoller() {
         id="characterName"
         type="text"
         value={characterName}
-        onChange={(e) => setCharacterName(e.target.value)}
+        onChange={(e) => { setCharacterName(e.target.value); setTyped(true); }}
         placeholder="Character"
         aria-label="Character name"
         // The longest name and purpose the server stores with a roll.
@@ -708,7 +730,7 @@ export default function DiceRoller() {
         id="purpose"
         type="text"
         value={purpose}
-        onChange={(e) => setPurpose(e.target.value)}
+        onChange={(e) => { setPurpose(e.target.value); setTyped(true); }}
         placeholder="Purpose"
         aria-label="Purpose"
         maxLength={MAX_ROLL_PURPOSE_LENGTH}
@@ -974,6 +996,13 @@ export default function DiceRoller() {
             You are watching this campaign: the dice are the players' to roll.
           </p>
         )}
+        <KeptWhileSignedOut
+          className="mb-2"
+          typed={typed && [expression, characterName, purpose].some((text) => text.trim() !== '')}
+          ofCampaign
+          kept="What you typed is still here, but it can't be rolled until you sign in again."
+          then="then come back and press Roll."
+        />
         {/* Error Message */}
         <AnimatePresence>
           {error && (

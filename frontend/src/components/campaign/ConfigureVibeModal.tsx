@@ -12,15 +12,19 @@ import { Plus, Trash2, RotateCcw, Music } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useAuth } from '@/contexts/AuthContext';
 import Toast, { useToast } from '@/components/Toast';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import api from '@/services/api';
 import type { Asset, VibePeriod, VibeSettings } from '@/types';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { settableAudioAssets } from '@/utils/audioAssets';
 import { listEveryAsset } from '@/services/assetPages';
 import { vibePeriodAudioAssetId } from '@/utils/vibeAudio';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
+import { sameData } from './libraryFormUnsaved';
 import { namesApart } from '@/utils/namesApart';
 
 // ============================================
@@ -134,6 +138,7 @@ function PeriodEditor({ period, called, index, canDelete, audioAssets, audioLoad
             className="w-10 h-10 rounded-lg border border-field-edge cursor-pointer bg-transparent"
           />
           <input
+            // No shared limit: it is a colour, as #RRGGBB.
             aria-label={`Hex code: ${called}`}
             type="text"
             value={period.hue}
@@ -304,6 +309,8 @@ export default function ConfigureVibeModal({ onClose }: ConfigureVibeModalProps)
   const [periods, setPeriods] = useState<VibePeriod[]>(
     () => (campaign?.vibeSettings?.periods ?? DEFAULT_PERIODS).map((p) => ({ ...p }))
   );
+  const [openedWith] = useState(periods);
+  const signedOut = useUnsavedWorkGuard(!sameData(periods, openedWith), { ofCampaign: true });
   const [isSaving, setIsSaving] = useState(false);
 
   // The tracks the picker may offer, the same set the Atmosphere panel plays from
@@ -419,6 +426,7 @@ export default function ConfigureVibeModal({ onClose }: ConfigureVibeModalProps)
       setTimeout(onClose, 900);
     } catch (err) {
       console.error('Failed to save vibe settings:', errorSummary(err));
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) || 'Failed to save vibe settings. Try again.', 'error');
     } finally {
       setIsSaving(false);
@@ -481,6 +489,8 @@ export default function ConfigureVibeModal({ onClose }: ConfigureVibeModalProps)
           <p className="text-sm text-ink-muted -mt-4 mb-6">
             Define the time-of-day periods and their visual effects.
           </p>
+
+          {signedOut && <SignedOutNotice then="then come back and press Save Periods." />}
 
           {/* Period Editors */}
           <div className="space-y-4 mb-6">

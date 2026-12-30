@@ -13,11 +13,11 @@ import { holdUnsavedWork } from '@/services/unsavedWork';
 const client = (api as unknown as { client: AxiosInstance }).client;
 const originalAdapter = client.defaults.adapter;
 
-/** Answers every request with `status`, a refusal called `error`. */
-function answerWith(status: number, error = '') {
+/** Answers every request with `status`, a refusal with `code`. */
+function answerWith(status: number, code?: string) {
   client.defaults.adapter = async (config) => {
-    const response = { status, statusText: '', data: { error, message: '' }, headers: {}, config };
-    if (status !== 200) throw new AxiosError(error, 'ERR_BAD_REQUEST', config, null, response);
+    const response = { status, statusText: '', data: { error: '', code, message: '' }, headers: {}, config };
+    if (status !== 200) throw new AxiosError('refused', 'ERR_BAD_REQUEST', config, null, response);
     return response;
   };
 }
@@ -36,7 +36,7 @@ afterEach(() => {
 
 describe('whether the sign-in is over', () => {
   it('is, once a request is refused for want of a session, and the page stays with the work on it', async () => {
-    answerWith(401, 'Unauthorized');
+    answerWith(401, 'NOT_SIGNED_IN');
     await expect(api.pingSession()).rejects.toBeInstanceOf(AxiosError);
     expect(isSignedOut()).toBe(true);
     expect(window.location.pathname).toBe('/characters/c1/edit');
@@ -47,7 +47,7 @@ describe('whether the sign-in is over', () => {
   });
 
   it('is not, for a wrong password', async () => {
-    answerWith(401, 'Authentication Failed');
+    answerWith(401);
     await expect(api.deleteAccount('wrong')).rejects.toBeInstanceOf(AxiosError);
     expect(isSignedOut()).toBe(false);
   });

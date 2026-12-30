@@ -25,6 +25,7 @@ import { prisma } from '../../config/database';
 import { clearCampaignFromLiveSockets } from '../utils';
 import { WHISPER_RECIPIENT_REFUSAL, WHISPER_SELF_REFUSAL } from '../../services/permissions';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 
 jest.setTimeout(20000);
 
@@ -57,7 +58,7 @@ const connect = (who: Person, campaign = campaignId) => server.connectAndAuth(co
 const nextMessage = (client: ClientSocket) => waitForEvent<Received>(client, 'chat.message');
 
 function send(client: ClientSocket, payload: Record<string, unknown>): Promise<Answer> {
-  return client.timeout(3000).emitWithAck('chat.message', payload);
+  return client.timeout(ON_ITS_WAY_MS).emitWithAck('chat.message', payload);
 }
 
 function whisper(client: ClientSocket, to: string, content: string, clientId?: string): Promise<Answer> {
@@ -255,7 +256,7 @@ describe('a whisper that is refused, and not stored', () => {
     const answer = await whisper(ash, ids.mara, 'Last words');
     read.mockRestore();
 
-    expect(answer).toEqual({ ok: false, error: 'Failed to send chat message' });
+    expect(answer).toEqual({ ok: false, error: 'Failed to send chat message. Try again in a moment.' });
     expect(await prisma.message.count({ where: { campaignId: doomedId } })).toBe(0);
   });
 

@@ -18,16 +18,17 @@
 import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ScrollText, ChevronDown, ChevronRight, RefreshCw, Pencil, Check, X } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { formatDuration } from '@/utils/format';
 import { useStableHandler } from '@/hooks/useStableHandler';
 import ErrorLine from '@/components/common/ErrorLine';
 import type { SessionSummary } from '@/types';
+import { MAX_SESSION_NOTES_LENGTH } from '@/constants/noteLimits';
 import { unlessBusy } from '@/utils/unlessBusy';
-
-/** Matches the server's cap on a session recap. */
-const MAX_SESSION_NOTES = 2000;
 
 /** "8 Jan 2026" — short enough for a side panel, unambiguous about the month. */
 function formatDate(iso: string): string {
@@ -55,11 +56,12 @@ function sessionLength(startedAt: string, endedAt: string | null): string | null
 const withOrWithout = (ids: ReadonlySet<string>, id: string, isIn: boolean): ReadonlySet<string> => new Set(isIn ? [...ids, id] : [...ids].filter((one) => one !== id));
 
 /** The notes being typed, held here so that a letter draws this box and not the list. */
-function NotesEditor({ session, typed, saving, onCancel, onSave }: {
+function NotesEditor({ session, typed, saving, onTyped, onCancel, onSave }: {
   session: SessionSummary;
   /** What was typed for each session, for its box to open on again once the panel was folded away. */
   typed: RefObject<Map<string, string>>;
   saving: boolean;
+  onTyped: (session: SessionSummary, notes: string) => void;
   onCancel: () => void;
   onSave: (notes: string) => void;
 }) {
@@ -68,8 +70,8 @@ function NotesEditor({ session, typed, saving, onCancel, onSave }: {
     <div className="space-y-2">
       <textarea
         value={draft}
-        onChange={(e) => { typed.current.set(session.id, e.target.value); setDraft(e.target.value); }}
-        maxLength={MAX_SESSION_NOTES}
+        onChange={(e) => { onTyped(session, e.target.value); setDraft(e.target.value); }}
+        maxLength={MAX_SESSION_NOTES_LENGTH}
         rows={5}
         aria-label={`Notes for session ${session.sessionNumber}`}
         placeholder="What happened this session? Leave empty to clear these notes."
@@ -78,7 +80,7 @@ function NotesEditor({ session, typed, saving, onCancel, onSave }: {
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] text-warm-gray">
           {draft.trim()
-            ? `${draft.length.toLocaleString()} / ${MAX_SESSION_NOTES.toLocaleString()}`
+            ? `${draft.length.toLocaleString()} / ${MAX_SESSION_NOTES_LENGTH.toLocaleString()}`
             : 'Saving empty will clear these notes.'}
         </span>
         <div className="flex items-center gap-1">
@@ -113,13 +115,14 @@ interface SessionEntryProps {
   editing: boolean;
   typed: RefObject<Map<string, string>>;
   saving: boolean;
+  onTyped: (session: SessionSummary, notes: string) => void;
   /** Opens its notes, or closes them without saving. */
   onEdit: (sessionId: string, open: boolean) => void;
   onSave: (sessionId: string, notes: string) => void;
 }
 
 /** One finished session, drawn again only when something of its own changes. */
-const SessionEntry = memo(function SessionEntry({ session, isGM, editing, typed, saving, onEdit, onSave }: SessionEntryProps) {
+const SessionEntry = memo(function SessionEntry({ session, isGM, editing, typed, saving, onTyped, onEdit, onSave }: SessionEntryProps) {
   const duration = sessionLength(session.startedAt, session.endedAt);
   return (
     <article
@@ -148,7 +151,7 @@ const SessionEntry = memo(function SessionEntry({ session, isGM, editing, typed,
       </header>
 
       {editing ? (
-        <NotesEditor session={session} typed={typed} saving={saving} onCancel={() => onEdit(session.id, false)} onSave={(notes) => onSave(session.id, notes)} />
+        <NotesEditor session={session} typed={typed} saving={saving} onTyped={onTyped} onCancel={() => onEdit(session.id, false)} onSave={(notes) => onSave(session.id, notes)} />
       ) : session.notes ? (
         // `whitespace-pre-wrap` so the GM's own line breaks survive —
         // these are usually written as a short list of what happened.
@@ -174,10 +177,21 @@ export default function SessionHistory() {
   const [editing, setEditing] = useState<ReadonlySet<string>>(new Set());
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const typedNotes = useRef(new Map<string, string>());
+  // Those with something typed that is not saved, folded away or not.
+  const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
+  const signedOut = useUnsavedWorkGuard(unsaved.size > 0, { ofCampaign: true });
+  const setUnsavedIn = useCallback((sessionId: string, isUnsaved: boolean) => {
+    setUnsaved((prev) => (prev.has(sessionId) === isUnsaved ? prev : withOrWithout(prev, sessionId, isUnsaved)));
+  }, []);
+  const typedNotesOf = useCallback(({ id, notes }: SessionSummary, text: string) => {
+    typedNotes.current.set(id, text);
+    setUnsavedIn(id, text !== (notes ?? ''));
+  }, [setUnsavedIn]);
   const editNotesOf = useCallback((sessionId: string, open: boolean) => {
     typedNotes.current.delete(sessionId);
+    setUnsavedIn(sessionId, false);
     setEditing((prev) => withOrWithout(prev, sessionId, open));
-  }, []);
+  }, [setUnsavedIn]);
 
   const campaignId = campaign?.id;
   const isGM = userRole === 'GM';
@@ -212,6 +226,7 @@ export default function SessionHistory() {
       setSessions((prev) => prev.map((s) => (s.id === sessionId ? session : s)));
       editNotesOf(sessionId, false);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) ?? 'Could not save those notes. Try again.');
     } finally {
       setSaving((prev) => withOrWithout(prev, sessionId, false));
@@ -230,7 +245,7 @@ export default function SessionHistory() {
     <div className="glass-panel p-4 space-y-3">
       <div className="flex items-center justify-between">
         <button
-          onClick={() => setExpanded((open) => !open)}
+          onClick={() => setExpanded(!expanded)}
           className="flex items-center gap-2 text-left"
           aria-expanded={expanded}
         >
@@ -257,6 +272,8 @@ export default function SessionHistory() {
         </button>
       </div>
 
+      {signedOut && <SignedOutNotice className="mb-0" kept="Your notes are still here, but they can't be saved until you sign in again." />}
+
       {expanded && (
         <div className="space-y-3">
           {error && <ErrorLine className="text-xs text-danger-ink">{error}</ErrorLine>}
@@ -276,6 +293,7 @@ export default function SessionHistory() {
               editing={editing.has(session.id)}
               saving={saving.has(session.id)}
               typed={typedNotes}
+              onTyped={typedNotesOf}
               onEdit={editNotesOf}
               onSave={saveEntry}
             />

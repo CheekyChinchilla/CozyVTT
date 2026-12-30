@@ -56,7 +56,7 @@ it('says so when there is no table to roll on', async () => {
   await act(async () => { made = await result.current({ expression: '1d20' }); });
 
   expect(made).toBe(false);
-  expect(showToast).toHaveBeenCalledWith('Roll not made: Not connected to server', 'error');
+  expect(showToast).toHaveBeenCalledWith('Roll not made: There is no table to roll at here.', 'error');
 });
 
 // The server rolls by the same parser and would refuse it with the same

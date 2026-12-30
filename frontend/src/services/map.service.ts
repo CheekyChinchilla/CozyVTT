@@ -6,6 +6,7 @@
 import api from './api';
 import type { CampaignMap, CreateMapRequest, UpdateMapRequest, Token, CreateTokenRequest } from '@/types';
 import type { WallSegment, WallsAdded } from '@/types/walls';
+import { apiErrorStatus, SavedAndNotSent } from '@/utils/errors';
 
 class MapService {
   /**
@@ -33,11 +34,17 @@ class MapService {
   }
 
   /**
-   * Update map properties (GM only)
+   * Update map properties (GM only): the map as it is by then. One that is
+   * saved and answered with no map is asked for once more, as it may only have
+   * been that the server could not read it just then.
    */
   async updateMap(campaignId: string, mapId: string, data: UpdateMapRequest): Promise<CampaignMap> {
-    const response = await api.updateMap(campaignId, mapId, data);
-    return response.map;
+    const { map } = await api.updateMap(campaignId, mapId, data);
+    return map ?? await this.getMap(campaignId, mapId).catch((err: unknown) => {
+      throw new SavedAndNotSent([403, 404].includes(apiErrorStatus(err) ?? 0)
+        ? 'The change was saved. The map has been deleted since, or you are not its GM any more.'
+        : 'The change was saved, but the map could not be read again. Reload the page to see it.');
+    });
   }
 
   /**

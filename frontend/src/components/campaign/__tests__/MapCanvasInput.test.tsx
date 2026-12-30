@@ -25,7 +25,10 @@ const h = vi.hoisted(() => {
     userRole: 'GM' as string,
     currentMap: null as unknown,
     joinedEpoch: 1,
+    session: 'ACTIVE' as string,
+    connection: 'connected' as string,
   };
+  const heard = new Map<string, (data: unknown) => void>();
   const sent: Array<[string, unknown]> = [];
   const raw = {
     on() { return raw; },
@@ -39,6 +42,7 @@ const h = vi.hoisted(() => {
     state,
     sent,
     raw,
+    heard,
     subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; },
     snapshot: () => version,
     set(patch: Partial<typeof state>) {
@@ -54,10 +58,11 @@ vi.mock('@/contexts/CampaignContext', async () => {
   const { useSyncExternalStore } = await import('react');
   const mapActions = (await import('@/test/viewedMapContext')).mapActionsFor(() => h.state.currentMap, () => undefined);
   const noop = () => undefined;
-  const campaign = { id: 'campaign-1', name: 'Test', spiritLayerEnabled: false, memberships: [], characters: [] };
+  const campaigns = new Map(['ACTIVE', 'PAUSED', 'INACTIVE'].map((status) => [status, { id: 'campaign-1', name: 'Test', status, spiritLayerEnabled: false, memberships: [], characters: [] }]));
   return {
     useCampaign: () => {
       useSyncExternalStore(h.subscribe, h.snapshot);
+      const campaign = campaigns.get(h.state.session);
       return {
         currentMap: h.state.currentMap,
         viewedMap: h.state.currentMap,
@@ -85,7 +90,10 @@ vi.mock('@/contexts/WebSocketContext', async () => {
     getSocket: () => h.raw,
     emitTokenMoveStart: record('token.move.start'),
     emitTokenMove: record('token.move'),
-    emitTokenMoveEnd: record('token.move.end'),
+    // As the client's own: false, with nothing sent, while nothing reaches the table.
+    emitTokenMoveEnd: (payload: unknown) => { if (h.state.connection !== 'connected') return false; record('token.move.end')(payload); return true; },
+    on: (event: string, fn: (data: unknown) => void) => { h.heard.set(event, fn); },
+    onTokenMoved: (fn: (data: unknown) => void) => { h.heard.set('token.moved', fn); },
   } as Record<string, unknown>, {
     get(target, prop: string) {
       if (prop in target) return target[prop];
@@ -95,7 +103,7 @@ vi.mock('@/contexts/WebSocketContext', async () => {
   return {
     useWebSocket: () => {
       useSyncExternalStore(h.subscribe, h.snapshot);
-      return { socket: client, joinedEpoch: h.state.joinedEpoch, status: 'connected', reconnectCount: 0 };
+      return { socket: client, joinedEpoch: h.state.joinedEpoch, status: h.state.connection, reconnectCount: 0 };
     },
   };
 });
@@ -181,7 +189,7 @@ beforeAll(() => {
 beforeEach(() => {
   h.sent.length = 0;
   useGameStore.getState().setTokens([]);
-  h.set({ userRole: 'GM', currentMap: MAP, joinedEpoch: 1 });
+  h.set({ userRole: 'GM', currentMap: MAP, joinedEpoch: 1, session: 'ACTIVE', connection: 'connected' });
 });
 
 describe('the square under the pointer', () => {
@@ -292,6 +300,41 @@ describe('moving a token: click to pick it up, click again to put it down', () =
 
     expect(lastOf('token.move')).toEqual({ tokenId: 'tok-goblin', mapId: 'map-a', x: 0, y: 19 });
     expect(sentOf('token.move.end')).toEqual([]);
+  });
+
+  it.each([
+    ['by a click', () => { click(at(0, 19)); mouse.move(surface(), at(3, 19)); click(at(3, 19)); }],
+    ['by an arrow key', () => { click(at(0, 19)); mouse.leave(surface()); fireEvent.keyDown(window, { key: 'ArrowRight' }); }],
+  ])('puts it back at once when it is put down %s while nothing reaches the table', (_how, move) => {
+    render(<MapCanvas />);
+    show(goblin());
+    h.set({ connection: 'disconnected' });
+
+    move();
+
+    expect(sentOf('token.move.end')).toEqual([]);
+    expect(useGameStore.getState().tokens['tok-goblin'].position).toEqual({ x: 0, y: 19 });
+    // Nothing is held any more, so the next click picks it up again.
+    h.set({ connection: 'connected' });
+    h.sent.length = 0;
+    click(at(0, 19));
+    expect(sentOf('token.move.start')).toHaveLength(1);
+  });
+
+  it('puts back one put down as the sign-in was found to have ended, and leaves one the table has taken', () => {
+    render(<MapCanvas />);
+    act(() => { useGameStore.getState().setTokens([goblin(), token('tok-wolf', 'Wolf', 5, 19)], 'map-a'); });
+    click(at(5, 19));
+    click(at(6, 19));
+    act(() => { h.heard.get('token.moved')?.({ mapId: 'map-a', tokenId: 'tok-wolf', x: 6, y: 19, userId: 'me' }); });
+    click(at(0, 19));
+    click(at(3, 19));
+    expect(useGameStore.getState().tokens['tok-goblin'].position).toEqual({ x: 3, y: 19 });
+
+    act(() => { h.heard.get('campaign.access.revoked')?.({ campaignId: 'campaign-1', reason: 'signed-out', message: 'Your sign-in has ended.' }); });
+
+    expect(useGameStore.getState().tokens['tok-goblin'].position).toEqual({ x: 0, y: 19 });
+    expect(useGameStore.getState().tokens['tok-wolf'].position).toEqual({ x: 6, y: 19 });
   });
 
   it('lets the GM put a token down on another one', () => {
@@ -527,6 +570,23 @@ describe('the card a hovered token shows', () => {
 
     hover(at(2, 19));
     expect(within(card('Aldra')).queryByText('Not yours to move')).toBeNull();
+  });
+
+  it('gives the reason that holds, the session before whose the token is', () => {
+    h.set({ userRole: 'PLAYER', session: 'INACTIVE' });
+    render(<MapCanvas />);
+    show(goblin(), token('tok-mine', 'Aldra', 2, 19, { type: TokenType.PLAYER, controlledBy: 'me' }));
+
+    for (const [x, name] of [[2, 'Aldra'], [0, 'Goblin']] as const) {
+      hover(at(x, 19));
+      expect(within(card(name)).getByText('Players cannot move tokens while the session is paused or ended')).toBeInTheDocument();
+      expect(within(card(name)).queryByText('Not yours to move')).toBeNull();
+    }
+
+    h.set({ session: 'ACTIVE', connection: 'disconnected' });
+    act(() => undefined);
+    hover(at(2, 19));
+    expect(within(card('Aldra')).getByText('The connection to the table is down')).toBeInTheDocument();
   });
 
   it('is gone once the pointer leaves the token', () => {

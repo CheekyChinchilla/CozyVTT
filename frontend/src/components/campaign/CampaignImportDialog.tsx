@@ -22,14 +22,17 @@ import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import Modal from '@/components/ui/Modal';
-import { apiErrorMessage, isTooLargeForProxy, errorMessage as thrownMessage } from '@/utils/errors';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
+import { apiErrorMessage, isTooLargeForProxy, errorMessage as thrownMessage, signInHasEnded } from '@/utils/errors';
 import { readArchiveManifest, readArchivePackageVersion } from '@/utils/archiveManifest';
 import { formatFileSize } from '@/utils/format';
+import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
 
 interface CampaignImportDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess?: () => void;
+  /** Called once an import has ended, also one that failed: a campaign it could not take back is on the list. */
+  onEnded?: () => void;
 }
 
 type ImportStep = 'upload' | 'preview' | 'importing' | 'done' | 'error';
@@ -73,7 +76,7 @@ function refusalMessage(err: unknown, fallback: string): string {
 export default function CampaignImportDialog({
   isOpen,
   onClose,
-  onSuccess,
+  onEnded,
 }: CampaignImportDialogProps) {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -158,11 +161,16 @@ export default function CampaignImportDialog({
       const importResult = await api.importCampaign(formData);
       setResult(importResult);
       setStep('done');
-      onSuccess?.();
     } catch (err) {
+      // Signed out: the file and the name stay, to import once signed in again.
+      if (signInHasEnded(err)) {
+        setStep('preview');
+        return;
+      }
       setErrorMessage(refusalMessage(err, 'Failed to import the campaign. Try again.'));
       setStep('error');
     }
+    onEnded?.();
   };
 
   // The shared dialog: announced to a screen reader by its title, keeping
@@ -179,6 +187,7 @@ export default function CampaignImportDialog({
       closeDisabled={step === 'importing'}
     >
       <div>
+        <KeptWhileSignedOut typed={isOpen && file !== null && step !== 'done' && step !== 'error'} then="then come back and press Import Campaign." />
         {/* ── UPLOAD STEP ── */}
         {step === 'upload' && (
           <div>
@@ -265,7 +274,7 @@ export default function CampaignImportDialog({
                   type="text"
                   value={campaignName}
                   onChange={(e) => setCampaignName(e.target.value)}
-                  maxLength={200}
+                  maxLength={CAMPAIGN_LIMITS.maxNameLength}
                   className="input-cozy w-full"
                   placeholder={preview.campaignName}
                 />

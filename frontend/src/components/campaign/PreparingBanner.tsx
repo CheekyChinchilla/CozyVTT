@@ -38,9 +38,11 @@ import { isFocusOnNothing } from '@/utils/focusLost';
 
 /** Why preparing ended, as the GM is told. */
 export function preparingEndedMessage(ended: PreparingEnded): string {
-  if (ended.reason === 'deleted') return `${ended.mapName} was deleted, so you are back on the table's map.`;
-  if (ended.reason === 'not-read') return `${ended.mapName} could not be loaded, so you are back on the table's map.`;
-  return "You are no longer the GM, so you are back on the table's map.";
+  switch (ended.reason) {
+    case 'deleted': return `${ended.mapName} was deleted, so you are back on the table's map.`;
+    case 'not-read': return `${ended.mapName} could not be loaded, so you are on the table's map. Open it again from the Map Library.`;
+    case 'not-gm': return "You are no longer the GM, so you are back on the table's map.";
+  }
 }
 
 /**
@@ -54,7 +56,7 @@ export function preparingHoldsBack(compact: boolean, isPreparing: boolean): bool
 }
 
 /** Put the keyboard on the map, which takes its keys. */
-function focusTheMap() {
+export function focusTheMap() {
   document.querySelector<HTMLElement>('[role="application"][aria-label="Map"]')?.focus({ preventScroll: true });
 }
 

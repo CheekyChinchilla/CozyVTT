@@ -29,7 +29,7 @@ const LET_THROUGH: Record<string, string[]> = {
     'reject(new DraftsUnavailable(err instanceof Error ? err.message : undefined));',
   ],
   // Compared, to tell a refused sign-in from another failure.
-  'services/socket.ts': ["return typeof error === 'object' && error !== null && (error as { message?: unknown }).message === 'Unauthorized';"],
+  'services/refusedSignIn.ts': ["return typeof error === 'object' && error !== null && (error as { message?: unknown }).message === 'Unauthorized';"],
 };
 
 /** The source with its comments and its console calls blanked, its lines where they were. */

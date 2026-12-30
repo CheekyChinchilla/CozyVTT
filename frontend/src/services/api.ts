@@ -1,8 +1,11 @@
-import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosInstance, AxiosError, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { handleUnauthorized } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
-import { NOT_SIGNED_IN, reportSignedIn, reportSignedOut } from '@/services/signInEnded';
+import { reportSignedIn, reportSignedOut } from '@/services/signInEnded';
 import { rememberSignInNotice } from '@/services/signInNotice';
+import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
+import { addedOnce } from '@/services/tokenAdds';
+import { apiErrorMessage, DownloadCutOff, NO_ANSWER_IN_TIME, signInHasEnded } from '@/utils/errors';
 import { signInPath } from '@/utils/returnTo';
 import type { WallSegment, WallsAdded } from '@/types/walls';
 import type {
@@ -27,6 +30,7 @@ import type {
   ResetPasswordRequest,
   ChangePasswordRequest,
   Campaign,
+  ListedCampaign,
   CreateCampaignRequest,
   UpdateCampaignRequest,
   Character,
@@ -98,9 +102,10 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 declare module 'axios' {
   interface AxiosRequestConfig {
     /**
-     * A 401 to this request is the caller's to show, not a lost sign-in.
-     * Set on the calls that check the current password or a code while
-     * signed in, which the server answers 401 when it is wrong.
+     * A 401 to this request is the caller's to show, and does not open the
+     * sign-in page. Set on the calls that check the current password or a
+     * code while signed in, which the server answers 401 when it is wrong,
+     * and on the restore, whose answer says that nothing was restored.
      */
     skipAuthRedirect?: boolean;
     /** The server answers this request to anyone, so its success says nothing about the sign-in. */
@@ -121,6 +126,27 @@ export interface RestoreReply {
   apiKeys: string;
 }
 
+/**
+ * For a change that waits for what someone else has for longer than the
+ * page's 30 seconds. The server gives up on its own before the proxy does,
+ * and says that nothing was changed; cut off sooner, the page would say that
+ * it had failed while the server could still make it.
+ */
+const LEFT_TO_THE_PROXY = { timeout: 0 } as const;
+
+/** What the import of the SRD creatures made. */
+interface SrdSeedResult { message: string; fetched: number; created: number; updated: number; skipped: number; alreadyExisted: number; rejected: number }
+/** How the last import this administrator started ended, and how long ago. */
+type LastSrdSeed = { endedMsAgo: number } & (({ ok: true } & SrdSeedResult) | { ok: false; message: string });
+/** How often an import whose answer never came is asked after, and how many times in a row the server may not answer that. */
+const SEED_ASKED_AFTER = { everyMs: 3_000, unanswered: 5 };
+
+/** How long after each 503 a map is asked for again, in milliseconds. */
+const MAP_ASKED_AGAIN_AFTER_MS = [1000, 2000, 4000] as const;
+
+/** Whether a request failed with nothing said of what became of it: no answer came, or one of a proxy that gave up or a server that failed. */
+const gotNoAnswer = (error: unknown): boolean => axios.isAxiosError(error) && (error.response === undefined || error.response.status >= 500);
+
 class ApiClient {
   private client: AxiosInstance;
 
@@ -128,6 +154,8 @@ class ApiClient {
     this.client = axios.create({
       baseURL: API_BASE_URL,
       timeout: 30000,
+      // What a page shows for one that got no answer: the library's own counts milliseconds.
+      timeoutErrorMessage: NO_ANSWER_IN_TIME,
       withCredentials: true, // Important: sends cookies with requests
       headers: {
         'Content-Type': 'application/json',
@@ -159,7 +187,6 @@ class ApiClient {
         // Handle common errors
         if (error.response) {
           const { status, data } = error.response;
-          if (status === 401 && data?.error === NOT_SIGNED_IN) reportSignedOut();
 
           // Unauthorized - redirect to login, but only from protected pages,
           // and not while an editor holds unsaved changes (see unsavedWork).
@@ -169,7 +196,8 @@ class ApiClient {
           // tokenised links rather than merely redirecting them.
           //
           // A call that checks the current password or a code answers 401 for
-          // a wrong one; that request is marked, and its form says so.
+          // a wrong one, with no code of nobody signed in; that request is
+          // marked, and its form says so.
           //
           // A sign-in that has reached its 30-day limit says so, and the
           // sign-in page shows that sentence.
@@ -182,6 +210,10 @@ class ApiClient {
               // Back to this page once signed in again.
               loadPage(signInPath(`${window.location.pathname}${window.location.search}`));
             });
+          } else if (signInHasEnded(error)) {
+            // The marked calls stay on their page, whose form then says how to
+            // sign in again (common/KeptWhileSignedOut).
+            reportSignedOut();
           }
 
           // Forbidden
@@ -216,6 +248,21 @@ class ApiClient {
         return Promise.reject(error);
       }
     );
+  }
+
+  /**
+   * Sends a form that holds a file, with no limit of the page's own, which
+   * would count the upload. The server asks the sign-in again once the file
+   * has arrived, and the upload is no request until then: one that takes long
+   * would run the sign-in out, so it is kept going meanwhile.
+   */
+  private async sendFile<T>(method: 'post' | 'put', path: string, form: FormData, options: Pick<AxiosRequestConfig, 'onUploadProgress' | 'skipAuthRedirect'> = {}): Promise<AxiosResponse<T>> {
+    const keptAlive = setInterval(() => void keepSessionAlive(), SESSION_KEEPALIVE_MS);
+    try {
+      return await this.client[method]<T>(path, form, { ...options, headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0 });
+    } finally {
+      clearInterval(keptAlive);
+    }
   }
 
   // ============================================
@@ -312,7 +359,7 @@ class ApiClient {
   }
 
   async deleteAccount(password: string): Promise<{ message: string }> {
-    const response = await this.client.delete('/api/auth/account', { data: { password }, ...CREDENTIAL_CHECK });
+    const response = await this.client.delete('/api/auth/account', { data: { password }, ...CREDENTIAL_CHECK, ...LEFT_TO_THE_PROXY });
     return response.data;
   }
 
@@ -398,7 +445,7 @@ class ApiClient {
   }
 
   async deleteUser(id: string): Promise<{ message: string }> {
-    const response = await this.client.delete(`/api/users/${id}`);
+    const response = await this.client.delete(`/api/users/${id}`, LEFT_TO_THE_PROXY);
     return response.data;
   }
 
@@ -634,14 +681,11 @@ class ApiClient {
     // backup and migrates it: minutes on a large instance, and the bundled
     // nginx allows this route ten minutes. Giving up sooner reported a
     // restore as failed while the server went on to replace the database.
-    const response = await this.client.post<RestoreReply>('/api/admin/backups/restore', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      // No limit of the page's own: it would count the upload, which nginx's
-      // ten minutes do not, and a slow upload then ran the page out of time
-      // while the server went on restoring. nginx still ends a restore that
-      // goes silent for ten minutes.
-      timeout: 0,
-    });
+    // No limit of the page's own: it would count the upload, which nginx's
+    // ten minutes do not, and a slow upload then ran the page out of time
+    // while the server went on restoring. nginx still ends a restore that
+    // goes silent for ten minutes.
+    const response = await this.sendFile<RestoreReply>('post', '/api/admin/backups/restore', formData, { skipAuthRedirect: true });
     return response.data;
   }
 
@@ -665,9 +709,7 @@ class ApiClient {
   /** Reads a package file and installs nothing: the issues of a file it refuses, or what the file holds. */
   async previewGameSystemPackage(file: File): Promise<PackagePreview> {
     // Left to the proxy, as an update is: the server works out what the file does to every sheet on the package.
-    const response = await this.client.post<PackagePreview>('/api/admin/game-systems/preview', this.packageForm(file), {
-      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0,
-    });
+    const response = await this.sendFile<PackagePreview>('post', '/api/admin/game-systems/preview', this.packageForm(file));
     return response.data;
   }
 
@@ -679,9 +721,7 @@ class ApiClient {
   async packageFromCampaignArchive(archive: File): Promise<ArchivePackageFile> {
     const formData = new FormData();
     formData.append('file', archive);
-    const response = await this.client.post<ArchivePackageFile>('/api/campaigns/import/game-system', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0,
-    });
+    const response = await this.sendFile<ArchivePackageFile>('post', '/api/campaigns/import/game-system', formData);
     return response.data;
   }
 
@@ -694,9 +734,7 @@ class ApiClient {
 
   async updateGameSystemPackage(id: string, file: File): Promise<PackageUpdated> {
     // Left to the proxy: the server brings every sheet on the package to the new version, for up to 45 seconds.
-    const response = await this.client.put<PackageUpdated>(`/api/admin/game-systems/${encodeURIComponent(id)}`, this.packageForm(file), {
-      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0,
-    });
+    const response = await this.sendFile<PackageUpdated>('put', `/api/admin/game-systems/${encodeURIComponent(id)}`, this.packageForm(file));
     return response.data;
   }
 
@@ -739,13 +777,13 @@ class ApiClient {
   // Campaigns
   // ============================================
 
-  async listCampaigns(): Promise<{ campaigns: Campaign[] }> {
-    const response = await this.client.get<{ campaigns: Campaign[] }>('/api/campaigns');
+  async listCampaigns(): Promise<{ campaigns: ListedCampaign[] }> {
+    const response = await this.client.get<{ campaigns: ListedCampaign[] }>('/api/campaigns');
     return response.data;
   }
 
-  async adminListAllCampaigns(): Promise<{ campaigns: Campaign[] }> {
-    const response = await this.client.get<{ campaigns: Campaign[] }>('/api/campaigns/admin/all');
+  async adminListAllCampaigns(): Promise<{ campaigns: ListedCampaign[] }> {
+    const response = await this.client.get<{ campaigns: ListedCampaign[] }>('/api/campaigns/admin/all');
     return response.data;
   }
 
@@ -770,7 +808,7 @@ class ApiClient {
    * other file moves to its uploader's personal library.
    */
   async deleteCampaign(id: string, deleteFiles: readonly string[] = []): Promise<{ message: string; deletedFiles: number }> {
-    const response = await this.client.delete(`/api/campaigns/${id}`, deleteFiles.length > 0 ? { data: { deleteFiles } } : undefined);
+    const response = await this.client.delete(`/api/campaigns/${id}`, { ...(deleteFiles.length > 0 ? { data: { deleteFiles } } : {}), ...LEFT_TO_THE_PROXY });
     return response.data;
   }
 
@@ -949,7 +987,7 @@ class ApiClient {
 
   /** Replace a text or Markdown document's content. Uploader or admin only. */
   async updateDocumentContent(assetId: string, content: string): Promise<{ asset: import('@/types').Asset }> {
-    const response = await this.client.put(`/api/assets/documents/${assetId}/content`, { content });
+    const response = await this.client.put(`/api/assets/documents/${assetId}/content`, { content }, LEFT_TO_THE_PROXY);
     return response.data;
   }
 
@@ -1196,22 +1234,18 @@ class ApiClient {
    * the browser reports it.
    */
   async uploadAsset(formData: FormData, onProgress?: (percent: number) => void): Promise<{ message: string; asset: Asset }> {
-    const response = await this.client.post('/api/assets/upload', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
+    // No limit of the page's own: the shared 30 seconds count the upload
+    // itself, so a 50 MB file on a connection slower than about 14 Mbit/s
+    // was cut off with "Failed to upload asset" before it had arrived.
+    // Nothing queues on the server for this route; the proxy drops an upload
+    // that goes silent for 60 seconds, and the backend allows a request an
+    // hour, so those are the limits.
+    const response = await this.sendFile<{ message: string; asset: Asset }>('post', '/api/assets/upload', formData, {
       onUploadProgress: onProgress
         ? (event) => {
             if (event.total) onProgress(Math.round((event.loaded / event.total) * 100));
           }
         : undefined,
-      // No limit of the page's own: the shared 30 seconds count the upload
-      // itself, so a 50 MB file on a connection slower than about 14 Mbit/s
-      // was cut off with "Failed to upload asset" before it had arrived.
-      // Nothing queues on the server for this route; the proxy drops an upload
-      // that goes silent for 60 seconds, and the backend allows a request an
-      // hour, so those are the limits.
-      timeout: 0,
     });
     return response.data;
   }
@@ -1223,10 +1257,7 @@ class ApiClient {
    * page's own, as for an upload.
    */
   async replaceDrawnPicture(id: string, formData: FormData): Promise<{ message: string; asset: Asset; imageUrl: string }> {
-    const response = await this.client.put(`/api/assets/${id}/picture`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 0,
-    });
+    const response = await this.sendFile<{ message: string; asset: Asset; imageUrl: string }>('put', `/api/assets/${id}/picture`, formData);
     return response.data;
   }
 
@@ -1295,12 +1326,24 @@ class ApiClient {
     return response.data;
   }
 
-  async getMap(campaignId: string, mapId: string): Promise<{ map: CampaignMap; spiritVisible?: boolean }> {
-    const response = await this.client.get<{ map: CampaignMap; spiritVisible?: boolean }>(`/api/campaigns/${campaignId}/maps/${mapId}`);
-    return response.data;
+  /**
+   * A map as this member is sent it. The server answers 503 where the map kept
+   * changing while it was read, and is asked again after each of `waits`: a
+   * load given up on leaves the page without the map's tokens.
+   */
+  async getMap(campaignId: string, mapId: string, waits: readonly number[] = MAP_ASKED_AGAIN_AFTER_MS): Promise<{ map: CampaignMap; spiritVisible?: boolean }> {
+    try {
+      const response = await this.client.get<{ map: CampaignMap; spiritVisible?: boolean }>(`/api/campaigns/${campaignId}/maps/${mapId}`);
+      return response.data;
+    } catch (error) {
+      const [wait, ...later] = waits;
+      if (wait === undefined || !axios.isAxiosError(error) || error.response?.status !== 503) throw error;
+      await new Promise((resolve) => { setTimeout(resolve, wait); });
+      return this.getMap(campaignId, mapId, later);
+    }
   }
 
-  async updateMap(campaignId: string, mapId: string, data: UpdateMapRequest): Promise<{ map: CampaignMap }> {
+  async updateMap(campaignId: string, mapId: string, data: UpdateMapRequest): Promise<{ map: CampaignMap | null }> {
     const response = await this.client.put(`/api/campaigns/${campaignId}/maps/${mapId}`, data);
     return response.data;
   }
@@ -1329,7 +1372,8 @@ class ApiClient {
       { credentials: 'include' }
     );
     if (!response.ok) throw await refusalFrom(response);
-    saveBlob(fileName, await response.blob());
+    const file = await response.blob().catch(() => { throw new DownloadCutOff(MAP_EXPORT_CUT_OFF); });
+    saveBlob(fileName, file);
   }
 
   /**
@@ -1359,10 +1403,8 @@ class ApiClient {
     // limit of the page's own would count the upload too and give up before
     // that answer, so there is none; the bundled nginx allows the answer 60
     // seconds.
-    const response = await this.client.post(
-      `/api/campaigns/${campaignId}/maps/import-uvtt`,
-      formData,
-      { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0 },
+    const response = await this.sendFile<{ map: CampaignMap; wallCount: number; portalCount: number; totalSegments: number; lightCount: number; warnings: string[] }>(
+      'post', `/api/campaigns/${campaignId}/maps/import-uvtt`, formData,
     );
     return response.data;
   }
@@ -1377,9 +1419,12 @@ class ApiClient {
     return response.data;
   }
 
-  async addToken(campaignId: string, mapId: string, data: CreateTokenRequest): Promise<{ message: string; token: Token }> {
-    const response = await this.client.post(`/api/campaigns/${campaignId}/maps/${mapId}/tokens`, data);
-    return response.data;
+  /** Adding a token again, where the last try got no answer, adds it once (tokenAdds.ts). */
+  addToken(campaignId: string, mapId: string, data: CreateTokenRequest): Promise<{ message: string; token: Token }> {
+    return addedOnce(mapId, data, async (named) => {
+      const response = await this.client.post<{ message: string; token: Token }>(`/api/campaigns/${campaignId}/maps/${mapId}/tokens`, named);
+      return response.data;
+    }, gotNoAnswer);
   }
 
   /** `token` is null when the caller is not sent the token, e.g. a player's own token the GM has hidden. */
@@ -1523,14 +1568,46 @@ class ApiClient {
   }
 
   /** `canSeed`: whether the caller may run the SRD import, which only an administrator may. */
-  async getSeedStatus(campaignId: string): Promise<{ srdCount: number; customCount: number; seedInProgress: boolean; canSeed: boolean }> {
+  async getSeedStatus(campaignId: string): Promise<{ srdCount: number; customCount: number; seedInProgress: boolean; canSeed: boolean; lastSeed: LastSrdSeed | null }> {
     const response = await this.client.get(`/api/campaigns/${campaignId}/creatures/seed/status`);
     return response.data;
   }
 
-  async seedSrdCreatures(campaignId: string): Promise<{ message: string; fetched: number; created: number; updated: number; skipped: number; alreadyExisted: number; rejected: number }> {
-    const response = await this.client.post(`/api/campaigns/${campaignId}/creatures/seed`);
-    return response.data;
+  /**
+   * Import the SRD creatures, which may take minutes. Where a proxy gives up
+   * on the answer first, the import goes on, and is asked after until it has
+   * ended.
+   */
+  async seedSrdCreatures(campaignId: string): Promise<SrdSeedResult> {
+    const askedAt = Date.now();
+    try {
+      const response = await this.client.post(`/api/campaigns/${campaignId}/creatures/seed`, undefined, LEFT_TO_THE_PROXY);
+      return response.data;
+    } catch (error) {
+      // A reason is the server's own: it has ended.
+      if (apiErrorMessage(error) !== undefined) throw error;
+      return this.srdSeedEnded(campaignId, askedAt, error);
+    }
+  }
+
+  /** How the import asked for at `askedAt` ended, whose answer was lost with `error`; that is thrown where nobody can say. */
+  private async srdSeedEnded(campaignId: string, askedAt: number, error: unknown): Promise<SrdSeedResult> {
+    for (let unanswered = 0; unanswered < SEED_ASKED_AFTER.unanswered;) {
+      await new Promise((resolve) => { setTimeout(resolve, SEED_ASKED_AFTER.everyMs); });
+      const status = await this.getSeedStatus(campaignId).catch(() => null);
+      if (status === null) {
+        unanswered += 1;
+        continue;
+      }
+      unanswered = 0;
+      if (status.seedInProgress) continue;
+      const { lastSeed } = status;
+      // One that ended before this was asked for is another.
+      if (!lastSeed || lastSeed.endedMsAgo > Date.now() - askedAt) throw error;
+      if (lastSeed.ok) return lastSeed;
+      throw Object.assign(new Error(lastSeed.message), { response: { data: { message: lastSeed.message } } });
+    }
+    throw error;
   }
 
   async duplicateCreature(campaignId: string, creatureId: string): Promise<CreatureTemplate> {
@@ -1610,7 +1687,8 @@ class ApiClient {
    * The save dialog opens only once the server has agreed to the export, so
    * a refusal never leaves an empty file behind. Rejects like any other
    * request when the server refuses, with its message readable by
-   * `apiErrorMessage`.
+   * `apiErrorMessage`, and with DownloadCutOff where the archive stopped
+   * coming: nothing is saved then.
    */
   async downloadCampaignExport(
     campaignId: string,
@@ -1640,12 +1718,16 @@ class ApiClient {
         // click that asked for it was too long ago. Its download still works.
       }
       if (target) {
-        await response.body.pipeTo(await target.createWritable());
+        const file = await target.createWritable();
+        // The browser says a response cut off with a TypeError. A file that
+        // cannot be written, as on a full disk, fails with another.
+        await response.body.pipeTo(file).catch((err: unknown) => { throw err instanceof TypeError ? new DownloadCutOff(EXPORT_CUT_OFF) : err; });
         return 'saved';
       }
     }
 
-    saveBlob(fileName, await response.blob());
+    const archive = await response.blob().catch(() => { throw new DownloadCutOff(EXPORT_CUT_OFF); });
+    saveBlob(fileName, archive);
     return 'saved';
   }
 
@@ -1654,10 +1736,7 @@ class ApiClient {
   // while the server carried on, so there is none: the bundled nginx still
   // ends a request whose server goes silent for five minutes.
   async previewCampaignImport(formData: FormData): Promise<CampaignImportPreview> {
-    const response = await this.client.post('/api/campaigns/import/preview', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 0,
-    });
+    const response = await this.sendFile<{ preview: CampaignImportPreview }>('post', '/api/campaigns/import/preview', formData);
     return response.data.preview;
   }
 
@@ -1676,10 +1755,7 @@ class ApiClient {
   }
 
   async importCampaign(formData: FormData): Promise<CampaignImportResult> {
-    const response = await this.client.post('/api/campaigns/import', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 0,
-    });
+    const response = await this.sendFile<CampaignImportResult>('post', '/api/campaigns/import', formData);
     return response.data;
   }
 
@@ -1732,6 +1808,11 @@ interface SaveFilePickerWindow extends Window {
     types: { description: string; accept: Record<string, string[]> }[];
   }) => Promise<FileSystemFileHandle>;
 }
+
+const MAP_EXPORT_CUT_OFF = 'The map stopped coming before all of it had arrived, so nothing was saved. Check your connection, then try again.';
+
+const EXPORT_CUT_OFF =
+  'The export stopped before all of it had arrived, so nothing was saved. The server may be busy with other exports, or you may have been signed out. Try again in a moment.';
 
 /**
  * A refused fetch, shaped as an axios error is, so `apiErrorMessage` and

@@ -77,3 +77,15 @@ it.each([
   await act(async () => { view.rerender(element()); });
   await waitFor(() => expect(read()).toHaveBeenCalledTimes(2));
 });
+
+it.each([
+  ['the dice history', () => <DiceRoller />, () => getDiceRolls],
+  ['the chat history', () => <ChatPanel />, () => getMessages],
+])('reads %s again on the first join too, where it was read before that', async (_label, element, read) => {
+  ws.joinedEpoch = 0;
+  const view = render(element());
+  await waitFor(() => expect(read()).toHaveBeenCalledTimes(1));
+  ws.joinedEpoch = 1;
+  await act(async () => { view.rerender(element()); });
+  await waitFor(() => expect(read()).toHaveBeenCalledTimes(2));
+});

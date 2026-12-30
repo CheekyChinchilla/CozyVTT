@@ -29,6 +29,7 @@ interface DistanceBoxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, '
   onChange: (value: number) => void;
 }
 
+// Not kept here: it is one number, sent as it is entered.
 export default function DistanceBox({ value, min, max, onChange, step, nudge = 1, ...input }: DistanceBoxProps) {
   const [draft, setDraft] = useState(String(value));
   // What the box holds once it is left with no number in it, and what `onChange` was last told.
@@ -72,6 +73,7 @@ export default function DistanceBox({ value, min, max, onChange, step, nudge = 1
 
   return (
     <input
+      // No shared limit: it is a number.
       {...input}
       type="text"
       inputMode="decimal"

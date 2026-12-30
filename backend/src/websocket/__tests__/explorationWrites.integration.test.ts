@@ -15,8 +15,13 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { restored } from '../../__tests__/helpers/restored';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { backgroundWork } from '../../utils/backgroundWork';
+import { forgetUnwrittenReveals } from '../handlers/exploration';
+import * as mapAccess from '../mapAccess';
 
 jest.setTimeout(30000);
 
@@ -104,6 +109,49 @@ describe('exploration:reveal', () => {
     player.disconnect();
   });
 
+  it('keeps no square past the edge of the map, not even until the next write', async () => {
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    const looked = jest.spyOn(prisma.mapExploration, 'findUnique');
+
+    player.emit('exploration:reveal', { mapId, cells: [30 * 30, 30 * 30 + 1, 4_000_000_000] });
+    await sleep(1600);
+    expect(looked).not.toHaveBeenCalled();
+
+    player.emit('exploration:reveal', { mapId, cells: [30 * 30 - 1, 30 * 30] });
+    await sleep(600);
+    expect(await remembered()).toEqual([30 * 30 - 1]);
+    player.disconnect();
+  });
+
+  it('remembers nothing for a browser that signed out while its reports waited, and all that the player’s other browser sent', async () => {
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    const other = await server.connectAndAuth(playerCookie, campaignId);
+    /** What is remembered once a browser of the player's own has signed out while the write of `cells`, and of what `also` sends, waits. */
+    const rememberedOf = async (cells: number[], also: () => void = () => undefined) => {
+      const cookie = await server.loginAs(playerId);
+      const leaving = await server.connectAndAuth(cookie, campaignId);
+      await askedWhileHeld(prisma, {
+        lock: (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${playerId}))`,
+        ask: async () => {
+          leaving.emit('exploration:reveal', { mapId, cells });
+          // A cell both report is its newest reporter's, and two connections' reports come in any order.
+          await sleep(100);
+          also();
+        },
+        meanwhile: () => server.logout(cookie),
+      });
+      await backgroundWork.finished();
+      leaving.disconnect();
+      return remembered();
+    };
+    // Written at once, so what comes within the second is written together.
+    other.emit('exploration:reveal', { mapId, cells: [0] });
+    await sleep(300);
+    expect(await rememberedOf([1, 2, 5], () => { other.emit('exploration:reveal', { mapId, cells: [5, 6] }); })).toEqual([0, 5, 6]);
+    expect(await rememberedOf([3, 4])).toEqual([0, 5, 6]);
+    other.disconnect();
+  });
+
   it('writes and sends nothing for cells already remembered', async () => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
     player.emit('exploration:reveal', { mapId, cells: [1, 2, 3] });
@@ -151,6 +199,65 @@ describe('exploration:reveal', () => {
     expect(backgroundWork.underWay).toContain('explored ground written');
     await backgroundWork.finished();
     expect(await remembered()).toEqual([7, 8]);
+    player.disconnect();
+  });
+
+  it.each([
+    ['are not written to the database a restore puts in its place, and what is seen after it is', false, [7, 9]],
+    ['are written where the restore failed', true, [7, 8, 9]],
+  ])('reports still waiting to be written %s', async (_what, fails, held) => {
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    player.emit('exploration:reveal', { mapId, cells: [7] });
+    await sleep(200);
+    player.emit('exploration:reveal', { mapId, cells: [8] });
+    await sleep(150);
+    await restored(() => { if (!fails) forgetUnwrittenReveals(); }, fails);
+    player.emit('exploration:reveal', { mapId, cells: [9] });
+    await sleep(1300);
+
+    expect(await remembered()).toEqual(held);
+    expect(backgroundWork.underWay).toEqual([]);
+    player.disconnect();
+  });
+
+  it.each([
+    ['is dropped where that replaced the database, and what is seen after it is written', false, [9]],
+    ['is written where that failed', true, [8, 9]],
+  ])('a report whose sender was still being looked up when a restore ran %s', async (_what, fails, held) => {
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    const { roleSince } = mapAccess;
+    let goOn = () => {};
+    const isAsked = new Promise<void>((resolve) => {
+      jest.spyOn(mapAccess, 'roleSince').mockImplementationOnce(async (...asked) => {
+        resolve();
+        await new Promise<void>((go) => { goOn = go; });
+        return roleSince(...asked);
+      });
+    });
+    player.emit('exploration:reveal', { mapId, cells: [8] });
+    await isAsked;
+    await restored(() => { if (!fails) forgetUnwrittenReveals(); }, fails);
+    goOn();
+    await sleep(150);
+    player.emit('exploration:reveal', { mapId, cells: [9] });
+    await sleep(1300);
+
+    expect(await remembered()).toEqual(held);
+    expect(backgroundWork.underWay).toEqual([]);
+    player.disconnect();
+  });
+
+  it('tries a report no more that was refused in the restored database', async () => {
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    player.emit('exploration:reveal', { mapId, cells: [7] });
+    await sleep(200);
+    player.emit('exploration:reveal', { mapId, cells: [8] });
+    await sleep(150);
+    await restored();
+    await sleep(1100);
+
+    expect(backgroundWork.underWay).toEqual([]);
+    expect(await remembered()).toEqual([7]);
     player.disconnect();
   });
 

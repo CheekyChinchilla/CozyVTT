@@ -34,6 +34,7 @@ import {
   testEmail,
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
+import { prisma as appPrisma } from '../../config/database';
 import { hashResetToken } from '../../services/passwordResetTokens';
 import { isSmtpConfigured, sendWelcomeEmail, sendInvitationEmail, sendTestEmail } from '../../services/email';
 
@@ -274,6 +275,17 @@ describe('POST /api/admin/users/:id/resend-invite', () => {
     expect(live.map((t) => t.token)).toEqual([hashResetToken(invitationEmail.mock.calls[0][1] as string)]);
   });
 
+  it('says that the link was not sent, and that the ones before it are void', async () => {
+    smtpOn.mockReturnValue(true);
+    invitationEmail.mockRejectedValueOnce(new Error('SMTP down'));
+    const invited = await account();
+    const { status, body } = await admin.post(`/api/admin/users/${invited.id}/resend-invite`);
+    expect([status, body]).toEqual([502, {
+      error: 'Email Delivery Failed',
+      message: 'The email with the link could not be sent. Check your SMTP settings, then send it again: a link sent before does not work any more.',
+    }]);
+  });
+
   it('refuses an account the sign-in provider made, which has no password to set', async () => {
     smtpOn.mockReturnValue(true);
     const made = await account();
@@ -341,6 +353,31 @@ describe('POST /api/admin/smtp/test', () => {
     const res = await admin.post('/api/admin/smtp/test');
     expect(res.status).toBe(200);
     expect(testEmailSent).toHaveBeenCalledWith(adminEmail, 'Admin routes admin');
+  });
+
+  it('gives the mail server\'s reason, and what to do about it', async () => {
+    smtpOn.mockReturnValue(true);
+    testEmailSent.mockRejectedValueOnce(new Error('connect ECONNREFUSED 192.0.2.1:587'));
+    const res = await admin.post('/api/admin/smtp/test');
+    expect({ status: res.status, body: res.body as unknown }).toEqual({
+      status: 500,
+      body: { error: 'SMTP Error', message: 'The test email could not be sent: connect ECONNREFUSED 192.0.2.1:587. Check your SMTP settings, then try again.' },
+    });
+  });
+
+  it('keeps a failure of the database to the log', async () => {
+    smtpOn.mockReturnValue(true);
+    // The guards read the account too; the route's own read is the one that asks for its name.
+    const read = appPrisma.user.findUnique.bind(appPrisma.user);
+    const spy = jest.spyOn(appPrisma.user, 'findUnique').mockImplementation(((asked: { select?: { displayName?: boolean } }) =>
+      (asked.select?.displayName ? Promise.reject(new Error('Invalid `prisma.user.findUnique()` invocation in /app/dist/routes/admin.js')) : read(asked as never))) as never);
+    const res = await admin.post('/api/admin/smtp/test');
+    spy.mockRestore();
+    expect({ status: res.status, body: res.body as unknown }).toEqual({
+      status: 500,
+      body: { error: 'Internal Server Error', message: 'Failed to send test email. Try again in a moment.' },
+    });
+    expect(testEmailSent).not.toHaveBeenCalled();
   });
 
   it('says so when email is not set up', async () => {

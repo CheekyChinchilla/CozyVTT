@@ -186,7 +186,7 @@ async function storedState(at: Scene) {
     creatures: await prisma.creatureTemplate.findMany({ where: { id: { in: [at.creatureId, at.borrowedCreatureId, at.labelledElsewhereId] } }, select: { id: true, gameSystem: true, statBlock: true }, orderBy: { id: 'asc' } }),
     tokenTemplate: await prisma.tokenTemplate.findUnique({ where: { id: at.tokenTemplateId }, select: { statBlock: true } }),
     maps: await prisma.map.findMany({ where: { id: { in: [at.mapId, at.elsewhereMapId] } }, select: { id: true, tokens: true }, orderBy: { id: 'asc' } }),
-    notes: await prisma.personalNote.findMany({ where: { campaignId: { in: [at.campaignId, at.elsewhereId] } }, select: { userId: true, title: true, content: true } }),
+    notes: await prisma.personalNote.findMany({ where: { campaignId: { in: [at.campaignId, at.elsewhereId] } }, select: { userId: true, title: true, content: true }, orderBy: { id: 'asc' } }),
   };
 }
 
@@ -732,7 +732,7 @@ describe('a live table on the campaign during the removal', () => {
     expect(heardElsewhere.filter((event) => event === 'gameSystem.changed' || event === 'campaign.settings.updated')).toEqual(['gameSystem.changed']);
 
     // The table goes on: the GM's request for the turn order is answered.
-    const state = waitForEvent(gmSocket, 'initiative.state', 5000);
+    const state = waitForEvent(gmSocket, 'initiative.state');
     gmSocket.emit('initiative.request_state');
     await state;
     for (const socket of [gmSocket, playerSocket, elsewhereSocket]) socket.disconnect();

@@ -11,6 +11,8 @@
  * on server restart — the GM can simply start a new combat.
  */
 
+import { isOfADatabaseReplaced } from '../utils/whoseWork';
+
 export interface CombatantEntry {
   tokenId: string;
   /** The map the token is on, so a send can look the token up as it is now. */
@@ -34,6 +36,7 @@ export interface CombatState {
   combatants: CombatantEntry[];
 }
 
+/** What an event or a request changes here it changes only where no restore has replaced the database it came to: the fights there are now are not the ones it knew. */
 const campaignStates = new Map<string, CombatState>();
 
 /**
@@ -91,6 +94,7 @@ export function getState(campaignId: string): CombatState {
 }
 
 export function setState(campaignId: string, state: CombatState): void {
+  if (isOfADatabaseReplaced()) return;
   campaignStates.set(campaignId, state);
   bump(campaignId);
   noteTurn(campaignId, state);
@@ -113,6 +117,7 @@ export function clearAllState(): void {
 }
 
 export function clearState(campaignId: string): void {
+  if (isOfADatabaseReplaced()) return;
   campaignStates.delete(campaignId);
   playerRolls.delete(campaignId);
   fightRounds.delete(campaignId);
@@ -135,6 +140,7 @@ export function playerHasRolled(campaignId: string, tokenId: string): boolean {
 
 /** Record a player's roll for a combatant, or take it back (`rolled` false) when it did not happen. */
 export function markPlayerRolled(campaignId: string, tokenId: string, rolled = true): void {
+  if (isOfADatabaseReplaced()) return;
   let marks = playerRolls.get(campaignId);
   if (!marks) {
     if (!rolled) return;

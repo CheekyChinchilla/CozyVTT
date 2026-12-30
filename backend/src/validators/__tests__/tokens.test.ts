@@ -1,3 +1,4 @@
+import { fieldInWords } from '../../utils/rules/fieldInWords';
 import { validateTokenShapes } from '../tokens';
 
 /**
@@ -65,7 +66,7 @@ describe('validateTokenShapes', () => {
     // showed players a token the GM believed hidden.
     it.each([['visible', 'false'], ['visible', 1], ['showHpBar', 'no'], ['showHpBar', null]])(
       'refuses %s = %j', (field, value) => {
-        expect(refused({ [field]: value })).toMatch(new RegExp(field));
+        expect(refused({ [field]: value })).toMatch(new RegExp(`^Token ${fieldInWords(field)} `, 'i'));
       }
     );
   });
@@ -82,7 +83,7 @@ describe('validateTokenShapes', () => {
       ['creatureTemplateId', 'not-a-uuid'],
       ['controlledBy', ''],
     ])('refuses %s = %j', (field, value) => {
-      expect(refused({ [field]: value })).toMatch(new RegExp(field));
+      expect(refused({ [field]: value })).toMatch(new RegExp(`^Token ${fieldInWords(field)} `, 'i'));
     });
   });
 
@@ -111,7 +112,7 @@ describe('validateTokenShapes', () => {
       ['5001 characters', 'notes', 'x'.repeat(5001)],
       ['an object', 'imageUrl', { src: 'x' }],
     ])('refuses %s as %s', (_what, field, value) => {
-      expect(refused({ [field]: value })).toMatch(new RegExp(field));
+      expect(refused({ [field]: value })).toMatch(new RegExp(`^Token ${fieldInWords(field)} `, 'i'));
     });
   });
 

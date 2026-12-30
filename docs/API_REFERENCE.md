@@ -63,12 +63,13 @@ curl -H "X-API-Key: cozy_..." https://vtt.example.com/api/campaigns
 ```json
 {
   "error": "Unauthorized",
+  "code": "NOT_SIGNED_IN",
   "message": "You must be logged in to access this resource"
 }
 ```
 HTTP status: `401 Unauthorized`
 
-A sign-in that is still waiting for its two-factor code gets the same body with the message `MFA verification required. Please complete MFA login.`, and one that has reached its 30-day limit adds `"code": "SIGN_IN_EXPIRED"`. Act on the status code and on `code`; the wording of `message` can change.
+A sign-in that is still waiting for its two-factor code gets the same body with the message `MFA verification required. Please complete MFA login.`, and one that has reached its 30-day limit has `"code": "SIGN_IN_EXPIRED"`. A wrong password or code is answered `401` too, without either. Act on the status code and on `code`; the wording of `message` can change.
 
 ### Error Responses for Insufficient Permissions
 
@@ -80,7 +81,7 @@ A sign-in that is still waiting for its two-factor code gets the same body with 
 ```
 HTTP status: `403 Forbidden`. `message` says what was missing, for example `This action requires the GM role`.
 
-A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. Your role is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed.
+A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. A new note or macro waits for a campaign that is being deleted. Your role, and whether you are a member, is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed. Where a change of a map, of a campaign, its sessions and what is kept in it, of an asset, or of a character, a character template, a note, a saved roll, a profile or an invitation you answer comes to be made more than a second after your sign-in was read, that is asked again too, or what your key may do: one who has signed out, or whose key was taken away, is answered `401`, and nothing is changed. The same holds for making a campaign, for a change of your password, two-factor settings and API keys, for deleting your account, and for what an administrator changes. The time an upload takes to arrive counts.
 
 ---
 
@@ -119,6 +120,12 @@ with no more than that user's permissions — see
 All endpoints are prefixed with `/api`. Requests and responses use JSON (`Content-Type: application/json`) unless noted otherwise (file uploads use multipart/form-data).
 
 A request holding U+0000, the null character, anywhere in its body, a key included, as `%00` in its path or query string, or in an upload's form field or file name, answers `400` with `{ "error": "Validation Error", "message": "Text cannot contain the null character (U+0000)." }` and changes nothing, whichever endpoint it is for: the database cannot store the character. A password is the exception, and is taken as it is sent: `password`, `newPassword` and `currentPassword` on the sign-in, registration, setup, password, account deletion and two-factor routes, and `currentPassword` on `PUT /api/users/:id` and on making, changing and regenerating an API key, each only at the top of its own route's body. The live table refuses an event holding one with the same message.
+
+A change that needs something another request has for long, such as a campaign that is being deleted, waits for it. One that has waited too long, 18 seconds for most, answers `503` with "Someone else is changing this, so your change was not made. Try again in a moment.", and nothing is changed: that comes before the 30 seconds after which CozyVTT's own pages stop waiting. At the live table a message, a roll, a change of hit points or hit dice, a change of the vibe, the atmosphere or the spirit layer, clearing the dice history and a reset of the explored areas wait five seconds, and are then refused with a message saying that the change was not made; one member's are made in the order they were sent, for each campaign's messages, its rolls and each character. A change of a map, its walls, lights, fog, drawings and tokens included, waits seven seconds, over REST and at the live table, for the other changes of that map and for whoever else has it, such as an update of its game system; they are made in the order they came, but for an account with more than three there, whose others let everyone else's go first, and for the GM's, which wait for three of the others' at most. A save over a document or a drawn picture has 38 seconds for all it waits for, the deletion of an account half a minute, and that of a campaign 40 seconds; a deletion that gives up has deleted nothing. A request is judged again once its wait is over: what an administrator asked for is refused with `403` where they are none any more, and what a member asked for where their role does not allow it any more. A change confirmed with the account's password is answered `401`, and counts, as a wrong password does where that password was replaced meanwhile.
+
+A request that has no connection to the server's database within five seconds answers `503` with `Retry-After: 5` and "The server is busy with other requests, so nothing was done. Try again in a moment.", or for a change "The server is busy with other requests, so your change was not made. Try again in a moment.", whichever endpoint it is for. Nothing was changed, so it can be sent again. Where part of a change was made before that the answer is `500`, and does not say that nothing was done.
+
+One account may have 20 changes waiting at once, over REST and at the live table together. Past that, a request that could wait answers `429` with "You have too many changes waiting already. This one was not made: try again in a moment." All accounts together may have 100 waiting. Where all those places are taken, the account with the most waiting gives up its latest, which gets that `429`, for one from an account with fewer; where none has more, the one sent answers `503` with "The server has too many changes waiting already. This one was not made: try again in a moment." One that need not wait is made. At the live table the same messages are sent as an `error`, once in ten seconds for each event. Changes that wait for their turn at a map are counted apart: 100 of one account, and 400 of all accounts together, with the same answers.
 
 Version 1.7.0 renamed the game systems to `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, and the game master's role, chat message type and drawing audience to `GM`. Every request, socket event, campaign archive and character file may still give the value an older version used, and it is read as the new one; answers carry the new values. The GM's hand-over still answers at its old path, `PUT /api/campaigns/:campaignId/dm`, beside `.../gm`. Its event, `campaign.gm.transferred`, carries `previousGmId` and `newGmId`. 1.7.0 also sent that event as `campaign.dm.transferred`, both with `previousDmId` and `newDmId`, and named a pending invitation's GM as `dm` beside `gm`; 1.8.0 sends none of those.
 
@@ -184,6 +191,19 @@ a temporary password, or change it from a browser that is still signed in. Give
 the script the new password before it runs again, and have it stop on a `401`
 from this route in place of trying again.
 
+A sign-in whose account is deleted or given another role, whose password is
+replaced or whose two-factor sign-in is turned on while it is being made is
+answered `401`, as a wrong password is, and counts as one. So is its code step
+where one of the first three happens. One that a
+backup restore overtakes is answered `503` with "The instance is being restored
+from a backup. Try again in a minute; everyone signs in again once it has
+finished.", and where that is the answer it does not count as a wrong password.
+One that the restored database refuses, such as for a password that is another
+there, is answered and counted as any other.
+At the code step an authenticator's code answered so can be used again. A backup
+code spent on it is given back once the restore has ended, where that failed and
+nothing changed the account's codes meanwhile.
+
 While an administrator has turned **Password sign-in** off, this route answers
 `403` with `"error": "Password Sign-In Off"` and the message `Signing in with a
 password is turned off on this server.`, whatever the email and password; a
@@ -225,6 +245,8 @@ Create a new user account. Only available when `allowRegistration` is enabled in
 ```
 
 `user` is the account as `POST /api/auth/login` answers it, with `emailChangeAllowed` and `apiKeysAllowed` among its fields. The pending-approval answer carries no `user`, and no session is started.
+
+Where a backup restore overtakes the sign-in of the account just made, the answer is `500` with "Failed to create the account. It may have been made all the same, so try to sign in before you register again.", and no session is started.
 
 **Response (pending approval):**
 ```json
@@ -289,11 +311,14 @@ and ended, as on every route that needs a sign-in.
 ### `POST /api/auth/change-password`
 
 Change the authenticated user's password. Every other sign-in of the account is
-signed out, open game connections included; the session making the change stays.
+signed out with it, open game connections included; the session making the change stays.
+Where they cannot be signed out, the answer is `500` and the password is not changed.
 A reset through the emailed link (`POST /api/auth/reset-password`) signs out
 every sign-in, since nobody is signed in to keep. Either way, the account's
 unused reset and invitation links stop working, and a link sets the password
-once even when two requests carry it at the same moment.
+once even when two requests carry it at the same moment. Either way too, a
+two-factor setup that was not finished ends and has to be started again;
+two-factor sign-in that is on stays on.
 
 **Request:**
 ```json
@@ -435,13 +460,16 @@ Revokes the key at once (`204`), also while API keys are turned off for the inst
 
 ### `GET /api/campaigns`
 
-List all campaigns the authenticated user is a member of.
+List all campaigns the authenticated user is a member of, in the order they joined them.
 
 **Response:** an object with a `campaigns` list. Each campaign carries its own
-fields, its `owner` and every member in `memberships`, and two fields about the
+fields, its `owner` and every member in `memberships`, the one who joined first at the top, and two fields about the
 caller: `userRole` (`GM`, `PLAYER` or `SPECTATOR`; there is no `role` here) and
-`characterIds`, the characters they bring to it. Emails are never included. The
-example is shortened; the OpenAPI file has the full shapes.
+`characterIds`, the characters they bring to it. Emails are never included, and
+`vibeSettings` are not in the list; `GET /api/campaigns/:id` has them. They come
+in the order you joined them, all of them, sent as they are read (no
+`Content-Length` or `ETag`). The example is shortened; the OpenAPI file has the
+full shapes.
 
 ```json
 {
@@ -498,7 +526,7 @@ Get a single campaign's details. The embedded `maps` and `characters` arrays con
 
 ### `PUT /api/campaigns/:id`
 
-Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found. Most name the field; a value of the wrong type for `name` or `description`, a `spiritLayerStyle` over 100 characters and most `vibeSettings` problems get a generic message such as "Invalid input: expected string, received number". A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
+Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found and names the field, such as "Name must be text". `vibeSettings` may hold up to 64 KB of JSON beside its `periods`. A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
 
 A `gameSystem` that would change the campaign to or from an installed game system package answers `400` with "A campaign cannot be changed to or from a game system an administrator installed. Make a new campaign instead."; changes between the three systems CozyVTT ships and none work.
 
@@ -679,6 +707,8 @@ transaction: a campaign is never observable with two GMs or none. A campaign
 still has exactly one GM — the seat moves rather than being shared. Of two
 hand-overs at the same moment, the second sees the first, and a role change or
 removal of a member who has just been handed the seat is refused as for any GM.
+An admin whose role is taken away while the hand-over waits for another change is
+answered as anyone else is.
 
 **The campaign's owner does not change.** Ownership and the GM role are separate
 facts, which is what allows an owner to hand the game to a co-GM or to an
@@ -689,8 +719,7 @@ from the campaign, or leave it. Everything else a GM does follows the role.
 
 Rejected with `400` if `userId` is text that is not a user id ("A campaign
 member must be named by their user id"; a missing `userId`, or one that is not
-text, gets a generic message such as "Invalid input: expected string, received
-undefined") or names the sitting GM ("That member is already the
+text, gets "User ID must be given" or "User ID must be text") or names the sitting GM ("That member is already the
 GM"), `404` if the campaign does not exist ("Campaign not found",
 checked before the caller is) or the named user is not a member ("That user is
 not a member of this campaign"), and `403` if the caller is none of the three
@@ -708,7 +737,7 @@ role.** No body.
 **Response `200`:** `{ message: "You left this campaign." }`
 
 The caller's characters in the campaign go back to their own list (their
-`campaignId` becomes null); their tokens, initiative entries, drawings, notes
+`campaignId` becomes null and their `updatedAt` stays as it was); their tokens, initiative entries, drawings, notes
 and saved rolls stay with the campaign, and the notes and saved rolls are
 listed under `GET /api/campaigns/left`. Each of the caller's live connections
 to the campaign is sent `campaign.access.revoked` with reason `left` and the
@@ -839,7 +868,7 @@ Export a campaign as a `.cozyvtt` ZIP archive. Requires GM role. Each user may e
 - `includeAudio` — `true` to include audio assets (default: `false`): the tracks of the campaign's atmosphere periods and its ambient track. An import plays the imported copies.
 - `includeTokens` — `false` to exclude tokens on maps (default: `true`)
 
-**Response:** Binary ZIP file with `Content-Type: application/zip` and `Content-Disposition: attachment`, sent as it is made (no `Content-Length`). A campaign whose files would make an archive over 500 MB, the most an import accepts, answers `422` with `error: "Export Too Large"` and a `message` giving the size.
+**Response:** Binary ZIP file with `Content-Type: application/zip` and `Content-Disposition: attachment`, sent as it is made (no `Content-Length`). A campaign whose files would make an archive over 500 MB, the most an import accepts, answers `422` with `error: "Export Too Large"` and a `message` saying so. Where the server is at as many exports as it takes at once, the answer is `503` with a `message` and nothing was sent: ask again in a moment. Take the campaign's data, which comes before the pictures, within 5 minutes and the whole archive within 3 hours, or the response is cut off. While others wait to export and there is no place for them, the export that has had its place longest is cut off sooner, where it has waited for you to take what was sent or has been under way for long: ask for it again. The export keeps the session it was asked with from running out. Whether you are signed in and the campaign's GM is asked again before each file: `401` or `403` where nothing was sent yet, and a response that is cut off after that.
 
 ---
 
@@ -895,11 +924,13 @@ Import a `.cozyvtt` archive and create a new campaign. Requires authentication; 
 }
 ```
 
-The counts are of what was created. Everything is held to what the app's own routes store: text over its limit is cut to it and described in `warnings`, U+0000 is taken out of every text and counted in `warnings` by file, and anything that cannot be stored is left out on its own. A map, token, creature, token template or asset left out is listed in `skipped` (`kind` is `map`, `token`, `creature`, `tokenTemplate` or `asset`). Walls, doors, lights and drawings left out are counted in `warnings`, and so is a map picture or spirit layer picture that was not uploaded as a map picture: the picture is still imported into the campaign's assets, and its map arrives without it. A token's, creature's or token template's picture that was not uploaded as a token picture is left out the same way. A map is left out whole when its file is missing, it nests more than 32 levels deep, it is not a map at all, or its size is outside the map limits. The import is all or nothing: a refused archive answers `400` with the reason, a failure of the server's own answers `500`, and either way nothing is kept.
+The counts are of what was created. Everything is held to what the app's own routes store: text over its limit is cut to it and described in `warnings`, U+0000 is taken out of every text and counted in `warnings` by file, and anything that cannot be stored is left out on its own. A map, token, creature, token template or asset left out is listed in `skipped` (`kind` is `map`, `token`, `creature`, `tokenTemplate` or `asset`). Walls, doors, lights and drawings left out are counted in `warnings`, and so is a map picture or spirit layer picture that was not uploaded as a map picture: the picture is still imported into the campaign's assets, and its map arrives without it. A token's, creature's or token template's picture that was not uploaded as a token picture is left out the same way. A map is left out whole when its file is missing, it nests more than 32 levels deep or holds far more than an export writes, it is not a map at all, or its size is outside the map limits. The import is all or nothing: a refused archive answers `400` with the reason, a failure of the server's own answers `500`, and either way nothing is kept. Only where a campaign was saved and could not be removed again does it stay, with files missing; the `500`'s `message` then names it and says where to delete it. Where a backup restore has replaced the database it was saved in, the answer is the `503` of a restore. The server reads one archive at a time, whoever sent it: one whose turn does not come within two minutes answers `503`, as on the preview, with nothing read.
 
 ---
 
 ## Character Endpoints
+
+A sheet may be as large as a request may be, so the requests that read one whole take turns: `GET` and `PUT /api/characters/:id`, `.../validate`, `.../assign`, `.../copy` and `.../retired/:partId`, `POST /api/characters`, the same of [character templates](#character-template-endpoints), and `GET /api/campaigns/:id/characters`. One user's are answered one after another, their reads apart from their changes. So are their lists of [creatures](#creature-endpoints), favorites and [token templates](#token-template-endpoints), apart from both. Up to 20 of each may wait. The next answers `429`, a `GET` with "You have too many requests waiting already. Try again in a moment." and a change, which was not made, with "You have too many changes waiting already. This one was not made: try again in a moment." The server reads a few of everybody's at a time, and one that has waited 20 seconds in all answers `503` "The server is busy with other requests, so nothing was done. Try again in a moment." One whose sign-in ended while it waited answers `401`, and one who left the campaign meanwhile, or is not its GM any more where the route is the GM's, `403`. A list asks this again before each part of it is read, and is cut off where part of it is on its way already.
 
 ### `GET /api/characters`
 
@@ -963,7 +994,7 @@ A character that had the value of an unreleased game system before 1.7.0 now has
 
 Send `updatedAt` exactly as `GET /api/characters/:id` gave it, and the save is refused with **409 Conflict** if the character has changed since (another save, or hit points changed at the table). Nothing is written; load the character again and make the change on the new version. Leave `updatedAt` out and the save is made whatever changed in between. A successful save returns the character with its new `updatedAt`.
 
-A save waits for another change of the same character. Where the campaign's GM has handed the role over by then, or the character has left the campaign, it is answered as if it had come then. The same goes for discarding a kept value and for assigning a character. One whose campaign has changed each of the five times it is about to be made is answered `409` with `code: "CHARACTER_CHANGED"`, and nothing is changed.
+A save waits for another change of the same character. Where the campaign's GM has handed the role over by then, or the character has left the campaign, it is answered as if it had come then. The same goes for discarding a kept value and for assigning a character. A save that has waited 18 seconds answers `503`, and nothing is changed. One whose campaign has changed each of the five times it is about to be made is answered `409` with `code: "CHARACTER_CHANGED"`, and nothing is changed.
 
 A new `tokenImageUrl` is also put on the character's tokens, in every campaign the caller is a player or the GM of; for a GM saving a player's character, only in campaigns that GM runs. The tokens take it a moment after the answer, which does not wait for them or mention them. Tokens left in a campaign the owner is no longer in keep their picture.
 
@@ -1129,7 +1160,9 @@ An update that changes `imageUrl` on a map lined up before or after it leaves wa
 - On a map that is lined up, send the new `imageUrl` with its `imageCellSize` and offsets in one update. In two updates, the second moves them off that spot.
 - On a map whose picture is stretched, send the new `imageUrl` alone, then line the map up in a second update. In one update, they keep their cells and the picture moves away under them.
 
-A token's `position` is in cells from the map's bottom-left corner. On a `square` map the server accepts and stores only whole numbers for `x` and `y`. On a map of any other type they may hold a fraction, kept to a thousandth of a cell (3.12345 is stored as 3.123). On every map the whole footprint is kept inside the map: an update that sends a `size` and no `position` moves the token back from the far edge until it fits, and on a `square` map puts one that stood on a fraction on the nearest whole square. This holds for a token added, updated or moved to another map, and for a drop at the live table (`token.move.end`). `Invalid token position (x): must be a whole number of squares` answers a fraction on a `square` map, and `Invalid token position (x): must be a number` anything that is not a finite number, on any map; both are `400`, naming the side.
+A map holds at most 1,000 tokens, and its tokens at most 4,000,000 bytes together, as the server counts them: two for each character of their text, and about 1,400 for a token with nothing written on it. Adding a token, changing one or moving some onto a map answers `400` with `error: "Limit Exceeded"` where it would take the map past either, and nothing is changed. A map stored with more keeps it, and takes every change that makes its tokens hold no more.
+
+A token's `position` is in cells from the map's bottom-left corner. On a `square` map the server accepts and stores only whole numbers for `x` and `y`. On a map of any other type they may hold a fraction, kept to a thousandth of a cell (3.12345 is stored as 3.123). On every map the whole footprint is kept inside the map: an update that sends a `size` and no `position` moves the token back from the far edge until it fits, and on a `square` map puts one that stood on a fraction on the nearest whole square. This holds for a token added, updated or moved to another map, and for a drop at the live table (`token.move.end`). `Token position x must be a whole number of squares` answers a fraction on a `square` map, and `Token position x must be a number` anything that is not a finite number, on any map; both are `400`, naming the side.
 
 On a hex map the web page puts a token on a hex and the server does not, so a program that places one works the position out. On `hex-rows`, counting rows and hexes from 0 at the top left, hex `h` of row `r` has its centre `h + 0.5` cells from the left (`h + 1` in an odd row) and `r * 0.8660254 + 0.5773503` cells from the top. A token of size 1 or 3 stands with its middle there: its `x` is that distance less half its width, and its `y` the map's `height` less that distance less half its height. One of size 2 stands with its middle on a corner, where three hexes meet. On `hex-columns` across and down change places. With `autoPlace: true` a token added there stays at the position you send while that place is free, which is when no hex is under it and under another token of its layer. The hexes under a token are those with their centre nearer to its own than half its longer side: 1 for a token of size 1, 3 for size 2, 7 for 3 and 12 for 4. A token between hexes is counted from the hex, or the corner, it would be put on, and besides sharing no hex its middle has to be at least half the longer side of either token from the other's. Otherwise the new token goes on the nearest free place to that one, by the straight line: a hex's middle, or for an even size a corner, where it is whole on the map; of several as near, the one with the lowest `y`, then the lowest `x`. Where no hex leaves it whole one way, as when it is larger than the map or a map is one cell high, it is kept to the map's edge that way, a little off its hex, and goes along the other. With no free place it stays at the position you sent. The web page looks for a free place in the same way before it sends a token, from the middle of what is on the screen and by the tokens it has.
 
@@ -1143,13 +1176,23 @@ An entry of the stored wall or light list that is no object (null, text, a numbe
 
 A stored wall's `x1`, `y1`, `x2` and `y2` are read as numbers where they give one, as arithmetic reads them, and sent as those numbers. Text that is a number is that number (`"400"` is 400 and `"0x10"` is 16); null, `false`, blank text and an empty list are 0; `true` is 1; a list of one value is read as that value. A wall with an end that gives none (other text, a longer list, an object, or the field missing) has no place: that end is sent as it is stored, the wall blocks no sight and is left out of a Universal VTT export, and a door like it is opened or closed by nobody but the GM.
 
-A stored light's `x`, `y`, `brightRadius` and `dimRadius` are read as numbers by the same rule, and sent as the numbers they are read as. With no `dimRadius` stored, or null, a light reaches as far as its `brightRadius`, and 3 cells with neither; with no `brightRadius` it is 0. A radius that gives no number, or is below 0, is 0. A light whose `x` or `y` gives no number has no place: that side is sent as it is stored, and the light is left out of a Universal VTT export. Such a light lights nothing, and nor does one whose radii are both 0 or whose `enabled` is not `true`. An `enabled` stored as anything but `true` or `false` is sent as `false`, and the light goes into a Universal VTT export as switched off.
+A stored light's `x`, `y`, `brightRadius` and `dimRadius` are read as numbers by the same rule, and sent as the numbers they are read as. A radius that gives no number, or is below 0, is 0, and so is a `brightRadius` that is missing or null. With no `dimRadius` stored, or one that is null or comes to 0, a light reaches as far as its `brightRadius`; with neither stored it reaches 3 cells. A light whose `x` or `y` gives no number has no place: that side is sent as it is stored, and the light is left out of a Universal VTT export. Such a light lights nothing, and nor does one whose radii are both 0 or whose `enabled` is not `true`. An `enabled` stored as anything but `true` or `false` is sent as `false`, and the light goes into a Universal VTT export as switched off.
 
 Changing `gridType` to `square` moves every token on the map to the nearest whole square inside the map, in the same write. Any other change of it moves no token by itself. On a map with an `imageCellSize` it can change where the picture is drawn, and what stands on the picture then moves with it. A change that leaves an offset too long for the new type answers `400` with that offset's sentence. A smaller `width` or `height` moves every token past the new edge inside it, in the same write.
 
 The answer's `map` carries the new positions. Who else is told depends on the map. If it is the one the table is on, every member is sent the map again, once (`map.changed`), and no `token.moved`. If it is any other, players are told nothing, and each of the GM's open pages is sent one `token.moved` for each token that moved, with its new `x` and `y` and `movedBy` null.
 
 The GM is sent every token of a map. A player or a spectator is sent only tokens that have a place on the map, are on the plane they are on and are not hidden, a player's own among them. Of these, a map with `fogEnabled` on leaves them the ones whose centre is on a revealed square, and one with `lightingEnabled` on the ones in sight of a token the player controls; with both on, a token must be both. The player's own stay in every case. A spectator controls none, so on a lit map they are sent no token. The same goes for the map fetch, the answer to a token update, and `map.changed`, `token.move.start`, `token.moved` and `token:appeared`.
+
+The GM is sent every light of a map. A player is sent only those that light ground one of the tokens they control has in its line of sight, on a map with `lightingEnabled` on: a light that is on and whose reach, stopped by walls and closed doors, shares ground with what the token looks out on. On a map with `fogEnabled` on, some of that ground has to be on a revealed square, or on one a token they are sent covers any of. It is sent whole, its place included, however little of its reach they see. A spectator, a player with no token on the map, and anyone but the GM on a map with `lightingEnabled` off, is sent none. The same goes for the map fetch, `GET .../lights`, the answer to a token update, `map.changed`, and every light event.
+
+What a player's tokens see of a map with `lightingEnabled` on is looked at up to a limit, which only a player with many tokens on a map with thousands of walls comes to. Their tokens are looked through in the order `tokens` has them: at least the first 6, and more than a hundred on most maps. Another token or a light that only the later ones see is not sent. The player's own tokens always are. One token's look, and one light's reach, have a limit too: a token or a light with thousands of walls heaped on one spot near it, or on a map where thousands of them each run from one side to the other, sees or lights nothing. The GM's connections are told which tokens and lights either limit leaves out by the socket event `sight:limited`.
+
+One user's requests to `GET /api/campaigns/:campaignId/maps/:id` and `GET .../maps/:id/lights` are answered one after another, in the order they came, whichever maps they name, and so, apart from those, are theirs to `PUT .../maps/:id/tokens/:tokenId`. Sending several at once brings no answer sooner. Up to 20 of each may wait, over all of the user's sign-ins and keys; the next answers `429`, a `GET` with "You have too many requests waiting already. Try again in a moment." and a `PUT`, which changed nothing, with "You have too many changes waiting already. This one was not made: try again in a moment." One whose sign-in ended while it waited, or whose key was taken away, answers `401`, and one whose key may not do it any more `403`, with nothing changed. That is asked again after each wait of more than a second. An answer that is not read holds up the next for a minute at most. A `PUT` is answered with the map as it is once what the caller sees of it is worked out. A change that is made always answers `200`: its `token` and `map` are both null where the map cannot be sent with it, as when the caller has signed out or left the campaign by then, the table has gone to another map, or the map could not be read in time.
+
+Where the lights a player or a spectator is sent change while such a `GET` is answered, the live table sends their own connections `lights:replaced` with the lights as they are.
+
+The two `GET`s answer `503` "The map could not be read just then. Try again in a moment." where the map could not be read in time, which includes 20 seconds of waiting, for the user's requests before it and while the server works out other maps, or the campaign's table (which map it is on, a role, who sees the spirit plane) changed each time it was read. Changes of the map itself do not lead to it. Ask again after a second.
 
 A combatant whose centre is on a covered square of a map with `fogEnabled` on, lit or not, is left off the `initiative.state` of everyone but the GM and its controller, as a hidden one is. While it has the turn, their `currentTokenId` is null. A roll the GM makes for its initiative is a secret roll, told to those whose order lists it. A player or a spectator is not sent the same order twice, unless they ask with `initiative.request_state`.
 
@@ -1160,9 +1203,9 @@ Two things name a token that light or sight keeps from a player or a spectator, 
 
 A change of a token on the map the table is on sends that map again (`map.changed`) to the GM and to each member to whom what they are sent of the token is not what it was. Nobody else is sent anything for it: not a member who is not sent the token, nor one when only a field they are not sent changed, such as its notes.
 
-A change of a map, its tokens, walls, lights and fog included, waits for the changes of that map ahead of it, and its sender's role is read again when it is made. A GM who handed the role over meanwhile, or a member who has left, is answered `403` as they would be any day, and nothing is changed. A player's change of a token is judged again too, by whether the token is one they are sent, who controls it, whether the session is paused and which map the table is on by then.
+A change of a map, its tokens, walls, lights and fog included, waits for the changes of that map ahead of it, and its sender's role is read again when it is made. A GM who handed the role over meanwhile, or a member who has left, is answered `403` as they would be any day, and nothing is changed. After a wait of more than a second the sign-in is asked again too, or what the key may do, and answered `401` or `403` in the same way. One that waits for the map for seven seconds answers `503` "Someone else is changing this, so your change was not made. Try again in a moment." An edit of a token also waits for the user's own before it and for the server to work out what they see, 20 seconds at most in all, and then answers `503` "The server is busy with other requests, so nothing was done. Try again in a moment." Neither changes anything. A player's change of a token is judged again too, by whether the token is one they are sent, who controls it, whether the session is paused and which map the table is on by then. A client that stops waiting for the answer sooner may have its change made after all: the live table tells its pages of it (`map.changed` and the events beside it), so ask for the map before sending it a second time. A token is safe to add again: send `POST .../maps/:id/tokens` with a `clientId` of your choosing (1 to 64 letters, digits, hyphens or underscores; a UUID will do), and the same `clientId` for the same map answers with the token the first request added, as it is by then, and adds none.
 
-The live table is told of changes in the order they are stored. A request that changes the map itself, its walls, lights or fog is answered once it has been told, once a first try to tell it has failed, or a second after the change is stored, whichever comes first; one that adds, changes or deletes a token is answered at once, and told up to 100 ms later. So the answer can come before the event. What the server cannot tell in two tries reaches the table later as the map then stands: `walls:replaced` or `lights:replaced` with the whole list, `drawings:state`, the whole fog, `map.changed` or `map:settings:updated` (`token:appeared` or `token:disappeared` to the GM for a map the table is not on), `map.deleted`. A client that keeps a copy of a map takes these at any time.
+The live table is told of changes in the order they are stored. A request that changes the map itself, its walls, lights or fog is answered once it has been told, once a first try to tell it has failed, or a second after the change is stored, whichever comes first; one that adds, changes or deletes a token is answered at once, and told up to 100 ms later. So the answer can come before the event. `PUT /api/campaigns/:id/maps/:mapId` answers with the `map` as it is by then, `POST .../fog/operation` with the `fogState`, and `POST .../tokens/move` with the tokens `moved` as they stand on the other map. The first two are null, and `moved` is an empty list, where the caller is not the GM any more by then, the map has been deleted or it could not be read just then: the change was made all the same. Ask for the map again. What the server cannot tell in two tries reaches the table later as the map then stands: `walls:replaced` or `lights:replaced` with the whole list, `drawings:state`, the whole fog, `map.changed` or `map:settings:updated` (`token:appeared` or `token:disappeared` to the GM for a map the table is not on), `map.deleted`. A client that keeps a copy of a map takes these at any time.
 
 A map the table is not on is the GM's alone, and so is what is said of it. When it is made, here or by a Universal VTT import, and after an edit of its name, picture, where that lies under the grid, size, type or scale, each of the GM's connections is sent `map:settings:updated`, with the map's four flags, everything it is drawn from as it now is, and `updatedAt`, when it was last changed. For the map the table is on, a request that carries a flag sends every member the same event with the four flags alone, and the GM `updatedAt` too. An answer with an earlier `updatedAt` than an event's is of an older map. After a token is added, changed, deleted, or sent there from another map or away from it, each is sent `token:appeared` with the whole token as it is stored, or `token:disappeared` with its `tokenId`, up to 100 ms later. Each says how the map or the token stands when it is sent, so older news never follows a later change. Players are sent none of these, a token's own controller included.
 
@@ -1337,7 +1380,7 @@ Create a new custom creature template (GM only).
 }
 ```
 
-`gameSystem` is optional: `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, `null`, or the id of the installed package the campaign is on, enabled or disabled. Any other value, another installed package among them, answers `400` "gameSystem: CozyVTT does not support that game system."
+`gameSystem` is optional: `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, `null`, or the id of the installed package the campaign is on, enabled or disabled. Any other value, another installed package among them, answers `400` "Game system: CozyVTT does not support that game system."
 
 ---
 
@@ -1415,8 +1458,8 @@ Enforced on every creature, token, token-template and campaign-import write:
 
 Failures return `400` with `{ "error": "Validation Error", "message": "..." }`.
 For a creature or token template, `message` lists every problem, joined with
-`; `, each starting with the field it is about:
-`statBlock.traits.0.description: Too big: expected string to have <=5000 characters`.
+`; `, each naming the field it is about:
+`Stat block traits 1 description can be at most 5,000 characters`.
 A campaign import applies the same limits but does not refuse: it cuts text and
 lists over them down to them, leaves a stat block it cannot store off a token or
 template, and leaves out a creature whose stat block it cannot store, saying so
@@ -1475,24 +1518,25 @@ Check whether SRD creatures have been seeded, and whether you may run the import
   "srdCount": 325,
   "customCount": 4,
   "seedInProgress": false,
-  "canSeed": false
+  "canSeed": false,
+  "lastSeed": null
 }
 ```
 
-`srdCount` counts the SRD creatures on the whole server, `customCount` the custom creatures this campaign's library shows, and `canSeed` is `true` for a platform administrator alone.
+`srdCount` counts the SRD creatures on the whole server, `customCount` the custom creatures this campaign's library shows, and `canSeed` is `true` for a platform administrator alone. `lastSeed` is how the last import that ended on this server did, for the administrator who started it, and `null` for anyone else: `{ "ok": true, "endedMsAgo": 1200, ... }` with the fields the import answers, or `{ "ok": false, "endedMsAgo": 1200, "message": "..." }`.
 
 ---
 
 ### `POST /api/campaigns/:id/creatures/seed`
 
-Seed SRD creatures from Open5e. Administrators only: anyone else, a campaign's GM included, gets `403` with "Only an administrator can import the SRD creatures, because every campaign on this server shares them. Ask an administrator to import them." The campaign in the address plays no part, and the creatures appear in every campaign's library. Safe to call multiple times; existing SRD creatures are not duplicated. Returns `409` if seeding is already in progress, and `502`, having written nothing, when Open5e cannot be read, does not answer a page within 15 seconds, or answers something the import will not follow; the `message` says which. A creature whose stat block the Creature Library would refuse is left out and counted in `rejected`.
+Seed SRD creatures from Open5e. Administrators only: anyone else, a campaign's GM included, gets `403` with "Only an administrator can import the SRD creatures, because every campaign on this server shares them. Ask an administrator to import them." The campaign in the address plays no part, and the creatures appear in every campaign's library. Safe to call multiple times; existing SRD creatures are not duplicated. Returns `409` if seeding is already in progress, `503`, having written nothing, where something else has had what it needs for a minute, and `502`, having written nothing, when Open5e cannot be read, does not answer a page within 15 seconds, or answers something the import will not follow; the `message` says which. Your role is asked again once the creatures are written: if you are no administrator any more, the answer is that `403` and nothing is kept. A creature whose stat block the Creature Library would refuse is left out and counted in `rejected`. The import can take longer than a proxy waits, a minute for the bundled one. It goes on then, and the `seed/status` above says whether it still runs and how it ended.
 
 SRD creatures stored before hit points were tracked are updated in place with `hpMax` and `hitDice`; only those missing keys are added, and custom creatures are never modified.
 
 **Response:**
 ```json
 {
-  "message": "SRD creature seeding complete",
+  "message": "SRD creatures imported",
   "fetched": 322,
   "created": 0,
   "updated": 322,
@@ -1576,9 +1620,9 @@ Upload a new asset. Uses `multipart/form-data`.
 
 A `name`, `description` or `tags` over its limit, or sent more than once, is refused with `400` and a message naming the field, and the file is not kept.
 
-Whether you may place a file at that scope is asked again once it is stored. A GM who handed the role over while their file was on its way is answered `403`, and the file is not kept.
+Whether you may place a file at that scope is asked again once it is stored. A GM who handed the role over while their file was on its way is answered `403`, one who has signed out `401`, and the file is not kept.
 
-A request may carry at most 100 text fields. A field name is at most 100 bytes, a field's value at most 16 KB, and a name written like `a[b][c]` may go no more than five levels deep, with no number above 1000 between the brackets. The other upload routes share these limits: the campaign import and its preview, the Universal VTT import and a backup restore. A body that breaks them is refused with `400` and `error: "Upload Error"` (`"Invalid Backup"` on a restore), and so is one that is cut off or malformed, on every route but the restore.
+A request may carry at most 20 text fields. A field name is at most 100 bytes and has no `[` in it, and a field's value is at most 16 KB. The other upload routes share these limits: the campaign import and its preview, the Universal VTT import and a backup restore. A body that breaks them is refused with `400` and `error: "Upload Error"` (`"Invalid Backup"` on a restore), and so is one that is cut off or malformed, on every route but the restore. On those routes a file the server could not store answers the same way, with "Failed to save the uploaded file. Try again in a moment."; the reason is in the server log.
 
 ---
 
@@ -1677,12 +1721,14 @@ its uploader or a platform admin. Anyone else gets `404`. A PDF answers `400`: o
 Markdown can be edited in place. Takes `{ content }` under the same limits as
 creation. Readers see the new text the next time they open it; there is no
 live refresh. A document that changed hands while the save waited is judged as
-it is by then. Saves of one document run one at a time, and one whose file the
-server's disk has not written 45 seconds after its turn came answers `500`. The
-bundled proxy answers `504` itself after 60 seconds, the wait for the turn
-included; another proxy may give up sooner. A `500` leaves the old text, unless
-the database failed once the new one was in place: read the document again
-before you send it again.
+it is by then. Saves of one document run one at a time. A save has 38 seconds
+for its turn, for the server's disk, and for whoever else is changing the
+document or a picture it names, such as the deletion of its campaign. One whose
+file the disk has not written by then answers `500`, and one that still waits
+for somebody `503`, before the bundled proxy stops waiting after 60 seconds;
+another proxy may give up sooner. A `503` leaves the old text. So does a `500`,
+unless the database failed once the new one was in place: read the document
+again before you send it again.
 
 ---
 
@@ -1702,9 +1748,8 @@ leaves the old picture as it was. Answers `{ asset, imageUrl }`, where
 save: give it to the map with `PUT /api/campaigns/:id/maps/:mapId` so open
 tables load the new picture. Counted against the upload rate limit. A picture
 that was moved, or whose campaign has another GM, once the saves ahead of this
-one are done is judged as it is by then. One whose file the server's disk has
-not written 45 seconds after its turn came answers `500`, and a proxy may give
-up first, as for a document's text above.
+one are done is judged as it is by then. It has 38 seconds for all it waits for
+and answers `500` or `503` after them, as for a document's text above.
 
 ---
 
@@ -1736,6 +1781,9 @@ the map their table is on, shared character
 templates, and documents of their own, global ones and those of campaigns they
 run. Where something else uses the asset too, the answer does not say so. Where
 only something else does, the list is one entry whose every field is null.
+A document that someone is saving at that moment counts by the text it has.
+Where the server's disk does not give that text within ten seconds, the answer
+is `500` and nothing is deleted.
 
 An uploader who does not run the campaign is answered with this `409` for what
 is their own before the 403 above, which they get once they send `force=true`.
@@ -1771,7 +1819,11 @@ Each character brought in loses a Horror d100 sheet's GM's Notes and every part 
 
 ### `POST /api/invitations/:id/decline`
 
-Decline a campaign invitation.
+Decline a campaign invitation. The first answer stored stands: a decline that
+comes to an invitation accepted meanwhile answers `400` with `Invitation already
+processed`, as an accept of one already declined does. An accept or a decline
+whose invitation goes before the answer is stored gets `404` with `This
+invitation was withdrawn, or its campaign was deleted.`
 
 ---
 
@@ -1820,7 +1872,7 @@ part of the address before `@`. An address already in use answers `409`.
 
 Invite a user by email. The account is created **without a usable password**; the emailed link is the only way in, and it expires in **7 days**. Nothing password-related is returned.
 
-Requires SMTP — returns `503` when it isn't configured. If the email fails to send, the account is rolled back rather than left unreachable (`502`).
+Requires SMTP — returns `503` when it isn't configured. If the email fails to send, the account is rolled back rather than left unreachable (`502`); where that fails too, the `502`'s `message` says that the account is still there, or, where a backup restore has replaced the database meanwhile, the answer is the `503` of a restore.
 
 The address and display name are checked as for `POST /api/admin/users`: an address holding `<` or `>`, or a display name sign-up would refuse, answers `400`, and an address already in use answers `409`.
 
@@ -1848,7 +1900,7 @@ The recipient opens `/accept-invite?token=…` and sets a password, which is com
 
 ### `POST /api/admin/users/:id/resend-invite` *(Admin only)*
 
-Issue a fresh invitation link, invalidating any outstanding one. Requires SMTP (`503` otherwise). Only for an account nobody has signed in to yet; one that has signed in is refused with `409`, and `POST /api/users/:id/send-reset-link` sends it a reset link instead.
+Issue a fresh invitation link, invalidating any outstanding one. Requires SMTP (`503` otherwise). Only for an account nobody has signed in to yet; one that has signed in is refused with `409`, and `POST /api/users/:id/send-reset-link` sends it a reset link instead. If the email cannot be sent, or the mail server has not taken it in ten seconds, both answer `502` with `Email Delivery Failed`, and the links sent before are void all the same.
 
 **Response:**
 ```json
@@ -1914,7 +1966,8 @@ has SMTP configured.
 Generate a temporary password for a user. The account is flagged `mustChangePassword`, and **any
 sessions the user currently has open are signed out** — otherwise they would keep browsing on the
 old session and the forced change would only apply at their next login. Any reset or invitation
-link the user has not used stops working. An admin naming their own id is refused with `400`: they
+link the user has not used stops working, and a two-factor setup they had not finished ends;
+two-factor sign-in that is on stays on. An admin naming their own id is refused with `400`: they
 change their own password with `POST /api/auth/change-password`, which asks for the current one.
 
 **Response:**
@@ -2037,6 +2090,10 @@ outside image would have every visitor's browser contact that host before they
 sign in. Branding is changed by replacing the files in `frontend/public/` and
 rebuilding.
 
+The sender's role is read again as the settings are stored: one who is no
+administrator by then is answered `403`, with nothing changed. A save that
+waits for another is answered as any change that waits is.
+
 ---
 
 ### `GET /api/admin/backups` *(Admin only)*
@@ -2051,6 +2108,8 @@ Create a new backup: a ZIP holding a `pg_dump` of the database and every uploade
 When `DATABASE_URL` names a schema (`?schema=<name>`), the dump holds that schema alone.
 Refused with `409` while a restore takes its upload or writes its safety backup, and with
 `503` while the restore replaces the database. Backups are never deleted automatically.
+Making one can take minutes, so your sign-in and role are asked again before the answer: `401` or
+`403` for one who has lost either, and the backup stays in the list.
 
 ---
 
@@ -2065,14 +2124,32 @@ Delete a backup file.
 Restore the instance from a backup archive. **Destructive: it replaces the whole database**
 (only the schema `DATABASE_URL` names, when it names one) and copies the archive's uploaded files over the existing ones. A backup of the database as
 it was is written to the backup list first, and the response names it as `safetyBackup`.
+Whoever asked is asked for their role and their sign-in again before that, and once more after it: one who is no
+administrator any more gets `403`, one whose sign-in has ended, by signing out, a new password or its
+30-day limit for example, gets `401` with `code: "NOT_SIGNED_IN"`, and nothing is replaced. Where that
+cannot be asked, because something else has had their account for 18 seconds, too many changes wait
+already or the server cannot read the sign-in within 5 seconds, the answer is `503`, or `429` when the changes waiting
+are their own, each with `Retry-After: 5`, and nothing is replaced either. Every one of these messages
+says that nothing was restored and, once the safety backup is made, that it is kept. The sign-in does not run out while
+its restore is under way.
 
 One restore runs at a time: a second sent while the first takes its upload or writes that
-backup answers `409`. A refused file answers `400` (not named `.zip`, not a ZIP archive,
+backup answers `409`. An administrator who is signed out before the database is replaced is
+answered `401` with the database as it was; that backup, where it was written, stays in the list. A refused file answers `400` (not named `.zip`, not a ZIP archive,
 more than 100,000 entries, a file name it cannot write, not a complete CozyVTT backup, a backup of a schema other than
 the one `DATABASE_URL` names, or an upload that could not be read, such as one cut off) or `413` (over 4 GB, or
 unpacking to more than 10 GiB), with the reason. While the database is being replaced,
 live connections are closed and every other API request, a second restore included,
-answers `503` with `Retry-After: 60` until the restore ends.
+answers `503` with `Retry-After: 60` until the restore ends. A request from before that which was
+still sending a file, fetching the SRD creatures or signing someone in, or whose change still waited for
+what it needs, answers `503` with the same message, and nothing of it lands in the restored database; a
+registration whose account was made by then answers as its section says. After a restore that failed
+there is none, and such a request goes on.
+
+A restore that fails answers `500`. With `error: "Restore Failed"` the database is as it was. With
+`error: "Restore Incomplete"` the backup was loaded and a later step failed, or the load stopped without
+saying how it ended, such as by losing its connection to the database, so the database may have been replaced.
+The `message` says which, what to do, and which backup holds the database as it was.
 
 ---
 
@@ -2128,7 +2205,9 @@ A system CozyVTT ships has `builtIn: true` and no name, version or checksum. It 
 
 **Remove.** A package nothing is on: `204`. Otherwise `409` with `counts` and nothing removed, unless the body is `{ "confirmId": "<the package's id>" }`: then its characters and templates become Flexible sheets, the GM-only parts of a character in a campaign become a personal note of its GM, its campaigns and creatures are left with no game system, all in one transaction, and the answer is `200` with `counts`. `GET .../removal` gives the same `counts` first, with `inUse` and `unreadable`. A sheet holding more than a Flexible sheet can keeps what fits, and the rest goes to another note of the campaign's GM, or onto further Flexible sheets of the same owner for a character in no campaign or a template; no sheet holds a removal back. A removal refused for an installed package that cannot be read answers `409`, and so does one that runs out of time; nothing changes in either case.
 
-An update, a restore, an enable or disable and a removal wait up to 3 seconds for anything still being saved that names the system, such as a campaign import in progress. If it has not finished they answer `409` "Something on this game system is being saved right now. Nothing was changed. Try again in a moment." An enable or a disable the database does not finish in 33 seconds, and a removal without `confirmId` not finished in 40, are answered the same way. An update or a restore not finished in 40 seconds answers `409` with a message of its own, and so does a removal with `confirmId`. Each statement of these waits at most 5 seconds for a row or a map something else holds; one that waits longer ends the change as something being saved does (`409` "Something on this game system is being saved right now. Nothing was changed. Try again in a moment."). Nothing is changed in any of these.
+Your role is asked again as an import, an update, a restore, an enable or disable or a removal is made. If you are no administrator any more, the answer is `403` "You do not have permission to access this resource", with nothing changed and no counts.
+
+An update, a restore, an enable or disable and a removal wait up to 3 seconds for anything still being saved that names the system, such as a campaign import in progress. If it has not finished they answer `409` "Something on this game system is being saved right now. Nothing was changed. Try again in a moment." An enable or a disable the database does not finish in 33 seconds, and a removal without `confirmId` not finished in 40, are answered the same way. An update or a restore not finished in 40 seconds answers `409` with a message of its own, and so does a removal with `confirmId`; `heaviestAccounts` then names up to ten accounts that hold the most on the package, when they could be counted, to one who still is an administrator; one who has signed out by then is answered `401`. Each statement of these waits at most 5 seconds for a row or a map something else holds; one that waits longer ends the change as something being saved does (`409` "Something on this game system is being saved right now. Nothing was changed. Try again in a moment."). Nothing is changed in any of these.
 
 Every import, update, restore, enable, disable and removal is written to the activity log with the administrator, the package's id, its version and its checksum.
 
@@ -2174,7 +2253,7 @@ Check whether the setup wizard has been completed. Public.
 
 ### `POST /api/setup/init`
 
-Run the wizard: create the first administrator, apply the instance settings and mark setup complete, in one step, then sign the administrator in. Public, but it needs the setup token the backend printed in its log at start (or `SETUP_TOKEN`), as `setupToken` in the body; without it, or with the wrong one, the answer is `403 Forbidden` before the rest of the body is read. Once setup is complete, a call with the right token and a body that passes the administrator checks answers `400 Setup Already Completed`, and one whose body fails them answers `400 Validation Error`; without a token it still answers `403` first. The full request and every answer are in the OpenAPI document.
+Run the wizard: create the first administrator, apply the instance settings and mark setup complete, in one step, then sign the administrator in. Public, but it needs the setup token the backend printed in its log at start (or `SETUP_TOKEN`), as `setupToken` in the body; without it, or with the wrong one, the answer is `403 Forbidden` before the rest of the body is read. Once setup is complete, a call with the right token and a body that passes the administrator checks answers `400 Setup Already Completed`, and one whose body fails them answers `400 Validation Error`; without a token it still answers `403` first. Where the new administrator's account is deleted, or its password replaced, while they are being signed in, setup is complete and the answer is `401`, as for a wrong password. The full request and every answer are in the OpenAPI document.
 
 ---
 
@@ -2201,8 +2280,15 @@ Not all of them. The invitation routes (`/api/invitations/...`) send `message`
 alone, except the `400` `Validation Error` for a malformed `characterIds` on
 accept and the shared `401`, and the character check (`GET /api/characters/:id/validate`) answers with
 `isValid` and a list of `errors`. Some errors add a `code` for a program to act on, such as
-`PASSWORD_CHANGE_REQUIRED`, `MFA_ENROLMENT_REQUIRED`, `SIGN_IN_EXPIRED` and `CONFIRM_WITH_PROVIDER`. Read the status code first, then `code` if there is
+`PASSWORD_CHANGE_REQUIRED`, `MFA_ENROLMENT_REQUIRED`, `NOT_SIGNED_IN`, `SIGN_IN_EXPIRED` and `CONFIRM_WITH_PROVIDER`. Read the status code first, then `code` if there is
 one, then `message`.
+
+A `400` for a value of the wrong type or size is about the first problem found.
+Where its `message` is no sentence of the route's own, it names the field in
+words and says what it can be: `Name can be at most 200 characters`, or
+`Lights 2 color must be text` for the second of a list. A field sent as
+`dimRadius` is called "Dim radius" there. The live table's `error` and refused
+acknowledgements say it the same way.
 
 ### Common HTTP Status Codes
 
@@ -2214,11 +2300,13 @@ one, then `message`.
 | `401` | Unauthenticated — no active session |
 | `403` | Forbidden — insufficient permissions |
 | `404` | Not found |
+| `408` | The request's JSON did not all arrive within a minute, or was still arriving when the server needed the room; nothing was done with it |
 | `409` | Conflict — e.g., email already in use |
-| `429` | Rate limit exceeded |
-| `500` | Server error — check server logs |
+| `413` | Too large: JSON over 1 MB, or an upload over its own limit on most upload routes |
+| `429` | Rate limit exceeded, or too much of what you sent is not answered yet |
+| `500` | Server error. `message` says what failed and what to do next: to try again, or to look first where a second try would make a second one, as a change that failed may have been made all the same. The server log has the reason |
 | `502` | Upstream failure — e.g., an invitation email could not be delivered |
-| `503` | Feature unavailable — e.g., an email-dependent endpoint with no SMTP configured. Every endpoint also answers `503` with `Retry-After: 60` while a backup restore replaces the database |
+| `503` | Feature unavailable — e.g., an email-dependent endpoint with no SMTP configured, or an answer that could not be made just then, as of a map. Every endpoint also answers `503` with `Retry-After: 60` while a backup restore replaces the database |
 
 ### Password change required
 
@@ -2262,8 +2350,9 @@ deadline, every endpoint except `POST /api/auth/mfa/setup`, `POST /api/auth/mfa/
 }
 ```
 
-Status `403`. The live-table connection is refused too: the handshake, and any `authenticate`
-on a connection opened before the deadline, answer `error` "Unauthorized" and close the connection.
+Status `403`. The live-table connection is refused too: the handshake answers "Unauthorized" and
+does not open one, and any `authenticate` on a connection opened before the deadline answers `error`
+"Unauthorized" and closes it.
 A script signed in as an administrator stops at the deadline until two-factor
 authentication is set up on the account, and then has to send a code at every sign-in.
 
@@ -2276,7 +2365,7 @@ authentication is set up on the account, and then has to send a code at every si
 | Login, password reset, MFA changes | 5 wrong answers | 15 minutes | Wrong passwords, wrong codes and bad reset links only |
 | Login, per account (from every address) | 10 wrong passwords | 1 hour | Wrong passwords only; each lock is noted in the admins' activity log |
 | Two-factor code at sign-in | 5 wrong codes per address, and 5 per account | 15 minutes | Wrong codes and backup codes only |
-| Checking the code when turning two-factor on | 5 failures | 15 minutes | Every answer that is not a success |
+| Checking the code when turning two-factor on | 5 failures | 15 minutes | Every answer that is not a success, but for a `429` and a `503` |
 | Change password, delete account, change own email, make or change an API key, connect the sign-in provider, save the sign-in settings (per account) | 10 wrong passwords | 15 minutes | Wrong current passwords only |
 | Change own email (per account) | 5 attempts | 1 hour | Every attempt to change your own address, whatever its answer; a refusal is not counted |
 | Register | 10 requests | 1 hour | Every request |
@@ -2307,7 +2396,8 @@ is the thing being limited: sending a password-reset email, or creating an
 account.
 
 On top of the chat limit, a GM can switch on a cooldown of between 1 and 300
-seconds between messages for their campaign; it is **off by default**. The
+seconds between messages for their campaign; it is **off by default**, and a
+message that was refused or could not be stored does not start it. The
 WebSocket limits are counted per user, across every connection they have open,
 and are set well above what a busy table sends. The other live table events have
 limits of their own, listed in the WebSocket guide.
@@ -2326,6 +2416,30 @@ attempts are still being checked. Please try again in a moment." with
 `Retry-After: 5`, and is not counted. The one-at-a-time refusals (a second campaign
 import, preview or export while one of yours is running, and a second Universal
 VTT map import while one is running) also answer `429`, with no `Retry-After`:
-send the request again once the first has finished. The WebSocket limits are not
+send the request again once the first has finished. So does a request past the 20 of
+one user that may wait for a map or for a change of a token (see
+[Map & Token Endpoints](#map--token-endpoints)), or for a character sheet or a
+list of creatures (see [Character Endpoints](#character-endpoints)), and so does any request but a
+`GET` that comes while too much of what its sender sent is not answered yet:
+"You have too many changes waiting already. This one was not made: try again in
+a moment." Each counts for the most it can take in the server's memory, 28 bytes for
+a byte of its JSON and 40 KB besides; the squares that a live event names in its
+`cells` count 16 bytes each in place of their JSON. One user may have 32 MB of
+that under way, which is 1.1 MB of JSON, and everybody 44 MB, with 8 MB besides
+for those who have no more than 1 MB. Changes sent one after another
+never come to it. JSON is counted once it has arrived, before the server has
+looked at who sent it, so until then it counts as that of the address it comes
+from, and this refusal comes before the sign-in and
+the route's own checks. Requests from somebody not signed in go on counting as
+their address's, which may have 400 KB, in 4 MB kept for all who are not signed
+in, and a JSON body of theirs over 12 KB is taken as an empty one. One that is
+never answered, since whoever sent it hung up, counts for 28 seconds more.
+A `GET` sent with JSON counts as well, and is refused
+with "You have too many requests waiting already. Try again in a moment." The WebSocket limits are not
 HTTP responses: an event past its limit is dropped, or answered with one `error`
 event, as the WebSocket guide lists.
+
+One user's requests and live events use at most half of the server's connections
+to its database at a time (five of ten), and everybody's together at most eight;
+the rest are kept for signing in. Many slow requests sent at once wait for each other, and one
+that has waited five seconds answers `503`. Send them one after another.

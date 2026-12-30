@@ -46,7 +46,7 @@
  * again from outside its transaction while a change holds it
  * (untilPackageFree), so it holds no connection or map's turn while it
  * waits; a wait that runs out, or that the database ends as a deadlock, is
- * answered as the package being busy (statBlockConflict). Its transaction
+ * answered as the package being busy (PackageRowBusy). Its transaction
  * is given GUARDED_TRANSACTION_MS.
  */
 
@@ -55,16 +55,19 @@ import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { prisma } from '../config/database';
 import type { MapMember } from '../websocket/mapAccess';
+import { refuseWhereARestoreOvertook, untilFree } from './changeThatWaits';
 import { holdToGm, writeAsGm } from './gmNow';
 import { heldPackage, namesAnotherPackage, statBlockEntry } from '../game-systems/registry';
 import { droppedBy } from '../game-systems/creatureValues';
 import type { SystemPackage } from '../utils/rules/packageDefinition';
 import { PACKAGE_CHECKSUM_PATTERN } from '../validators/game-systems/sheetLimits';
-import { GAME_SYSTEM_BUSY, GAME_SYSTEM_CHANGED, GameSystemChanged } from './gameSystemAccess';
+import { GAME_SYSTEM_BUSY, GameSystemChanged } from './gameSystemAccess';
 import { lockWaitRanOut } from '../utils/errors';
+import { Refused } from '../utils/refused';
 import { STAT_BLOCK_FINGERPRINT_PATTERN, statBlockFingerprint } from '../utils/rules/statBlockFingerprint';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isBuiltInSystemId } from '../utils/rules/systemRules';
+import { issueMessages } from '../validators/issueMessages';
 import { checksCreatureValues, storedStatBlockCopy } from '../validators/statBlock';
 import { statBlockWithValuesAsText } from './campaignImportContent';
 
@@ -133,14 +136,9 @@ export interface StatBlockRequest {
  */
 export const PACKAGE_ROW_WAIT_MS = 4_000;
 
-/** How long a write that found the package's row held pauses, holding nothing, before it tries again. */
-const PACKAGE_ROW_PAUSE_MS = 100;
-
 /** A change of the package holds its row: the write's transaction is undone, and tried again from outside it (untilPackageFree). */
-export class PackageRowBusy extends Error {
-  constructor() {
-    super('A change of the game system package holds its row');
-  }
+export class PackageRowBusy extends Refused {
+  constructor() { super(GAME_SYSTEM_BUSY); }
 }
 
 /**
@@ -223,20 +221,6 @@ async function boundLockWaits(tx: Prisma.TransactionClient): Promise<void> {
 }
 
 /**
- * The 409 answer a route gives for what a write of a stat block that holds
- * to its package met: GAME_SYSTEM_CHANGED where the package was changed
- * since the request was checked, or the save was drawn on an earlier
- * version (GameSystemChanged); GAME_SYSTEM_BUSY where a wait for a row or a
- * map ran out, or ended as a deadlock (lockWaitRanOut, the helper a change
- * of the package answers busy by too). Null for anything else.
- */
-export function statBlockConflict(error: unknown): typeof GAME_SYSTEM_CHANGED | typeof GAME_SYSTEM_BUSY | null {
-  if (error instanceof GameSystemChanged) return GAME_SYSTEM_CHANGED;
-  if (error instanceof PackageRowBusy || lockWaitRanOut(error)) return GAME_SYSTEM_BUSY;
-  return null;
-}
-
-/**
  * Takes the share lock of the package row of `hold` in `tx`, which an update
  * or a restore holding the row waits for; to be taken before any map's
  * lock, as the change takes the row before the maps. It does not wait for a
@@ -262,7 +246,8 @@ export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageH
 
 /**
  * Runs `write` as a write of a stat block, for `sender`, who must still be
- * the GM once it is written (writeAsGm, services/gmNow.ts). Where it is
+ * the GM once it is written (writeAsGm, services/gmNow.ts), in the database
+ * it was asked of (refuseWhereARestoreOvertook). Where it is
  * `labelled` with the package of `hold` (the stat block sent, or the one
  * stored), its transaction is given GUARDED_TRANSACTION_MS and first holds
  * to the package (holdToPackage); any other write meets no lock or refusal
@@ -270,48 +255,29 @@ export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageH
  */
 export function writeHolding<T>(sender: MapMember, hold: PackageHold | null, labelled: boolean, write: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   if (hold === null || !labelled) return writeAsGm(sender, write);
-  return untilPackageFree(() => prisma.$transaction(async (tx) => {
+  return untilPackageFree(sender.userId, () => prisma.$transaction(async (tx) => {
     await holdToPackage(tx, hold);
     const written = await write(tx);
+    refuseWhereARestoreOvertook();
     await holdToGm(tx, sender);
     return written;
   }, { timeout: GUARDED_TRANSACTION_MS }));
 }
 
 /**
- * Runs `attempt`, a transaction of a write that holds to a package, again
+ * Runs `attempt`, a transaction of a write of `sender`'s that holds to a package, again
  * while the package's row is held by a change of it (PackageRowBusy), a
  * pause at a time and up to PACKAGE_ROW_WAIT_MS in all, and then answers
  * that the package is busy. Between tries the write holds nothing: no
  * connection, no map's turn.
  */
-export async function untilPackageFree<T>(attempt: () => Promise<T>): Promise<T> {
-  const started = Date.now();
-  let waiting = false;
+export async function untilPackageFree<T>(sender: string | undefined, attempt: () => Promise<T>): Promise<T> {
   try {
-    for (;;) {
-      try {
-        return await attempt();
-      } catch (error) {
-        if (!(error instanceof PackageRowBusy) || Date.now() - started + PACKAGE_ROW_PAUSE_MS > PACKAGE_ROW_WAIT_MS) throw error;
-        if (!waiting) {
-          waiting = true;
-          writesWaiting += 1;
-        }
-        await new Promise((resolve) => { setTimeout(resolve, PACKAGE_ROW_PAUSE_MS); });
-      }
-    }
-  } finally {
-    if (waiting) writesWaiting -= 1;
+    return await untilFree(sender, attempt, { until: Date.now() + PACKAGE_ROW_WAIT_MS, isHeld: (error) => error instanceof PackageRowBusy, late: (error) => error });
+  } catch (error) {
+    // A wait for a row or a map that ran out, or that the database ended as a deadlock.
+    throw lockWaitRanOut(error) ? new PackageRowBusy() : error;
   }
-}
-
-/** Writes in this process waiting for a change of a package to let go of its row (untilPackageFree). */
-let writesWaiting = 0;
-
-/** How many writes in this process are waiting for a package's row. A test reads it to know a write has met a change being made before it goes on. */
-export function writesWaitingForPackage(): number {
-  return writesWaiting;
 }
 
 /** The 400 answer for a `systemChecksum` or `drawnFrom` no such text can be, where the save's stat block is one they are read for (labelled with the package of `hold`); null otherwise, where they are not read. */
@@ -392,9 +358,29 @@ export function refusePlacedEarlier(hold: PackageHold | null, sent: unknown, dra
   if (!hold.valuesSchema.safeParse(values).success) throw new GameSystemChanged();
 }
 
+/** What a save's stat block carries of what the stored one may hold (refuseLosing). */
+export interface CarriedBySave {
+  /** The keys of its values. */
+  readonly values: ReadonlySet<string>;
+  readonly notes: string;
+  /** Its "Values (part N)" traits. One with more in it than text is none that is stored. */
+  readonly traits: readonly unknown[];
+}
+
+/** What `sent` carries, where it is labelled with the package of `hold`, or null. For a save that waits, which keeps this and not the stat block as it was sent. */
+export function carriedBySave(hold: PackageHold | null, sent: unknown): CarriedBySave | null {
+  if (!labelledFor(hold, sent)) return null;
+  const traits: readonly unknown[] = own(sent, 'traits') && Array.isArray(sent.traits) ? sent.traits : [];
+  return {
+    values: new Set(own(sent, 'values') && isRecord(sent.values) ? Object.keys(sent.values) : []),
+    notes: own(sent, 'notes') && typeof sent.notes === 'string' ? sent.notes : '',
+    traits: traits.filter((trait) => isRecord(trait) && valuesTrait(trait) && Object.values(trait).every((part) => typeof part === 'string')),
+  };
+}
+
 /**
  * Throws GameSystemChanged where a save's stat block, labelled with the
- * package of `hold`, would lose what the stored stat block holds (`stored`,
+ * package of `hold` (`carried`, null where it is not), would lose what the stored stat block holds (`stored`,
  * of the same package, read in the save's transaction once the package is
  * held, so nothing writes it between the check and the save): unless it
  * was drawn from that stat block (`drawn.drawnFrom` is its fingerprint), in
@@ -405,20 +391,57 @@ export function refusePlacedEarlier(hold: PackageHold | null, sent: unknown, dra
  * but still the table's copy from before the update is caught here, as a
  * script or an older page is.
  */
-export function refuseLosing(hold: PackageHold | null, sent: unknown, drawn: DrawnOn, stored: unknown): void {
-  if (!labelledFor(hold, sent) || !labelledFor(hold, stored)) return;
+export function refuseLosing(hold: PackageHold | null, carried: CarriedBySave | null, drawn: DrawnOn, stored: unknown): void {
+  if (carried === null || !labelledFor(hold, stored)) return;
   if (drawn.drawnFrom !== undefined && drawn.drawnFrom === statBlockFingerprint(stored)) return;
-  const values = own(sent, 'values') && isRecord(sent.values) ? sent.values : {};
   const storedValues = own(stored, 'values') && isRecord(stored.values) ? stored.values : {};
-  if (Object.keys(storedValues).some((key) => !own(values, key))) throw new GameSystemChanged();
-  const notes = own(sent, 'notes') && typeof sent.notes === 'string' ? sent.notes : '';
+  if (Object.keys(storedValues).some((key) => !carried.values.has(key))) throw new GameSystemChanged();
   const storedNotes = own(stored, 'notes') && typeof stored.notes === 'string' ? stored.notes : '';
-  if (storedNotes.length > notes.length && storedNotes.startsWith(notes)) throw new GameSystemChanged();
-  const traits = own(sent, 'traits') && Array.isArray(sent.traits) ? sent.traits : [];
+  if (storedNotes.length > carried.notes.length && storedNotes.startsWith(carried.notes)) throw new GameSystemChanged();
   const storedTraits = own(stored, 'traits') && Array.isArray(stored.traits) ? stored.traits : [];
-  if (storedTraits.some((trait: unknown) => valuesTrait(trait) && !traits.some((each: unknown) => isDeepStrictEqual(each, trait)))) throw new GameSystemChanged();
+  if (storedTraits.some((trait: unknown) => valuesTrait(trait) && !carried.traits.some((each) => isDeepStrictEqual(each, trait)))) throw new GameSystemChanged();
 }
 
+/** What a schema, or a check like one, makes of a body. */
+export type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
+/** A check of a body by `schema`. */
+export const checkedBy = <T>(schema: z.ZodType<T>) => (body: unknown): Checked<T> => {
+  const parsed = schema.safeParse(body);
+  return parsed.success ? { ok: true, value: parsed.data } : { ok: false, message: issueMessages(parsed.error) };
+};
+
+/** A write with a stat block, once its body is checked: what it changes, and what is asked of the stat block as it is written (refuseLosing). */
+export interface StatBlockWrite<T> {
+  data: T;
+  stored: StatBlockRequest['stored'];
+  drawn: DrawnOn;
+  /** What its stat block carries, or null where that is not labelled with the package held to. */
+  carried: CarriedBySave | null;
+}
+
+/**
+ * The write that `body` asks for in a campaign on `on.campaignSystem`, whose
+ * package is `on.hold`: `check` makes it of the body, and `on.stored` is the
+ * stat block the row holds, for a write to one. Or the message of a 400.
+ * Throws GameSystemChanged as `refuseEarlier` does. A route has only what this
+ * answers, and keeps nothing of the body while its write waits.
+ */
+export function statBlockWrite<T>(
+  body: unknown,
+  on: { campaignSystem: string | null; hold: PackageHold | null; stored?: unknown },
+  check: (body: unknown) => Checked<T>,
+  refuseEarlier: typeof refuseDrawnEarlier = refuseDrawnEarlier,
+): StatBlockWrite<T> {
+  const sent = statBlockRequest(body, on.campaignSystem, on.stored);
+  const refused = drawnOnRefused(sent, on.hold);
+  if (refused !== null) throw new Refused({ status: 400, ...refused });
+  const statBlock = isRecord(sent.body) ? sent.body.statBlock : undefined;
+  refuseEarlier(on.hold, statBlock, sent.drawn);
+  const checked = check(sent.body);
+  if (!checked.ok) throw new Refused({ status: 400, error: 'Validation Error', message: checked.message });
+  const { stored, drawn } = sent;
+  return { data: checked.value, stored, drawn, carried: carriedBySave(on.hold, statBlock) };
+}
 
 /** A stat block's label as it is read: an older version's value as its new one; undefined for none. */
 function labelOf(statBlock: Record<string, unknown>): unknown {

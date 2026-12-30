@@ -7,6 +7,7 @@
 
 import { useId } from 'react';
 
+// Not kept here: the form it is a part of keeps it.
 export default function MapDimensionField({
   label,
   value,

@@ -103,3 +103,18 @@ it('says what went wrong in its own words, never the address\'s', async () => {
   open('/auth/login?openid_error=Call%20this%20number');
   expect(await screen.findByRole('alert')).toHaveTextContent('The sign-in did not finish. Please try again.');
 });
+
+it('says that a backup is being restored where that ended a sign-in under way', async () => {
+  open('/auth/login?openid_error=restoring');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The instance is being restored from a backup. Try again in a minute; everyone signs in again once it has finished.'
+  );
+});
+
+// The account may have been given a new password or two-factor sign-in while its owner was at the provider.
+it('names each reason a sign-in that was under way could not be finished', async () => {
+  open('/auth/login?openid_error=expired');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'That sign-in could not be finished. It took too long, was started in another browser, or your account here changed meanwhile. Please try again.'
+  );
+});

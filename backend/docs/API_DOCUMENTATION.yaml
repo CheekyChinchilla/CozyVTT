@@ -86,6 +86,46 @@ info:
     a browser sends no such header and is unaffected. Request bodies are JSON;
     a form-encoded body is not read.
 
+    ## Changes that wait
+    A change that needs something another request has for long, such as a
+    campaign that is being deleted, waits for it. One that has waited 18
+    seconds answers 503 `Someone else is changing this, so your change was
+    not made. Try again in a moment.` A change of a map, its walls, lights,
+    fog, drawings and tokens included, waits 7 seconds for the other changes
+    of that map and for whoever else has it, such as an update of its game
+    system; those that wait for one map are made in the order they came,
+    but for an account with more than three there, whose others go behind
+    everyone else's, and for the GM's, which wait for three of the others'
+    at most. A save over a document or a drawn picture has 38 seconds for
+    all it waits for, the deletion of an account 30, and that of a campaign
+    40. A change is judged again once its wait is
+    over, and refused where its sender may not make it any more, as an
+    administrator who is none by then. One confirmed with the account's
+    password answers 401 as a wrong password does, and counts as one, where
+    that password was replaced meanwhile. One that a backup restore overtook,
+    which replaced the database after the change was sent, is not made on the
+    restored one: it answers the 503 of a restore (see below), without
+    `Retry-After`. So does a sign-in (`/api/auth/login`, its code step, a
+    registration or the setup) that one overtook: it leaves no session, and
+    where that is the answer nothing is counted against its sender. One that
+    the restored database refuses, such as for a password that is another
+    there, is answered and counted as any other sign-in.
+    An authenticator's code answered so can be used again. A backup code
+    that was spent on it is given back once the restore has ended, where that
+    failed and nothing changed the account's codes meanwhile; a restored
+    database has those of the backup.
+    One account may have 20
+    changes waiting at once, over REST and at the live table together; past
+    that, a request that could wait answers 429 `You have too many changes
+    waiting already. This one was not made: try again in a moment.` All
+    accounts together may have 100. Where all those places are taken, the
+    account with the most waiting gives up its latest, which answers that
+    429, for one from an account with fewer; where none has more, the one
+    sent answers 503 `The server has too many changes waiting already. This
+    one was not made: try again in a moment.` One that need not wait is made.
+    Changes that wait for their turn at a map are counted apart, 100
+    of one account and 400 of all accounts together, with the same answers.
+
     A request holding U+0000, the null character, which the database cannot
     store, is refused with 400
     `{ error: 'Validation Error', message: 'Text cannot contain the null character (U+0000).' }`
@@ -200,7 +240,8 @@ info:
       on the mail it sends. Then 429 `Too many password reset requests, please
       try again later`
     - MFA setup verification (`POST /api/auth/mfa/verify`): 5 failed attempts
-      per 15 minutes per address, any answer of 400 or more counting, then 429
+      per 15 minutes per address, any answer of 400 or more counting but a
+      429 and a 503, then 429
       `Too many MFA verification attempts, please try again later`
     - MFA login verification (`POST /api/auth/mfa/verify-login`), the two-factor
       code step of a sign-in: 5 wrong codes per 15 minutes per address, and
@@ -238,7 +279,8 @@ info:
       not counted, and one sent without the email is never limited
     - Chat messages (WebSocket): 50 a second and 300 a minute per user, always.
       The GM can also turn on the campaign's chat cooldown (off by default),
-      which allows each member one message per 1 to 300 seconds
+      which allows each member one message per 1 to 300 seconds; a message
+      that was not stored does not count
     - Dice rolls (WebSocket): 50 a second and 200 a minute per user
     - Token movement (WebSocket), per user: drag frames (`token.move`) 150 a
       second, dropped without an error; picking a token up (`token.move.start`)
@@ -255,35 +297,163 @@ info:
     `{ error: "Too Many Requests", message }` and no `Retry-After`. The
     `RateLimit-*` headers on them are another limit's: the global API
     limit's on an archive route, and the upload limit's on a Universal VTT
-    import.
+    import. So does the refusal of a change where its sender has too much
+    under way (below), whose `RateLimit-*` headers, where it has them, are the
+    global API limit's.
 
     ## Responses every route can give
     These are not repeated on each operation:
-    - **401** `{ error: 'Unauthorized', message }` from any route that needs a
-      session, when there is none or when the MFA step of a sign-in is still
-      pending. A sign-in made more than `REMEMBER_ME_MAX_AGE` ago (30 days by
-      default) is ended by the first such route it reaches, and that answer
-      adds `code: SIGN_IN_EXPIRED`.
+    - **401** `{ error: 'Unauthorized', code: 'NOT_SIGNED_IN', message }` from
+      any route that needs a session, when there is none or when the MFA step
+      of a sign-in is still pending. A sign-in made more than
+      `REMEMBER_ME_MAX_AGE` ago (30 days by default) is ended by the first
+      such route it reaches, and that answer has `code: SIGN_IN_EXPIRED`.
     - **403** `{ error: 'Forbidden', message: 'You are not a member of this campaign' }`
       from any `/api/campaigns/{campaignId}/...` route that needs membership,
       including for a campaign id that does not exist. Such routes never answer
       404 for an unknown campaign.
     - **403** with `code: PASSWORD_CHANGE_REQUIRED` or `code: MFA_ENROLMENT_REQUIRED`,
       and the setup-gate 403, as described above and below.
+    - **400** `{ error: 'Validation Error', message }` for a value the route
+      does not take. `message` is about the first problem found and, where it
+      is no sentence of the route's own, names the field in words and says
+      what it can be: `Name can be at most 200 characters`, `X must be a
+      number`, or `Lights 2 color must be text` for the second of a list. It
+      is a sentence for a person: a field sent as `dimRadius` is called "Dim
+      radius" there.
     - **413** `{ error: 'Payload Too Large' }` for a JSON body over 1 MB, and
       **400** `{ error: 'Bad Request' }` for a body that is not valid JSON.
     - **415** `{ error: 'Unsupported Media Type', message }` for a body in a
       charset or `Content-Encoding` the server cannot read, such as
       `Content-Type: application/json; charset=foo` (`message`
       `unsupported charset "FOO"`).
+    - **408** `{ error: 'Request Timeout', message: 'The request took too long
+      to arrive, so nothing was done with it. Try again.' }` for a JSON body
+      that has not all arrived within a minute, and the connection is closed.
+      So is one that has come in more than 10,000 pieces, and one that is still
+      arriving when all such bodies together come to more than 8 MB: of the
+      address with the most arriving, the one that has been arriving longest.
+    - **429** `{ error: 'Too Many Requests', message: 'You have too many
+      changes waiting already. This one was not made: try again in a moment.' }`
+      from any `/api` route that is no `GET`, with no `Retry-After`. The server
+      keeps what each change was sent with until it is answered, one whose
+      connection has closed included, and counts each for the most it can take
+      in memory: 28 bytes for a byte of its JSON, and 40 KB besides. The
+      squares that a live event names in its `cells` count 16 bytes each in
+      place of their JSON. What one user has under way, live events included,
+      may come to 32 MB of that, which is 1.1 MB of JSON, and everybody's
+      together to 44 MB, with 8 MB besides for those who have no more than 1 MB
+      under way. Changes sent one after another never come to it. A JSON body
+      is counted once it has arrived. Until the server has looked up who sent
+      it, it counts as its address's (its network's, for IPv6). Requests from
+      somebody not signed in go on doing so, in room of their own: 400 KB an
+      address and 4 MB for all of them, and a JSON body of theirs of more than
+      12 KB is taken as an empty one. A request that is never answered, since
+      whoever sent it hung up, counts for 28 seconds more. This refusal can
+      therefore come ahead of the sign-in, the global API limit (and then without `RateLimit-*` headers) and the route's own
+      checks. A JSON body sent with a `GET` is counted too, and that `GET`
+      refused with `You have too many requests waiting already. Try again in a
+      moment.`
     - **500** `{ error, message }` on an unexpected error, whatever a route
-      throws. In production the message does not describe the failure. A
-      route that fails after its answer has started, such as a download part
+      throws. The message says what was asked for and what to do next: to try
+      again, or, where a second try would make a second one, to look for it
+      first, as a change that failed may have been made all the same. In
+      production it does not describe the failure. A route that fails after its answer has started, such as a download part
       way through, cannot send one: the connection is ended instead.
     - **503** `{ error: 'Service Unavailable', message }` with `Retry-After: 60`
       from every `/api` route while a backup restore replaces the database,
-      checked before the session is read (see `POST /api/admin/backups/restore`).
+      checked before the session is read (see `POST /api/admin/backups/restore`),
+      and again once the file is here for one that sent a file: one that began
+      before the restore replaced the database keeps nothing of it.
       `/health` is not refused.
+
+    ## Whole sheets, libraries and lists of campaigns
+    A character sheet may be as large as a request may be, so the requests
+    that read one whole take turns: `GET`, `PUT`, `.../assign`, `.../copy`,
+    `.../validate` and `.../retired/{partId}` of a character, creating one, the
+    same of a character template, and a campaign's roster
+    (`GET /api/campaigns/{campaignId}/characters`). One user's are answered one
+    after another, their reads apart from their changes, and so are their
+    lists of creatures, favorites and token templates, apart from both, and
+    their lists of campaigns (`GET /api/campaigns` and
+    `GET /api/campaigns/admin/all`), apart from all of those. Up to
+    20 of each may wait, and the next answers 429 with nothing done. The server
+    reads a few of everybody's at a time. One that has waited 20 seconds in all
+    answers 503 with nothing done. Neither has a `Retry-After`. One whose
+    sign-in ended while it waited answers 401. The lists are sent as they are
+    read, with no `Content-Length` and no `ETag`; one that fails part way is cut
+    off.
+
+    ## When the server is busy
+    A request waits 5 seconds at most for a connection to the server's
+    database. One person's requests and live events use at most half of the
+    connections at a time (five of ten, unless `connection_limit` in
+    `DATABASE_URL` says otherwise), so many slow ones sent at once wait for
+    each other. Everybody's together use at most eight, and the rest are kept
+    for signing in. One that had none in that time answers 503 `The server is busy
+    with other requests, so nothing was done. Try again in a moment.`, or a
+    change `The server is busy with other requests, so your change was not
+    made. Try again in a moment.`, with `Retry-After: 5`, and nothing was
+    changed: any route can answer it. One that had made part of its change by
+    then answers 500 as it does for any other failure, without saying that
+    nothing was done, so read what there is before you send that again.
+
+    ## Reads that wait
+    A `GET` that waited for a turn or a place is answered by who its sender is
+    once the wait is over: these, a map and its lights, a map's Universal VTT
+    export, a campaign's export and its `deletion-files`, and an asset or its
+    file that the sender may read only because a token they are sent shows it.
+    One who is signed out by then, or whose key was taken away, is answered
+    401, and one who is no member any more, or not the GM or administrator the
+    route asks for, 403 (404 for an asset), as at any other time. A list asks
+    this before each part of it and an export before each file, so one already
+    on its way is cut off there. An answer found by going through everything on
+    the server is judged so too before it is sent: what uses an asset, where it
+    is not deleted or moved, and the previews of what an update, a restore or a
+    removal of a game system would change.
+
+    ## Changes of a map
+    A change of a map, its tokens, walls, lights and fog waits for the changes
+    of that map ahead of it, for 7 seconds at most (see Changes that wait). An
+    edit of a token also waits for its sender's own before it, and for the
+    server to work out what its sender sees, 20 seconds at most in all, and
+    past that answers 503 (`The server is busy with other requests, so nothing
+    was done. Try again in a moment.`). Neither has a `Retry-After`, and
+    nothing is changed. After a wait of more than a second its sender's
+    sign-in, or what their key may do, is asked again, and their role each
+    time: one who is signed out, has left or is not the GM any more is answered
+    401 or 403 as at any other time, and nothing is changed.
+
+    A change that is made answers so, whatever has become of its sender or of
+    the map before the answer. Where they may not be sent the map any more, or
+    it has been deleted, the answer holds null in its place (an empty `moved`
+    for moved tokens).
+
+    ## Changes of a campaign, its sessions and its files
+    A change of a campaign, its members, invitations, shared documents,
+    sessions, creatures or token templates, its import and its deletion, and a
+    change of an asset can wait too, for another change of the same rows. Its
+    sender's role is asked again when it is made. Where more than a second has
+    passed since their sign-in was read, the time an upload was on its way
+    included, that is asked again as well, or what their key may do. One who is
+    signed out by then, or whose key was taken away, is answered 401, and one
+    whose role or key allows less 403, as at any other time, and nothing is
+    changed or stored.
+
+    What a person keeps as their own is asked about in the same way, after the
+    same second: creating, changing, copying, assigning and deleting a
+    character, a character template, a personal note or a saved roll,
+    accepting or declining an invitation, and a change of a profile or its
+    preferences. One whose sender is signed out by then answers 401 with
+    nothing changed, so a client keeps what was typed and sends it again once
+    signed in.
+
+    The same holds for creating a campaign, for a change of the sender's own
+    password, two-factor settings and API keys, for deleting their account,
+    and for an administrator's changes: the settings, sign-in through a
+    provider, accounts, invitations and reset links, game system packages,
+    leftover uploads and a restore. Signing in, signing out,
+    registering and resetting a forgotten password ask nothing more.
 
     ## Forced password changes
     Accounts an admin created, or whose password an admin reset, are flagged
@@ -365,6 +535,8 @@ tags:
       handed the role over meanwhile, or a member who has left, is answered
       403 as they would be any day, and nothing is changed. The same goes for
       Sessions, Maps, Creatures, Token Templates, Documents and Invitations.
+      A change that has waited 18 seconds is answered 503, and nothing is
+      changed ("Changes that wait", above).
   - name: Sessions
     description: Game session lifecycle management
   - name: Characters
@@ -374,7 +546,8 @@ tags:
       A save, a discard and an assignment wait for another change of the same
       character. The caller's role in its campaign, and which campaign that
       is, are read again once the wait is over, and the request is answered
-      as if it had come then.
+      as if it had come then. A save that has waited 18 seconds is answered
+      503, and nothing is changed.
   - name: Assets
     description: |
       File upload and asset management.
@@ -684,6 +857,19 @@ paths:
               example:
                 error: Validation Error
                 message: Password must contain at least one uppercase letter, Password must contain at least one special character
+        '401':
+          description: >-
+            Setup is complete, and the administrator was made, but their
+            account was deleted, or its password replaced, while it was being
+            signed in. Answered as `/api/auth/login` answers a wrong password.
+            Sign in there.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Authentication Failed
+                message: Invalid email or password
         '403':
           description: >-
             `Forbidden`: the setup token is missing, not text, or wrong. The
@@ -810,6 +996,18 @@ paths:
               example:
                 error: Registration Failed
                 message: Email already registered
+        '401':
+          description: >-
+            The new account was deleted, its password replaced or its role
+            changed while it was being signed in, answered as
+            `/api/auth/login` answers a wrong password.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Authentication Failed
+                message: Invalid email or password
         '403':
           description: Registration is disabled on this instance.
           content:
@@ -822,14 +1020,17 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '500':
-          description: A failure inside the server. The body never carries the error's own text.
+          description: >-
+            A failure inside the server, or a backup restore that overtook the
+            sign-in of the account just made, which then starts no session. The
+            body never carries the error's own text.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: An unexpected error occurred
+                message: Failed to create the account. It may have been made all the same, so try to sign in before you register again.
         '503':
           $ref: '#/components/responses/ServerBusy'
 
@@ -920,8 +1121,10 @@ paths:
                 message: Email is required
         '401':
           description: >-
-            No account has that email, or the password is wrong. The answer is
-            the same for both.
+            No account has that email, the password is wrong, or the account was
+            deleted, its password replaced, its role changed or its two-factor
+            sign-in turned on while it was being signed in. The answer is the
+            same for each, and each counts.
           content:
             application/json:
               schema:
@@ -960,7 +1163,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: An unexpected error occurred
+                message: Failed to sign you in. Try again in a moment.
         '503':
           $ref: '#/components/responses/ServerBusy'
 
@@ -994,7 +1197,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Logout Failed
-                message: Failed to destroy session
+                message: Failed to sign you out. You may still be signed in here, so try again in a moment.
 
   /api/auth/me:
     get:
@@ -1114,7 +1317,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: An unexpected error occurred
+                message: Failed to ask for a password reset. Try again in a moment.
 
   /api/auth/reset-password:
     post:
@@ -1128,11 +1331,14 @@ paths:
         or a backup yields no working link; a link issued before tokens were
         hashed (a UUID) keeps working until it expires. A token sets the
         password once, even when two requests carry it at the same moment,
-        and using it voids the account's other unused tokens. Clears
+        and using it voids the account's other unused tokens. Ends a
+        two-factor setup that was not finished; two-factor sign-in that is on
+        stays on. Clears
         `mustChangePassword`, forgets the wrong passwords counted against the
         account by the per-account sign-in limit, and ends every login session
-        and live WebSocket connection of the account; the request itself does
-        not sign anyone in. An invitation link (one that lasts longer than
+        and live WebSocket connection of the account. The sign-ins end in the
+        same transaction: where they cannot, the answer is 500 and the password
+        stays as it was. The request itself does not sign anyone in. An invitation link (one that lasts longer than
         the hour of a reset link) setting the password of an administrator
         account nobody has signed in to starts its 7 days to set up two-factor
         authentication from now, written to the activity log. Rate limited: 5 wrong answers per 15 minutes per address, shared
@@ -1195,7 +1401,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: An unexpected error occurred
+                message: Failed to reset your password. It may have been changed all the same, so try to sign in with the new one before you ask for another link.
         '503':
           $ref: '#/components/responses/ServerBusy'
 
@@ -1204,7 +1410,7 @@ paths:
       tags:
         - Authentication
       summary: Change own password
-      description: 'Change password for the authenticated user. Requires current password verification. Sets mustChangePassword to false, for this session too, so the forced-change gate lifts at once. Ends the user''s other login sessions and their live WebSocket connections; the session making the request stays signed in. Voids the user''s unused password-reset and invitation links, and forgets the wrong passwords counted against the account by the per-account sign-in limit. Rate limited: 10 wrong current passwords per 15 minutes for the account, from every address, shared with `DELETE /api/auth/account` and an email change through `PUT /api/users/{id}`; then 429 `Too many wrong passwords, please try again later`. A correct password never counts.'
+      description: 'Change password for the authenticated user. Requires current password verification. Sets mustChangePassword to false, for this session too, so the forced-change gate lifts at once. In the same transaction, ends the user''s other login sessions, and then their live WebSocket connections (where those sessions cannot be ended the answer is 500 and nothing is changed); the session making the request stays signed in. Voids the user''s unused password-reset and invitation links, ends a two-factor setup that was not finished (two-factor sign-in that is on stays on), and forgets the wrong passwords counted against the account by the per-account sign-in limit. Rate limited: 10 wrong current passwords per 15 minutes for the account, from every address, shared with `DELETE /api/auth/account` and an email change through `PUT /api/users/{id}`; then 429 `Too many wrong passwords, please try again later`. A correct password never counts.'
       operationId: changePassword
       security:
         - cookieAuth: []
@@ -1343,7 +1549,9 @@ paths:
             `Validation Error` when the password is not text or over 1,024
             characters, or is missing or empty from an account that has one
             (`Password is required`); `Bad Request` when MFA is already enabled
-            (checked before the password).
+            (checked before the password, and again as the new secret is
+            stored, so a setup finished meanwhile keeps the secret it was
+            finished with).
           content:
             application/json:
               schema:
@@ -1386,7 +1594,7 @@ paths:
       tags:
         - MFA
       summary: Complete MFA setup
-      description: Verify TOTP code to complete MFA setup, which needs a pending secret from `/api/auth/mfa/setup`. Generates 10 backup codes (shown only once). Ends the user's other login sessions and their live WebSocket connections; the session making the request stays signed in. The code counts as used, so it cannot then sign in. Rate limited (5 failures/15min, on its own allowance).
+      description: Verify TOTP code to complete MFA setup, which needs a pending secret from `/api/auth/mfa/setup`. A new password, set by its owner, by a reset link or by an administrator, takes a pending secret away, and the setup starts again. Generates 10 backup codes (shown only once). In the same transaction, ends the user's other login sessions, and then their live WebSocket connections (where those sessions cannot be ended the answer is 500 and nothing is changed); the session making the request stays signed in. The code counts as used, so it cannot then sign in. A 503 that says the change was not made leaves the code unused, so the same one can be sent again while it is valid, or the next one. Rate limited (5 failures/15min, on its own allowance).
       operationId: mfaVerifySetup
       security:
         - cookieAuth: []
@@ -1422,18 +1630,22 @@ paths:
           description: >-
             `Validation Error` when the code is missing, empty, not text or
             over 64 characters (`Verification code is required`); `Bad
-            Request` when no setup is in progress (call `/api/auth/mfa/setup`
-            first) or MFA is already enabled. Every answer of 400 or more
-            counts against this route's 5 failures.
+            Request` when no setup is in progress, as after a new password
+            (`code: MFA_SETUP_ENDED`; call `/api/auth/mfa/setup` first), or MFA is already enabled. Every answer of 400 or more
+            but a 429 and a 503 counts against this route's 5 failures.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Bad Request
-                message: No MFA setup in progress. Call /mfa/setup first.
+                code: MFA_SETUP_ENDED
+                message: This two-factor setup has ended. Start it again.
         '401':
-          description: Not authenticated, or the verification code is invalid or already used.
+          description: >-
+            Not authenticated (`code: NOT_SIGNED_IN`), or the verification code is invalid or already
+            used, or of a secret that another `/api/auth/mfa/setup` replaced,
+            or a new password took away, before MFA was turned on.
           content:
             application/json:
               schema:
@@ -1524,8 +1736,12 @@ paths:
             than 5 minutes have passed since the password step, which ends the
             pending sign-in (`Sign-In Expired`, "Your sign-in timed out at the
             code step. Sign in again with your password."); the account no
-            longer has MFA on (`Unauthorized`, `Invalid MFA state`); or the
-            token or backup code is invalid or already used (`Invalid Code`).
+            longer has MFA on (`Unauthorized`, `Invalid MFA state`); the
+            token or backup code is invalid or already used (`Invalid Code`);
+            or the account was deleted, or its password replaced, since the
+            password step, or its role changed as the code was accepted,
+            answered and counted as `/api/auth/login` answers and counts a
+            wrong password (`Authentication Failed`), with the sign-in ended.
           content:
             application/json:
               schema:
@@ -1543,7 +1759,7 @@ paths:
       tags:
         - MFA
       summary: Disable MFA
-      description: Disable MFA for the authenticated user. Requires current password (an account with no password signs in again at the OpenID Connect provider instead, `GET /api/auth/openid/confirm`) and a valid TOTP code not already used; a backup code is not accepted here. Admin accounts cannot disable MFA, and are refused once the body has been checked, before the account's MFA state, the password or the code. Clears the secret and the backup codes. Ends the user's other login sessions and their live WebSocket connections; the session making the request stays signed in. Rate limited (5 wrong answers/15min per address, shared with the other credential endpoints; only an incorrect password or code counts).
+      description: Disable MFA for the authenticated user. Requires current password (an account with no password signs in again at the OpenID Connect provider instead, `GET /api/auth/openid/confirm`) and a valid TOTP code not already used; a backup code is not accepted here. Admin accounts cannot disable MFA, and are refused once the body has been checked, before the account's MFA state, the password or the code. Clears the secret and the backup codes. In the same transaction, ends the user's other login sessions, and then their live WebSocket connections (where those sessions cannot be ended the answer is 500 and nothing is changed); the session making the request stays signed in. A 503 that says the change was not made leaves the code unused, so the same one can be sent again while it is valid, or the next one. Rate limited (5 wrong answers/15min per address, shared with the other credential endpoints; only an incorrect password or code counts).
       operationId: mfaDisable
       security:
         - cookieAuth: []
@@ -1745,7 +1961,10 @@ paths:
         The account is gone when the 200 is sent. The personal files are
         removed just after it, and a failure to remove one is logged and does
         not change the answer; a shutdown waits up to 4 seconds for the
-        removal to finish.
+        removal to finish. A deletion that has not all it needs after half a
+        minute, such as one that waits for a campaign being deleted that has
+        files of the user's, is answered 503, and nothing is changed. The half
+        minute begins before the server looks at what uses the personal files.
 
         The user's campaigns are checked before anything is written. A campaign
         the user owns whose GM seat another member holds passes to that GM.
@@ -2032,13 +2251,22 @@ paths:
         (`POST /api/auth/openid/connect`) it goes back to the page that asked
         (`/profile` for a connection) instead, except for `expired` when the
         sign-in was started in another browser or more than 10 minutes ago,
-        which always goes to the sign-in page. The codes: `expired`,
+        which always goes to the sign-in page. A sign-in whose account was given
+        a temporary password or another role, or turned two-factor sign-in on,
+        while it was being made goes back with `expired` too, and the next try
+        finds the account as it is. A connection whose account got another password since
+        `POST /api/auth/openid/connect`, or whose person was signed out while the
+        provider was asked, goes back to `/profile` with it, and connects nobody.
+        The codes: `expired`,
         `cancelled` (the provider answered `access_denied`), `provider`
-        (anything else went wrong; the server log says what), `off` (the
+        (anything else went wrong; the server log says what), `restoring` (a
+        backup restore replaced the database meanwhile), `off` (the
         provider is no longer set up), `no_group`, `no_permissions`,
-        `no_account`, `no_email`, `email_taken`, `connected_elsewhere`,
+        `no_account` (also where the account was deleted while it was being
+        signed in), `no_email`, `email_taken`, `connected_elsewhere`,
         `pending`, and `not_confirmed`: for a confirmation, the provider did
-        not sign the same provider account in again with a fresh `auth_time`;
+        not sign the same provider account in again with a fresh `auth_time`,
+        or the person was signed out of CozyVTT while it was asked;
         for a connection, its `auth_time` is before Connect was pressed. A
         sign-in that needs the account's two-factor code goes to
         `/auth/mfa-verify` with `next`.
@@ -2249,7 +2477,7 @@ paths:
         - Users
       summary: Update user
       description: |
-        Update user profile (own profile or admin). Every field is optional; only those sent are changed, and every check runs before anything is written. Admin can change platformRole, which ends every login session and live WebSocket connection the target has, because the role is carried in the session; an admin changing their own role is signed out too. Setting the role it already has signs no one out. An admin's change to another account is written to the admins' activity log with each changed field in the line's `changes`: `{ from, to }` for the email address, display name, avatar address and the two permission flags, and `{ changed: true }` for the bio, whose text is not stored (lines from earlier versions kept it). A role change is written to the admins' activity log as a WARNING, and a promotion to `ADMIN` gives the account 7 days to set up MFA (see the administrator two-factor policy in the introduction). The globalAssetManager and templateEditor flags are read from the database at the point of use, so changing those takes effect on the next request and does not sign anyone out.
+        Update user profile (own profile or admin). Every field is optional; only those sent are changed, and every check runs before anything is written. Admin can change platformRole, which ends every login session and live WebSocket connection the target has, because the role is carried in the session (for a promotion the sessions end in the same transaction, so where they cannot be ended the answer is 500 and nothing is changed; for a demotion they end once it is made, and it stands whether or not they can be); an admin changing their own role is signed out too. Setting the role it already has signs no one out. An admin's change to another account is written to the admins' activity log with each changed field in the line's `changes`: `{ from, to }` for the email address, display name, avatar address and the two permission flags, and `{ changed: true }` for the bio, whose text is not stored (lines from earlier versions kept it). A role change is written to the admins' activity log as a WARNING, and a promotion to `ADMIN` gives the account 7 days to set up MFA (see the administrator two-factor policy in the introduction). The globalAssetManager and templateEditor flags are read from the database at the point of use, so changing those takes effect on the next request and does not sign anyone out.
 
         Changing your own email needs `currentPassword` (400 without it, 401 when wrong), checked before the new address is looked up; an admin changing someone else's does not. An account with no password signs in again at the OpenID Connect provider first instead (`GET /api/auth/openid/confirm`; until then 401 with `code: CONFIRM_WITH_PROVIDER`). While the provider is set up and **Link existing accounts by email** is on (`matchBy: email`), only an administrator may change an address: someone else changing their own is refused with 403 before the cap below or the password is checked. The signed-in user's `emailChangeAllowed` (`GET /api/auth/me`) says beforehand whether this applies. Changing your own email is also capped at 5 attempts an hour per account, from every sign-in and address: every request that would change your own address counts, with the right password or a wrong one, with none, to an address in use or a free one, and one that makes the change. A display name, avatar or bio change, or an email that matches the current one apart from letter case, does not count and is not held. Past the cap such a request answers 429 before the password is checked, and the refusal is not counted, so the cap opens an hour after the oldest counted attempt. An admin changing someone else's address is not capped. A wrong password counts against the shared allowance of 10 wrong passwords per 15 minutes for the account (see `POST /api/auth/change-password`); past it a request carrying `currentPassword` answers 429, while one without a password is not held to it. When the email changes, the user's unused password-reset and invitation links are voided, and the old address is emailed a notice if SMTP is configured (a failed send does not fail the change).
       operationId: updateUser
@@ -2444,7 +2672,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to update user
+                message: Failed to update user. Try again in a moment.
         '503':
           $ref: '#/components/responses/ServerBusy'
 
@@ -2460,8 +2688,8 @@ paths:
         they were a member of. What stays and what goes, which campaigns are
         checked, and the 409 for a user who sits as GM of any campaign, owned
         or not, or owns one whose GM seat is empty, are as for
-        `DELETE /api/auth/account`, and so is the removal of the personal files
-        just after the answer. No password is asked for, so the wrong-password
+        `DELETE /api/auth/account`, and so are the removal of the personal files
+        just after the answer and the 503 after half a minute. No password is asked for, so the wrong-password
         allowance does not apply; only the general API limit can answer 429.
       operationId: deleteUser
       security:
@@ -2547,7 +2775,7 @@ paths:
       tags:
         - Users
       summary: Admin reset user password
-      description: Generate temporary password for user (Admin only). Sets mustChangePassword flag so user is forced to change on next login. Voids the user's unused password-reset and invitation links, forgets the wrong passwords counted against the account by the per-account sign-in limit, and ends every login session and live connection the user already has open. Refused with 400 for the caller's own id, since changing one's own password asks for the current one; a session alone must not get a new password for its own account here. Written to the admins' activity log as a WARNING. MFA on the account is left as it is.
+      description: Generate temporary password for user (Admin only). Sets mustChangePassword flag so user is forced to change on next login. Voids the user's unused password-reset and invitation links, forgets the wrong passwords counted against the account by the per-account sign-in limit, and ends every login session and live connection the user already has open, the sessions in the same transaction (where they cannot be ended the answer is 500 and the password stays as it was). Refused with 400 for the caller's own id, since changing one's own password asks for the current one; a session alone must not get a new password for its own account here. Written to the admins' activity log as a WARNING. Two-factor sign-in that is on stays on; a setup of it that was not finished is ended, and starts again with `POST /api/auth/mfa/setup`.
       operationId: adminResetUserPassword
       security:
         - cookieAuth: []
@@ -2704,7 +2932,7 @@ paths:
       description: |
         Send a password reset email to the user (Admin only).
         Invalidates any existing unused reset or invitation links and creates a new one (expires in 1 hour).
-        The email is sent before the response. If sending fails, the answer is 500, and the earlier links have already been voided.
+        The email is sent before the response. If the mail server refuses it, cannot be reached or has not taken it in 10 seconds, the answer is 502, and the earlier links have already been voided.
         Requires SMTP to be configured — returns 503 if SMTP is not set up, checked before the user is looked up.
       operationId: adminSendUserResetLink
       security:
@@ -2731,15 +2959,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '500':
-          description: The reset email could not be sent. The new link exists but was not delivered.
+        '502':
+          description: The reset email could not be sent within 10 seconds. The new link exists but was not delivered.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                error: Internal Server Error
-                message: Failed to send password reset link
+                error: Email Delivery Failed
+                message: "The email with the link could not be sent. Check your SMTP settings, then send it again: a link sent before does not work any more."
         '503':
           description: SMTP not configured
           content:
@@ -2763,7 +2991,7 @@ paths:
       tags:
         - Campaigns
       summary: List user campaigns
-      description: Get all campaigns the user is a member of, each carrying its owner, full membership list, the caller's own role, and the character ids they have assigned in it.
+      description: Get all campaigns the user is a member of, in the order they joined them, each carrying its owner, full membership list (who joined first comes first), the caller's own role, and the character ids they have assigned in it. The `vibeSettings` are left out; `GET /api/campaigns/{campaignId}` has them. The list is unpaged and sent as it is read (see Whole sheets, libraries and lists of campaigns).
       operationId: listCampaigns
       security:
         - cookieAuth: []
@@ -2801,6 +3029,10 @@ paths:
                             characterIds:
                               type: array
                               items: { type: string, format: uuid }
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
     post:
       tags:
@@ -2875,6 +3107,8 @@ paths:
         Get campaign with owner, members, map and character metadata, the
         active session, and the caller's own role (requires campaign
         membership). An unknown campaign id answers the membership 403.
+        Members come in the order they joined, maps and characters oldest
+        first.
 
         `maps` lists every map to the GM and only the campaign's current map
         to other members (none when no map is current). It carries metadata
@@ -2982,10 +3216,8 @@ paths:
       description: |
         Update campaign settings (GM only). Every field is optional and is
         validated when present; a bad value is a 400 whose message describes
-        the first problem found. Most messages name the field; a value of the
-        wrong type for `name` or `description`, a `spiritLayerStyle` over 100
-        characters and most `vibeSettings` problems get a generic message
-        such as `Invalid input: expected string, received number`.
+        the first problem found and names the field, such as
+        `Name must be text`.
         Unknown fields are ignored. Changing `gameSystem` after characters
         have been created logs a warning, but the change is still allowed,
         between the systems CozyVTT ships and none. A change to or from an
@@ -3007,7 +3239,9 @@ paths:
         what is stored is told as the live table's switch tells it: every
         connected member is sent `spirit_layer.toggled`, `map.changed` with
         the tokens they are sent now, `initiative.state` where theirs changed
-        and a `chat.system` notice. Open pages see a change to `status` or
+        and a `chat.system` notice. The switch is sent as the campaign has it
+        by then, and one changed back meanwhile gets no notice. Open pages
+        see a change to `status` or
         `spiritLayerStyle` on their next fetch.
       operationId: updateCampaign
       security:
@@ -3054,6 +3288,7 @@ paths:
                     Replaces the campaign's atmosphere settings, checked and
                     saved exactly as `PUT /api/campaigns/{campaignId}/vibe`
                     does (see there): the same rules for the periods, the
+                    same 64 KB for whatever else is sent, the
                     same check of each period's track, the current period
                     kept or cleared, and `vibe.settings.updated` sent to the
                     table. They are saved after the other fields; a track the
@@ -3150,7 +3385,14 @@ paths:
         and who the caller is is asked again after that: one who is neither
         its owner nor an admin by then gets 403 and nothing is deleted, and
         one whose role changed but who still may delete it deletes none of
-        the assets in `deleteFiles`.
+        the assets in `deleteFiles`. A deletion that still waits for another
+        change after 40 seconds, or has not read by then what uses the assets
+        in `deleteFiles`, is answered 503, and nothing is deleted, no
+        asset either. Once it has all it needs, a large campaign may take up
+        to two minutes to delete; the bundled proxy answers 504 after 60
+        seconds while that goes on. A deletion with `deleteFiles` is answered
+        500, with nothing deleted, where the server's disk does not give the
+        text of a document that someone is saving within ten seconds.
       operationId: deleteCampaign
       security:
         - cookieAuth: []
@@ -3181,7 +3423,10 @@ paths:
                     type: string
                   deletedFiles:
                     type: integer
-                    description: How many of the assets named in `deleteFiles` were deleted.
+                    description: >-
+                      How many of the assets named in `deleteFiles` were deleted
+                      with their files. Where a backup restore begins meanwhile, the
+                      files not reached yet stay on disk and are not counted.
         '400':
           description: '`deleteFiles` is not a list of at most 10,000 asset ids. Nothing is deleted.'
           content:
@@ -3211,9 +3456,12 @@ paths:
         goes with the campaign (its maps and their tokens, creatures, token
         templates and its own settings), with no character, character
         template, document or other campaign using or sharing them. While
-        documents stored before 1.6.0 by the campaign's members or the
-        assets' uploaders are still to be read for the pictures they show,
-        none is offered. `kept` counts the campaign's other assets.
+        documents by the campaign's members or the assets' uploaders are
+        still to be read for the pictures they show (those stored before
+        1.6.0, and one whose last save did not finish), none is offered.
+        `kept` counts the campaign's other assets. Where the server's disk
+        does not give the text of a document that someone is saving within
+        ten seconds, the answer is 500.
       operationId: getCampaignDeletionFiles
       security:
         - cookieAuth: []
@@ -3251,9 +3499,9 @@ paths:
         - Campaigns
       summary: List campaign roster
       description: |
-        Returns all memberships for the campaign with each member's assigned
-        characters (the characters named in that membership's
-        `characterIds`). Each character carries summarized info (name, token
+        Returns all memberships for the campaign, in the order the members
+        joined, with each member's assigned characters (the characters named in
+        that membership's `characterIds`), oldest first. Each character carries summarized info (name, token
         image, game system and extracted HP) but never the raw character
         `data`. Requires campaign membership.
       operationId: listCampaignRoster
@@ -3312,8 +3560,12 @@ paths:
                                   temp: { type: number }
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
   /api/campaigns/{campaignId}/invitable-users:
     get:
@@ -3594,8 +3846,9 @@ paths:
         GM from the campaign`, `Cannot remove the campaign owner
         from their own campaign`). The member's
         characters are taken out of the campaign in the same step (their
-        `campaignId` becomes null), so each is readable and editable by its
-        owner alone. Their tokens stay on the campaign's maps. The
+        `campaignId` becomes null and their `updatedAt` stays as it was, so a
+        save of one read before is made), and each is readable and editable
+        by its owner alone. Their tokens stay on the campaign's maps. The
         removed member's open connections leave the campaign and receive
         `campaign.access.revoked` (`{ campaignId, reason: 'removed', message:
         'You were removed from this campaign.' }`), a token one of them is
@@ -3646,7 +3899,7 @@ paths:
         Leave the campaign, as a player or a spectator: what the GM's
         Remove does, asked by the member. No body. The caller's characters
         are taken out of the campaign in the same step (their `campaignId`
-        becomes null); their tokens, combatants, drawings, notes and dice
+        becomes null and their `updatedAt` stays as it was); their tokens, combatants, drawings, notes and dice
         macros stay with the campaign, and the notes and macros are listed
         under `GET /api/campaigns/left`. The caller's open connections leave
         the campaign and receive `campaign.access.revoked` (`{ campaignId,
@@ -3717,7 +3970,9 @@ paths:
         `campaign.role.changed` (`{ campaignId, userId, role }`) goes to
         everyone in the campaign so open pages follow it, with a
         `roster.updated`; the initiative order, the map on screen and its
-        drawings (`drawings:state`) are sent again as the new role sees them.
+        drawings (`drawings:state`) are sent again as the new role sees them,
+        and the member is sent the map's walls (`walls:replaced`) and lights
+        (`lights:replaced`).
       operationId: changeMemberRole
       security:
         - cookieAuth: []
@@ -3784,7 +4039,9 @@ paths:
         and a `roster.updated` for each go to the campaign, and the initiative
         order, the map on screen and its drawings (`drawings:state`) are sent
         again as each new role sees them, so a drawing for the GM alone goes
-        with the seat.
+        with the seat. Both members are sent the map's walls
+        (`walls:replaced`) and lights (`lights:replaced`) too, as the locks
+        of doors and the lights that are off are the GM's.
         The caller need not be a member when they own the campaign or are an
         admin, so the route answers for itself: a campaign that does not exist,
         or one the caller is neither a member of, its owner nor an admin,
@@ -3794,7 +4051,8 @@ paths:
         made as one serializable transaction, so of two hand-overs at the same
         moment the second sees the first: a sitting GM whose seat was handed
         on meanwhile is refused with 403 unless they own the campaign or are
-        an admin. Every GM row is stepped down, so a
+        an admin. An admin whose role was taken away meanwhile is answered as
+        anyone else is. Every GM row is stepped down, so a
         campaign left with two GMs by an older version comes out with one;
         `previousGmId` names the first of them.
         Also answered at `PUT /api/campaigns/{campaignId}/dm`, the path
@@ -3836,9 +4094,8 @@ paths:
           description: >-
             `userId` is text that is not a user id (`Validation Error`, "A
             campaign member must be named by their user id"), is missing or
-            not text (`Validation Error`, "Invalid input: expected string,
-            received undefined" or the type received), or names the sitting
-            GM (`Bad Request`, "That member is already the GM").
+            not text (`Validation Error`, "User ID must be given" or "User ID
+            must be text"), or names the sitting GM (`Bad Request`, "That member is already the GM").
           content:
             application/json:
               schema:
@@ -3916,9 +4173,8 @@ paths:
           description: >-
             `userId` is text that is not a user id (`Validation Error`, "A
             campaign member must be named by their user id"), is missing or
-            not text (`Validation Error`, "Invalid input: expected string,
-            received undefined" or the type received), or names the sitting
-            GM (`Bad Request`, "That member is already the GM").
+            not text (`Validation Error`, "User ID must be given" or "User ID
+            must be text"), or names the sitting GM (`Bad Request`, "That member is already the GM").
           content:
             application/json:
               schema:
@@ -3975,6 +4231,10 @@ paths:
         are dropped, except `atmosphereAudio` and `atmosphereEffect` (the
         ambient track and the weather), which are ignored and kept as stored
         at the moment of the save: a track or weather set meanwhile stands.
+        The fields beside `periods` and those two may come to 64 KB of JSON;
+        more is a 400 `The vibe settings may hold at most 64 KB beside their
+        periods`, unless the campaign already holds as much from before there
+        was a limit.
 
         Every connected member is then sent `vibe.settings.updated` with
         `campaignId`, the stored `vibeSettings`, the `currentVibe` the save
@@ -4066,9 +4326,10 @@ paths:
         - Campaigns
       summary: List all campaigns (Admin)
       description: >-
-        Get every campaign on the instance, unpaged and in no particular order
-        (platform admin only). Each carries its owner, email included, and
-        counts of its members, maps and characters.
+        Get every campaign on the instance, unpaged and oldest first
+        (platform admin only), sent as it is read. Each carries its owner,
+        email included, and counts of its members, maps and characters, and no
+        `vibeSettings`.
       operationId: listAllCampaigns
       security:
         - cookieAuth: []
@@ -4106,6 +4367,10 @@ paths:
                                   description: Characters whose `campaignId` is this campaign.
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
   # ============================================
   # INVITATIONS
@@ -4648,7 +4913,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                message: Failed to fetch invitations
+                message: Failed to fetch invitations. Try again in a moment.
 
   /api/invitations/{id}/accept:
     post:
@@ -4734,7 +4999,9 @@ paths:
           description: >-
             No invitation with that id addressed to the caller. Someone else's
             is answered the same way, so the answer cannot confirm that an id
-            exists.
+            exists. One of the caller's own that goes while the answer waits
+            to be stored is answered "This invitation was withdrawn, or its
+            campaign was deleted."
           content:
             application/json:
               schema:
@@ -4748,7 +5015,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                message: Failed to accept invitation
+                message: Failed to accept invitation. Try again in a moment.
         '503':
           $ref: '#/components/responses/GameSystemNotAvailable'
 
@@ -4760,8 +5027,9 @@ paths:
       description: |
         Marks the invitation as `DECLINED`. The invitation must belong to
         the authenticated user and currently be `PENDING`; an expired one can
-        still be declined. Does not create any campaign membership, and sends
-        no WebSocket event. A GM can invite the same user again afterwards,
+        still be declined. The first answer stored stands, so of an accept and
+        a decline sent together the second is refused with 400. Does not create
+        any campaign membership, and sends no WebSocket event. A GM can invite the same user again afterwards,
         which sets the same invitation back to `PENDING`.
       operationId: declineInvitation
       security:
@@ -4781,7 +5049,9 @@ paths:
                 properties:
                   message: { type: string, example: Invitation declined }
         '400':
-          description: Invitation already processed.
+          description: >-
+            Invitation already processed. One accepted while this request
+            waited is answered so too, and stays accepted.
           content:
             application/json:
               schema:
@@ -4792,7 +5062,9 @@ paths:
           description: >-
             No invitation with that id addressed to the caller. Someone else's
             is answered the same way, so the answer cannot confirm that an id
-            exists.
+            exists. One of the caller's own that goes while the answer waits
+            to be stored is answered "This invitation was withdrawn, or its
+            campaign was deleted."
           content:
             application/json:
               schema:
@@ -4806,7 +5078,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                message: Failed to decline invitation
+                message: Failed to decline invitation. Try again in a moment.
 
   # ============================================
   # MESSAGES
@@ -5366,7 +5638,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to fetch your notes
+                message: Failed to fetch your notes. Try again in a moment.
 
   /api/campaigns/left/{campaignId}:
     get:
@@ -5435,7 +5707,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to fetch your notes
+                message: Failed to fetch your notes. Try again in a moment.
 
   /api/campaigns/left/{campaignId}/notes:
     get:
@@ -5502,7 +5774,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to fetch your notes
+                message: Failed to fetch your notes. Try again in a moment.
 
   /api/campaigns/left/{campaignId}/notes/{noteId}:
     get:
@@ -5557,7 +5829,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to fetch note
+                message: Failed to fetch note. Try again in a moment.
 
   /api/campaigns/{campaignId}/notes:
     get:
@@ -6430,8 +6702,10 @@ paths:
                 error: Conflict
                 code: MEMBERSHIP_CHANGED
                 message: Your place in this campaign changed while the character was being created, so nothing was created. Try again.
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}:
     get:
@@ -6483,6 +6757,10 @@ paths:
               example:
                 error: Not Found
                 message: Character not found
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
     put:
       tags:
@@ -6713,8 +6991,10 @@ paths:
                     example: CHARACTER_CHANGED
                   message:
                     type: string
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
     delete:
       tags:
@@ -6854,6 +7134,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '500':
           description: Unexpected server error.
           content:
@@ -6862,9 +7144,9 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to discard the value
+                message: Failed to discard the value. Try again in a moment.
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}/assign:
     post:
@@ -6978,8 +7260,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}/validate:
     get:
@@ -7021,7 +7305,7 @@ paths:
                       type: object
                       properties:
                         path: { type: string, example: 'stats.strength' }
-                        message: { type: string, example: 'Invalid input: expected number, received string' }
+                        message: { type: string, description: 'What is wrong with the field, to be read on from its name.', example: 'Must be a number' }
                         code: { type: string, example: 'invalid_type' }
               examples:
                 valid:
@@ -7034,7 +7318,7 @@ paths:
                     isValid: false
                     errors:
                       - path: 'stats.strength'
-                        message: 'Invalid input: expected number, received string'
+                        message: 'Must be a number'
                         code: 'invalid_type'
         '403':
           description: The caller may read the character but does not own it.
@@ -7056,10 +7340,12 @@ paths:
               example:
                 error: Not Found
                 message: Character not found
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/characters/{id}/copy:
     post:
@@ -7128,10 +7414,12 @@ paths:
               example:
                 error: Not Found
                 message: Character not found
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   # ============================================
   # ASSETS
@@ -7392,9 +7680,15 @@ paths:
         Every MAP or TOKEN upload, whose bytes have to be a picture, also gets
         a thumbnail stored beside the file, scaled to fit inside 512×512 with
         its aspect ratio kept and never enlarged. A
-        thumbnail that cannot be made does not fail the upload. No route
-        serves thumbnails and no response mentions them; deleting the asset
-        deletes its thumbnail.
+        thumbnail that cannot be made does not fail the upload, and neither
+        does one that is not made: of a picture that takes more than 64 MB
+        unpacked and can only be unpacked whole (an interlaced PNG, a
+        progressive JPEG, a GIF, a WebP that is lossless or has see-through
+        parts), or where the thumbnails of other uploads took more than 20
+        seconds before it. No response mentions it;
+        `GET /api/assets/maps/{id}/thumbnail` and
+        `GET /api/assets/tokens/{id}/thumbnail` serve it, or the full picture
+        where there is none. Deleting the asset deletes its thumbnail.
 
         **Rate limit**: 30 uploads per minute per user (configurable via
         `ASSET_UPLOAD_RATE_LIMIT`), one budget shared with
@@ -7503,13 +7797,15 @@ paths:
             the file exceeds its type's limit, which is checked before its
             content, so a file over it gets this answer whatever it holds. Other multipart problems, such
             as more than one file, a body that is cut off or malformed, more
-            than 100 text fields, a field name longer than 100 bytes, a field
-            value longer than 16 KB, or
-            a name such as `a[b][c]` nested more than five levels deep or
-            with a number above 1000 between the brackets, answer with
-            `Upload Error` or `Validation Error`. A refused file is deleted,
+            than 20 text fields, a field name longer than 100 bytes, a field
+            value longer than 16 KB, or a field name with a `[` in it, such
+            as `a[b]`, answer with `Upload Error` or `Validation Error`. A refused file is deleted,
             and so is the part of one the client stopped sending. The same
-            field limits apply to every route that accepts an upload.
+            field limits apply to every route that accepts an upload. A file
+            the server could not store answers `Upload Error` `Failed to save
+            the uploaded file. Try again in a moment.`, with the reason in the
+            server's log, here and wherever a campaign archive or a Universal
+            VTT file is uploaded.
           content:
             application/json:
               schema:
@@ -7624,7 +7920,9 @@ paths:
         they get the 403. Only an
         address that names this asset counts: one that merely contains its id
         (a longer id, a query string) is not a use. Profile pictures are not
-        checked.
+        checked. A document that someone is saving at that moment counts by
+        the text it has; where the server's disk does not give that text
+        within ten seconds, the answer is 500 and nothing is deleted.
       operationId: deleteAsset
       security:
         - cookieAuth: []
@@ -7676,11 +7974,14 @@ paths:
             character template uses this asset, so only the campaign's GM can
             delete it", whatever else does. Without `force`, a use of their
             own is answered with the 409 first. Before deciding, the route reads the documents of
-            the campaign's other members stored before 1.6.0 (a PDF among
-            them, which names nothing) that have not yet been read for the
-            assets they name, newest first, at most 100 of them a request;
+            the campaign's other members (a PDF among them, which names
+            nothing) that have not yet been read for the assets they name,
+            those stored before 1.6.0 and one whose last save did not
+            finish, newest first, at most 100 of them a request;
             while any is still unread (more were waiting, another request is
-            reading it, or its file could not be read) that uploader is told
+            reading it, someone else kept changing it or an asset it names for
+            the quarter of a second the route asks for it, or its file could
+            not be read) that uploader is told
             "Some older documents have not yet been checked for the pictures
             they show, so for now only the campaign's GM can delete this
             asset. Try again later.", with or without `force`. A later
@@ -7865,14 +8166,14 @@ paths:
                     allOf:
                       - $ref: '#/components/schemas/Asset'
                       - type: object
-                        required: [canChange]
                         properties:
                           canChange:
                             type: boolean
                             description: >-
                               Whether the caller may still delete or move the
                               asset where it now is, as the list says of each
-                              asset.
+                              asset. Left out where that could not be read
+                              just then: the asset is moved all the same.
         '400':
           description: >-
             "scope must be GLOBAL, USER, or CAMPAIGN", "campaignId must be a
@@ -7902,7 +8203,7 @@ paths:
             campaign", or "A character template uses this asset, so only the
             campaign's GM can move it out of the campaign" when a character
             template is the only such use, or, while documents of the campaign's
-            other members stored before 1.6.0 are still to be read for the assets
+            other members are still to be read for the assets
             they name, as for `DELETE /api/assets/{id}`, "Some older documents
             have not yet been checked for the pictures they show, so for now
             only the campaign's GM can move this asset out of the campaign. Try
@@ -7973,10 +8274,11 @@ paths:
         thumbnail is made again, `fileSize` and `mimeType` are updated, and
         the picture is then served with a new ETag (see
         `GET /api/assets/maps/{id}`). Saves of one picture run one at a time;
-        one whose file the disk has not written 45 seconds after its turn
-        came answers 500, and the next has its turn. The bundled proxy
-        answers 504 itself after 60 seconds, the wait for the turn included;
-        another proxy may give up sooner.
+        each has 38 seconds for its turn, for the disk, and for whoever else
+        is changing the picture. One whose file the disk has not written by
+        then answers 500, and one that still waits for somebody 503, with the
+        old picture kept, before the bundled proxy stops waiting after 60
+        seconds; another proxy may give up sooner.
         The answer's `imageUrl` is the address to give the map with
         `PUT /api/campaigns/{campaignId}/maps/{id}`: the picture's address with
         `?v=<the time in ms>`, which changes on every save, so each open table
@@ -8252,10 +8554,12 @@ paths:
         text replaces the old whole: a save that fails before the new text is
         in place leaves the previous text, and one the database fails to
         store after that answers 500 with the new text kept. Of two saves at
-        once the later one wins; one whose file the disk has not written 45
-        seconds after its turn came answers 500, and the next has its turn.
-        The bundled proxy answers 504 itself after 60 seconds, the wait for
-        the turn included; another proxy may give up sooner. A document
+        once the later one wins. A save has 38 seconds for its turn, for the
+        disk, and for whoever else is changing the document or a picture it
+        names, such as the deletion of its campaign. One whose file the disk
+        has not written by then answers 500, and one that still waits for
+        somebody 503, with the previous text kept, before the bundled proxy
+        stops waiting after 60 seconds; another proxy may give up sooner. A document
         deleted while it is being saved answers 404, and nothing of it is kept.
       operationId: updateDocumentContent
       security:
@@ -8545,7 +8849,8 @@ paths:
         `nosniff` and caching as `GET /api/assets/maps/{id}`, with an ETag
         of its own (`"<asset id>-thumbnail"`, or for a drawn picture
         `"<asset id>-thumbnail-<size>-<modified time>"`). An asset with no thumbnail (one imported from a campaign
-        archive, or uploaded before thumbnails were made) is sent its full
+        archive, uploaded before thumbnails were made, or too large to make
+        one of, see `POST /api/assets/upload`) is sent its full
         picture, with the full picture's ETag.
       operationId: serveMapThumbnail
       security:
@@ -8591,7 +8896,8 @@ paths:
         pickers. The same read rule, 404 for a refused read, content types,
         `nosniff` and caching as `GET /api/assets/tokens/{id}`, with an ETag
         of its own. An asset with no thumbnail (one imported from a campaign
-        archive, or uploaded before thumbnails were made) is sent its full
+        archive, uploaded before thumbnails were made, or too large to make
+        one of, see `POST /api/assets/upload`) is sent its full
         picture, with the full picture's ETag.
       operationId: serveTokenThumbnail
       security:
@@ -9026,7 +9332,8 @@ paths:
         lighting off only those whose centre is on a revealed square plus
         their own), each cut down to the fields they may see; `spiritLayerUrl` null unless the spirit layer is visible to them;
         `fogData` always null; every wall, with a `door-locked` door sent as
-        `door-closed`; and only the lights whose `enabled` is true.
+        `door-closed`; and only the lights that light ground one of their own
+        tokens sees, on a lit map (see `listLights`).
 
 
         A player or spectator may fetch only the campaign's current map; any
@@ -9034,6 +9341,17 @@ paths:
         under it (walls, lights). A map of another campaign answers 404 for
         everyone. Both are answered `Map not found`, as an id that names
         nothing is, on every map route.
+
+
+        One user's requests here and to `listLights` are answered one after
+        another, in the order they came, whichever maps they name. Up to 20
+        may wait. Whether the caller is signed in still, or their key may
+        still do this, is asked again after each wait of more than a second.
+
+
+        Where the lights a player or a spectator is sent change while this is
+        answered, the live table sends their own connections `lights:replaced`
+        with the lights as they are.
       operationId: getMapById
       security:
         - cookieAuth: []
@@ -9072,6 +9390,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/MapRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/MapNotRead'
 
     put:
       tags:
@@ -9354,13 +9676,19 @@ paths:
                 type: object
                 properties:
                   map:
-                    $ref: '#/components/schemas/Map'
+                    allOf:
+                      - $ref: '#/components/schemas/Map'
+                    type: object
+                    nullable: true
+                    description: The map as it is as this is answered, with later changes in it. Null where it has been deleted meanwhile, the caller is not its GM any more, or it could not be read just then. The change is made all the same.
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
     delete:
       tags:
@@ -9480,11 +9808,11 @@ paths:
         map's bottom-left corner and must be on the map (`x` at least 0 and
         less than the map's width, `y` likewise with its height; 400
         otherwise). On a map whose `gridType` is `square` both sides are
-        whole numbers, or the answer is 400 (`Invalid token position (x):
+        whole numbers, or the answer is 400 (`Token position x
         must be a whole number of squares`). On a map of any other type they
         may hold a fraction, kept to a thousandth of a cell (3.12345 is
         stored as 3.123). A side that is not a finite number answers 400 on
-        every map (`Invalid token position (x): must be a number`). The
+        every map (`Token position x must be a number`). The
         map's type is read under its lock as the token is stored. A token
         whose footprint (`size`) would then hang off the far edge is moved
         back until it fits, and one larger than the map is put at its corner;
@@ -9496,11 +9824,24 @@ paths:
         `keepClear: true` it keeps `position` unless another token is in the
         way there, and the name as sent.
 
+        A request sent again with the same `clientId`, because no answer to
+        the first came, adds no second token: it is answered with the one the
+        first added, as it is by then, whatever else it holds. Where that one
+        has been deleted, or moved to another map, the request adds a token.
+
         A map holds at most 1,000 tokens. Adding one to a full map answers
         400 with `error: Limit Exceeded` and adds nothing; the count is taken
         under the map's lock, so two adds at once cannot both take the last
         place. A map stored with more, before the limit, keeps its tokens,
         and they can still be moved, edited and removed.
+
+        A map's tokens also hold at most 4,000,000 bytes together, as the
+        server counts them: two for each character of their text, and about
+        1,400 for a token with nothing written on it. One that would take the
+        map past it answers 400 with `error: Limit Exceeded` too (`This is
+        more than the tokens of one map can hold together. Shorten the notes
+        or stat blocks of some, remove some, or put them on another map.`),
+        and nothing is added. A map stored with more keeps it.
 
         `imageUrl` takes an asset id or an asset's exact address
         (`/api/assets/<kind>/<id>`); a bare id is stored as
@@ -9576,6 +9917,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/StatBlockGameSystemChanged'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/tokens/{tokenId}:
     put:
@@ -9637,6 +9980,13 @@ paths:
         merged object must stay within 8 KB. `characterId` cannot be changed
         here.
 
+        A change that takes what the map's tokens hold together past the
+        limit that adding a token gives, or further past it on a map stored
+        with more, answers 400 with `error: Limit Exceeded` and the same
+        message, and nothing is changed. One that makes them hold no more is
+        taken on any map, and a number, `true`, `false` or `null` in the
+        place of another counts as no more.
+
         A `position` is what the map takes, as on adding a token: whole
         squares on a `square` map, and on a map of any other type a fraction
         too, kept to a thousandth of a cell. Anything else, or a position off
@@ -9655,7 +10005,11 @@ paths:
         that they may see (see the Token schema), and `token` is null when the
         map would not send them the updated token (hidden, or on the other plane); `fogData` is null for them, and
         `spiritLayerUrl` too unless they can see the spirit layer (crossed over, or
-        revealed campaign-wide).
+        revealed campaign-wide). It is made from the map as it is once what the
+        caller sees of it is worked out. `token` and `map` are both null where
+        the change is made and the map cannot be sent with it: the caller has
+        signed out or left the campaign by then, their table has gone to
+        another map, or the map could not be read in time.
 
         A request carrying `layer`, `visible` or `controlledBy` can move a
         token's controller between planes, or change what they see. So for a
@@ -9666,6 +10020,13 @@ paths:
         in the order, whether or not this token is a combatant. Any other
         update sends the order again only if this token is in it. The order
         is sent once the update is answered, which does not wait for it.
+
+        One user's requests here are answered one after another, in the order
+        they came, whichever maps and tokens they name. Up to 20 may wait.
+        Whether the caller is signed in still, or their key may still do
+        this, is asked again after each wait of more than a second. Before the
+        change is made they are answered 401 or 403 where they may not, and
+        nothing is changed.
       operationId: updateToken
       security:
         - cookieAuth: []
@@ -9826,9 +10187,13 @@ paths:
                       - $ref: '#/components/schemas/Token'
                     type: object
                     nullable: true
-                    description: Null when the map would not send the caller this token (hidden from them, or on the other plane).
+                    description: Null when the map would not send the caller this token (hidden from them, or on the other plane), and where `map` is null.
                   map:
-                    $ref: '#/components/schemas/Map'
+                    allOf:
+                      - $ref: '#/components/schemas/Map'
+                    type: object
+                    nullable: true
+                    description: Null where the change is made and the map cannot be sent with it.
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -9837,6 +10202,17 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/StatBlockGameSystemChanged'
+        '429':
+          description: >-
+            20 of the caller's changes of a token are waiting already (`You
+            have too many changes waiting already. This one was not made: try
+            again in a moment.`). There is no `Retry-After`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
     delete:
       tags:
@@ -9892,6 +10268,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   # ============================================
   # WALLS, LIGHTS, & FOG
@@ -9909,14 +10287,19 @@ paths:
         the position the target map takes: moved back from the far edge until
         its footprint fits, and on a `square` map put on the nearest whole
         square. One with no place on the map (a stored side of its position
-        that is not a finite number) keeps its position as stored. A
+        that is not a finite number) keeps its position as stored. One whose
+        id a token of the target map has already, which only a token added
+        with a `clientId` that was used before can have, gets a new one, given
+        in `moved`, and both are kept. A
         combatant keeps its place in the initiative order. All named tokens
         move or none does: an id that is not on this map answers 404 (`Token not found on this map:
         <ids>`) and nothing changes, as does a `targetMapId` that is not a map
         of this campaign (`Target map not found in this campaign`).
         `targetMapId` naming the source map itself answers 400, and so does a
-        move that would leave the target map with more than 1,000 tokens
-        (`error: Limit Exceeded`), with nothing moved. Whichever of
+        move that would leave the target map with more than 1,000 tokens, or
+        with tokens that hold more than those of one map may together (see
+        adding a token), both with `error: Limit Exceeded` and nothing
+        moved. Whichever of
         the two maps the campaign is showing is then sent again as
         `map.changed`, as each may see it, to the GM and to every other member
         one of the tokens moved was sent to there, or is. For a map it is not showing, the GM's
@@ -9954,6 +10337,7 @@ paths:
               properties:
                 tokenIds:
                   type: array
+                  description: The tokens to move. An id sent more than once counts once.
                   minItems: 1
                   maxItems: 500
                   items:
@@ -9977,6 +10361,7 @@ paths:
                     type: string
                   moved:
                     type: array
+                    description: The tokens as they stand on the target map as this is answered, without any deleted or moved on meanwhile. Empty where the caller is not the GM any more, or they could not be read just then. They are moved all the same.
                     items:
                       $ref: '#/components/schemas/Token'
         '400':
@@ -9987,6 +10372,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/GameSystemBusy'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/walls:
     parameters:
@@ -10088,6 +10475,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     post:
       tags:
         - Walls & Lighting
@@ -10148,6 +10537,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/walls/batch:
     parameters:
@@ -10261,6 +10652,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/walls/{sid}:
     parameters:
@@ -10293,6 +10686,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     patch:
       tags:
         - Walls & Lighting
@@ -10344,6 +10739,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/drawings:
     parameters:
@@ -10396,7 +10793,46 @@ paths:
       tags:
         - Walls & Lighting
       summary: List light sources
-      description: Returns all placed lights on the map. Available to the GM for any map, and to other members for the campaign's current map only (404 otherwise). Anyone but the GM is sent only the lights whose `enabled` is true.
+      description: |
+        Returns the lights on the map: every one to the GM, for any map, and
+        to other members, for the campaign's current map only (404
+        otherwise), the ones they are sent of it.
+
+
+        A player is sent, on a map with `lightingEnabled` on, each light that
+        is on and lights ground that a token they control, and are sent, has
+        in its line of sight: what the light reaches, stopped by walls and
+        closed doors and ending at its `dimRadius`, shares ground with what
+        that token looks out on. On a map with `fogEnabled` on, some of that
+        ground has to be on a revealed square, or on one a token they are
+        sent covers any of. It is sent whole, however little of its reach is
+        in their sight. A spectator, a player with no such token,
+        and anyone but the GM on a map with `lightingEnabled` off get an
+        empty list. The same lights are in `lights` of the map wherever it is
+        sent, and are the ones the light events tell them of.
+
+
+        What a player's tokens see is looked at up to a limit, which only a
+        player with many tokens on a map with thousands of walls comes to.
+        Their tokens are looked through in the order `tokens` has them, at
+        least the first 6 and more than a hundred on most maps; another token
+        or a light that only the later ones see is not sent, here or anywhere.
+        One token's look, and one light's reach, have a limit too: a token or
+        a light with thousands of walls heaped on one spot near it, or on a
+        map where thousands of them each run from one side to the other, sees
+        or lights nothing. The GM's connections are told which tokens and lights
+        either limit leaves out by the socket event `sight:limited`.
+
+
+        One user's requests here are answered one after another with those to
+        `getMapById`, in the order they came. Up to 20 may wait. Whether the
+        caller is signed in still, or their key may still do this, is asked
+        again after each wait of more than a second.
+
+
+        Where the lights a player or a spectator is sent change while this is
+        answered, the live table sends their own connections `lights:replaced`
+        with the lights as they are.
       operationId: listLights
       security:
         - cookieAuth: []
@@ -10405,7 +10841,7 @@ paths:
       x-api-key-level: read
       responses:
         '200':
-          description: All lights on the map.
+          description: The lights on the map, as the caller is sent them.
           content:
             application/json:
               schema:
@@ -10419,8 +10855,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/MapRequestsWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapNotRead'
     put:
       tags:
         - Walls & Lighting
@@ -10442,15 +10882,16 @@ paths:
         Each light route tells connected clients of the change with the event
         the matching socket edit sends (`lights:replaced`, `light:added`,
         `light:updated`, `light:removed`): to every member for the map the
-        campaign is showing, and to the GM's connections for any other. On a
-        lit map that the campaign is showing, each player is then sent
-        `map.changed` with the map as they can now see it, since lights decide
-        which tokens a player is sent. Anyone but the GM is sent
-        `lights:replaced` from this route only when the lights that are on
-        change: a list that differs only in lights that are off, such as an
-        empty list replacing lights that are all off, sends them nothing. A
-        change that sends players no event, such as adding, changing or
-        deleting a light that is off, sends them no `map.changed` either.
+        campaign is showing, and to the GM's connections for any other.
+        Anyone but the GM is told what became of the lights they are sent
+        (`listLights`), whichever route changed them: `light:added`,
+        `light:updated` or `light:removed` where one is another,
+        `lights:replaced` with their whole list where more are, and nothing
+        where they are the same, as after a change of lights in a room none of
+        their tokens sees into, or of lights that are off. Each player it told
+        anything is then sent `map.changed` with the map as they can now see
+        it, since lights decide which tokens a player is sent, and nobody else
+        is.
       operationId: replaceLights
       security:
         - cookieAuth: []
@@ -10490,6 +10931,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     post:
       tags:
         - Walls & Lighting
@@ -10500,9 +10943,9 @@ paths:
         map (400 otherwise). `dimRadius` must be
         at least `brightRadius`, and the position is held to the bounds
         `replaceLights` describes. A map holds at most 200 lights; adding to a
-        full map answers 400 with `error: Limit Exceeded`. GM only. Connected
-        clients are sent `light:added` (see `replaceLights`); anyone but the
-        GM only when the light is on, and for one that is off nothing at all.
+        full map answers 400 with `error: Limit Exceeded`. GM only. The GM's
+        connections are sent `light:added` (see `replaceLights`), and anyone
+        else only where it is a light they are sent (`listLights`).
       operationId: addLight
       security:
         - cookieAuth: []
@@ -10553,6 +10996,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/lights/{lightId}:
     parameters:
@@ -10574,10 +11019,10 @@ paths:
         must be >= brightRadius`) and changes nothing. A new position is held
         to the bounds `replaceLights` describes. GM only. The GM's
         connections are sent `light:updated` (see `replaceLights`). Anyone
-        else, who is sent only the lights that are on, is sent `light:added`
-        for a light turned on, `light:removed` for one turned off,
-        `light:updated` for one that stays on, and nothing at all for one
-        that stays off.
+        else is sent `light:added` where it becomes a light they are sent
+        (`listLights`), turned on or moved to where they see its light,
+        `light:removed` where it no longer is one, `light:updated` where it
+        stays one, and nothing at all where it was none and is none.
       operationId: updateLight
       security:
         - cookieAuth: []
@@ -10619,11 +11064,13 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
     delete:
       tags:
         - Walls & Lighting
       summary: Delete a light source
-      description: Remove a light. GM only. Connected clients are sent `light:removed` (see `replaceLights`); anyone but the GM only when the light was on, since they are never sent one that is off, and for one that was off nothing at all.
+      description: Remove a light. GM only. The GM's connections are sent `light:removed` (see `replaceLights`), and anyone else only where it was a light they were sent (`listLights`).
       operationId: deleteLight
       security:
         - cookieAuth: []
@@ -10645,6 +11092,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/fog:
     parameters:
@@ -10712,7 +11161,9 @@ paths:
         GM, and `fog:cells` with the revealed cells to every other member,
         for the map the campaign is showing; for any other map, only the GM's
         connections are told. On the map the campaign is showing, every other
-        member is then sent `token:appeared` for each token the operation
+        member is sent, ahead of the fog, `light:added`, `light:removed` or
+        `lights:replaced` where the operation makes the lights they are sent
+        others (`listLights`), and after it `token:appeared` for each token it
         uncovered, of those they may have (on a lit map, in their sight), and
         `token:disappeared` for each it covered that they had, their own
         apart. When it uncovers or covers a combatant, lit map
@@ -10789,7 +11240,11 @@ paths:
                 type: object
                 properties:
                   fogState:
-                    $ref: '#/components/schemas/FogState'
+                    allOf:
+                      - $ref: '#/components/schemas/FogState'
+                    type: object
+                    nullable: true
+                    description: The fog as it is as this is answered, with later changes in it. Null where the map has been deleted meanwhile, the caller is not its GM any more, or it could not be read just then. The change is made all the same.
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -10810,6 +11265,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   /api/campaigns/{campaignId}/maps/{id}/lighting:
     parameters:
@@ -10872,6 +11329,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MapTurnNotInTime'
 
   # ============================================
   # CREATURE LIBRARY
@@ -10969,6 +11428,10 @@ paths:
                 message: CozyVTT does not support that game system.
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
     post:
       tags: [Creatures]
@@ -11035,7 +11498,7 @@ paths:
                     id, is kept only when the stat block's `gameSystem` names the package its campaign is on,
                     which the server holds with a `creatures` block, each value
                     held to its part and anything the package does not name dropped;
-                    otherwise it answers 400 (`statBlock.values: A stat block holds
+                    otherwise it answers 400 (`Stat block values: A stat block holds
                     values only when it names an installed game system that
                     describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none.
                 gameSystem:
@@ -11045,7 +11508,7 @@ paths:
                     `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, null, or the
                     id of the installed package the campaign is on, enabled or
                     disabled. Any other value, another installed package among
-                    them, enabled or disabled, answers 400 (`gameSystem: CozyVTT
+                    them, enabled or disabled, answers 400 (`Game system: CozyVTT
                     does not support that game system.`).
                 challengeRating:
                   type: string
@@ -11094,9 +11557,9 @@ paths:
         '400':
           description: >-
             `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each starting with the field it is about, such as
-            `statBlock.traits.0.description: Too big: expected string to
-            have <=5000 characters` or `statBlock: Stat block is too large
+            problem with `; `, each naming the field it is about, such as
+            `Stat block traits 1 description can be at most 5,000
+            characters` or `Stat block is too large
             (64 KB maximum)`.
           content:
             application/json:
@@ -11208,7 +11671,7 @@ paths:
                     id, is kept only when the stat block's `gameSystem` names the package its campaign is on,
                     which the server holds with a `creatures` block, each value
                     held to its part and anything the package does not name dropped;
-                    otherwise it answers 400 (`statBlock.values: A stat block holds
+                    otherwise it answers 400 (`Stat block values: A stat block holds
                     values only when it names an installed game system that
                     describes creatures.`). A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem` (or, where it names none, the system CozyVTT ships it is read as), are kept as stored.
                 gameSystem:
@@ -11218,7 +11681,7 @@ paths:
                     `FIFTH_EDITION`, `FANTASY_D20`, `HORROR_D100`, null, or the
                     id of the installed package the campaign is on, enabled or
                     disabled. Any other value, another installed package among
-                    them, enabled or disabled, answers 400 (`gameSystem: CozyVTT
+                    them, enabled or disabled, answers 400 (`Game system: CozyVTT
                     does not support that game system.`).
                 challengeRating:
                   type: string
@@ -11264,9 +11727,9 @@ paths:
         '400':
           description: >-
             `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each starting with the field it is about, such as
-            `statBlock.traits.0.description: Too big: expected string to
-            have <=5000 characters` or `statBlock: Stat block is too large
+            problem with `; `, each naming the field it is about, such as
+            `Stat block traits 1 description can be at most 5,000
+            characters` or `Stat block is too large
             (64 KB maximum)`. An empty body is refused.
           content:
             application/json:
@@ -11426,6 +11889,10 @@ paths:
                       $ref: '#/components/schemas/CreatureTemplate'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
 
   /api/campaigns/{campaignId}/creatures/{creatureId}/favorite:
     post:
@@ -11468,7 +11935,8 @@ paths:
       description: >-
         Returns how many SRD and custom creatures are stored, from which a
         client tells whether SRD creatures have been seeded, whether a
-        seed is running on this server, and whether the caller may run one.
+        seed is running on this server, whether the caller may run one, and
+        how the last one the caller started ended.
         Any campaign member can check (not GM-only, unlike the rest of this
         library).
       operationId: getSrdSeedStatus
@@ -11501,6 +11969,23 @@ paths:
                   canSeed:
                     type: boolean
                     description: Whether the caller may run `POST …/creatures/seed`, which only a platform admin may.
+                  lastSeed:
+                    type: object
+                    nullable: true
+                    description: >-
+                      How the last seed that ended on this server did, for the
+                      platform admin who started it; null for anyone else, and
+                      once the server has started again. With `ok` true it has
+                      the fields the seed answers, and with `ok` false its
+                      `message` alone.
+                    properties:
+                      ok:
+                        type: boolean
+                      endedMsAgo:
+                        type: integer
+                        description: How long ago it ended, in milliseconds.
+                      message:
+                        type: string
         '403':
           $ref: '#/components/responses/Forbidden'
 
@@ -11520,7 +12005,10 @@ paths:
         backend process seeds at the same moment. SRD creatures belong to no
         campaign, so seeding from one campaign fills the library of every
         campaign on the instance. They are stored with `gameSystem: FIFTH_EDITION`.
-        The request waits until seeding finishes.
+        The request waits until seeding finishes, which may be longer than a
+        proxy in front of the server does (a minute, for the bundled one). The
+        seed goes on then, and `GET …/creatures/seed/status` says whether it
+        still runs and how it ended.
 
         Pages are fetched from `https://api.open5e.com` only, with 15 seconds
         allowed for each and at most 40 pages; a next page on any other host,
@@ -11534,7 +12022,16 @@ paths:
         in place with `hpMax` / `hitDice`; only those missing keys are added, and
         custom creatures are never modified.
 
-        Returns 409 if seeding is already in progress on this server.
+        Returns 409 if an import is already under way on this server, and 503
+        with `Someone else is changing this, so your change was not made. Try
+        again in a moment.` where another run or something else has had what it
+        needs for a minute; nothing is written then. Nor is anything where a
+        backup restore replaced the database while they were being fetched,
+        which answers the 503 of a restore.
+
+        Whether the caller still is an administrator is asked again once the
+        creatures are written: one who is none by then is answered 403, and
+        nothing is kept.
       operationId: seedSrdCreatures
       security:
         - cookieAuth: []
@@ -11545,7 +12042,7 @@ paths:
         - $ref: '#/components/parameters/CampaignId'
       responses:
         '200':
-          description: Seeding complete
+          description: The creatures are imported
           content:
             application/json:
               schema:
@@ -11572,7 +12069,7 @@ paths:
                     type: integer
                     description: Creatures left out because their stat block failed the Creature Library's check, or could not be read
         '403':
-          description: The caller is not a platform admin.
+          description: The caller is not a platform admin, or is none any more once the creatures are written.
           content:
             application/json:
               schema:
@@ -11581,14 +12078,14 @@ paths:
                 error: Forbidden
                 message: Only an administrator can import the SRD creatures, because every campaign on this server shares them. Ask an administrator to import them.
         '409':
-          description: Seeding already in progress
+          description: An import is under way already
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Conflict
-                message: SRD seeding is already in progress. Please wait.
+                message: The SRD creatures are already being imported. Please wait.
         '500':
           description: Another error stopped the run.
           content:
@@ -11597,7 +12094,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to seed SRD creatures. Check that the server can reach api.open5e.com.
+                message: The SRD creatures could not be imported. Check that the server can reach api.open5e.com.
         '502':
           description: >-
             Open5e could not be read, did not answer a page within 15 seconds,
@@ -11612,6 +12109,15 @@ paths:
               example:
                 error: Bad Gateway
                 message: api.open5e.com did not answer within 15 seconds. Nothing was imported; check that this server can reach it, then try again.
+        '503':
+          description: Something else has had what the run needs for a minute. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: Someone else is changing this, so your change was not made. Try again in a moment.
 
   # ============================================
   # TOKEN TEMPLATE ENDPOINTS
@@ -11679,6 +12185,10 @@ paths:
                     type: integer
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
     post:
       tags: [Token Templates]
       summary: Create token template
@@ -11719,9 +12229,9 @@ paths:
         '400':
           description: >-
             `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each starting with the field it is about, such as
-            `statBlock.traits.0.description: Too big: expected string to
-            have <=5000 characters` or `statBlock: Stat block is too large
+            problem with `; `, each naming the field it is about, such as
+            `Stat block traits 1 description can be at most 5,000
+            characters` or `Stat block is too large
             (64 KB maximum)`.
           content:
             application/json:
@@ -11810,9 +12320,9 @@ paths:
         '400':
           description: >-
             `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each starting with the field it is about, such as
-            `statBlock.traits.0.description: Too big: expected string to
-            have <=5000 characters` or `statBlock: Stat block is too large
+            problem with `; `, each naming the field it is about, such as
+            `Stat block traits 1 description can be at most 5,000
+            characters` or `Stat block is too large
             (64 KB maximum)`.
           content:
             application/json:
@@ -11912,9 +12422,9 @@ paths:
         '400':
           description: >-
             `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each starting with the field it is about, such as
-            `statBlock.traits.0.description: Too big: expected string to
-            have <=5000 characters` or `statBlock: Stat block is too large
+            problem with `; `, each naming the field it is about, such as
+            `Stat block traits 1 description can be at most 5,000
+            characters` or `Stat block is too large
             (64 KB maximum)`.
           content:
             application/json:
@@ -12010,8 +12520,20 @@ paths:
         sizes, the JSON files and the ZIP's own overhead are added up, and an
         archive over the `campaignExportSizeLimit` setting (500 MB, and never
         more than the import accepts) is refused with 422. A failure after
-        the first bytes have been sent cuts the response off. It
-        holds only the asset files the caller may read; a picture the campaign
+        the first bytes have been sent cuts the response off. A map is read
+        again when its turn to be written comes, so one changed while the
+        archive is sent goes as it is by then, and one deleted meanwhile is
+        left out. The campaign's data (everything but the asset files) has
+        to be taken within 5 minutes and the whole archive within 3 hours, or
+        the response is cut off. It is cut off sooner where another user waits
+        for a place among the exports and there is none: the export that has
+        had one longest gives it up, once it has waited 10 seconds for its
+        caller to take what was sent or been at the data for a minute, and at
+        the asset files once it has waited a minute or been under way for 10.
+        Ask for the export again then. The session it was asked with does not
+        run out while the export is under way. Whether the caller is signed in
+        and the campaign's GM is asked again before each file, and the response
+        is cut off where they are not. It holds only the asset files the caller may read; a picture the campaign
         names that the caller cannot read, or that no longer exists, is left
         out, and the map, token, creature or template that used it is imported
         without a picture. Each asset's entry in `assets/asset-manifest.json`
@@ -12106,7 +12628,10 @@ paths:
             leaving out audio would bring it under), more than 1,000 files (one
             for each map and each picture or sound file), more than 2,000 custom
             creatures or 2,000 token templates, or with a data file
-            over 10 MB (all the creatures, say).
+            over 10 MB (all the creatures, say) or of more entries than an
+            import reads. Where the maps, creatures and
+            templates alone pass the size setting, the message says that and
+            gives no size.
           content:
             application/json:
               schema:
@@ -12141,6 +12666,18 @@ paths:
               example:
                 error: Export Failed
                 message: Failed to export campaign. Please try again.
+        '503':
+          description: >-
+            The server is at as many exports as it takes at once, and stayed so
+            while this one waited: two are at their campaign's data and 10 under
+            way in all. Nothing was sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with other exports, so nothing was exported. Try again in a moment.
 
   /api/campaigns/import/preview:
     post:
@@ -12194,10 +12731,9 @@ paths:
             No file (`Validation Error`); an upload problem (`Upload Error`,
             with the reason in `message`) such as a refused file type, a
             second file, a file in a field not named `file`, a body that is
-            cut off or malformed, more than 100 text fields, a field name
-            longer than 100 bytes, a text field longer than 16 KB (16,384
-            bytes), or a name such as `a[b][c]` nested more than five levels
-            deep or with a number above 1000 between the brackets; or an
+            cut off or malformed, more than 20 text fields, a field name
+            longer than 100 bytes or with a `[` in it, or a text field longer
+            than 16 KB (16,384 bytes); or an
             archive that is not a ZIP, is damaged, is over the size setting,
             lists more than 1,000 files, has a file name longer than 1,024
             bytes, or has a missing, oversized or
@@ -12216,6 +12752,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: >-
+            The server reads one campaign archive at a time, whoever sent it,
+            and this one's turn did not come within two minutes. Nothing was
+            read or kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.
         '413':
           description: >-
             The file is over 500 MB (`File Too Large`). A proxy in front of
@@ -12323,6 +12871,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: >-
+            The server reads one campaign archive at a time, whoever sent it,
+            and this one's turn did not come within two minutes. Nothing was
+            read or kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.
         '413':
           description: The file is over 500 MB (`File Too Large`), as on the preview route.
           content:
@@ -12431,7 +12991,10 @@ paths:
         `Invalid Archive`. An archive carries up to 2,000 creatures and 2,000
         token templates, each list one data file held to 10 MB; those past
         the first 2,000 are left out and listed in `skipped` as one entry
-        (`name` like `50 creatures`), and are never parsed.
+        (`name` like `50 creatures`), and are never parsed. So are the last
+        tokens of a map that has more than 1,000, or whose tokens hold more
+        than those of one map may together, as one entry each (`name` like
+        `3 tokens on "Cellar"`).
 
         Every file in the archive is unpacked through a counter and stopped
         as soon as it passes its limit. Each JSON file may unpack to 10 MB,
@@ -12540,8 +13103,10 @@ paths:
         unreleased game system `warnings` says `The archive's game system is
         no longer supported, so the campaign has none.`, or `Creature
         "<name>": its game system is no longer supported, so it was imported
-        with none.`; for any other, that it is not one this server knows. A data file nested more than 32 levels deep leaves out its map,
-        or its creatures or templates, and refuses the import when it is the
+        with none.`; for any other, that it is not one this server knows. A data file nested more than 32 levels deep, or one that
+        would come to more than 40 MB in the server's memory once it is read
+        (10 MB of nothing but brackets would; the largest an export writes comes to
+        about 30 MB), leaves out its map, or its creatures or templates, and refuses the import when it is the
         manifest, campaign settings or asset manifest. Tokens are moved until
         their footprint is on the map, and on a `square` map to whole
         squares. Walls and lights get new ids. Each item the app
@@ -12711,7 +13276,13 @@ paths:
           description: >-
             The import failed for a reason of the server's own, such as a
             database or disk error (`Import Failed`). Nothing is kept, and the
-            message says so; the detail is in the server log.
+            message says so; the detail is in the server log. Where the
+            campaign was saved, its files could not be put in place and the
+            campaign could not be removed again, the message says that it is
+            among the caller's campaigns, under which name, and where to
+            delete it, and a line in the activity log names it. Where a
+            backup restore has replaced the database the campaign is in, the
+            answer is the 503 of a restore.
           content:
             application/json:
               schema:
@@ -12719,6 +13290,18 @@ paths:
               example:
                 error: Import Failed
                 message: The campaign could not be saved, so nothing was imported. The server log has the details.
+        '503':
+          description: >-
+            The server reads one campaign archive at a time, whoever sent it,
+            and this one's turn did not come within two minutes. Nothing was
+            read or kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.
         '413':
           description: The file is over 500 MB (`File Too Large`), as on the preview route.
           content:
@@ -12969,6 +13552,10 @@ paths:
         with the value already stored is not listed, and a request that changes
         nothing writes no line. Lines written by earlier versions list every
         field sent, with the new value only.
+
+        The sender's role is read again as the settings are stored: one who is
+        no administrator by then answers 403 and changes nothing. A save that
+        waits for another answers as any other does (Changes that wait).
       operationId: adminUpdateSettings
       security:
         - cookieAuth: []
@@ -13048,7 +13635,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Validation Error
-                message: 'customThemeColors.background: background must be #RRGGBB'
+                message: 'Custom theme colors background must be a colour written as #RRGGBB'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -13162,7 +13749,7 @@ paths:
                           nullable: true
                   recentSessions:
                     type: array
-                    description: The 20 most recently started game sessions, newest first.
+                    description: The 20 most recently started game sessions, newest first, without what each saved of its table.
                     items:
                       type: object
                       properties:
@@ -13179,10 +13766,6 @@ paths:
                           type: string
                           format: date-time
                           nullable: true
-                        savedState:
-                          type: object
-                          nullable: true
-                          description: Token positions, map state and the like, as the session left them.
                         notes:
                           type: string
                           nullable: true
@@ -13429,7 +14012,12 @@ paths:
             `Email is already in use`, including when another request created an
             account with the address after the check.
         '502':
-          description: The invitation email could not be delivered; no account was created
+          description: >-
+            The invitation email could not be delivered within 10 seconds; no
+            account was created. Where the account made for it could not be removed again,
+            the message says that it is in the Users tab. Where a backup restore
+            has replaced the database the account is in, the answer is the 503
+            of a restore.
         '429':
           $ref: '#/components/responses/HashingAtOnce'
         '503':
@@ -13487,8 +14075,15 @@ paths:
               example:
                 error: Conflict
                 message: This account has already signed in, so there is no invitation to resend. Use Send Reset Link to email them a link to set a new password.
-        '500':
-          description: The invitation email could not be sent
+        '502':
+          description: The invitation email could not be sent within 10 seconds. The new link exists but was not delivered, and those before it are void.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Email Delivery Failed
+                message: "The email with the link could not be sent. Check your SMTP settings, then send it again: a link sent before does not work any more."
         '503':
           description: SMTP is not configured on this instance
 
@@ -13524,7 +14119,10 @@ paths:
       summary: Reset MFA for a locked-out user
       description: >-
         Disables TOTP and clears backup codes for a user who is locked out, turning MFA
-        off for the account. The user signs in with their password alone next time,
+        off for the account. In the same transaction, ends every login session the
+        user has, sign-ins that wait for their code included, and then their live
+        WebSocket connections (where those sessions cannot be ended the answer is 500
+        and nothing is changed). The user signs in with their password alone next time,
         and MFA stays off until they set it up again themselves. An administrator is
         held to the administrator two-factor policy (see the introduction): the reset
         gives them 7 days, then every endpoint but enrolment answers 403
@@ -13621,7 +14219,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
-          description: The settings could not be read ("Failed to read the sign-in settings").
+          description: The settings could not be read ("Failed to read the sign-in settings. Try again in a moment.").
     put:
       tags: [Admin]
       summary: Change how people sign in
@@ -13632,14 +14230,15 @@ paths:
         Changes the fields sent. A field sent with the value it already has (`clientSecret` aside) is no change, and a save with no change needs no password;
         any other needs `currentPassword` (400 "Enter your current password to change how people sign in" when missing, 401 "Current password is incorrect" when wrong),
         or, for an administrator with no password, a sign-in again at the provider first (`GET /api/auth/openid/confirm`; until then 401 with `code: "CONFIRM_WITH_PROVIDER"`).
-        A field an environment variable sets is refused with 400 "<field>: is set by an environment variable".
+        A field an environment variable sets is refused with 400 "<Field> is set by an environment variable".
         `clientSecret` is stored encrypted and never answered.
-        A provider address that is not an `http://` or `https://` address, or holds a user name or password, is refused with `400` "<field>: must be an http:// or https:// address".
+        A provider address that is not an `http://` or `https://` address, or holds a user name or password, is refused with `400` "<Field> must be an http:// or https:// address".
         In production a provider address (`issuerUrl`, `tokenEndpoint`, `userinfoEndpoint`, `jwksUri`) that is plain `http://`
         is refused with `400` unless its host is a loopback address, `localhost`, a private address (10/8, 172.16/12, 192.168/16, fc00::/7)
         or a name without a dot, such as a Docker service; `authorizationEndpoint`, which each person's browser opens, is refused unless its host is loopback.
         The message starts with the field, then "must be an https:// address." and what to do.
         An environment variable holding such an address is ignored, with a warning in the server log.
+        Whether the caller still is an administrator is asked again as the change is made: one who is none by then is answered 403, and nothing is changed.
       requestBody:
         required: true
         content:
@@ -13690,7 +14289,7 @@ paths:
         '429':
           description: Over 10 wrong passwords in 15 minutes, counted with the other routes that check the current password.
         '500':
-          description: The settings could not be read or saved ("Failed to update the sign-in settings").
+          description: The settings could not be read or saved ("Failed to update the sign-in settings. Try again in a moment.").
         '503':
           $ref: '#/components/responses/ServerBusy'
 
@@ -13760,7 +14359,11 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
-          description: Failed to send email (SMTP connection error)
+          description: >-
+            `SMTP Error` `The test email could not be sent: <reason>. Check
+            your SMTP settings, then try again.`, with the mail server's
+            reason, or that it did not take the email within 10 seconds. Or
+            `Internal Server Error`, where the database failed.
 
   /api/admin/backups:
     post:
@@ -13781,7 +14384,9 @@ paths:
         takes its upload or writes its safety backup, and with 503, as every
         /api route is, while the restore replaces the database.
         Backups are never deleted automatically: each stays until it is deleted
-        with the delete route.
+        with the delete route. Its sender's sign-in and role are asked again
+        once the backup is made: 401 or 403 for one who has lost either, and
+        the backup stays in the list.
       security:
         - cookieAuth: []
       responses:
@@ -13983,7 +14588,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to check the uploads folder
+                message: Failed to check the uploads folder. Try again in a moment.
     delete:
       tags: [Admin]
       summary: Delete leftover files
@@ -13992,8 +14597,14 @@ paths:
         Deletes each named file that is a leftover file at the moment of the
         request, as the list above would show it: in an asset folder, named by
         no asset row, and unchanged for an hour. Every other name is skipped,
-        including one outside the asset folders. Logged to SystemLog when
-        anything was deleted or failed.
+        including one outside the asset folders. Whether the caller still is
+        an administrator is asked again once the folders are read: one who is
+        none by then is answered 403, and nothing is deleted. What the asset
+        rows name is read again after that, and nothing is deleted while a
+        backup is being restored: 409 when one is, and where one starts part
+        way the files not reached yet are in `failed` and in
+        `leftForRestore`. Logged to
+        SystemLog when anything was deleted or failed.
       security:
         - cookieAuth: []
       requestBody:
@@ -14020,7 +14631,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [deleted, skipped, failed]
+                required: [deleted, skipped, failed, leftForRestore]
                 properties:
                   deleted:
                     type: array
@@ -14033,7 +14644,12 @@ paths:
                       type: string
                   failed:
                     type: array
-                    description: Leftover files that could not be removed; the server log says why.
+                    description: Leftover files that could not be removed, or that a restore starting meanwhile left in place; the server log says why.
+                    items:
+                      type: string
+                  leftForRestore:
+                    type: array
+                    description: Those of `failed` that were left in place because a restore started. List the leftover files again once it has finished. Empty otherwise.
                     items:
                       type: string
         '400':
@@ -14054,6 +14670,26 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A backup is being restored. Nothing is deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                message: A restore is running, so nothing was deleted. Check again once it has finished.
+        '429':
+          description: >-
+            The administrator has too many changes waiting already to be asked
+            for their role again (see Changes that wait). Nothing is deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Too Many Requests
+                message: 'You have too many changes waiting already. This one was not made: try again in a moment.'
         '500':
           description: Unexpected server error.
           content:
@@ -14062,7 +14698,20 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to delete the files
+                message: Failed to delete the files. Try again in a moment.
+        '503':
+          description: >-
+            Something else has had the administrator's own account for 18
+            seconds, or the server has too many changes waiting already (see
+            Changes that wait), and nothing is deleted; or a restore is
+            replacing the database, with `Retry-After`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: Someone else is changing this, so your change was not made. Try again in a moment.
 
 # WebSocket events are not described here. Their reference is
 # backend/docs/WEBSOCKET_DOCUMENTATION.md, whose event table is generated from
@@ -14202,7 +14851,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to load the game system
+                message: Failed to load the game system. Try again in a moment.
 
   # ---------------------------------------------------------------------------
   # Game systems and game system packages
@@ -14250,7 +14899,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to list the game systems
+                message: Failed to list the game systems. Try again in a moment.
     post:
       tags: [Admin]
       summary: Import a game system package
@@ -14266,6 +14915,9 @@ paths:
         409, and so is one of two imports of the same id made at once. One
         file of an administrator's is read at a time, across this route, the
         preview and the update: another sent meanwhile is answered 429.
+        Whether the caller still is an administrator is asked again as the
+        package is stored: one who is none by then is answered 403, and
+        nothing is imported.
         Logged to SystemLog with the package's id, version and checksum.
       security:
         - cookieAuth: []
@@ -14336,7 +14988,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to import the game system
+                message: Failed to import the game system. Try again in a moment.
 
   /api/admin/game-systems/preview:
     post:
@@ -14530,7 +15182,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to read the package
+                message: Failed to read the package. Try again in a moment.
 
   /api/admin/game-systems/{id}:
     parameters:
@@ -14611,7 +15263,11 @@ paths:
         creature, and do not hold an update back. The file already
         installed is answered 200 with "This is the package already
         installed. Nothing was changed." A system CozyVTT ships is answered
-        409. Logged to SystemLog with the id, both versions, both
+        409.
+        Whether the caller still is an administrator is asked again once the
+        work is done: one who is none by then is answered 403, with nothing
+        changed and nothing counted.
+        Logged to SystemLog with the id, both versions, both
         checksums, the counts of `retiredValues` (`charactersMoved`,
         `charactersBack`, `templatesMoved`, `templatesBack`) and of
         `creatureValues` (`creaturesMoved`, `tokenTemplatesMoved`,
@@ -14675,7 +15331,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to update the game system
+                message: Failed to update the game system. Try again in a moment.
     patch:
       tags: [Admin]
       summary: Enable or disable a game system package
@@ -14689,6 +15345,9 @@ paths:
         into a campaign that is on it. The change holds from the moment the
         route answers. The body holds
         `enabled` and nothing else. A system CozyVTT ships is answered 409.
+        Whether the caller still is an administrator is asked again as the
+        change is made: one who is none by then is answered 403, and nothing
+        is changed.
         Logged to SystemLog when the value changes.
       security:
         - cookieAuth: []
@@ -14758,7 +15417,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to change the game system
+                message: Failed to change the game system. Try again in a moment.
     delete:
       tags: [Admin]
       summary: Remove a game system package
@@ -14806,6 +15465,9 @@ paths:
         nginx gives a request. Logged to SystemLog with the id, version and
         checksum, and with every count when something was converted. A
         system CozyVTT ships is answered 409.
+        Whether the caller still is an administrator is asked again once the
+        work is done: one who is none by then is answered 403, with nothing
+        changed and nothing counted.
       security:
         - cookieAuth: []
       requestBody:
@@ -14888,7 +15550,7 @@ paths:
                   heaviestAccounts:
                     type: array
                     maxItems: 10
-                    description: Sent with the conversion's timeout alone, when they could be counted.
+                    description: Sent with the conversion's timeout alone, when they could be counted, to one who still is an administrator and signed in.
                     items:
                       $ref: '#/components/schemas/GameSystemHeavyAccount'
               example:
@@ -14999,7 +15661,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to count what is on the game system
+                message: Failed to count what is on the game system. Try again in a moment.
 
   /api/admin/game-systems/{id}/restore:
     parameters:
@@ -15080,7 +15742,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to read the earlier version
+                message: Failed to read the earlier version. Try again in a moment.
     post:
       tags: [Admin]
       summary: Restore the version a package's last update replaced
@@ -15092,7 +15754,11 @@ paths:
         system brought to it in the same transaction, values its parts give
         a place to again brought back from each sheet's `retired` record. The
         definition it replaces becomes the previous one, so a second restore
-        goes forward again. Takes no body. Logged to SystemLog as "Restored
+        goes forward again. Takes no body.
+        Whether the caller still is an administrator is asked again once the
+        work is done: one who is none by then is answered 403, with nothing
+        changed and nothing counted.
+        Logged to SystemLog as "Restored
         the game system package `<id>` to version `<version>`, from version
         `<version>`", with the same context as an update.
       security:
@@ -15127,7 +15793,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to restore the game system
+                message: Failed to restore the game system. Try again in a moment.
 
   # ---------------------------------------------------------------------------
   # Shared character sheets ("character templates")
@@ -15360,8 +16026,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/character-templates/{id}/retired/{partId}:
     delete:
@@ -15413,6 +16081,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '500':
           description: Unexpected server error.
           content:
@@ -15420,7 +16090,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
 
   /api/character-templates/{id}:
     get:
@@ -15477,6 +16147,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/SheetRequestsWaiting'
+        '503':
+          $ref: '#/components/responses/SheetTurnNotInTime'
     put:
       tags: [Character Templates]
       summary: Update a shared character sheet
@@ -15622,8 +16296,10 @@ paths:
                   message:
                     type: string
                     example: This template was changed after you loaded it. Load it again and make your change on the new version.
+        '429':
+          $ref: '#/components/responses/SheetChangesWaiting'
         '503':
-          $ref: '#/components/responses/GameSystemNotAvailable'
+          $ref: '#/components/responses/SheetNotAvailable'
     delete:
       tags: [Character Templates]
       summary: Delete a shared character sheet
@@ -15942,6 +16618,12 @@ paths:
         object, list and comma outside a string counts one) is refused with
         **400** and `error: Parse Error` without being parsed at all, since
         parsing one that large is itself enough to exhaust the server's memory.
+        So is a file with more than 8 MB (8,388,608 bytes) of text beside its
+        picture, or whose text would take more than 20,000,000 bytes of the
+        server's memory once it is read, with `This file holds much more beside
+        its picture than a map can hold. Split it into smaller maps in the tool
+        that made it.` The walls, doors and lights of the largest map come to
+        less than a fifth of either.
         When the file would fit without its furniture walls, the message says
         so. A
         light's `range` becomes its dim radius, so a range over 100 squares,
@@ -15986,7 +16668,11 @@ paths:
         answers **503** with `Retry-After: 60` and `This map import took
         longer than 30 seconds and was stopped, so nothing was saved. Try
         again in a minute.`; it stops at its next step and removes what it
-        had saved, and the next import starts at once. Waiting and running
+        had saved, and the next import starts at once. One that could not be
+        read within 20 seconds of its turn, because the server was reading as
+        many large maps as it has room for, answers **503** with
+        `Retry-After: 60` and `The server is busy with other requests, so
+        nothing was done. Try again in a moment.`, having saved nothing. Waiting and running
         together stay under the bundled nginx's 60-second
         `proxy_read_timeout`. A failure while saving removes the picture,
         thumbnail, asset row and map it had saved.
@@ -16015,8 +16701,8 @@ paths:
         name does not
         end in `.uvtt`, `.dd2vtt` or `.df2vtt` (unless it is sent as
         `application/json`) or a body that is cut off or malformed or breaks
-        the field limits every upload route shares (at most 100 text fields,
-        field names of at most 100 bytes, each value at most 16 KB, 16,384
+        the field limits every upload route shares (at most 20 text fields,
+        field names of at most 100 bytes with no `[` in them, each value at most 16 KB, 16,384
         bytes); and **413** for a file over the size limit, which is the map
         size limit plus a third for the base64 text and 8 MB for the walls
         and lights (75 MB at the default 50 MB). Behind the bundled nginx, a
@@ -16165,7 +16851,8 @@ paths:
         '503':
           description: >-
             The import could not start within 20 seconds because other
-            imports were ahead of it, or it ran longer than 30 seconds and
+            imports were ahead of it, or because the server had no room to
+            read it, or it ran longer than 30 seconds and
             was stopped. Either way nothing was saved; send it again after
             the `Retry-After` seconds.
           headers:
@@ -16182,10 +16869,28 @@ paths:
                   value:
                     error: Service Unavailable
                     message: Another map import is running on the server. Try again in a minute.
+                noRoomToRead:
+                  value:
+                    error: Service Unavailable
+                    message: The server is busy with other requests, so nothing was done. Try again in a moment.
                 ranTooLong:
                   value:
                     error: Service Unavailable
                     message: This map import took longer than 30 seconds and was stopped, so nothing was saved. Try again in a minute.
+        '500':
+          description: >-
+            The import failed, and no map was made. Where the picture it had
+            stored could not be removed again, the message says so and names
+            the asset; so does that of a refusal that came after the picture
+            was stored. Where a backup restore has replaced the database the
+            picture is in, the answer is the 503 of a restore.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Internal Server Error
+                message: Failed to import UVTT file. It may have been made all the same, so look for it before you try again.
 
   /api/campaigns/{campaignId}/maps/{id}/export-uvtt:
     get:
@@ -16230,6 +16935,12 @@ paths:
         Universal VTT file. Choose a map picture for it in Edit Map, then
         export it again.`). The picture's bytes are identified before the
         image library reads them.
+
+
+        The file is sent as the picture is read, with its `Content-Length`
+        said first; an export that fails part way is cut off. The map itself
+        is read in one of a few places the server has for maps, and an export
+        that has waited 20 seconds for one answers 503.
       operationId: exportUvttMap
       security:
         - cookieAuth: []
@@ -16304,9 +17015,7 @@ paths:
         '429':
           description: >-
             The caller already has a campaign export, import or preview, or
-            another map export, running. The picture is read whole and encoded
-            in memory, so a map export takes the same one-at-a-time slot as a
-            campaign archive.
+            another map export, running: they take the same one-at-a-time slot.
           content:
             application/json:
               schema:
@@ -16314,6 +17023,17 @@ paths:
               example:
                 error: Too Many Requests
                 message: Another campaign import or export of yours is still running. Wait for it to finish, then try again.
+        '503':
+          description: >-
+            The export waited 20 seconds for the server to have room to read
+            the map, and was given up. There is no `Retry-After`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: The server is busy with other requests, so nothing was done. Try again in a moment.
 
   /api/admin/backups/restore:
     post:
@@ -16349,7 +17069,12 @@ paths:
         trust. A refused archive answers 400 with the reason and changes
         nothing. A database-only backup of the current
         database is then written to the backup list, named in the response as
-        safetyBackup, so the restore can be undone. The instance's schema
+        safetyBackup, so the restore can be undone. Whoever asked must still be
+        an administrator by then (403), and the sign-in they asked with must not
+        have ended (401): anyone else is refused, with the database
+        and the uploaded files as they were and that backup left in the list, and
+        the message says both. That
+        sign-in does not run out while the restore is under way. The instance's schema
         (`public`, or the one `?schema=` names) is dropped and recreated
         from the archive, every other schema left alone, in a single transaction that
         stops at the first failed statement, in psql's restricted mode, so an
@@ -16364,8 +17089,12 @@ paths:
         so. Before the load starts, every live socket is sent
         `campaign.access.revoked` (reason `signed-out`) and disconnected, and
         until the restore ends a new socket is sent an `error` and closed and
-        every other API request answers 503 with `Retry-After: 60`, so no change made
-        during the load lands on the restored rows; once the load commits the
+        every other API request answers 503 with `Retry-After: 60`, so no change asked
+        for during the load lands on the restored rows. A request from before the load
+        that was still sending a file then, fetching the SRD creatures, or whose change
+        still waited for what it needs, is refused with the same 503 and message, with
+        nothing of it kept, also once the restore has ended, unless its load
+        failed and the database is the one it was; once the load commits the
         in-memory combat state is dropped, and everyone signs in again. After a
         successful load the migrations run, so an archive from an older release
         comes up to date, and then the restored `HORROR_D100` characters and
@@ -16421,8 +17150,8 @@ paths:
             Nothing was changed.`; it answered 500 before 1.5.4. Every other
             refusal is `Invalid Backup`: a filename not
             ending in `.zip`; a multipart body over the field limits every
-            upload route shares (more than 100 text fields, a field name over
-            100 bytes, a field value over 16 KB, 16,384 bytes), a file sent
+            upload route shares (more than 20 text fields, a field name over
+            100 bytes or with a `[` in it, a field value over 16 KB, 16,384 bytes), a file sent
             under a name other than `backup`, or a second file, answered `The
             upload could not be read: <reason>. Nothing was changed.`; a file
             that is not a ZIP archive; an archive listing more than 100,000
@@ -16444,9 +17173,34 @@ paths:
                 error: Invalid Backup
                 message: The file is not a ZIP archive, or it is damaged. Nothing was changed.
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: >-
+            Nobody is signed in, as on every route (see Unauthorized); or the
+            sign-in the request was made with had ended by the time the database
+            was to be replaced, by signing out, a new password, an
+            administrator or its 30-day limit. The message of the second says
+            that nothing was restored and, where the safety backup was made by
+            then, that it is kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Unauthorized
+                code: NOT_SIGNED_IN
+                message: Your sign-in ended before the database was replaced, so nothing was restored. Sign in again, then restore the backup. The backup of the current database that was made first is kept in the backup list.
         '403':
-          $ref: '#/components/responses/Forbidden'
+          description: >-
+            Not an administrator, as on every admin route (see Forbidden); or
+            an administrator no longer by the time the database was to be
+            replaced. The message of the second says that nothing was restored
+            and, where the safety backup was made by then, that it is kept.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+                message: You are no longer an administrator, so nothing was restored. The backup of the current database that was made first is kept in the backup list.
         '409':
           description: Another restore is running.
           content:
@@ -16465,21 +17219,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '500':
-          description: >
-            Restore Failed (nothing changed), Restore Incomplete (the database was
-            restored but migrating it, converting its Horror d100 sheets,
-            loading its game system packages or copying its files failed), a
-            tool is not
-            available in the image, or Internal Server Error for a body that is cut
-            off or malformed (nothing changed)
-        '503':
+        '429':
           description: >-
-            Another restore is replacing the database; every API request is
-            refused until it ends.
+            The administrator has too many changes waiting already to be asked
+            for their role again (see Changes that wait). Nothing was
+            restored; the safety backup stays in the list.
           headers:
             Retry-After:
-              description: Seconds to wait before trying again (60).
+              description: Seconds to wait before trying again (5).
               schema:
                 type: integer
           content:
@@ -16487,8 +17234,61 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                error: Service Unavailable
-                message: The instance is being restored from a backup. Try again in a minute; everyone signs in again once it has finished.
+                error: Too Many Requests
+                message: You have too many changes waiting already, so nothing was restored. Try again in a moment. The backup of the current database that was made first is kept in the backup list.
+        '500':
+          description: >
+            Restore Failed (nothing changed, as the message says, also where
+            the database could not be reached), Restore
+            Incomplete (the database was
+            restored but migrating it, converting its Horror d100 sheets,
+            loading its game system packages or copying its files failed, or an
+            unexpected error stopped the restore after the load; or the load
+            stopped without saying how it ended, such as by losing its connection,
+            so the database may have been replaced and the backend is to be
+            restarted; the message
+            says which, that the API keys are as the backup held them (after a
+            load that stopped like that, if the database is the backup's) and
+            which backup holds the database as it was), a
+            tool is not
+            available in the image, or Internal Server Error for a body that is cut
+            off or malformed (nothing changed)
+        '503':
+          description: >-
+            Another restore is replacing the database, and every API request is
+            refused until it ends (`Retry-After: 60`). Or, once the safety
+            backup is made, the server could not ask again whether whoever asked
+            is an administrator, because something else had their
+            account for 18 seconds or too many changes wait already (see
+            Changes that wait), or whether they are signed in, because the
+            session store could not be read within 5 seconds
+            (`Retry-After: 5`). Nothing was restored then, and the message says
+            so and that the safety backup is kept.
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again (60, or 5 where the server could not check who asked).
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                anotherRestore:
+                  summary: Another restore is replacing the database
+                  value:
+                    error: Service Unavailable
+                    message: The instance is being restored from a backup. Try again in a minute; everyone signs in again once it has finished.
+                roleUnread:
+                  summary: The administrator's account could not be read in time
+                  value:
+                    error: Service Unavailable
+                    message: The server could not check that you are still an administrator, so nothing was restored. Try again in a moment. The backup of the current database that was made first is kept in the backup list.
+                signInUnread:
+                  summary: The sign-in could not be read
+                  value:
+                    error: Service Unavailable
+                    message: The server could not check that you are still signed in, so nothing was restored. Try again in a moment. The backup of the current database that was made first is kept in the backup list.
 
 components:
   securitySchemes:
@@ -16827,7 +17627,7 @@ components:
           nullable: true
         vibeSettings:
           type: object
-          description: Vibe periods with hues, filters, and audio
+          description: Vibe periods with hues, filters, and audio. Not in the two lists of campaigns.
         currentVibe:
           type: string
           nullable: true
@@ -17434,9 +18234,9 @@ components:
           items:
             $ref: '#/components/schemas/LightSource'
           description: >
-            Every light for the GM; for anyone else, only those with `enabled`
-            true. A stored entry that is no object is no light, as for
-            `wallSegments`.
+            Every light for the GM; for anyone else, those `listLights` gives
+            them, which on a map with `lightingEnabled` off is none. A stored
+            entry that is no object is no light, as for `wallSegments`.
         fogData:
           allOf:
             - $ref: '#/components/schemas/FogState'
@@ -17706,6 +18506,15 @@ components:
             the other, as with `autoPlace`. With no such place, the token goes
             at `position`. The name is kept as sent. Anything but a boolean
             is refused (400). With `autoPlace: true` too, that decides.
+        clientId:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: >
+            Only on adding a token (`POST`): a name of your choosing for this
+            add, so that sending it again adds it once. It counts for the same
+            user and the same map, for as long as the token is on that map.
+            Anything else is refused (400, `clientId must be 1 to 64 letters,
+            digits, hyphens or underscores`).
         sightRadius:
           type: number
           minimum: 0
@@ -17845,10 +18654,9 @@ components:
             which the server holds with a `creatures` block, each value
             held to its part and anything the package does not name dropped;
             otherwise it answers 400. On the map's token routes the message is
-            `Invalid token statBlock (values): A stat block holds values only
-            when it names an installed game system that describes
-            creatures.`; on the token template routes it starts
-            `statBlock.values: ` instead. A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem` (or, where it names none, the system CozyVTT ships it is read as), are kept as stored.
+            `A stat block holds values only when it names an installed game
+            system that describes creatures.`; on the token template routes it
+            starts `Stat block values: ` as well. A `gameSystem` written as a package's id that is not the campaign's own system is taken away before this check, whether that package is installed or not, so a stat block without `values` is stored naming none. On an update, `values` the server cannot check, sent back exactly as the stored stat block holds them under the same `gameSystem` (or, where it names none, the system CozyVTT ships it is read as), are kept as stored.
         creatureTemplateId:
           type: string
           format: uuid
@@ -18282,9 +19090,10 @@ components:
           type: string
           description: >
             Machine-readable code, sent only where a client has to act on it:
-            PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, SIGN_IN_EXPIRED,
-            CHARACTER_CHANGED, TEMPLATE_CHANGED, MAP_CHANGED, ASSET_IN_USE,
-            ASSET_CHANGED, MEMBERSHIP_CHANGED,
+            PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, NOT_SIGNED_IN,
+            SIGN_IN_EXPIRED, MFA_SETUP_ENDED, CHARACTER_CHANGED,
+            TEMPLATE_CHANGED, MAP_CHANGED, ASSET_IN_USE, ASSET_CHANGED,
+            MEMBERSHIP_CHANGED,
             UVTT_IMPORT_NEEDS_CONFIRMATION, CONFIRM_WITH_PROVIDER, MFA_PENDING,
             GAME_SYSTEM_CHANGED.
         validationErrors:
@@ -18465,7 +19274,9 @@ components:
           type: number
           minimum: 0.5
           maximum: 100
-          description: Dim-light radius in grid squares (must be ≥ brightRadius)
+          description: |
+            Dim-light radius in grid squares (must be ≥ brightRadius). One
+            stored as 0, or not at all, is sent as the `brightRadius`.
           example: 8
         color:
           type: string
@@ -18616,7 +19427,11 @@ components:
         An account holding characters or character templates on a package,
         as an update, restore, removal or preview that ran out of time names
         it in `heaviestAccounts` (up to 10, the largest first; left out when
-        they could not be counted within 2.5 seconds).
+        they could not be counted within 2.5 seconds). It is sent only to one
+        who still is an administrator and signed in, which is asked again in
+        the same time. One who is none by then is answered 403, and one who
+        has signed out 401, with no account named; where that cannot be read,
+        it is left out of the answer.
       required: [displayName, email, sheets, bytes]
       properties:
         displayName:
@@ -18662,7 +19477,7 @@ components:
           description: Parts for the GM alone that hold a value, on characters in no campaign and on character templates; these are deleted.
         creatureValuesCut:
           type: integer
-          description: Creatures, token templates and tokens whose stat block cannot hold all their values, which are written past the notes into further traits named Values (part 2) and on; only past 50 traits or 64 KB is anything cut.
+          description: Creatures, token templates and tokens whose stat block cannot hold all their values, which are written past the notes into further traits named Values (part 2) and on; only past 50 traits or 64 KB, or on the last tokens of a map whose tokens would come to more than 1,000,000 bytes past what they may hold together, is anything cut.
         restToGmNotes:
           type: integer
           description: Characters in a campaign holding more than a Flexible sheet can (its 100 sections and the 1 MB, less 16 KB, a save of it may send); the rest of each goes to a personal note of the campaign's GM.
@@ -19188,7 +20003,7 @@ components:
           description: How many had values the new version has no place for written into their notes and traits.
         cut:
           type: integer
-          description: Of those, how many could not hold all of it within 50 traits and 64 KB, the rest cut.
+          description: Of those, how many could not hold all of it within 50 traits and 64 KB, or, of tokens, within 1,000,000 bytes past what the tokens of one map may hold together, the rest cut.
 
     GameSystemCreatureValueCounts:
       type: object
@@ -19266,7 +20081,7 @@ components:
               heaviestAccounts:
                 type: array
                 maxItems: 10
-                description: Sent with the timeout alone, when they could be counted.
+                description: Sent with the timeout alone, when they could be counted, to one who still is an administrator and signed in.
                 items:
                   $ref: '#/components/schemas/GameSystemHeavyAccount'
           example:
@@ -19330,7 +20145,8 @@ components:
 
     Unauthorized:
       description: >-
-        Unauthorized - Not authenticated or MFA pending. A sign-in made more
+        Unauthorized - Not authenticated or MFA pending, with
+        `code: NOT_SIGNED_IN`. A sign-in made more
         than `REMEMBER_ME_MAX_AGE` ago (30 days by default) is ended here, and
         the answer carries `code: SIGN_IN_EXPIRED` with the message 'Your
         sign-in has reached its 30-day limit. Sign in again.' (the day count
@@ -19341,6 +20157,7 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error: Unauthorized
+            code: NOT_SIGNED_IN
             message: You must be logged in to access this resource
 
     Forbidden:
@@ -19448,6 +20265,50 @@ components:
             error: Rate Limited
             message: Too many password checks from your address at once. Please try again in a moment.
 
+    MapRequestsWaiting:
+      description: >-
+        Too Many Requests - 20 of the caller's requests for a map or its
+        lights are waiting already, over all of their sign-ins and keys. There
+        is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Too Many Requests
+            message: You have too many requests waiting already. Try again in a moment.
+
+    MapTurnNotInTime:
+      description: >-
+        Service Unavailable - The change waited for the map for 7 seconds,
+        or could not wait, and was given up. An edit of a token is also given
+        up after 20 seconds in all, its sender's own before it and the working
+        out of what they see included: `The server is busy with other
+        requests, so nothing was done. Try again in a moment.` Nothing was
+        changed. There is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Service Unavailable
+            message: Someone else is changing this, so your change was not made. Try again in a moment.
+
+    MapNotRead:
+      description: >-
+        Service Unavailable - The map could not be read in time, or the
+        campaign's table, which is the map it is on, the members' roles and who
+        sees the spirit plane, changed each time the server read it. Changes of
+        the map itself, however many, do not lead to it. Ask again after a
+        second.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Service Unavailable
+            message: The map could not be read just then. Try again in a moment.
+
     ServerBusy:
       description: >-
         Service Unavailable - Too many password hashes or checks are running
@@ -19466,6 +20327,65 @@ components:
           example:
             error: Service Unavailable
             message: The server is busy, try again in a moment.
+
+    SheetRequestsWaiting:
+      description: >-
+        Too Many Requests - 20 of the caller's requests of this kind are
+        waiting already (see "Whole sheets, libraries and lists of campaigns").
+        There is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Too Many Requests
+            message: You have too many requests waiting already. Try again in a moment.
+
+    SheetChangesWaiting:
+      description: >-
+        Too Many Requests - 20 of the caller's changes of sheets are waiting
+        already (see "Whole sheets, libraries and lists of campaigns"). Nothing
+        was changed. There is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Too Many Requests
+            message: 'You have too many changes waiting already. This one was not made: try again in a moment.'
+
+    SheetTurnNotInTime:
+      description: >-
+        Service Unavailable - The request waited 20 seconds, behind its
+        sender's own or for the server to have room to read it, and was given
+        up. Nothing was read or changed. There is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Service Unavailable
+            message: The server is busy with other requests, so nothing was done. Try again in a moment.
+
+    SheetNotAvailable:
+      description: >-
+        Service Unavailable - The sheet is of an installed game system the
+        server cannot read at the moment (as GameSystemNotAvailable), or the
+        request waited 20 seconds and was given up with nothing done (as
+        SheetTurnNotInTime).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            gameSystem:
+              value:
+                error: Service Unavailable
+                message: This game system is not available on this server right now.
+            waitedTooLong:
+              value:
+                error: Service Unavailable
+                message: The server is busy with other requests, so nothing was done. Try again in a moment.
 
     GameSystemNotAvailable:
       description: >-
@@ -19534,8 +20454,9 @@ components:
         moment.", a change of a package being made held the write back too
         long, or the database ended its wait as a deadlock: send it again in
         a moment. A change of a package holds the maps its creatures stand
-        on, so a write of a token is answered this way whatever its stat
-        block is, or with none.
+        on too: a write of a token whose stat block names no package is
+        answered 503 where one holds its map for long ("Changes that wait",
+        above).
       content:
         application/json:
           schema:
@@ -19558,7 +20479,7 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error: Internal Server Error
-            message: An unexpected error occurred
+            message: An unexpected error occurred. Try again in a moment.
 
   examples:
     ConfirmWithProvider:

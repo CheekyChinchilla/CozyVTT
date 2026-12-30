@@ -6,8 +6,8 @@
  * dropped connection piled up its frames that way, sixty a second, and the
  * server takes at most 500 events a second from one connection, so the join
  * after them could be the one dropped. A frame now goes volatile: dropped
- * when it cannot be sent. The pick-up and the put-down are kept, so the
- * token still ends where it was put down.
+ * when it cannot be sent. The pick-up and the put-down go in order, and are
+ * not kept either: socketNotSent.test.ts holds what becomes of those.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -71,6 +71,7 @@ describe("a drag's messages", () => {
     client = (await import('@/services/socket')).default;
     const pending = client.connect('campaign-1');
     await Promise.resolve();
+    current().connected = true;
     current().fire('connect');
     current().fire('connected');
     current().fire('authenticated');
@@ -87,7 +88,7 @@ describe("a drag's messages", () => {
     expect(current().sent).not.toContain('token.move');
   });
 
-  it('keeps the pick-up and the put-down, so the token ends where it was put', () => {
+  it('sends the pick-up and the put-down as any change is sent, never volatile', () => {
     client.emitTokenMoveStart({ tokenId: 't', mapId: 'm' });
     client.emitTokenMoveEnd({ tokenId: 't', mapId: 'm', x: 3, y: 4 });
     expect(current().sent).toEqual(expect.arrayContaining(['token.move.start', 'token.move.end']));

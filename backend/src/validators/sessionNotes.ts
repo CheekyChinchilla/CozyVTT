@@ -6,15 +6,12 @@
  */
 
 import { z } from 'zod';
+import { MAX_SESSION_NOTES_LENGTH } from './noteLimits';
 
-/**
- * Long enough for a recap of an evening's play, short enough that the column
- * cannot become a document store. Both routes refuse a longer recap instead of
- * cutting it, since silently losing the end of what someone typed is worse
- * than telling them.
- */
-export const MAX_SESSION_NOTES_LENGTH = 2000;
-
+// Long enough for a recap of an evening's play, short enough that the column
+// cannot become a document store. Both routes refuse a longer recap instead of
+// cutting it, since silently losing the end of what someone typed is worse
+// than telling them.
 const SessionNotesField = z
   .string({ error: 'Session notes must be text' })
   .max(MAX_SESSION_NOTES_LENGTH, {

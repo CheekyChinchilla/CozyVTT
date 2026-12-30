@@ -38,6 +38,7 @@ import type { PackageSheet } from '@/utils/rules/packageSheet';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { sameValue } from '@/utils/reapplyEdits';
 import Button from '@/components/ui/Button';
 import PortraitNotes from '../PortraitNotes';
@@ -206,7 +207,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
           newTokenImageUrl = await uploadTokenPicture(uploadedPicture, typedName || character.name, character.campaignId);
         } catch (uploadError: unknown) {
           console.error('Error uploading token image:', errorSummary(uploadError));
-          setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.');
+          if (!saidByNotice(uploadError)) setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.');
           return;
         }
       }

@@ -27,13 +27,17 @@ import api from '@/services/api';
 import campaignService from '@/services/campaign.service';
 import InvitePlayerModal from './InvitePlayerModal';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import CampaignDeletionFiles from './CampaignDeletionFiles';
 import { CampaignRole } from '@/types';
 import type { AccessRevoked, AssignableCampaignRole, CampaignMembership, CampaignInvitationSummary } from '@/types';
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
+import { downloadFailure } from '@/utils/downloadFailure';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { CAMPAIGN_ROLE_LABEL, isCampaignOwner } from '@/utils/campaignRoles';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
 import { namesApart } from '@/utils/namesApart';
@@ -193,6 +197,12 @@ export default function CampaignSettingsModal({
     inviteButtonRef.current?.focus();
   }, [removingMemberId]);
 
+  const isUnsaved = campaign !== null && (
+    name !== campaign.name || description !== (campaign.description ?? '')
+    || chatCooldownEnabled !== campaign.chatCooldownEnabled || chatCooldownSeconds !== campaign.chatCooldownSeconds
+  );
+  const signedOut = useUnsavedWorkGuard(isOpen && isGmViewer && isUnsaved, { ofCampaign: true });
+
   if (!campaign) return null;
 
   const memberships: CampaignMembership[] = campaign.memberships ?? [];
@@ -204,6 +214,7 @@ export default function CampaignSettingsModal({
       setInvitations((prev) => prev.filter((i) => i.id !== invitation.id));
       showToast(`Withdrew the invitation to ${invitation.user.displayName}`, 'success');
     } catch (err) {
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) ?? 'Failed to withdraw the invitation. Try again.', 'error');
     } finally {
       setWithdrawingId(null);
@@ -228,6 +239,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast('Campaign settings saved', 'success');
     } catch (err) {
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) ?? 'Failed to save settings. Try again.', 'error');
     } finally {
       setSavingGeneral(false);
@@ -242,6 +254,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast(next ? 'Players may draw on the map now' : 'Only you can draw on the map now', 'success');
     } catch (err) {
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) ?? 'Could not change who may draw on the map. Try again.', 'error');
     } finally {
       setPlayersMayDrawShown(null);
@@ -258,6 +271,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast('Chat settings saved', 'success');
     } catch (err) {
+      if (saidByNotice(err)) return;
       showToast(apiErrorMessage(err) ?? 'Failed to save chat settings. Try again.', 'error');
     } finally {
       setSavingChat(false);
@@ -360,7 +374,8 @@ export default function CampaignSettingsModal({
       );
       if (outcome === 'saved') showToast('Campaign exported successfully', 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to export campaign. Try again.', 'error');
+      if (saidByNotice(err)) return;
+      showToast(downloadFailure(err, 'export the campaign'), 'error');
     } finally {
       setExporting(false);
     }
@@ -439,6 +454,8 @@ export default function CampaignSettingsModal({
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
 
           {/* ════ GENERAL TAB ════ */}
+          {signedOut && <SignedOutNotice then="then come back and press Save Changes." />}
+
           {activeTab === 'general' && (
             <div className="space-y-5">
               <div>
@@ -841,6 +858,7 @@ export default function CampaignSettingsModal({
                       Type <span className="font-mono bg-danger/10 px-1 rounded-sm">{campaign.name}</span> to confirm:
                     </label>
                     <input
+                      // No shared limit: it confirms a deletion.
                       id="cs-delete-confirm"
                       type="text"
                       value={deleteConfirmName}

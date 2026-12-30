@@ -30,6 +30,7 @@ import { useCampaign } from '@/contexts/CampaignContext';
 import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
 import type { CreatureTemplate, NpcStatBlock, Size, TokenDisplayMode } from '@/types';
 import { TokenType, AssetType, TokenDisposition } from '@/types';
@@ -74,6 +75,7 @@ import { cn } from '@/utils/cn';
 import { sizeInCells } from '@/utils/tokenCentre';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
 import TokenDisplayModeField from './TokenDisplayModeField';
 import TokenSizeField from './TokenSizeField';
@@ -336,13 +338,13 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       const result = await api.seedSrdCreatures(campaign.id);
       const updatedNote = result.updated ? `, ${result.updated} updated with hit points` : '';
       setSeedResult(
-        `Seeded ${result.created} SRD creatures${updatedNote} (${result.skipped} already existed).`
+        `Imported ${result.created} SRD creatures${updatedNote} (${result.skipped} already there).`
       );
       setSrdCount((result.alreadyExisted || 0) + result.created);
       // Refresh the list
       fetchCreatures(true);
     } catch (err) {
-      setSeedError(apiErrorMessage(err) || 'Failed to seed SRD creatures. Check that the server can reach api.open5e.com.');
+      setSeedError(apiErrorMessage(err) || 'The SRD creatures could not be imported. Check that the server can reach api.open5e.com.');
     } finally {
       setIsSeeding(false);
     }
@@ -670,7 +672,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
               className="flex items-center gap-1 text-xs text-info-ink hover:text-info-ink transition-colors"
             >
               {isSeeding ? (
-                <><Loader2 className="w-3 h-3 animate-spin" /> Seeding...</>
+                <><Loader2 className="w-3 h-3 animate-spin" /> Importing...</>
               ) : (
                 <><BookOpen className="w-3 h-3" /> Import {SRD_SYSTEM_LABEL} SRD</>
               )}
@@ -1323,7 +1325,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
   );
 
   // The lines a refused save lists for the user to copy back are unsaved too.
-  useReportUnsaved(
+  const signedOut = useReportUnsaved(
     [
       name, creatureType, alignment, cr, level, ac, speed, hpMax, str, dex, con, int, wis, cha, attributeModifiers,
       disposition, size, displayMode, imageUrl, proficiencyFields, traits, actions, bonusActions, reactions, legendaryActions,
@@ -1441,6 +1443,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         }
         return;
       }
+      if (saidByNotice(err)) return;
       setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update creature. Try again.' : 'Failed to create creature. Try again.'));
     } finally {
       setIsSubmitting(false);
@@ -1466,6 +1469,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         )}
       </div>
 
+      {signedOut && <SignedOutNotice className="mb-0" then="then come back and save it." />}
       {formError && (
         <ErrorLine className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</ErrorLine>
       )}

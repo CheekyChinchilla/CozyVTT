@@ -20,6 +20,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { adminService } from '@/services/admin.service';
 import { gameSystemName } from '@/constants/game-systems';
 import type { AdminGameSystem, RemovalPreview } from '@/types/adminGameSystems';
+import { saidByNotice } from '@/utils/signedOut';
 import { readRefusal, type GameSystemRefusal } from './answers';
 import { PackageFilePanel, listIsStale } from './PackageFilePanel';
 import { COUNT_LABELS, RefusalNotice } from './RefusalNotice';
@@ -97,6 +98,8 @@ export function GameSystemRow({ system, called, onChanged, onOpenBackups }: Game
       showToast(convert ? 'Game system removed, and what was on it converted' : 'Game system removed', 'success');
       onChanged(system.id);
     } catch (err) {
+      // Signed out with the id typed: the dialog says so and keeps it, to remove once signed in again.
+      if (convert && saidByNotice(err)) return;
       setRemoval(null);
       setRefusal(readRefusal(err, 'Failed to remove the game system. Try again.'));
       onChanged(system.id);

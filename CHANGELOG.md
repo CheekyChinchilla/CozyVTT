@@ -31,7 +31,7 @@ docker compose logs backend | grep -i migrat
 
 You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
-There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all four.
+There is no new setting and no manual step, and `.env` needs no change. The backend may now use 768 MB of memory, where it had 512 MB. **On a server with 1 GB of memory,** put `BACKEND_MEMORY_LIMIT=512M` in `.env` to keep it as it was (see [Backend memory](docs/DEPLOYMENT.md#backend-memory)). If your `.env` sets `BACKEND_MEMORY_LIMIT`, your value stays. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all four.
 
 Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
@@ -67,13 +67,27 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
 
+- **The backend may use up to 768 MB of memory, up from 512 MB.** Every kind of large work at the same moment fits in it. On a server with 1 GB, set `BACKEND_MEMORY_LIMIT=512M` in `.env`; a value already there is kept. See [Backend memory](docs/DEPLOYMENT.md#backend-memory).
+
+- **The guide has an optional step for a backend run without Docker on a server with little memory.** Three settings make it hold less under heavy work. See [Optional: use less memory under heavy work](docs/DEPLOYMENT.md#optional-use-less-memory-under-heavy-work).
+
 - **A Universal VTT map arrives with its grid lined up.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The import uses the square size the file gives, decimals included, where it fits the file's picture. The picture was always stretched to whole squares before, and still is where the size does not fit; the Map Library then says so. See [Importing a Universal VTT file](docs/GM_GUIDE.md#importing-a-universal-vtt-file).
 
 - **The spell area presets follow the map's scale.** At 10 ft a square they are 20 to 120 ft, where they were 10 to 60 ft, and the tool starts at 40 ft instead of 20 ft; at 5 ft a square nothing changes. A size can now hold a decimal, such as 7.5 ft. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
 
+- **A player with very many tokens sees by the first of them.** On a map with dynamic lighting and thousands of walls, the server looks through at least 6 of one player's tokens, and more than a hundred on most maps. What only the others could see is missing for that player, and one token with thousands of walls drawn on one spot by it sees nothing. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
+
+- **The GM is told when a token cannot see for too many walls.** Beside thousands of walls close together, on a map that thousands of them cross, or as one of very many tokens of one player, a token can see nothing, and a light can light nothing. A line over the GM's map names them and says what to do. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
+
 - **Two of your tabs on one map you are preparing show the same thing.** An **Edit Map** save, and a token placed, changed or removed, shows in the other tab at once. You had to open the map again there before. See [Preparing a map while the table plays](docs/GM_GUIDE.md#preparing-a-map-while-the-table-plays).
 
 - **The Map Library and Edit Map keep up with your other tabs.** A map you create, import, rename or delete in one tab shows at once in the others, in an open Map Library too. An open **Edit Map** shows what was saved elsewhere and keeps what you have changed in it. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **A campaign export can stop before it is done, and says so.** It keeps you signed in while it runs, and stops when you sign out or hand the GM seat on, or when it is slow and others are waiting to export. Nothing is saved then, so export the campaign again. See [Exporting a Campaign](docs/GM_GUIDE.md#exporting-a-campaign).
+
+- **The Activity tab names a deleted account's files that were left behind.** The server goes on trying to delete each for five minutes, and when it starts it names any that no line has named yet. Such a file has no owner, so only an administrator can see it and delete it.
+
+- **The page names one more reason why a sign-in through your provider could not be finished.** Your account may have changed while you were at the provider, as when it is given a new password. See [When a sign-in fails](docs/OPENID_CONNECT.md#when-a-sign-in-fails).
 
 - **The library behind the backend's security headers moved to a new major version.** The headers sent are the same.
 
@@ -85,7 +99,41 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Fog no longer cuts a creature that is partly in the open.** A player sees all of a large creature once the square its centre is in is revealed, and the map around it stays covered. See [Fog and Tokens](docs/GM_GUIDE.md#fog-and-tokens).
 
+- **A large map with dynamic lighting holds up the rest of the server less.** On a map with thousands of walls, a token put down could keep every other table waiting while the server worked out what each player sees. It now does that a little at a time, and answers everyone else in between.
+
+- **The page says so when it cannot load the map.** It showed the map without its tokens, or as it was before the connection was lost, and gave no sign that anything was missing. It now says so over the map, with a button to try again. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
+
+- **Something that was saved is no longer reported as failed.** It could be for a GM hand-over, a session's notes, a character template, a file moved to another library and an invitation to the server, when the server could not look up one more thing afterwards. After such a hand-over the open pages also kept the old roles until they were reloaded.
+
+- **The table is up to date once the page has loaded.** What changed in the moment between the page reading the map and its connection being ready was missed until you reloaded: a creature hidden or moved, fog of war switched on, another map, a message in the chat. It is now read again.
+
+- **A new GM has the locked doors and the lights that are switched off as soon as they take the seat.** Until the page was reloaded, a locked door showed as a closed one and those lights were missing. They stayed on the map of the GM before them.
+
 - **A token moved again straight away keeps up with you.** A second arrow key or drop within a moment of the first could leave the token drawn on its earlier square, before it jumped to the new one. See [Moving Your Token](docs/PLAYER_GUIDE.md#moving-your-token).
+
+- **A token goes back where it was when its move could not be saved.** While the server was too busy, or after many quick moves, your screen could keep it where you dropped it until you reloaded the page. It now returns to its place on every screen, and a message says so.
+
+- **What you do at the table while you are not connected is put back.** A token you moved stayed where you dropped it on your own screen, though nobody else saw it move. It now goes back at once, and one message says why it was not sent.
+
+- **A token's details say why you cannot move it.** While the session was paused or had ended, your own token's details said that it was not yours. They now give the true reason, and the **Ruler** no longer asks a spectator to place a token.
+
+- **Adding a token again adds it once.** When the server did not answer in time, the token could come onto the map all the same, and trying again put a second one beside it. You now get the one there is.
+
+- **Being signed out no longer loses what you are writing.** A chat message, a note, a document, a roll, a label for the map, your profile, a setting or a form half filled in went with the page when it turned to the sign-in page. It now stays, and one notice there says how to sign in again in another tab and send or save it. See [I was signed out while I was writing](docs/USER_GUIDE.md#i-was-signed-out-while-i-was-writing).
+
+- **A secret roll that could not be made is still secret when you try again.** The tick in **Secret Roll** was gone by then, so the second try went out for everyone to see.
+
+- **A roll you typed in the Roll... menu stays there when it cannot be made.** The menu closed as you pressed **Roll**, and took what you typed with it. It now closes once the roll is made.
+
+- **A server that is too busy says so.** While the database was busy for several seconds, a change you saved failed as if something were broken. The message now says that the server is busy and that nothing was done, so you can try again in a moment.
+
+- **An export that fails says what to do next.** Where something in front of the server answered in its place, such as a proxy, the page said only that the campaign, the map or the character could not be exported. It now says what happened and what to try.
+
+- **Enter goes on from every box that asks for a password.** It did nothing in **Regenerate** for an API key, nor on any step of the first setup, where only the button worked.
+
+- **A test email that fails says to check your SMTP settings.** **Settings** in the Admin Panel showed the mail server's own reason and nothing else.
+
+- **A character sheet says plainly when the server did not answer in time.** A slow save showed a technical message with a count of milliseconds. It now tells you to check your connection and try again, and what you typed stays in the form.
 
 - **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
 
@@ -135,11 +183,11 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A die that a roll dropped no longer wears a critical's colour.** A dropped 20 or 1 stayed green or red under its strike in the dice log. A dropped die is now drawn in the muted text colour, and its number can be read.
 
-- **Small text is easier to read, in every theme.** Hints, labels, times, counts and the words in an empty box were too faint, more so on dark themes' panels and the map's tool panels. On a sheet's coloured header the words are clearer, boxes have an edge you can see, a refused box is marked in the colour of an error, and **Amber Gold** and **Golden** end in a lighter gold.
+- **Small text is easier to read, in every theme.** Hints, labels, times, counts and the words in an empty box were too faint, more so on dark themes' panels and the map's tool panels. On a sheet's coloured header the words are clearer, a refused box is marked in the colour of an error, and **Amber Gold** and **Golden** end in a lighter gold.
 
 - **The boxes you type and choose in have an edge you can see, in every theme.** Their outline was so faint that a box on a form or a character sheet was hard to find. The box you are in now has a clear ring, and one whose entry is refused a double red line. Switches, on or off, and the boxes to tick on a Horror d100 sheet's skills show too.
 
-- **An empty box looks empty.** The hint in it was as strong as something you had typed. It is now slanted and softer, and still easy to read. On a sheet's coloured header the boxes are darker or lighter where it takes that to tell the two apart.
+- **An empty box looks empty.** The hint in it is now slanted and softer than what you type, and still easy to read. On a sheet's coloured header the boxes are darker or lighter where it takes that to tell the two apart.
 
 - **The words in a dropdown are easy to read in dark themes.** The lists of a character sheet's editor, most of all Fantasy d20's, stood on a grey that took the words away.
 
@@ -164,6 +212,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **The box that picks a light's own colour is whole.** In the GM's **Lights** panel it was a sliver beside the colour's code.
 
 - **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes. A tool that is on now has a ring, so you can tell it from one that is off with the pointer on it. A screen reader says whether spirit tokens are shown.
+
+- **The notice that you were signed out can be read in the Paint panel.** Its words were dark on the map's dark panel. On a character sheet the small labels are clearer too, such as **Equipped** beside an item and **OVERLOADED** on Fantasy d20's bulk.
 
 - **The label for your role on a campaign's card is filled with its colour.** On the dashboard the colour lay behind the word **GM** or **Player** alone, inside a grey outline.
 
@@ -234,6 +284,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **Passing through a box no longer counts as a change.** Clicking into an empty number box of a sheet and out again put a default in it, and closing the editor then asked about changes nobody had made. The spirit realm's custom hue was saved again in the same way.
 
 - **Edit Template asks before it drops a name or description you typed.** Only changes to its sheet made it ask.
+
 - **Editing another session's notes, or another saved roll, keeps what you typed in the first.** The first closed at once and its words were gone. Both stay open now, each until you save or cancel it. See [Editing or clearing a past session's notes](docs/GM_GUIDE.md#editing-or-clearing-a-past-sessions-notes).
 
 - **The browser's Back and a reload ask before a document you are writing is lost.** Only closing its window did.
@@ -264,11 +315,11 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Clear search leaves the keyboard in the search box.** Pressed with **Enter**, the cross in the box of the **Asset Library**, **Character Templates** and the Admin Panel's **Assets** tab left it on nothing.
 
-- **A page that stays after you were signed out offers the way back in.** **Profile**, the two-factor set-up and the sign-in settings said only that you must be logged in, and the Admin Panel, with a temporary password on it, did not say why nothing worked. Each now has **Sign in**, which asks first if something on the page would be lost.
+- **A page that stays after you were signed out offers the way back in.** The two-factor set-up and the page to choose a new password said only that you must be logged in, and the Admin Panel, with a temporary password on it, did not say why nothing worked. Each now has **Sign in**, which asks first if something on the page would be lost.
 
 - **A page that could not load something says so in plain words.** The Admin Panel, the chat, a character's page, **Create Character**, **Import Character** and the connection to a campaign could show a technical line with a status code instead. They show what the server answered, or what failed.
 
-- **A message about something that failed says what to do next.** Many said only that it had failed. They now say whether to try again, reload the page or choose another file, and **Settings** in the Admin Panel has **Try again** where the server's own configuration could not be read. Choosing a file that holds no character, in **Import Character**, says so in plain words.
+- **A message about something that failed says what to do next.** Many said only that it had failed. They now say whether to try again, reload the page or choose another file, or to look first where the thing may have been made all the same, so that you do not end up with two campaigns or two maps.
 
 - **A message that something failed is brought into view.** In a list you had scrolled, such as the Map Library after a map could not be deleted, it came up at the top, out of sight on a phone, and the button seemed to do nothing. The list or page now scrolls to it, unless you have gone on typing or scrolling since.
 
@@ -296,6 +347,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered. The notice that the changes are still open goes with the page. The first character typed counts at once: a removal in the moment after it closed the editor.
 
+- **A character saves at the first press after its player leaves a campaign.** With its editor open as they were removed or left, **Save** said that the character had been changed somewhere else, and it took a second press. What the GM did change is still shown first.
+
 - **The browser's Back no longer returns to a campaign you are not in any more.** After you were removed with a panel open on a phone, or opened a campaign that was gone, Back opened it again, was refused and sent you to the dashboard a second time. The dashboard now takes the campaign's place.
 
 - **Back works at once after you sign in again where a sign-in ended.** The page was in the browser's history twice, so the first press seemed to do nothing.
@@ -308,11 +361,11 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Shift and a click adds a short wall to the selection when you are zoomed out.** With every part of the wall close to one of its ends, the click took the end and dropped the walls you had selected. Where several walls are that close, the nearest one is taken.
 
-- **A page or window says when something it needs could not be loaded.** When your campaigns could not be loaded, **Upload** in **Documents** left **Campaign** out of the choices and said nothing. The same went for the tokens of the map, saved rolls, favorite creatures, the campaigns to move a file to and others. Each now has a line saying so, with **Try again**, and no longer says beside it that there are none yet.
+- **A page or window says when something it needs could not be loaded.** When your campaigns could not be loaded, **Upload** in **Documents** left **Campaign** out of the choices and said nothing. The same went for saved rolls, favorite creatures, the server's configuration in the Admin Panel's **Settings** and others. Each now has a line saying so, with **Try again**, and no longer says beside it that there are none yet.
 
 - **Skip to main content works on every page.** The link that comes first with **Tab** led nowhere at the table, in **Documents** and on a character's page, and after it the browser's Back had to be pressed once more on any page. Every page now has a main part a screen reader can go to.
 
-- **A message no longer covers the buttons at the top of a character sheet.** The messages that come up over the page lay on **Save** and **Cancel** on a phone, and on the right-hand roll buttons on a computer. Over a sheet they now stand at the foot of the screen.
+- **A message no longer covers the buttons of a character sheet.** The messages that come up over the page lay on **Save** and **Cancel** on a phone, and on the right-hand roll buttons on a computer. Over a sheet the newest now stands alone at its foot, beside **Close**.
 
 - **The notice telling an administrator to set up two-factor authentication goes once it is set up.** It stayed on every page until you reloaded.
 
@@ -333,6 +386,12 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **A screen reader names the boxes of the token template form, the creature form and Add Token.** The same goes for the asset screens, vibe periods, **End Session**, two-factor setup, **Profile** and **Edit Token**. Boxes, lists and rows of buttons there had no name or were read by their example, and clicking a label now goes to its box.
 
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
+
+- **A wall, a door, a light or fog you change goes back to how it was when the change is not made.** Your screen went on showing it, so ground you had covered could still be open to your players, and a wall you split could be left with a gap. A message now says why, and the initiative order and the ambient sound's volume go back too.
+
+- **A wall that could not be added leaves the line you are drawing at once.** It stayed there as a thin line until **Done**, and the next wall started where it ended. The line now goes on from the point before it.
+
+- **A message about a value the server cannot take names what it is about.** Some said only that something was too big or missing, on a form with a dozen boxes.
 
 - **Opening and closing a door again and again no longer keeps the map from everyone.** On a map with dynamic lighting, what players see is sent a moment after a door, wall or light changes. Each change started that wait again, so a creature could stay unseen, or in view, for as long as someone went on.
 
@@ -366,6 +425,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Making a map much larger keeps its walls and lights within reach.** One reaching far past the map's edge could be moved millions of pixels away, and importing an archive of the campaign then left it out. A wall now ends 500 squares from the map, along the same line, and a light stops there.
 
+- **What is too long or too large is said in plain words.** A token's notes over their limit, or a number a creature cannot have, were refused in words meant for a program. The answer now names the box and the most it can hold, and every box for text stops there.
+
 - **A map made larger is seen to its new edge at once.** On a map with dynamic lighting, what a token sees and a light reaches stopped at the old edge on pages already open, until the token, the light or a wall changed.
 
 - **Changing the size of a very large older map keeps its drawings in place.** On the largest maps made before version 1.5.1, drawings near the far edge were pushed together on one line.
@@ -378,13 +439,59 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token whose stored darkvision is damaged counts as having none.** Its player's map could stop drawing on a map with lighting.
 
+- **Import 5E SRD is waited for until it has ended.** The Creature Library gave up after 30 seconds and said that the import had failed, while the server went on with it. It now waits, and says in plain words how many it imported or why it could not.
+
+- **A failed Universal VTT import says so when it left its picture behind.** If the server could not take the picture out again, it stayed among the campaign's assets and nothing said so. The message now names it, so you can delete it.
+
+- **A failed import says so when it left a campaign behind.** If the server could not save the archive's files and then could not remove the campaign either, the window still said that nothing was imported. It now names the campaign and says where to delete it.
+
+- **A mail server that does not answer no longer leaves you waiting.** An invitation or a reset link could keep the page until it gave up, and then say it had failed though it had not. The page now says after ten seconds that the email was not sent.
+
+- **An invitation that could not be emailed says so when its account is still there.** The message always said that no account was created, also where the server had failed to remove it again.
+
 - **A new campaign always has its GM.** If the server stopped in the moment between storing the two, a campaign was left that nobody could open, not even whoever made it.
 
 - **A character sheet that was saved no longer says it was not.** When the server's database stopped answering just after the save, the page showed an error, the table was not told, and saving again was refused because the character had changed.
 
 - **A save the server's disk never finishes no longer blocks the next one.** With the uploads folder on a network drive that had stopped answering, a document or drawn map being saved then could not be saved again until the backend was restarted. The stuck save is now given up, and the next one goes ahead.
 
+- **Files nothing uses are no longer deleted while a backup is being restored.** The backup can bring back what uses them. The Admin Panel now asks you to check again once the restore has finished.
+
+- **Deleting a campaign, an account or a file no longer goes on deleting files once a backup is being restored.** The backup may bring back what uses them. Those not deleted by then now stay, and the leftover files check in the Admin Panel finds any that nothing uses.
+
+- **A restore whose sender leaves just as it begins no longer blocks the next one.** Every restore, and every **Create Backup**, was then refused as though one were running, until the backend was restarted.
+
+- **What a restore overtakes no longer lands in the restored database.** A file still being sent as the backup was loaded was added to it, a change that waited then, such as the removal of a game system package, was made in it, and someone signing in just then stayed signed in. Its sender is now told that the instance is being restored.
+
+- **A restore that is cut off no longer says that the database is unchanged.** The backup can have been loaded by then, such as where the connection to the database was lost. The Admin Panel and the restore script now say that it may have been, and ask you to restart the backend and see which data is there.
+
+- **After a restore, an administrator's 7 days to set up two-factor authentication are counted from the restored data.** Until the backend was restarted they were still counted from what was there before, so they could end too early or too late.
+
+- **Leaving just as a sign-in, a campaign import or export, or a map import begins no longer gets the next one refused.** The server went on counting it as under way until the backend was restarted. The next was told to wait for it, or that there were too many password checks from the address.
+
+- **A picture taken out of a handout is gone for players as soon as the handout is saved.** They could still open it for as long as the server waited for another change of the same files.
+
+- **A file an administrator moves to a campaign while its owner's account is being deleted is kept.** It could be deleted with the account's own files.
+
+- **A campaign being deleted keeps nobody waiting while the server looks at what uses its files.** With many files that took a while, since every map on the server was searched for each in turn, and its table could not chat or roll until it was over. All of them are now searched for at once, and a file another campaign starts to use in that time is kept, and goes to its uploader.
+
+- **Deleting an account with hundreds of files of its own no longer takes so long that the page gives up on it.** The page could say that it had failed while the account was being deleted all the same.
+
+- **An account being deleted keeps nobody waiting.** Where the deletion had to wait for something else, every request from the pages that person still had open waited with it, and ten of those were enough for nobody signed in to be answered.
+
+- **The limits on your notes, macros and API keys hold however many are saved at once.** Several sent together could go past them.
+
+- **Two-factor sign-in set up in two tabs at once works with the one that was finished.** The other could still put a secret of its own in its place, and the codes of your authenticator app were then refused.
+
+- **An invitation withdrawn just as you accept it says so.** The message was that it had already been processed.
+
+- **A chat message that did not get through no longer starts the chat cooldown.** Its **Retry** was refused until the cooldown had run out, though nobody had seen the message, and the countdown beside the box went on too.
+
 - **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.
+
+- **An initiative number given just before a creature leaves the order goes with it.** Set and removed in quick succession, or as the fight ended, the number could stay on its token.
+
+- **Lists stay in the same order.** Your campaigns, a campaign's players and the maps a token can be moved to could change places after one of them was edited, and so could macros, notes or templates with the same time or name. A long **Creature Library** or list of templates could also show one entry twice and leave another out.
 
 ### Security
 
@@ -400,6 +507,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A light behind a wall or a closed door no longer glows on your players' side of it.** On a map with dynamic lighting they saw a warm half circle against the wall where it stood. A light now glows only on ground that it lights and they can see. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
 
+- **A light your players' characters cannot see stays out of their browsers.** On a map with dynamic lighting every light that was on was sent, so a lit room behind a closed door was there to find before anyone opened it. A light is now sent once its glow falls on ground one of their characters sees and no fog covers. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+
 - **On a map with dynamic lighting, players no longer hear of a move they do not see.** Putting down a creature out of a player's sight told their browser that it had gone, though it had never been there, and moving their own token named every creature out of its sight.
 
 - **A creature that goes out of your players' sight while it is being dragged is gone for them at once.** For up to a second they could still be sent where it was carried, after you hid the spirit layer, closed a door on it, or put out the light it was in.
@@ -414,7 +523,77 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
 
-- **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, was removed from the campaign or lost their right to the token, file or campaign it changed or deleted went through all the same. It is now refused, and nothing is changed.
+- **What one person can have waiting on the server is limited.** Hundreds of large changes sent at once, or large maps kept busy in many campaigns, could stop the backend for want of memory. The limits are far above what playing takes, and a change past them is refused with a message.
+
+- **Exporting a campaign with many large maps no longer fills the server's memory.** An export read all of them at once, which could stop the backend for everybody. It now reads one at a time, and an export may be asked to try again in a moment while others are under way.
+
+- **Importing a campaign with very large maps takes about half the memory.** What was read of a map is let go of before the map is written, and long lists of drawings, creatures and token templates are written a few at a time.
+
+- **A small damaged or hand-made campaign archive can no longer stop the server.** A few kilobytes could unpack to more than the server has memory for. Such a file is now left out or refused with the reason, and archives are read one after another, whoever sends them.
+
+- **An upload the server has no room for no longer shows where the server keeps its files.** The message was the disk's own error, with the folder in it. It now says to try again, and the server log has the reason.
+
+- **The form an upload is sent in takes little of the server's memory.** It may carry at most 20 text fields besides its file, and CozyVTT's own pages send six at most. A script that sends more is refused.
+
+- **What a player reports as explored is kept only for squares the map has.** Any other square in the report is left out as it comes.
+
+- **One uploaded picture can no longer stop the server.** A small file can hold an enormous picture, and unpacking one to make its preview could take more memory than the server has. Previews are now made one at a time, and a very large picture of a kind that can only be unpacked whole is shown itself where its preview would be.
+
+- **Opening a list no longer reads every large record behind it at once.** A campaign with many characters on long sheets, or many maps full of detailed creatures, could take more memory than the server has when someone looked at its players or asked what uses a picture. These are now read a few at a time, and lists leave out what no page shows.
+
+- **Saving large maps and long sheets no longer uses up the server's memory.** The server kept what it had stored in the last hundred or so steps, a whole map's tokens or a whole sheet each time. It now lets go of each once it is stored.
+
+- **A list of very many campaigns no longer fills the server's memory.** The campaigns on your dashboard, and all of a server's in the **Admin Panel**, were read whole with their descriptions and members, however many there were. The server now sends such a list as it reads it.
+
+- **Opening one long character sheet many times at once no longer fills the server's memory.** Each request kept the whole sheet while it waited its turn at the database, and a page of the **Creature Library** was held whole. The server now has a few sheets in hand at a time, and sends a library as it reads it.
+
+- **Updating or removing a game system no longer reads many long sheets at once.** Characters were read twenty together whatever their length, which could stop the backend where their sheets were long. They are now read as many together as their length allows.
+
+- **Uploading many long text documents at once no longer fills the server's memory.** Each was read whole to check that it is text. It is now checked a piece at a time, to its end as before.
+
+- **Exporting a map as a Universal VTT file no longer holds its picture in memory.** The picture was read whole and written out as text beside itself, twice over, so a few large exports at once could stop the backend. It now goes from the disk into the download a piece at a time, and the file is the same.
+
+- **Importing a Universal VTT file no longer holds the file in memory.** The whole file was read at once with its picture beside it, and one made up of something other than walls could take all the memory the server has. It is now read a piece at a time, and a file with far more in it than any map uses is refused.
+
+- **Changes that wait for one another no longer stop the whole server.** A few that all waited for the same thing, such as notes for a campaign being deleted, used every connection the server has to its database, and nobody could load a page or sign in until they were done. One that waits now uses none, and is given up where that takes too long, with its sender told that nothing was changed; whatever one person has the server do uses half of the connections at most.
+
+- **What the tokens of one map may hold together is limited.** A map full of tokens that each had the longest notes and stat block came to more than the server has memory for, and it was read again with every move. The limit has room for about 500 creatures with detailed stat blocks, and a map that already holds more keeps it. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **Updating or removing a game system package no longer makes a map larger than the server can read.** The values it writes into creatures' notes stop a little past that limit, and the preview counts the creatures left without theirs.
+
+- **What a program may keep in a campaign's vibe settings is limited.** It could store as much there as one request can carry, and everyone who listed their campaigns was sent it. The limit is far above what the vibe periods take, and a campaign that already holds more keeps it.
+
+- **Only someone signed in can open a connection to the live table.** Anyone could open one before the server looked at their sign-in, and leave long messages half sent on it until the backend ran out of memory. The sign-in is now checked first, and what may wait half sent is limited.
+
+- **A connection to the live table that breaks off as it opens can no longer stop the backend.** One reset while the server was still looking up its sign-in ended the whole process, and every table with it until it had started again. Only that connection ends now.
+
+- **The initiative order lists each combatant once.** A program signed in as the GM could put one creature in it thousands of times, and everyone at the table was sent every copy.
+
+- **A change, a message or a roll is made only if its sender may still make it.** One still waiting when its sender stopped being the GM, was removed from the campaign, signed out or lost the right to what it changed or deleted went through all the same. It is now refused, and nothing is changed, at the table, in someone's own account and in the Admin Panel alike.
+
+- **An administrator who loses the role can no longer finish what they had started.** A restore from a backup, or a change to an account, a game system, the instance's settings, how people sign in or someone else's character template, is now refused if whoever asked for it loses the right to it before it is made. So is a restore whose sign-in has ended, such as by a new password set in another browser, and a refused restore says that nothing was restored.
+
+- **The first answer to an invitation is the one that counts.** Accepting and declining one at the same moment, in two tabs, could leave you in the campaign with the invitation declined. The second answer is now refused.
+
+- **A sign-in made while its account is being deleted ends with the account.** Someone signing in at that moment stayed signed in after the account was gone. Such a sign-in is now answered like a wrong password.
+
+- **A change you confirm with your password is made only while that password is yours.** Someone who knew your old one, and had asked for a new email address or an API key just before you replaced it, could still get it afterwards. It is now answered like a wrong password.
+
+- **A sign-in that was ended stays ended.** Signing someone out everywhere, as a new password does, could miss a sign-in made at that very moment, or one with a request still being answered. It came back with that answer, for up to 30 days with Remember me.
+
+- **An account's other sign-ins end as soon as the identity provider takes it over.** They are signed out before anything else is done, and the same holds where the provider changes the account's role.
+
+- **Changing your password and signing out your other devices are now one step.** When the server could not sign them out, the password changed all the same. Now nothing changes and you can try again, and the same holds for turning two-factor sign-in on or off and for making someone an administrator.
+
+- **Resetting someone's two-factor authentication signs them out everywhere.** They sign in again with their password, as after an administrator resets that. The Admin Panel says so before you confirm.
+
+- **Nobody gets in without a code while you turn two-factor sign-in on.** Someone who knew your password and was signing in at that moment stayed signed in, and was never asked for one. Such a sign-in is now answered like a wrong password.
+
+- **A new password ends a two-factor setup that was not finished.** Someone who knew the old password, and was finishing a setup of their own as you replaced it, could leave your account asking for codes only they had. One you have open yourself ends too, and its page then has **Start again**, or **Sign in** where you are signed out.
+
+- **A sign-in that a change of the account's role overtakes is refused.** It is answered like a wrong password, and signing in again gives the person the role they have by then.
+
+- **A sign-in made with the old password ends when that password is replaced.** Someone signing in at the moment you changed or reset it could stay signed in, also where they still had their two-factor code to enter. Such a sign-in is now answered like a wrong password.
 
 - **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.
 

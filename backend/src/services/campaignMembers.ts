@@ -8,11 +8,12 @@
  * its own refusals in its own words; the rules are these.
  */
 
-import { inSerializableTransaction } from '../utils/serializable';
 import { clearCampaignFromLiveSockets, announceRosterChange, broadcastPresence, type MemberLeftReason } from '../websocket/utils';
 import { rememberDeparture } from '../websocket/memberDepartures';
-import type { MapMember } from '../websocket/mapAccess';
-import { holdToGm } from './gmNow';
+import type { AuthenticatedRequest } from '../middleware/rbac';
+import { holdToSignIn } from '../middleware/stillAllowed';
+import { changeThatWaits } from './changeThatWaits';
+import { holdToGm, senderOf } from './gmNow';
 import logger from '../utils/logger';
 
 /** Why a member was not taken out: not a member, the GM, or the campaign's owner. */
@@ -36,18 +37,20 @@ export type TakeOutRefusal = 'not-member' | 'gm' | 'owner';
  * Who the member is, and the change, are one serializable transaction
  * (utils/serializable.ts): a GM hand-over landing in between could otherwise
  * give this member the seat just before they were taken out, leaving the
- * campaign with no GM. The GM who removes someone (`removedBy`) is asked
- * there to be the GM still (services/gmNow.ts).
+ * campaign with no GM. Whoever asked for it with `req` is asked there to be
+ * signed in still, and the GM who removes someone to be the GM
+ * (services/gmNow.ts). It waits for whoever has the membership or a character
+ * holding nothing (services/changeThatWaits.ts).
  */
 export async function takeMemberOut(
   campaignId: string,
   userId: string,
   reason: MemberLeftReason,
-  removedBy?: MapMember,
+  req?: AuthenticatedRequest,
 ): Promise<TakeOutRefusal | null> {
   const checkFirst = reason === 'left' ? 'owner' : 'gm';
-  return inSerializableTransaction(async (tx): Promise<TakeOutRefusal | null> => {
-    if (removedBy) await holdToGm(tx, removedBy);
+  return changeThatWaits(req ? req.session.userId : userId, async (tx): Promise<TakeOutRefusal | null> => {
+    if (req && reason === 'removed') await holdToGm(tx, senderOf(req));
     const membership = await tx.campaignMembership.findUnique({
       where: { userId_campaignId: { userId, campaignId } },
       select: { role: true },
@@ -69,14 +72,18 @@ export async function takeMemberOut(
     // Delete the membership, and take their characters out of the campaign
     // with it: a character that still named the campaign stayed readable by
     // every member and editable by the GM, and each save the owner made was
-    // still sent to the table they had left.
-    await tx.character.updateMany({ where: { userId, campaignId }, data: { campaignId: null } });
+    // still sent to the table they had left. In SQL, which leaves `updatedAt`
+    // as it is: nothing on the sheet changes, so a save by its owner, who may
+    // have it open, is not one of an older version.
+    await tx.$executeRaw`UPDATE "Character" SET "campaignId" = NULL WHERE "userId" = ${userId} AND "campaignId" = ${campaignId}`;
     // Before the delete commits. Read only while the membership is absent,
     // so a transaction that is refused or run again leaves nothing wrong.
     rememberDeparture(userId, campaignId, reason);
     await tx.campaignMembership.delete({ where: { userId_campaignId: { userId, campaignId } } });
+    // Their characters may have been held by a save of one for a while.
+    if (req) await holdToSignIn(req, tx, { bySnapshot: true });
     return null;
-  });
+  }, { serializable: true });
 }
 
 /**

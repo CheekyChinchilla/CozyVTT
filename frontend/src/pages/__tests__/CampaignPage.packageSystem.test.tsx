@@ -61,6 +61,7 @@ vi.mock('@/hooks/useAccessRevoked', () => ({ useAccessRevoked: () => undefined }
 
 const nothing = vi.hoisted(() => () => ({ default: () => null }));
 vi.mock('@/components/campaign/PreparingBanner', nothing);
+vi.mock('@/components/campaign/MapLoadNotice', nothing);
 vi.mock('@/components/campaign/CampaignInfo', nothing);
 vi.mock('@/components/campaign/CampaignRoster', nothing);
 vi.mock('@/components/campaign/MapManager', nothing);

@@ -13,6 +13,7 @@
  */
 
 import { foreignKeyConstraint } from '../utils/errors';
+import { Refused } from '../utils/refused';
 
 export const GAME_SYSTEM_NOT_INSTALLED_MESSAGE = 'That game system is not installed on this server.';
 
@@ -30,7 +31,7 @@ export function namesUnknownGameSystem(err: unknown): boolean {
   return constraint !== undefined && SYSTEM_KEYS.has(constraint);
 }
 
-/** The 400 a route answers such a write with, or null for any other error. */
-export function unknownGameSystemRefusal(err: unknown): { error: string; message: string } | null {
-  return namesUnknownGameSystem(err) ? { error: 'Validation Error', message: GAME_SYSTEM_NOT_INSTALLED_MESSAGE } : null;
+/** Refuse such a write with 400, and throw any other error on: for a write's `catch`. */
+export function refuseUnknownSystem(err: unknown): never {
+  throw namesUnknownGameSystem(err) ? new Refused({ status: 400, error: 'Validation Error', message: GAME_SYSTEM_NOT_INSTALLED_MESSAGE }) : err;
 }

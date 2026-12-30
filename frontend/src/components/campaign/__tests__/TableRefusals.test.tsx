@@ -12,6 +12,7 @@ import { render, act } from '@testing-library/react';
 
 const showToast = vi.fn();
 let onRefusal: ((data: { message?: string }) => void) | null = null;
+let onNotSent: (() => void) | null = null;
 let joined = true;
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('@/contexts/WebSocketContext', () => ({
@@ -20,11 +21,14 @@ vi.mock('@/contexts/WebSocketContext', () => ({
       onServerRefusal: (fn: (data: { message?: string }) => void) => { onRefusal = fn; },
       off: vi.fn(),
       hasJoined: () => joined,
+      onNotSent: (fn: () => void) => { onNotSent = fn; return () => { onNotSent = null; }; },
     },
   }),
 }));
 
 import TableRefusals from '../TableRefusals';
+import { reportSignedIn, reportSignedOut } from '@/services/signInEnded';
+import { holdUnsavedWork } from '@/services/unsavedWork';
 
 beforeEach(() => {
   showToast.mockReset();
@@ -49,4 +53,29 @@ it('leaves a refusal before the page has joined to the connection status', () =>
   render(<TableRefusals />);
   act(() => onRefusal!({ message: 'Too many CozyVTT tabs or devices are open on this account at once' }));
   expect(showToast).not.toHaveBeenCalled();
+});
+
+it('says once that things were not sent while it is on the screen, and why, long enough to read', () => {
+  vi.useFakeTimers();
+  try {
+    render(<TableRefusals />);
+    act(() => { for (let tries = 0; tries < 5; tries += 1) onNotSent!(); });
+    expect(showToast.mock.calls).toEqual([
+      ['The connection to the table is down, so that was not sent. Do it again once it is back.', 'error', 10_000],
+    ]);
+
+    // Another reason is another thing to know.
+    const release = holdUnsavedWork();
+    reportSignedOut();
+    act(() => { onNotSent!(); onNotSent!(); });
+    release();
+    reportSignedIn();
+    expect(showToast).toHaveBeenCalledTimes(2);
+    expect(showToast).toHaveBeenLastCalledWith('You are signed out, so that was not sent. Sign in again, then do it again.', 'error', 10_000);
+
+    act(() => { vi.advanceTimersByTime(10_001); onNotSent!(); });
+    expect(showToast).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -12,12 +12,15 @@
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import type { CampaignMap, Token } from '@/types';
 import type { Drawing, DrawingAddAck, DrawingAddEvent, DrawingPreview, DrawingPreviewEvent } from '@/types/drawings';
 import { recordDrawing, nextFrame, pictures, type Call } from '@/test/recordingCanvas';
+import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { contact, mouse } from '@/test/pointer';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
+import { isSignedOut, reportSignedIn, reportSignedOut } from '@/services/signInEnded';
+import { hasUnsavedWork } from '@/services/unsavedWork';
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -35,6 +38,8 @@ const h = vi.hoisted(() => {
   const answers = {
     add: async (): Promise<DrawingAddAck> => ({ ok: true, id: 'stored-1' }),
     done: async (): Promise<{ ok: true } | { ok: false; error: string }> => ({ ok: true }),
+    /** The page asking whether it is signed in. */
+    ping: async (): Promise<void> => undefined,
   };
   const raw = {
     on(event: string, fn: (data: never) => void) {
@@ -151,7 +156,7 @@ vi.mock('@/services/map.service', () => ({
 }));
 
 vi.mock('@/services/api', () => {
-  const client = new Proxy({}, { get: () => vi.fn().mockResolvedValue({}) });
+  const client = new Proxy({}, { get: (_target, name) => (name === 'pingSession' ? () => h.answers.ping() : vi.fn().mockResolvedValue({})) });
   return { api: client, default: client };
 });
 
@@ -839,6 +844,44 @@ describe('each kind of drawing', () => {
 
       expect(added().map((a) => a.drawing)).toEqual([{ kind: 'text', color: '#d94f3d', width: 4, audience: 'ALL', points: [[140, 160]], text: 'Ambush' }]);
       expect(screen.queryByRole('textbox', { name: 'Label' })).not.toBeInTheDocument();
+    });
+
+    // The page went to sign-in with the words, and a refused label was taken off the map with them.
+    it('keeps its words in the box when nobody is signed in, and stores them once somebody is', async () => {
+      const { ping, add } = h.answers;
+      h.answers.ping = async () => { reportSignedOut(); throw new Error('401'); };
+      h.answers.add = async () => ({ ok: false, error: 'Not authenticated to a campaign' });
+      try {
+        render(<MapCanvas />);
+        draw('Text label');
+        mouse.down(surface(), px(140, 160));
+        mouse.up(surface(), px(140, 160));
+        fireEvent.change(screen.getByRole('textbox', { name: 'Label' }), { target: { value: 'Ambush' } });
+        const before = wordsOnScreen();
+        expect(hasUnsavedWork()).toBe(true);
+        fireEvent.keyDown(screen.getByRole('textbox', { name: 'Label' }), { key: 'Enter' });
+        expect(hasUnsavedWork()).toBe(true);
+        expect(await screen.findByRole('textbox', { name: 'Label' })).toHaveValue('Ambush');
+        expect(isSignedOut()).toBe(true);
+        await expectOnlyTheNotice(before);
+
+        // Enter, a press elsewhere on the map or a click away sends nothing and takes nothing.
+        fireEvent.keyDown(screen.getByRole('textbox', { name: 'Label' }), { key: 'Enter' });
+        fireEvent.blur(screen.getByRole('textbox', { name: 'Label' }));
+        mouse.down(surface(), px(300, 300));
+        mouse.up(surface(), px(300, 300));
+        expect(screen.getByRole('textbox', { name: 'Label' })).toHaveValue('Ambush');
+        expect(added()).toHaveLength(1);
+
+        [h.answers.ping, h.answers.add] = [ping, add];
+        act(() => reportSignedIn());
+        fireEvent.keyDown(screen.getByRole('textbox', { name: 'Label' }), { key: 'Enter' });
+        expect(added().map((a) => [a.drawing.text, a.drawing.points])).toEqual([['Ambush', [[140, 160]]], ['Ambush', [[140, 160]]]]);
+        expect(screen.queryByRole('textbox', { name: 'Label' })).not.toBeInTheDocument();
+        await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+      } finally {
+        [h.answers.ping, h.answers.add] = [ping, add];
+      }
     });
 
     it('is dropped by Esc in its box, and the map keeps the next Esc', () => {

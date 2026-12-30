@@ -9,7 +9,8 @@
  */
 
 import type { Request } from 'express';
-import type { User } from '@prisma/client';
+import type { Prisma, User } from '@prisma/client';
+import { Refused } from '../utils/refused';
 import { verifyPassword } from './auth';
 
 export const PROVIDER_CONFIRMATION_MS = 5 * 60 * 1000;
@@ -17,33 +18,49 @@ export const PROVIDER_CONFIRMATION_MS = 5 * 60 * 1000;
 /** Machine-readable, so the pages can offer the provider instead of a password field. */
 export const CONFIRM_WITH_PROVIDER = 'CONFIRM_WITH_PROVIDER';
 
-export type Confirmation =
-  | { ok: true }
-  | { ok: false; status: 400 | 401; body: { error: string; code?: string; message: string }; wrongPassword: boolean };
+/** Thrown where the password that was checked for a change is the account's no more by the time it is made. It is answered, and counted, as a wrong one is. */
+export class PasswordReplaced extends Refused {}
+
+/** The account a change was confirmed for, with the password that was checked, or null where it had none, and what to throw where it has another by now. */
+export type ConfirmedAccount = Pick<User, 'id' | 'passwordHash'> & { replaced: () => PasswordReplaced };
 
 /**
- * Whether this is the account's owner. `words` are the route's own messages for
- * a missing and a wrong password. The caller counts a wrong one against its
- * limiter, and answers ServerBusyError (verifyPassword) as ever.
+ * Ask, in a change its owner confirmed, that the account still has the
+ * password that was checked. The change may have waited since, and whoever
+ * took the account back meanwhile must not find it changed by someone who
+ * knew the old one. Nobody replaces it until the change ends. Throws
+ * PasswordReplaced otherwise.
+ */
+export async function holdToPassword(tx: Prisma.TransactionClient, { id, passwordHash, replaced }: ConfirmedAccount): Promise<void> {
+  // The lock an UPDATE takes, since most of these change the account next.
+  const [held] = await tx.$queryRaw<Pick<User, 'passwordHash'>[]>`SELECT "passwordHash" FROM "User" WHERE id = ${id} FOR NO KEY UPDATE`;
+  if (held === undefined || held.passwordHash !== passwordHash) throw replaced();
+}
+
+/**
+ * The account, once this is known to be its owner; refused otherwise.
+ * `missing` and `wrong` are the route's own messages for a missing and a wrong
+ * password, and a wrong one is counted by `limiter`.
  */
 export async function confirmIdentity(
   req: Request,
-  user: Pick<User, 'passwordHash'>,
+  { id, passwordHash }: Pick<User, 'id' | 'passwordHash'>,
   password: string | undefined,
-  words: { missing: string; wrong: string },
-): Promise<Confirmation> {
-  if (user.passwordHash === null) {
+  { missing, wrong, limiter }: { missing: string; wrong: string; limiter: { recordFailure(req: Request): void } },
+): Promise<ConfirmedAccount> {
+  const wrongPassword = () => {
+    limiter.recordFailure(req);
+    return new PasswordReplaced({ status: 401, error: 'Authentication Failed', message: wrong });
+  };
+  if (passwordHash === null) {
     const at = req.session.identityConfirmedAt;
     req.session.identityConfirmedAt = undefined;
-    if (at !== undefined && Date.now() - at <= PROVIDER_CONFIRMATION_MS) return { ok: true };
-    return {
-      ok: false,
-      status: 401,
-      wrongPassword: false,
-      body: { error: 'Confirmation Required', code: CONFIRM_WITH_PROVIDER, message: 'Confirm it is you by signing in again, then try again.' },
-    };
+    if (at === undefined || Date.now() - at > PROVIDER_CONFIRMATION_MS) {
+      throw new Refused({ status: 401, error: 'Confirmation Required', code: CONFIRM_WITH_PROVIDER, message: 'Confirm it is you by signing in again, then try again.' });
+    }
+  } else {
+    if (!password) throw new Refused({ status: 400, error: 'Validation Error', message: missing });
+    if (!(await verifyPassword(passwordHash, password))) throw wrongPassword();
   }
-  if (!password) return { ok: false, status: 400, wrongPassword: false, body: { error: 'Validation Error', message: words.missing } };
-  if (await verifyPassword(user.passwordHash, password)) return { ok: true };
-  return { ok: false, status: 401, wrongPassword: true, body: { error: 'Authentication Failed', message: words.wrong } };
+  return { id, passwordHash, replaced: wrongPassword };
 }

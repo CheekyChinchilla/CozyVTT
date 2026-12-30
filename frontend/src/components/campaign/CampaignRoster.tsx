@@ -123,8 +123,9 @@ export default function CampaignRoster() {
     refetchRoster();
   }, [campaign?.id]);
 
-  // Hit points changed while the page was offline are not sent again: the
-  // roster, and the map's bars it feeds, are read again on each rejoin.
+  // Hit points changed while the page was offline, or had not joined yet, are
+  // not sent again: the roster, and the map's bars it feeds, are read again on
+  // each join.
   useOnRejoin(joinedEpoch, () => { void fetchRoster(); });
 
   // Listen for roster updates via WebSocket

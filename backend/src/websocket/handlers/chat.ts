@@ -8,12 +8,16 @@ import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
 import { foreignKeyConstraint } from '../../utils/errors';
-import { chatMessageLimiter, withinCeiling } from '../shared';
+import { chatMessageLimiter, toldNotMade, withinCeiling } from '../shared';
 import { campaignSockets } from '../utils';
 import { ackFrom, refuseRequest } from '../ack';
-import { NOT_IN_CAMPAIGN, roleSince } from '../mapAccess';
+import { NOT_IN_CAMPAIGN, roleNow, sentOn } from '../mapAccess';
+import { gmEventRefusal } from '../../services/gmNow';
 import { ChatMessageSchema, CHAT_CONTENT_REFUSAL, WHISPER_RECIPIENT_REFUSAL, WHISPER_SELF_REFUSAL } from '../../validators/chat';
+import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { whisperRecipient } from '../../services/permissions';
+import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 /**
  * The `chat.message` the server sends each member who may read the message.
@@ -49,6 +53,11 @@ const CLIENT_ID_MEMORY_SIZE = 10_000;
  */
 const sentByClientId = new Map<string, { id: Promise<string | null>; at: number }>();
 
+/** For a restore, which has replaced the database they were stored in: one sent again is stored in the restored one, which may not have it. */
+export function forgetSentMessages(): void {
+  sentByClientId.clear();
+}
+
 function forgetOldClientIds(now: number): void {
   for (const [key, entry] of sentByClientId) {
     if (now - entry.at < CLIENT_ID_MEMORY_MS && sentByClientId.size < CLIENT_ID_MEMORY_SIZE) break;
@@ -67,25 +76,27 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
    * services/permissions.ts), sent to the sender's and the recipient's
    * sockets in this campaign and to no one else, the GM included.
    * Answered through the acknowledgement when one is passed (see ../ack.ts).
-   * SECURITY: Uses server-authenticated socket.campaignId and socket.role only, as they are when the message arrives (roleSince).
+   * SECURITY: Uses server-authenticated socket.campaignId and socket.role only, as they are when the message arrives. Whether its sender is still
+   * in the campaign, and as what, and the one a whisper is for, is asked again as it is stored (roleNow).
    */
   socket.on('chat.message', async (data: unknown, ackArg?: unknown) => {
     const ack = ackFrom(ackArg);
     const refuse = (message: string) => refuseRequest(socket, ack, message);
     let rememberedKey: string | null = null;
     try {
-      const { campaignId, userId, role: sentAs } = socket;
+      const { campaignId, role } = socket;
       if (!campaignId) {
         refuse(NOT_IN_CAMPAIGN);
         return;
       }
+      const sender = sentOn(socket, { campaignId, role });
 
       if (!withinCeiling(socket, 'chat.message', ack)) return;
 
       // The content arrives trimmed, its length counted before (validators/chat.ts).
       const parsed = ChatMessageSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? CHAT_CONTENT_REFUSAL);
+        refuse(firstIssueMessage(parsed.error, CHAT_CONTENT_REFUSAL));
         return;
       }
       const { content, type: askedType, clientId, recipientId } = parsed.data;
@@ -127,12 +138,15 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         select: { chatCooldownEnabled: true, chatCooldownSeconds: true },
       });
 
+      let counted: { key: string; at: number } | null = null;
       if (campaignSettings?.chatCooldownEnabled) {
         const windowMs = (campaignSettings.chatCooldownSeconds ?? 5) * 1000;
-        if (!chatMessageLimiter.check(`${socket.userId}:${campaignId}`, 1, windowMs)) {
+        const cooldown = { key: `${socket.userId}:${campaignId}`, at: Date.now() };
+        if (!chatMessageLimiter.check(cooldown.key, 1, windowMs, cooldown.at)) {
           refuse(`Rate limit: wait ${campaignSettings.chatCooldownSeconds}s between messages.`);
           return;
         }
+        counted = cooldown;
       }
 
       const write = (async () => {
@@ -144,14 +158,18 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         // The type is decided by the sender's role on the session, not by the
         // payload: a player's message is always PLAYER. The GM's is GM unless
         // they ask to speak as a player (out of character). A whisper is a
-        // WHISPER whoever sends it. The role is asked last, as it is when the
-        // message is stored.
-        const role = await roleSince(socket, { campaignId, userId, role: sentAs });
-        if (role === undefined) throw new LeftCampaignError();
-        const type: 'PLAYER' | 'GM' | 'WHISPER' = whisperTo ? 'WHISPER' : role === 'GM' ? (askedType ?? 'GM') : 'PLAYER';
-        const message = await prisma.message.create({
-          data: { campaignId, userId: socket.userId!, type, content, recipientId: whisperTo?.id ?? null },
-        });
+        // WHISPER whoever sends it.
+        const typeFrom = (role: string | undefined): 'PLAYER' | 'GM' | 'WHISPER' => (whisperTo ? 'WHISPER' : role === 'GM' ? (askedType ?? 'GM') : 'PLAYER');
+        const message = await changeThatWaits(socket.userId, async (tx) => {
+          const stored = await tx.message.create({
+            data: { campaignId, userId: socket.userId!, type: typeFrom(sender.role), content, recipientId: whisperTo?.id ?? null },
+          });
+          // Asked once it is written, which it may have waited for.
+          const role = await roleNow(tx, sender);
+          if (role === undefined) throw new LeftCampaignError();
+          if (whisperTo && !(await whisperRecipient(campaignId, sender.userId!, whisperTo.id, tx))) throw new RecipientGoneError();
+          return stored.type === typeFrom(role) ? stored : tx.message.update({ where: { id: stored.id }, data: { type: typeFrom(role) } });
+        }, { ...LIVE_CHANGE, line: `chat:${campaignId}` });
         return { user, message };
       })();
       if (rememberedKey) {
@@ -165,18 +183,21 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         written = await write;
       } catch (error) {
         if (rememberedKey) sentByClientId.delete(rememberedKey);
+        // Nothing was said, so the sender need not wait before they say it.
+        if (counted) chatMessageLimiter.giveBack(counted.key, counted.at);
         if (error instanceof UserGoneError) {
           refuse('User not found');
           return;
         }
-        if (error instanceof LeftCampaignError) {
-          refuse(NOT_IN_CAMPAIGN);
+        const refusal = error instanceof LeftCampaignError ? NOT_IN_CAMPAIGN : gmEventRefusal(error, NOT_IN_CAMPAIGN);
+        if (refusal !== null) {
+          refuse(refusal);
           return;
         }
-        // The recipient's account was deleted after they were looked up. Any
-        // other missing row, such as the campaign deleted meanwhile, is a
-        // failure to send.
-        if (whisperTo && foreignKeyConstraint(error) === 'Message_recipientId_fkey') {
+        // The recipient left the campaign, or their account was deleted, after
+        // they were looked up. Any other missing row, such as the campaign
+        // deleted meanwhile, is a failure to send.
+        if (error instanceof RecipientGoneError || (whisperTo && foreignKeyConstraint(error) === 'Message_recipientId_fkey')) {
           refuse(WHISPER_RECIPIENT_REFUSAL);
           return;
         }
@@ -211,8 +232,9 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
       logger.debug('chat.message', { type: message.type, userId: socket.userId, campaignId });
     } catch (error) {
       if (rememberedKey) sentByClientId.delete(rememberedKey);
+      if (toldNotMade(socket, ack, 'chat.message', error)) return;
       logger.error('chat.message failed', { err: error });
-      refuse('Failed to send chat message');
+      refuse(failedTo('send chat message'));
     }
   });
 }
@@ -222,3 +244,6 @@ class UserGoneError extends Error {}
 
 /** The sender left the campaign, or was taken out of it, before the message was stored. */
 class LeftCampaignError extends Error {}
+
+/** The one a whisper is for left the campaign, or was taken out of it, before it was stored. */
+class RecipientGoneError extends Error {}

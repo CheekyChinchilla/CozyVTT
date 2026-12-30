@@ -93,7 +93,7 @@ vi.mock('axios', async (importOriginal) => {
       : !server.state.signedIn && request !== 'post /api/auth/logout' && !request.startsWith('get /api/auth/openid') ? 401 : data === undefined ? 404 : 200;
     if (request === server.state.endsAfter) server.state.signedIn = false;
     const why = request === refused.request ? { error: 'Refused', message: 'Refused by the server' }
-      : status === 401 ? { error: 'Unauthorized', message: 'You must be logged in to access this resource' } : { error: 'Not Found', message: 'Not here' };
+      : status === 401 ? { error: 'Unauthorized', code: 'NOT_SIGNED_IN', message: 'You must be logged in to access this resource' } : { error: 'Not Found', message: 'Not here' };
     const response = { data: status === 200 ? data : why, status, statusText: '', headers: {}, config };
     if (status !== 200) throw new original.AxiosError('refused', 'ERR', config, undefined, response);
     return response;
@@ -238,11 +238,6 @@ const askFor = {
     typePassword(within(dialog).getByLabelText('Current password'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create key' }));
   },
-  backupCodes: async () => {
-    press('Backup Codes');
-    typePassword(screen.getByPlaceholderText('Enter your password'));
-    press('Regenerate');
-  },
   temporaryPassword: async () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Users' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Pwd, reset password: Kim' }));
@@ -337,42 +332,49 @@ describe('a secret shown once, with the sign-in over', () => {
 describe('a page that stays with the sign-in over', () => {
   const REFUSED = /You must be logged in to access this resource/;
   const signIn = () => screen.getAllByRole('button', { name: 'Sign in' })[0];
-  const BACK_TO_PROFILE = '/auth/login?next=%2Fprofile';
-  const FORMS: [string, string, string, () => Promise<void>, boolean, string][] = [
-    ['a new API key', '/profile', 'Profile & Settings', askFor.apiKey, false, BACK_TO_PROFILE],
-    ['new backup codes', '/profile', 'Profile & Settings', askFor.backupCodes, true, BACK_TO_PROFILE],
-    // Open to anyone, so the sign-in has no page to come back to.
-    ["a set-up's password", '/auth/mfa-setup', 'Set Up Two-Factor Authentication', async () => {
-      typePassword(screen.getByLabelText('Current password'));
-      press('Continue');
-    }, false, '/auth/login'],
-  ];
+  /** Asks for a password of one's own, on a page that keeps no typed work. */
+  const choosePassword = async () => {
+    await open('/auth/change-password', 'Choose your password');
+    typePassword(screen.getByLabelText('Temporary password'));
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'Lantern-Quay-41!' } });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'Lantern-Quay-41!' } });
+  };
+  const send = () => fireEvent.submit(screen.getByLabelText('New password'));
 
-  it.each(FORMS)('offers the way to sign in beside the refusal of %s', async (_what, path, landmark, ask, mfaEnabled, to) => {
-    server.state.user = { ...server.root, apiKeysAllowed: true, mfaEnabled };
-    await open(path, landmark);
-    if (path === '/profile') await waitFor(() => expect(screen.getByRole('button', { name: 'New key' })).toBeEnabled());
+  it('offers the way to sign in beside the refusal', async () => {
+    await choosePassword();
     server.state.signedIn = false;
-    await ask();
+    send();
     const refusal = await screen.findByText(REFUSED);
     expect(loaded).toEqual([]);
 
     fireEvent.click(within(refusal).getByRole('button', { name: 'Sign in' }));
-    await waitFor(() => expect(loaded).toEqual([to]));
+    // Open to anyone, so the sign-in has no page to come back to.
+    await waitFor(() => expect(loaded).toEqual(['/auth/login']));
     expect(inTheWay).toEqual([]);
   });
 
-  it('offers no way to sign in for a wrong password, and takes it away once signed in again', async () => {
-    server.state.user = { ...server.root, mfaEnabled: true };
-    server.state.refused = { request: 'post /api/auth/mfa/backup-codes', status: 401 };
+  it('leaves it to the notice of a form that holds something typed', async () => {
+    server.state.user = { ...server.root, apiKeysAllowed: true };
     await open('/profile', 'Profile & Settings');
-    await askFor.backupCodes();
+    server.state.signedIn = false;
+    await askFor.apiKey();
+    expect(await screen.findByRole('link', { name: 'Sign in in a new tab' })).toBeInTheDocument();
+    expect(screen.queryByText(REFUSED)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+    expect(loaded).toEqual([]);
+  });
+
+  it('offers no way to sign in for a wrong password, and takes it away once signed in again', async () => {
+    server.state.refused = { request: 'post /api/auth/change-password', status: 401 };
+    await choosePassword();
+    send();
     await screen.findByText(/Refused by the server/);
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
 
     server.state.refused.request = '';
     server.state.signedIn = false;
-    press('Regenerate');
+    send();
     await screen.findByText(REFUSED);
     expect(signIn()).toBeInTheDocument();
 

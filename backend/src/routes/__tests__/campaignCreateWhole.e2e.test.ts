@@ -46,7 +46,7 @@ it('leaves no campaign where its GM cannot be stored', async () => {
   )) as never);
 
   const { status, body } = await agent.post('/api/campaigns').send({ name: 'Harbour' });
-  expect({ status, body: body as unknown }).toEqual({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to create campaign' } });
+  expect({ status, body: body as unknown }).toEqual({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to create campaign. It may have been made all the same, so look for it before you try again.' } });
   expect(await made()).toEqual([]);
 });
 

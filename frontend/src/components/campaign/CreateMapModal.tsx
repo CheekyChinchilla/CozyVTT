@@ -14,11 +14,14 @@ import { AssetType } from '@/types';
 import { newMapSettings } from '@/constants/game-systems';
 import type { GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import type { GridDetectionResult } from '@/utils/detectMapGrid';
 import { gridSizeNearest } from '@/utils/mapSize';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { DRAWN_MAP_BACKGROUND, DRAWN_MAP_GRID_SIZE, drawnPictureSize, drawnSizeNote } from './map/paint/drawnMapSize';
 import { blankPicture, pictureToPng, releaseCanvas } from './map/paint/blankPicture';
 import { PAINT_COLOURS, pickedColour } from './map/paint/paintColours';
@@ -158,6 +161,8 @@ export default function CreateMapModal({
 
   const canSubmit = (drawing ? drawnSize.fits : !!mapAssetId && (!liningUp || linedUp)) && name.trim().length > 0 && !isSubmitting;
 
+  const signedOut = useUnsavedWorkGuard(isOpen && (name.trim() !== '' || mapAsset !== null), { ofCampaign: true });
+
   const handleClose = useCallback(() => onClose(), [onClose]);
 
   /**
@@ -205,6 +210,7 @@ export default function CreateMapModal({
           console.warn('[CreateMapModal] Could not delete the picture of a map not made:', errorSummary(cleanup));
         });
       }
+      if (saidByNotice(err)) return;
       setError(err instanceof DrawnPictureRefused ? err.message : apiErrorMessage(err) || 'Failed to create map. Please try again.');
     } finally {
       setIsSubmitting(false);
@@ -237,6 +243,7 @@ export default function CreateMapModal({
       onCreated(map);
       onClose();
     } catch (err: unknown) {
+      if (saidByNotice(err)) return;
       setError(
         apiErrorMessage(err) ||
           'Failed to create map. Please try again.'
@@ -276,6 +283,8 @@ export default function CreateMapModal({
     <Modal open={isOpen} onClose={handleClose} title="Create Map" icon={MapPin} size="xl" closeDisabled={isSubmitting} fitViewport footer={footer}>
             {/* Body: it scrolls, between the header and the Modal's footer */}
             <div className="flex-1 min-h-0 -m-1 p-1 overflow-y-auto overscroll-contain space-y-6">
+              {signedOut && <SignedOutNotice className="mb-0" kept="What you chose is still here, but the map can't be made until you sign in again." then="then come back and press Create Map." />}
+
               {/* Error */}
               {error && (
                 <ErrorLine className="p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
@@ -342,7 +351,7 @@ export default function CreateMapModal({
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Tavern Interior, World Map..."
                   className="input-cozy"
-                  maxLength={100}
+                  maxLength={MAP_LIMITS.maxNameLength}
                 />
               </div>
 

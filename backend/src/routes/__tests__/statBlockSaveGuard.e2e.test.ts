@@ -24,6 +24,8 @@
  *   leave out what it holds;
  * - one whose sender stops being the GM while it waits for the package is
  *   answered as a player's is, nothing written;
+ * - one that waits while a backup is restored writes nothing in the
+ *   restored database;
  * - a wait for the package's row that runs out, and a deadlock, answer that
  *   the game system is busy, nothing written.
  *
@@ -39,14 +41,17 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { askedWhileHeld, sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { restored } from '../../__tests__/helpers/restored';
 import { withCreature } from '../../__tests__/helpers/creaturePackage';
 import { push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
-import { GM_ROLE_NEEDED_MESSAGE } from '../../middleware/rbac';
+import { changesWaiting } from '../../services/changeThatWaits';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { prisma as appPrisma } from '../../config/database';
+import { GM_ROLE_NEEDED_MESSAGE } from '../../utils/refused';
 
 jest.setTimeout(60000);
 
@@ -351,7 +356,7 @@ describe('a token placed with values the package refuses now', () => {
     const campaignId = await campaignOn(ID);
     const written = await place(campaignId, { statBlock: overBounds, systemChecksum: loaded }, before());
     expect(written.status).toBe(400);
-    expect(written.body.message).toMatch(/^Invalid token statBlock \(values\.knack\): /);
+    expect(written.body.message).toMatch(/^Token stat block values knack /);
   });
 });
 
@@ -436,7 +441,7 @@ const rowHeldDuring = <T>(holdMs: number, during: () => Promise<T>): Promise<T> 
 /** Settles once a write in this process has met a change of the package holding its row, and waits for it to let go. */
 async function waitingForPackageRow(): Promise<void> {
   for (let tries = 0; tries < 200; tries += 1) {
-    if (statBlockInCampaign.writesWaitingForPackage() > 0) return;
+    if (changesWaiting() > 0) return;
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
   throw new Error('No write waited for the package row');
@@ -472,6 +477,17 @@ describe('a save whose sender stops being the GM while it waits for the package'
       meanwhile: () => roleIn(campaignId, 'PLAYER'),
     });
     expect({ status: written.status, message: written.body.message }).toEqual(NOT_THE_GM);
+    expect(await written.stored()).toBeUndefined();
+  });
+
+  it.each(CREATES.filter(([name]) => name !== 'token create'))('%s: writes nothing in a database restored while it waits for the campaign, holding the package', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const written = await askedWhileHeld(prisma, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`,
+      ask: () => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, before()),
+      meanwhile: async () => { await restored(); await roleIn(campaignId, 'PLAYER'); },
+    });
+    expect({ status: written.status, message: written.body.message }).toEqual({ status: 503, message: RESTORING_MESSAGE });
     expect(await written.stored()).toBeUndefined();
   });
 
@@ -524,13 +540,21 @@ describe('a save meeting a change of the package being made', () => {
     expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
   });
 
-  it.each(WRITERS)('%s: answers busy where the database ends its wait as a deadlock, nothing written', async (_name, write) => {
+  // A write to a map is asked for again by itself (withMapsLocked).
+  const madeAgain = new Map([['token create', 201], ['token update', 200]]);
+  it.each(WRITERS)('%s: is made again, or answers busy with nothing written, where the database ends its wait as a deadlock', async (_name, write) => {
     const campaignId = await campaignOn(ID);
     const held = before();
     const deadlock = Object.assign(new Error('Raw query failed. Code: `40P01`. Message: `deadlock detected`'), { code: 'P2010', meta: { code: '40P01', message: 'deadlock detected' } });
     // The database's answer to the write's transaction, as it ends a wait as a deadlock.
     jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(deadlock);
-    const written = await write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held);
+    const sent = blockOf(ID, { values: { grit: 70, knack: 42 } });
+    const written = await write(campaignId, { statBlock: sent, systemChecksum: loaded }, held);
+    if (madeAgain.has(_name)) {
+      expect(written.status).toBe(madeAgain.get(_name));
+      expect(await written.stored()).toMatchObject({ values: { grit: 70, knack: 42 } });
+      return;
+    }
     expect({ status: written.status, message: written.body.message }).toEqual(BUSY);
     expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
   });

@@ -7,9 +7,9 @@
  * From `sm` up it is the window it always was: a 16 px margin, a 2 px border,
  * rounded corners and at most 95 percent of the screen's height.
  *
- * Its Save, Cancel and Close are at its top, so the messages that come up
- * there on other pages stand at the foot of the screen while it is open
- * (`data-sheet-window`, index.css).
+ * Its Save, Cancel and Close are at its top, so the message that comes up
+ * there on other pages stands in the bar at its foot while it is open
+ * (`data-sheet-window`, index.css, which has this frame's sizes too).
  */
 
 /** The dimmed overlay the dialog is centred in. */

@@ -12,6 +12,7 @@
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 import { setState, getState, clearState } from '../initiativeState';
 
 jest.setTimeout(20000);
@@ -154,7 +155,7 @@ describe('the GM drawing on a prepared map', () => {
     const noDrawing = expectNoEvent(player, 'drawing:added', 800);
     const noPreview = expectNoEvent(player, 'drawing:previewed', 800);
     gm.emit('drawing:preview', { mapId: preparedId, preview: { previewId: 'dm-1', kind: 'pen', color: '#1a1a1a', width: 2, points: [[1, 1]] } });
-    const answer = await gm.timeout(5000).emitWithAck('drawing:add', {
+    const answer = await gm.timeout(ON_ITS_WAY_MS).emitWithAck('drawing:add', {
       mapId: preparedId, drawing: { kind: 'line', color: '#1a1a1a', width: 2, points: [[0, 0], [10, 10]] },
     });
     expect(answer).toMatchObject({ ok: true });
@@ -234,7 +235,7 @@ describe('a player writing to a prepared map', () => {
   it('refuses drawing there, and drops their preview of a stroke there', async () => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
     const gm = await server.connectAndAuth(gmCookie, campaignId);
-    const answer = await player.timeout(5000).emitWithAck('drawing:add', {
+    const answer = await player.timeout(ON_ITS_WAY_MS).emitWithAck('drawing:add', {
       mapId: preparedId, drawing: { kind: 'line', color: '#1a1a1a', width: 2, points: [[0, 0], [10, 10]] },
     });
     expect(answer).toEqual({ ok: false, error: 'Map not found' });

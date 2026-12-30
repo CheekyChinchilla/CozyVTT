@@ -10,7 +10,10 @@
 import { useState, useId } from 'react';
 import { Square, Save, Clock, Hash } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { formatDuration } from '@/utils/format';
+import { MAX_SESSION_NOTES_LENGTH } from '@/constants/noteLimits';
 
 /** How long ago, in milliseconds, the session started. */
 function timeSince(startedAt: string): number {
@@ -45,6 +48,7 @@ export default function EndSessionModal({
   const [saveState, setSaveState] = useState(true);
   const [notes, setNotes] = useState('');
   const notesId = useId();
+  const signedOut = useUnsavedWorkGuard(notes.trim() !== '', { ofCampaign: true });
 
   const duration = formatDuration(timeSince(session.startedAt), 'words');
 
@@ -79,6 +83,8 @@ export default function EndSessionModal({
             </div>
           </div>
         </div>
+
+        {signedOut && <SignedOutNotice kept="Your notes are still here, but the session can't be ended until you sign in again." then="then come back and press End Session." />}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Save State Toggle */}
@@ -115,11 +121,11 @@ export default function EndSessionModal({
               onChange={(e) => setNotes(e.target.value)}
               disabled={isSubmitting}
               rows={3}
-              maxLength={2000}
+              maxLength={MAX_SESSION_NOTES_LENGTH}
               placeholder="What happened this session? Any notes for next time..."
               className="input-cozy w-full resize-none text-sm"
             />
-            <p className="text-xs text-warm-gray mt-1 text-right">{notes.length}/2000</p>
+            <p className="text-xs text-warm-gray mt-1 text-right">{notes.length}/{MAX_SESSION_NOTES_LENGTH}</p>
             <p className="text-xs text-warm-gray mt-1">
               Saved with this session and shown to everyone in the campaign under
               <span className="font-medium"> Session → Past Sessions</span>, so your players

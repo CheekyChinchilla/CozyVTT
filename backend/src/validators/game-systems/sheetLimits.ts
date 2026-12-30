@@ -21,6 +21,9 @@
  */
 export const SHEET_NAME_MAX = 200;
 
+/** What a character template says of itself, in the list of templates. */
+export const TEMPLATE_DESCRIPTION_MAX = 2000;
+
 /** Any other one-line box: a class, a damage roll, a list entry. */
 export const SHEET_SHORT_TEXT_MAX = 1000;
 

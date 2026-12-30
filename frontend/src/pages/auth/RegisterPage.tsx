@@ -11,6 +11,7 @@ import { api } from '@/services/api';
 import {
   isValidEmail,
   isStrongPassword,
+  MAX_EMAIL_LENGTH,
   getPasswordStrength,
 } from '@/utils/validation';
 import ErrorLine from '@/components/common/ErrorLine';
@@ -250,6 +251,7 @@ export default function RegisterPage() {
               type="email"
               autoComplete="email"
               value={email}
+              maxLength={MAX_EMAIL_LENGTH}
               onChange={(e) => {
                 setEmail(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, email: undefined }));

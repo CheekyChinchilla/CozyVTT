@@ -4,8 +4,12 @@
  * A new row that names the campaign waits for whoever holds the campaign, and
  * a change of a row for whoever holds that. Each was written on the role its
  * sender had as the request came, so a GM who handed the seat over during the
- * wait still made it (demotedWhileWaiting.e2e.test.ts has the maps, the
- * sessions and the campaign itself).
+ * wait still made it, and so did one who had signed out
+ * (demotedWhileWaiting.e2e.test.ts has the maps, the sessions and the campaign
+ * itself).
+ *
+ * And none of them waits without an end, on a connection of its own: ten that
+ * did, while a campaign was being deleted, left the server with none.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -15,10 +19,16 @@ import fs from 'fs';
 import type { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
+import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
 import { prisma as appPrisma } from '../../config/database';
+import { WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
+import { getCharacterTemplate } from '../../utils/character-templates';
 import { getFilePath } from '../../utils/fileUtils';
+import { toJson } from '../../utils/prisma-json';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
 
 jest.setTimeout(20000);
@@ -27,12 +37,13 @@ const app = createTestApp();
 type Agent = ReturnType<typeof request.agent>;
 let sender: Agent;
 let player: Agent;
+let gmEmail: string;
 let gmId: string;
 let playerId: string;
 let strangerId: string;
 let campaignId: string;
 let otherId: string;
-const ids = { creature: '', template: '', shared: '', unshared: '', invitation: '' };
+const ids = { creature: '', template: '', shared: '', unshared: '', invitation: '', session: '', character: '', loadedAt: '', picture: '' };
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -40,17 +51,12 @@ beforeAll(async () => {
   const stamp = Date.now();
   const made = async (name: string) => createTestUser({ email: `gm-writes-${name.toLowerCase()}-${stamp}@test.cozyvtt.local`, displayName: name });
   const [gm, member, stranger] = [await made('Keeper'), await made('Player'), await made('Stranger')];
-  [gmId, playerId, strangerId] = [gm.id, member.id, stranger.id];
+  [gmEmail, gmId, playerId, strangerId] = [gm.email, gm.id, member.id, stranger.id];
   [campaignId, otherId] = [(await createTestCampaign(gmId, { name: `GM writes ${stamp}` })).id, (await createTestCampaign(gmId, { name: `GM writes elsewhere ${stamp}` })).id];
   await prisma.campaignMembership.createMany({
     data: [campaignId, otherId].flatMap((id) => [{ userId: gmId, campaignId: id, role: 'GM' as const, characterIds: [] }, { userId: playerId, campaignId: id, role: 'PLAYER' as const, characterIds: [] }]),
   });
-  const signedIn = async (email: string) => {
-    const agent = request.agent(app);
-    expect((await agent.post('/api/auth/login').send({ email, password: TEST_PASSWORD })).status).toBe(200);
-    return agent;
-  };
-  [sender, player] = [await signedIn(gm.email), await signedIn(member.email)];
+  [sender, player] = [(await signedIn(app, gm.email)).agent, (await signedIn(app, member.email)).agent];
 });
 
 beforeEach(async () => {
@@ -65,6 +71,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  jest.restoreAllMocks();
   for (const id of [campaignId, otherId]) await seat(id, 'GM');
   const where = { campaignId: { in: [campaignId, otherId] } };
   await prisma.message.deleteMany({ where });
@@ -82,24 +89,32 @@ afterAll(async () => {
 
 const seat = (id: string, role: 'GM' | 'PLAYER') => prisma.campaignMembership.update({ where: { userId_campaignId: { userId: gmId, campaignId: id } }, data: { role } });
 
-/** All that the requests here could change, in both campaigns. */
+/** All that the requests here could change, in both campaigns, every list in one order: a change to a row can move it in a list read without one. */
 const stored = async () => {
   const where = { campaignId: { in: [campaignId, otherId] } };
   return {
     creatures: await prisma.creatureTemplate.findMany({ where, orderBy: { id: 'asc' } }),
-    favourites: await prisma.creatureFavorite.findMany({ where }),
+    favourites: await prisma.creatureFavorite.findMany({ where, orderBy: { id: 'asc' } }),
     templates: await prisma.tokenTemplate.findMany({ where, orderBy: { id: 'asc' } }),
     documents: await prisma.campaignDocument.findMany({ where, orderBy: { id: 'asc' } }),
-    invitations: await prisma.campaignInvitation.findMany({ where }),
-    messages: await prisma.message.findMany({ where }),
+    invitations: await prisma.campaignInvitation.findMany({ where, orderBy: { id: 'asc' } }),
+    messages: await prisma.message.findMany({ where, orderBy: { id: 'asc' } }),
     assets: await prisma.asset.findMany({ where: { uploadedById: gmId }, orderBy: { id: 'asc' } }),
   };
 };
 
+/** What the requests waiting for something else could change. */
+const storedElsewhere = async () => ({
+  campaigns: await prisma.campaign.findMany({
+    where: { ownerId: gmId }, include: { maps: { orderBy: { id: 'asc' } }, sessions: { orderBy: { id: 'asc' } }, memberships: { orderBy: { id: 'asc' } } }, orderBy: { id: 'asc' },
+  }),
+  characters: await prisma.character.findMany({ where: { userId: gmId }, orderBy: { id: 'asc' } }),
+});
+
 /** The files a campaign's library folders hold. */
 const files = () => (['MAP', 'DOCUMENT'] as const).flatMap((type) => {
   const folder = getFilePath(type, 'CAMPAIGN', campaignId);
-  return fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+  return fs.existsSync(folder) ? fs.readdirSync(folder).sort() : [];
 });
 
 type Lock = (tx: Prisma.TransactionClient) => Promise<unknown>;
@@ -115,7 +130,9 @@ const messages: Lock = (tx) => tx.$queryRaw`SELECT id FROM "Message" WHERE "camp
 const STAT_BLOCK = { ac: 10, hpMax: 4, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 14, cha: 10 } };
 const TOKEN = { name: 'Ferrier', type: 'npc', displayMode: 'pog', size: { width: 1, height: 1 } };
 
-const WRITES: [what: string, lock: Lock, asked: (agent: Agent) => request.Test][] = [
+/** Each write, and the row it waits for. */
+type Write = [what: string, lock: Lock, asked: (agent: Agent) => request.Test];
+const WRITES: Write[] = [
   ['making a creature', campaign, (agent) => agent.post(at('/creatures')).send({ name: 'Bog hound', statBlock: STAT_BLOCK })],
   ['copying a creature', campaign, (agent) => agent.post(at(`/creatures/${ids.creature}/duplicate`)).send({})],
   ['changing a creature', creature, (agent) => agent.put(at(`/creatures/${ids.creature}`)).send({ name: 'Renamed' })],
@@ -135,9 +152,14 @@ const WRITES: [what: string, lock: Lock, asked: (agent: Agent) => request.Test][
   ['writing a document of the campaign', campaign, (agent) => agent.post('/api/assets/documents').send({ name: 'Notice', format: 'md', content: 'The bridge is out.', scope: 'CAMPAIGN', campaignId })],
 ];
 
-it.each(WRITES)('%s ends as a player’s once its sender is no longer the GM', async (what, lock, asked) => {
+/** What there is to withdraw or to clear, for the request that waits for it. */
+async function madeFor(lock: Lock): Promise<void> {
   if (lock === invitation) ids.invitation = (await prisma.campaignInvitation.create({ data: { campaignId, userId: strangerId } })).id;
   if (lock === messages) await prisma.message.create({ data: { campaignId, userId: playerId, type: 'SYSTEM', content: 'Player joined', metadata: { action: 'user.joined' } } });
+}
+
+it.each(WRITES)('%s ends as a player’s once its sender is no longer the GM', async (what, lock, asked) => {
+  await madeFor(lock);
   const [before, onDisk] = [await stored(), files()];
   const { status, body } = await askedWhileHeld(prisma, { lock, ask: () => asked(sender).timeout(12_000), meanwhile: () => seat(campaignId, 'PLAYER') });
   const players = await asked(player);
@@ -147,13 +169,108 @@ it.each(WRITES)('%s ends as a player’s once its sender is no longer the GM', a
   expect(files()).toEqual(onDisk);
 });
 
+it.each(WRITES)('%s is not done for one who signed out while it waited', async (_what, lock, asked) => {
+  jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+  await madeFor(lock);
+  const { agent, signOut } = await signedIn(app, gmEmail);
+  const [before, onDisk] = [await stored(), files()];
+  const { status, body } = await askedWhileHeld(prisma, { lock, ask: () => asked(agent).timeout(12_000), meanwhile: signOut });
+  expect({ status, body: body as unknown }).toEqual(NOT_SIGNED_IN);
+  expect(await stored()).toEqual(before);
+  expect(files()).toEqual(onDisk);
+});
+
 it.each(WRITES)('%s is done once the wait is over for a GM who is one still', async (what, lock, asked) => {
-  if (lock === invitation) ids.invitation = (await prisma.campaignInvitation.create({ data: { campaignId, userId: strangerId } })).id;
-  if (lock === messages) await prisma.message.create({ data: { campaignId, userId: playerId, type: 'SYSTEM', content: 'Player joined', metadata: { action: 'user.joined' } } });
+  jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+  await madeFor(lock);
   const before = await stored();
   const { status } = await askedWhileHeld(prisma, { lock, ask: () => asked(sender).timeout(12_000), meanwhile: async () => undefined });
   expect({ what, status }).toEqual({ what, status: [200, 201].includes(status) ? status : 'done' });
   expect(await stored()).not.toEqual(before);
+});
+
+const theSender: Lock = (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${gmId} FOR UPDATE`;
+const character: Lock = (tx) => tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${ids.character} FOR UPDATE`;
+const session: Lock = (tx) => tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${ids.session} FOR UPDATE`;
+const SHEET = getCharacterTemplate('HORROR_D100', 'blank')?.data;
+const UVTT = Buffer.from(JSON.stringify({
+  format: 0.3, resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 1, y: 1 }, pixels_per_grid: 70 }, line_of_sight: [], portals: [], lights: [], image: PNG.toString('base64'),
+}));
+
+const seatOf = (person: () => string): Lock => (tx) => tx.$queryRaw`SELECT id FROM "CampaignMembership" WHERE "campaignId" = ${campaignId} AND "userId" = ${person()} FOR UPDATE`;
+
+const MORE_WRITES: Write[] = [
+  ['changing a member’s role', seatOf(() => playerId), (agent) => agent.put(at(`/members/${playerId}/role`)).send({ role: 'SPECTATOR' })],
+  ['handing the GM seat over', seatOf(() => playerId), (agent) => agent.put(at('/gm')).send({ userId: playerId })],
+  ['removing a member', seatOf(() => playerId), (agent) => agent.delete(at(`/members/${playerId}`))],
+  ['making a map', campaign, (agent) => agent.post(at('/maps')).send({ name: 'Made', imageUrl: ids.picture, width: 10, height: 10 })],
+  ['importing a map', campaign, (agent) => agent.post(at('/maps/import-uvtt')).attach('file', UVTT, 'imported.uvtt')],
+  ['writing the recap of a session', session, (agent) => agent.put(at(`/sessions/${ids.session}/notes`)).send({ notes: 'The mill burnt down.' })],
+  ['making a campaign', theSender, (agent) => agent.post('/api/campaigns').send({ name: 'Another table' })],
+  ['renaming a character', character, (agent) => agent.put(`/api/characters/${ids.character}`).send({ name: 'Renamed' })],
+  ['saving a character’s sheet as it was loaded', character, (agent) => agent.put(`/api/characters/${ids.character}`).send({ name: 'Renamed', updatedAt: ids.loadedAt })],
+  ['saving a character’s sheet whatever changed meanwhile', character, (agent) => agent.put(`/api/characters/${ids.character}`).send({ data: SHEET })],
+];
+
+describe('a write whose row is held for longer than it may wait', () => {
+  beforeEach(async () => {
+    await prisma.message.create({ data: { campaignId, userId: playerId, type: 'SYSTEM', content: 'Player joined', metadata: { action: 'user.joined' } } });
+    ids.session = (await prisma.session.create({ data: { campaignId, sessionNumber: 1 } })).id;
+    const made = await prisma.character.create({ data: { userId: gmId, name: 'Miller', gameSystem: 'HORROR_D100', data: toJson(SHEET) } });
+    [ids.character, ids.loadedAt] = [made.id, made.updatedAt.toISOString()];
+    ids.picture = (await prisma.asset.create({
+      data: { type: 'MAP', scope: 'CAMPAIGN', campaignId, uploadedById: gmId, filename: 'm.png', originalName: 'm.png', mimeType: 'image/png', fileSize: 1, filePath: 'uploads/none.png', name: 'Picture', tags: [] },
+    })).id;
+  });
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await prisma.session.deleteMany({ where: { campaignId } });
+    await prisma.character.deleteMany({ where: { userId: gmId } });
+    await prisma.map.deleteMany({ where: { campaignId } });
+    await prisma.campaign.deleteMany({ where: { ownerId: gmId, id: { notIn: [campaignId, otherId] } } });
+  });
+
+  it.each([...WRITES, ...MORE_WRITES])('%s says that it was not made once it has waited its time, changes nothing, and gives its connection back', async (what, lock, asked) => {
+    if (lock === invitation) ids.invitation = (await prisma.campaignInvitation.create({ data: { campaignId, userId: strangerId } })).id;
+    jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 700);
+    const everything = async () => [await stored(), await storedElsewhere(), files()];
+    const before = await everything();
+    const hold = takeRows(prisma, lock);
+    const pid = await hold.taken();
+    try {
+      const { status, body } = await asked(sender);
+      expect({ what, status, body: body as unknown }).toEqual({ what, status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
+      expect(await waitingFor(prisma, pid)).toEqual([]);
+    } finally {
+      await hold.letGo();
+    }
+    expect(await everything()).toEqual(before);
+  });
+
+  it.each([...WRITES, ...MORE_WRITES])('%s is refused where its sender has as many waiting as they may, and says that it was not made', async (what, lock, asked) => {
+    if (lock === invitation) ids.invitation = (await prisma.campaignInvitation.create({ data: { campaignId, userId: strangerId } })).id;
+    const everything = async () => [await stored(), await storedElsewhere(), files()];
+    const before = await everything();
+    jest.replaceProperty(WAITING_AT_ONCE, 'each', 0);
+    const { status, body } = await asked(sender);
+    expect({ what, status, body: body as unknown }).toEqual({ what, status: 429, body: { error: 'Too Many Requests', message: NOT_MADE.yours } });
+    expect(await everything()).toEqual(before);
+  });
+
+  it('leaves the database to everyone else while many wait, and all are made once it is free', async () => {
+    const hold = takeRows(prisma, campaign);
+    await hold.taken();
+    const [, , making] = WRITES[0];
+    const sent = Array.from({ length: 10 }, () => making(sender).then(({ status }) => status));
+    try {
+      await new Promise((resolve) => { setTimeout(resolve, 500); });
+      expect((await player.get(at('')).timeout(3_000)).status).toBe(200);
+    } finally {
+      await hold.letGo();
+      await Promise.all(sent);
+    }
+    expect(await Promise.all(sent)).toEqual(Array.from({ length: 10 }, () => 201));
+  });
 });
 
 it('copies no token template to a campaign its sender has stopped running', async () => {

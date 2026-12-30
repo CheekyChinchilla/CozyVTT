@@ -144,7 +144,9 @@ may open or close an unlocked door and nothing else, the segment's position
 and size they send being ignored, on a lit map only a door one of their
 tokens can see, and under manual fog only one beside a square revealed to
 them, or the answer is "You cannot see that door"). Anyone but the
-GM is sent a locked door as `door-closed`, and no light that is off.
+GM is sent a locked door as `door-closed`, and of the lights only those that
+light ground one of their own tokens sees on a lit map, out of the fog
+(`lightsSentTo`).
 Chat is a socket event (`chat.message`)
 and spectators may send it, whispers included (see
 [Who may read a whisper](#who-may-read-a-whisper)). `character.hp.update`, `character.hp.temporary`,
@@ -224,7 +226,18 @@ A change of a map waits for the ones ahead of it, so the role read as it
 arrived is read again under the map's lock (`roleNow` in
 `websocket/mapAccess.ts`), and the lower of the two decides. A new write of a
 map gets this by going through `withMapLockedFor` (a socket event) or
-`withMapsLockedForGm` (a route in `routes/maps.ts`).
+`withMapsLockedForGm` (a route in `routes/maps.ts`). A new row waits too, for
+its campaign's, so whoever writes one is asked once it is written: a GM's with
+`writeAsGm`, a member's note or macro with `writeAsMember` (both in
+`services/gmNow.ts`), a roll with `storeRoll` (`websocket/tokenRolls.ts`) and a
+message in its handler.
+
+After a wait of more than a second both ask whether the sender is signed in
+still, and refuse the change otherwise. A socket event's sender is made by
+`sentOn` before the handler's first `await`, and `roleNow` and `roleSince` read
+their session. The connection is not asked, since the last move of a player who
+closed the tab is made. Where the session store cannot be read, the change is
+refused.
 
 The spectator clause matters: `controlledBy` is set once and is not cleared when
 someone is demoted, so a spectator can still hold a token from their time as a player.
@@ -287,14 +300,15 @@ these rules, and sends through `drawingSentTo`.**
 #### Who may read a whisper
 
 ```typescript
-// Any current member but the sender; null for anyone else.
+// Any current member but the sender; null for anyone else. Asked again, with
+// the transaction, once the whisper is written.
 const recipient = await whisperRecipient(campaignId, socket.userId, recipientId);
 if (!recipient) return refuse(WHISPER_RECIPIENT_REFUSAL);
 ```
 
 A whisper is a chat message with a `recipientId`. Whoever may chat may send
 one, spectators included, to any current member of the campaign but
-themselves (`whisperRecipient`, one membership read; the handler refuses a
+themselves (`whisperRecipient`, a membership read; the handler refuses a
 whisper to oneself first, with `WHISPER_SELF_REFUSAL`). It is stored as type
 `WHISPER` with the recipient, and two people read it: its sender and its
 recipient. The GM is not copied, and reads a whisper only when they are one
@@ -434,9 +448,9 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
 | 404 | Not Found | Resource doesn't exist, or the caller may not read it (see below) |
 | 400 | Bad Request | Invalid input data |
 | 409 | Conflict | The request conflicts with what is stored now: the last admin, a GM seat that stops an account deletion, the owner or the GM asking to leave their campaign, an asset still in use, a character changed since it was loaded, an email address already taken, a backup, restore or SRD import already running, a fog operation while fog is off, a game system package changed while a write on it was being saved (`code: 'GAME_SYSTEM_CHANGED'`), something on a game system "being saved right now", a package already installed, built in, or with no earlier version to restore, and a package update, restore, removal or their preview that ran past its time or was refused |
-| 429 | Too Many Requests | A rate limit: the general `/api` limiter or a route's own |
+| 429 | Too Many Requests | A rate limit: the general `/api` limiter or a route's own; or the sender has too many changes waiting already |
 | 500 | Internal Server Error | Unexpected error |
-| 503 | Service Unavailable | A restore is replacing the database (the restore gate), email is needed and SMTP is not set up, a Universal VTT import could not start or finish in time, or a sheet is on a game system package the server could not load ("This game system is not available on this server right now.") |
+| 503 | Service Unavailable | A restore is replacing the database (the restore gate), or has replaced the one a change was asked of; a change waited too long for what someone else has, or too many wait already; a restore could not ask again who sent it; more passwords are being checked than may wait; email is needed and SMTP is not set up, a Universal VTT import could not start or finish in time, or a sheet is on a game system package the server could not load ("This game system is not available on this server right now.") |
 
 ---
 
@@ -506,7 +520,7 @@ existed), and `isApproved` is read at sign-in only.
 | Flag | Default | What it gates |
 |---|---|---|
 | `globalAssetManager` | `false` | Placing an asset at GLOBAL scope (an upload, `POST /api/assets/documents`, a move to GLOBAL): a platform ADMIN or a user with the flag (`canPlaceAssetAtScope`). Deleting a global asset, moving it out of the library or rewriting a global document: an ADMIN, or its uploader while they keep the flag (`mayChangeAsset`, `services/permissions.ts`). |
-| `templateEditor` | `false` | Editing and deleting other people's shared character sheets (`PUT` and `DELETE /api/character-templates/:id`). Any signed-in user may publish one and edit or delete their own. Checked in `routes/characterTemplates.ts` (`canModifyTemplate`); platform ADMIN also passes. |
+| `templateEditor` | `false` | Editing and deleting other people's shared character sheets (`PUT` and `DELETE /api/character-templates/:id`). Any signed-in user may publish one and edit or delete their own. Checked in `routes/characterTemplates.ts` (`canModifyTemplate`), as the request arrives and again as the change is made; platform ADMIN also passes. |
 | `mustChangePassword` | `false` | When true, **every** endpoint returns 403 with `code: PASSWORD_CHANGE_REQUIRED` except `POST /api/auth/change-password`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/ping`, `GET /api/auth/appearance` and `GET /api/config`. WebSocket connections are refused on the same basis. Set when an admin creates an account or resets a password. |
 | `isApproved` | `true` | Sign-in. An unapproved account authenticates but is refused at `routes/auth.ts`. New registrations are created unapproved when the instance requires approval. |
 | `apiKeysEnabled` | `false` | Making and using personal API keys (`accountMayHoldKeys`, `services/apiKeys.ts`), read on every key request; a platform ADMIN holds keys regardless. Only an admin's signed-in session may change it. |
@@ -605,13 +619,14 @@ as a player, delete a picture the new GM's maps use, `force=true` or not. The
 campaign's GM and a platform admin are not narrowed, and editing a document's
 text stays with `mayChangeAsset`.
 
-A document counts by what was read from its text and kept. The documents
-stored before 1.6.0 are read a few at a time as the table plays, so for that
-uploader the check first reads the campaign's other members' unread documents
+A document counts by what was read from its text and kept. The ones not read
+yet (those stored before 1.6.0, and one whose last save did not finish) are read
+a few at a time as the table plays, so for that uploader the check first reads the campaign's other members' unread documents
 (`readUnreadDocumentsBy` in `services/sharedDocumentPictures.ts`), at most
 `MAX_UNREAD_DOCUMENTS_READ_FOR_REMOVAL` (100) a request, and refuses with 403
-while any is still unread: past the cap, being read by another request, or
-with a file that could not be read. Such a file is tried again by every
+while any is still unread: past the cap, being read by another request, held
+by someone's change of it or of an asset it names (it asks for a quarter of a
+second), or with a file that could not be read. Such a file is tried again by every
 request, so it keeps the asset the campaign's GM's until it can be read. Once
 none is left unread the uses are looked at again, since any request may have
 read one in the meantime.
@@ -655,7 +670,7 @@ include only the asset files their caller may read. A map's use counts
 for a player only while it is the campaign's current map (`canReadMap`): the
 artwork and token art of a prepared map stay the GM's until they switch to it.
 On the current map a token's picture counts for a player or a spectator only
-while they are sent a token that has it (`tokensSentTo`), or their initiative
+while they are sent a token that has it (`tokensAndLightsSentTo`), or their initiative
 order lists one (`listedInOrder`); one a drag's frame has just given them may
 be fetched for ten minutes more (`utils/carriedPictures.ts`), since the token
 is stored where it was picked up until it is put down. So asking for a picture
@@ -896,9 +911,19 @@ Two things to get right when adding a check of this kind:
   `routes/adminStorage.ts`, mounted under `/api/admin` and guarded by
   `requireAuth` and `requireAdmin`, as every `/api/admin` route is. A player
   gets `403`, someone signed out `401`. Files changed in the last hour are left
-  out. The delete looks each name up in a fresh scan, so a name outside the
-  asset folders reaches nothing, and writes what it deleted to the activity
-  log.
+  out. The delete is refused with `409` while a backup is being restored. It
+  looks each name up in a fresh scan, so a name outside the
+  asset folders reaches nothing, asks after it that the sender still is an
+  administrator (`403`), and writes what it deleted to the activity log.
+- **Restoring a backup.** `POST /api/admin/backups/restore` asks again just
+  before it replaces the database, which may be long after the request came:
+  the sender must still be an administrator (`403`) and the sign-in they sent
+  it with must still be in the session store and within the 30 days it may
+  last from when it was made (`401`). Where either cannot be asked the restore
+  is refused as well (`503`, or `429` where the sender has too many changes
+  waiting). No API key reaches it. The sign-in is renewed while the restore is
+  under way, so it does not run out for want of another request
+  (`services/signInOfRequest.ts`).
 - **Game system packages.** The nine routes under `/api/admin/game-systems`
   (list, `POST /preview`, import, `PUT /:id`, `GET /:id/restore`,
   `POST /:id/restore`, `PATCH /:id`, `DELETE /:id`, `GET /:id/removal`) sit
@@ -920,8 +945,11 @@ Two things to get right when adding a check of this kind:
   personal note of that campaign's GM, which only that GM reads, and never
   to the Flexible sheet the owner reads (`services/gameSystemRemoval.ts`).
   Each decides holding the row's lock, so nothing comes to name the system
-  in between. A value of a part only the GM read that leaves a sheet stays
-  the GM's alone (`utils/gmNotes.ts`). Each import, update, restore, enable,
+  in between, and an import, update, restore, enable, disable or removal is
+  kept only if whoever sent it still is an administrator once it is done:
+  anyone else gets `403` and nothing is changed
+  (`services/platformAdmins.ts`). A value of a part only the GM read that
+  leaves a sheet stays the GM's alone (`utils/gmNotes.ts`). Each import, update, restore, enable,
   disable and removal is written to the activity log, and is loaded into the
   registry before the route answers (`services/loadedGameSystems.ts`).
   `POST /api/campaigns/import/game-system` (`routes/campaigns.ts`), where
@@ -997,7 +1025,9 @@ the same way (`withinSignInLimitOr401`), and the socket handshake refuses it
 too. An account keeps at most 20 sign-ins (`capLoginSessions`).
 
 `PUT /api/users/:id` therefore also calls `destroyUserLoginSessions(id)` when the role
-actually changes, and `DELETE /api/users/:id` and `DELETE /api/auth/account` call
+actually changes (in the change's own transaction for a promotion, and straight
+after the commit for a demotion, so that the account's own requests cannot have
+the change refused), and `DELETE /api/users/:id` and `DELETE /api/auth/account` call
 it too, because the session outlives the row it points at and nothing checks that
 the user still exists on a non-admin's REST requests. The same
 helper ends a user's other sessions on a self-service password change and on
@@ -1115,6 +1145,16 @@ minutes. Without it they answer 401 with `code: CONFIRM_WITH_PROVIDER`. Such
 an account has no password to change: the first row answers it 400
 `No Password`.
 
+Every row asks for the password again where the change is made. It calls
+`holdToPassword` (`services/confirmIdentity.ts`) in its own transaction, so a
+change confirmed with a password that has been replaced by then is not made.
+It answers `401` as a wrong password does, and counts as one
+(`answeredReplaced`); connecting to the provider goes back to `/profile` with
+`openid_error=expired` instead. A route added to this table does the same. A
+new password is stored by `setPassword` (`services/setPassword.ts`), whoever
+sets it, which also ends the reset links sent before it and a two-factor
+setup that was not finished.
+
 An `ADMIN` account must have MFA on, unless the sign-in provider asks for the
 second factor instead: with `skipTwoFactor` on and the provider ready, an
 administrator connected to it that has no password, or any connected one
@@ -1133,13 +1173,14 @@ password-change gate allows (`change-password`, `logout`, `me`, `ping`,
 from the database into the session. A database error lets the request
 through, so a passing fault does not lock every admin out. The live
 connection applies the same deadline (`pastAdminMfaDeadline`): the socket
-handshake and every `authenticate` (`websocket/auth.ts`) refuse such an admin
-with `Unauthorized` and close the connection, and a database error while the
+handshake (`websocket/handshake.ts`) and every `authenticate`
+(`websocket/auth.ts`) refuse such an admin with `Unauthorized`, the first
+before the connection opens and the second by closing it, and a database error while the
 deadline is checked lets the connection through there too.
 
 The admin reset routes, `POST /api/users/:id/reset-password` and
 `POST /api/admin/users/:id/reset-mfa`, ask for no password because the admin
-does not have the target's. They refuse the caller's own id (400), so a stolen
+does not have the target's. Both sign the target out everywhere. They refuse the caller's own id (400), so a stolen
 admin session cannot use them to get round the two rows above for its own
 account. Wrong passwords on `POST /api/auth/change-password`, `DELETE /api/auth/account`, the own-email change, the three API key rows, `POST /api/auth/openid/connect` and `PUT /api/admin/sign-in` above are limited to 10 per 15 minutes per
 account between them (`passwordCheckLimiter`); the two-factor routes in the table keep their
@@ -1266,11 +1307,11 @@ written:
 | `POST /api/campaigns/:id/leave` | The same, with reason `left` |
 | `DELETE /api/campaigns/:id` | `clearDeletedCampaignFromLiveSockets(campaignId)` for every socket in the room, then the combat state is cleared |
 
-The routes below end a sign-in's live sockets along with it, through `endLiveSockets(userId, reason, { exceptSessionId?, onlySessionId? })` (`websocket/utils.ts`), beside `destroyUserLoginSessions`; a restore ends every socket on the instance through `endEveryLiveSocket`. Two other things end them. A guarded request or `GET /api/auth/me` that finds a sign-in past `REMEMBER_ME_MAX_AGE` ends that sign-in's sockets with it (`withinSignInLimitOr401` in `middleware/auth.ts`). And a sweep (`websocket/signInSweep.ts`) runs every minute: it ends each socket whose sign-in is past the limit, and every fifth minute it also reads each socket's session from the store and ends those whose session is gone, leaving a socket connected when the store cannot be read. A socket's sign-in is also checked against the session store when it connects and again on every `authenticate` (`socketSessionIsLive` in `websocket/auth.ts`), which refuses with `Unauthorized` and closes the connection once the sign-in has ended or its administrator is past the two-factor deadline. So a session that expires from inactivity keeps its open socket until the next store check, at most about five minutes.
+The routes below end a sign-in's live sockets along with it, through `endLiveSockets(userId, reason, { exceptSessionId?, onlySessionId? })` (`websocket/utils.ts`), beside `destroyUserLoginSessions`; a restore ends every socket on the instance through `endEveryLiveSocket`. Two other things end them. A guarded request or `GET /api/auth/me` that finds a sign-in past `REMEMBER_ME_MAX_AGE` ends that sign-in's sockets with it (`withinSignInLimitOr401` in `middleware/auth.ts`). And a sweep (`websocket/signInSweep.ts`) runs every minute: it ends each socket whose sign-in is past the limit, and every fifth minute it also reads each socket's session from the store and ends those whose session is gone, leaving a socket connected when the store cannot be read. A socket's sign-in is also checked against the session store when it connects and again on every `authenticate` (`socketSessionIsLive` in `websocket/auth.ts`), which refuses with `Unauthorized` and closes the connection once the sign-in has ended or its administrator is past the two-factor deadline. An event that has waited more than a second to be made asks it too (`sentOn` in `websocket/mapAccess.ts`). So a session that expires from inactivity keeps its open socket until the next store check, at most about five minutes.
 
 | Route | Which sockets end |
 |---|---|
-| `POST /api/users/:id/reset-password`, `DELETE /api/users/:id`, `PUT /api/users/:id` (platform role changed) | every socket of that user |
+| `POST /api/users/:id/reset-password`, `POST /api/admin/users/:id/reset-mfa`, `DELETE /api/users/:id`, `PUT /api/users/:id` (platform role changed) | every socket of that user |
 | `POST /api/auth/reset-password` (emailed link) | every socket of that user; this route now also destroys their login sessions |
 | `POST /api/auth/change-password`, `POST /api/auth/mfa/verify` (MFA turned on), `POST /api/auth/mfa/disable` | every socket but those of the sign-in making the change |
 | `POST /api/auth/logout` | the sockets of that sign-in only |
@@ -1329,6 +1370,7 @@ member routes, and deleting the campaign cascades them away.
 // 401 Unauthorized
 {
   "error": "Unauthorized",
+  "code": "NOT_SIGNED_IN",
   "message": "You must be logged in to access this resource"
 }
 
@@ -1407,7 +1449,11 @@ it, and the refusal undoes the transaction. A map's change goes through
 `withMapsLockedForGm` (routes) or `withMapLockedFor` (events); a change of the
 campaign's own row through `changeCampaignAsGm`, and any other write of the
 GM's through `writeAsGm`, which asks once it is written (`services/gmNow.ts`);
-a transaction of its own calls `holdToGm`. Placing a file asks
+a transaction of its own calls `holdToGm`. A change that may wait for long
+goes through `changeThatWaits` (`services/changeThatWaits.ts`), which is given
+whose change it is, since each account may have only so many waiting, as `writeAsGm`
+does: it runs again from its start, so it does nothing its transaction cannot
+undo. Placing a file asks
 `canPlaceAssetAtScope` again (`placeAsset` in `routes/assets.ts`). A
 character's owner may also change it, and a file has a rule for each scope, so
 those routes run again from the start where what they were judged by has
@@ -1415,24 +1461,34 @@ changed (`judgedAsItIsNow` in `services/judgedAgain.ts`; `changeAsJudged` in
 `services/assetGrounds.ts` for a delete, a move or a save of a file). The
 deletion of a campaign asks for its owner and for `isAdminNow`
 (`services/permissions.ts`) once it has the row (`deleteCampaignAndFiles`).
+A change an administrator makes to someone's account, or to someone else's API
+key, goes through `changeAsAdmin` (`services/platformAdmins.ts`), and its
+deletion asks `holdToAdmin`. A change of how people sign in asks both that and
+`holdToPassword`. An update, a restore, a switch and a removal of a game
+system, and the import of the SRD creatures, ask it once their work is done,
+so the row of the administrator's account is held for a moment only. What no
+transaction can undo begins with `beginAsAdmin`: the restore of a backup,
+which asks after the upload, the unpacking and the safety backup, just before
+the database is replaced, and the deletion of leftover files, which asks once
+the folders are read. One who is no administrator any more is answered as
+`requireAdmin` answers them. A character template's change
+asks `canModifyTemplate` again (`holdToEditor` in `routes/characterTemplates.ts`).
 
 ```typescript
-// ✅ CORRECT - the role is asked once the campaign's row is held
-try {
-  await changeCampaignAsGm(senderOf(req), (tx) => tx.campaign.update({ where: { id }, data }));
-} catch (error) {
-  const refused = gmRefusal(error);
-  if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
-  throw error;
-}
+// ✅ CORRECT - the role is asked once the campaign's row is held. One who is
+// not the GM any more is refused with a Refused, which `route` answers.
+router.put('/:campaignId', campaignGM, route('update campaign', async (req, res) => {
+  const campaign = await changeCampaignAsGm(senderOf(req), (tx) => tx.campaign.update({ where: { id }, data }));
+  return res.json({ campaign });
+}));
 ```
 
 ### 5. TypeScript Types
 ```typescript
-// ✅ CORRECT - Use AuthenticatedRequest
-router.get('/', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+// ✅ CORRECT - `route` gives the handler an AuthenticatedRequest
+router.get('/', campaignMember, route('fetch the maps', async (req, res) => {
   const role = req.campaignMembership!.role;  // TypeScript knows this exists
-});
+}));
 
 // ❌ WRONG - Using generic Request
 router.get('/', campaignMember, async (req: Request, res: Response) => {

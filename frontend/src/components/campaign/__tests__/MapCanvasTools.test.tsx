@@ -450,11 +450,11 @@ describe('the wall draw tool', () => {
     click(px(100, 100));
     click(px(150, 100));
 
-    expect(sentOf('wall:remove')).toEqual([expect.objectContaining({ mapId: 'map-a', segmentId: 'a1' })]);
-    expect(sentOf('wall:add').map((p) => (p as { segment: WallSegment }).segment)).toEqual([
+    expect(sentOf('wall:split')).toEqual([expect.objectContaining({ mapId: 'map-a', segmentId: 'a1', segments: [
       expect.objectContaining({ x1: 100, y1: 100, x2: 150, y2: 100, type: 'door-closed' }),
       expect.objectContaining({ x1: 150, y1: 100, x2: 200, y2: 100, type: 'wall' }),
-    ]);
+    ] })]);
+    expect([...sentOf('wall:remove'), ...sentOf('wall:add')]).toEqual([]);
   });
 });
 
@@ -571,11 +571,11 @@ describe('the split tool', () => {
 
     click(px(140, 103));
 
-    expect(sentOf('wall:remove')).toEqual([expect.objectContaining({ segmentId: 'a1' })]);
-    expect(sentOf('wall:add').map((p) => (p as { segment: WallSegment }).segment)).toEqual([
+    expect(sentOf('wall:split')).toEqual([expect.objectContaining({ mapId: 'map-a', segmentId: 'a1', segments: [
       expect.objectContaining({ x1: 100, y1: 100, x2: 140, y2: 100, type: 'wall' }),
       expect.objectContaining({ x1: 140, y1: 100, x2: 200, y2: 100, type: 'wall' }),
-    ]);
+    ] })]);
+    expect([...sentOf('wall:remove'), ...sentOf('wall:add')]).toEqual([]);
   });
 
   it('does not cut within 10 pixels of an end', () => {
@@ -584,7 +584,7 @@ describe('the split tool', () => {
 
     click(px(195, 100));
 
-    expect(sentOf('wall:remove')).toEqual([]);
+    expect(sentOf('wall:split')).toEqual([]);
   });
 });
 

@@ -6,7 +6,11 @@
  * stalls every other table on the instance for as long as a large map takes.
  */
 
-import { buildUVTT } from './uvttExporter';
+import { randomBytes } from 'crypto';
+import { promises as fs } from 'fs';
+import os from 'os';
+import path from 'path';
+import { buildUVTT, pictureAsText, uvttBytes } from './uvttExporter';
 import type { WallSegment, LightSource } from '../types/walls';
 import { STRETCHED_PICTURE } from '../validators/maps';
 import { timeBudget } from '../__tests__/helpers/timeBudget';
@@ -40,17 +44,16 @@ interface Exported {
 }
 
 function exportOf(wallSegments: WallSegment[], lights: LightSource[] = []): Exported {
-  const out = buildUVTT({
+  const { before, after } = buildUVTT({
     mapWidth: 5000,
     mapHeight: 5000,
     gridSizePx: GRID,
     wallSegments,
     lights,
-    imageBuffer: Buffer.from('x'),
     picture: { width: 5000 * GRID, height: 5000 * GRID },
     placement: { gridType: 'square', ...STRETCHED_PICTURE },
   });
-  return JSON.parse(out.toString('utf-8')) as Exported;
+  return JSON.parse(before + after) as Exported;
 }
 
 describe('buildUVTT wall polylines', () => {
@@ -140,5 +143,34 @@ describe('buildUVTT with a stored wall or light that has no place', () => {
     const out = exportOf([odd('{"type":"wall","x1":"70","y1":null,"x2":"140","y2":"0"}'), odd('{"type":"door-closed","x1":70,"y1":"70","x2":"140","y2":70}')]);
     expect(out.line_of_sight).toEqual([[{ x: 1, y: 0 }, { x: 2, y: 0 }]]);
     expect(out.portals[0].bounds).toEqual([{ x: 1, y: 1 }, { x: 2, y: 1 }]);
+  });
+});
+
+describe('the picture of a file', () => {
+  let dir: string;
+  beforeAll(async () => { dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cozyvtt-uvtt-picture-')); });
+  afterAll(() => fs.rm(dir, { recursive: true, force: true }));
+
+  // Whole pieces of it and part of one, with and without padding at the end.
+  it.each([0, 1, 2, 3, 48 * 1024 - 1, 48 * 1024, 48 * 1024 + 1, 150_001])('of %i bytes is written as if it were all one text', async (bytes) => {
+    const picture = randomBytes(bytes);
+    const filePath = path.join(dir, `${bytes}`);
+    await fs.writeFile(filePath, picture);
+    const text = buildUVTT({
+      mapWidth: 4, mapHeight: 4, gridSizePx: GRID, wallSegments: [seg(0, 0, 1, 0)], lights: [light({ color: 'é' })],
+      picture: { width: 280, height: 280 }, placement: { gridType: 'square', ...STRETCHED_PICTURE },
+    });
+    const file = await fs.open(filePath);
+    const pieces: string[] = [];
+    try {
+      for await (const piece of pictureAsText(file, bytes)) pieces.push(piece);
+      await expect((async () => { for await (const _piece of pictureAsText(file, bytes + 1)); })()).rejects.toThrow('shorter');
+    } finally {
+      await file.close();
+    }
+    const written = Buffer.from(text.before + pieces.join('') + text.after);
+    const said = JSON.parse(text.before + text.after) as Record<string, unknown>;
+    expect(written.equals(Buffer.from(JSON.stringify({ ...said, image: picture.toString('base64') })))).toBe(true);
+    expect(uvttBytes(text, bytes)).toBe(written.length);
   });
 });

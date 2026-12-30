@@ -77,6 +77,17 @@ it('asks the server to open the veil and leaves the page as it is until the serv
   expect(screen.getByText('Spirit realm hidden from players')).toBeInTheDocument();
 });
 
+it('leaves the switch ready for another try where nothing was sent', async () => {
+  emitSpiritLayerToggle.mockReturnValueOnce(false);
+  render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  await userEvent.click(screen.getByTitle('Open the veil'));
+
+  expect(screen.getByTitle('Open the veil')).not.toHaveAttribute('aria-disabled', 'true');
+  await userEvent.click(screen.getByTitle('Open the veil'));
+  expect(emitSpiritLayerToggle).toHaveBeenCalledTimes(2);
+  expect(screen.getByTitle('Open the veil')).toHaveAttribute('aria-disabled', 'true');
+});
+
 it('puts the style back when the server refuses it', async () => {
   updateCampaign.mockRejectedValue({ response: { status: 400, data: { message: 'Invalid spirit layer style' } } });
   render(<SpiritLayerControls isOpen onClose={() => {}} />);

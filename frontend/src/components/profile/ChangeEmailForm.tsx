@@ -16,8 +16,10 @@ import SignInAgain from '@/components/common/SignInAgain';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { profileService } from '@/services/profile.service';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { isValidEmail, MAX_EMAIL_LENGTH } from '@/utils/validation';
 
 interface ChangeEmailFormProps {
@@ -109,6 +111,7 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
       if (successTimer.current) clearTimeout(successTimer.current);
       successTimer.current = setTimeout(() => setSuccess(''), 6000);
     } catch (err) {
+      if (saidByNotice(err)) return;
       refuse(apiErrorMessage(err) || 'Failed to change email. Try again.');
     } finally {
       setSaving(false);
@@ -125,6 +128,7 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
 
   const formElement = (
     <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="mt-2 space-y-3 max-w-sm" noValidate>
+      <KeptWhileSignedOut typed={newEmail !== '' || password !== ''} then="then come back and press Change Email." />
       {error && (
         <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}<SignInAgain /></ErrorLine>
       )}

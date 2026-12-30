@@ -27,6 +27,8 @@ import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { createPrismaClient } from '../../config/prismaClient';
 import { createIsolatedSchema, type IsolatedSchema } from '../../__tests__/helpers/isolatedSchema';
+import { restored } from '../../__tests__/helpers/restored';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 
 jest.setTimeout(60000);
 
@@ -65,15 +67,17 @@ beforeAll(async () => {
   const { requireSetupComplete } = require('../../middleware/setup') as typeof import('../../middleware/setup');
   setupService = require('../../services/setup') as typeof import('../../services/setup');
 
-  // The server's order: sessions, then the gate, then the routes. The one
-  // extra route stands in for any page that stores something in a visitor's
-  // session before they sign in, so there is a session to replace.
+  // The server's order: sessions, then the gate, then the routes. The two
+  // extra routes stand in for any page that stores something in a visitor's
+  // session before they sign in, so there is a session to replace, and tell
+  // what the session of a sign-in holds.
   app = express();
   app.use(session({ secret: 'test-secret-do-not-use-in-production', resave: false, saveUninitialized: false, cookie: { secure: false } }));
   app.get('/visit', (req, res) => {
     req.session.mfaRememberMe = false;
     res.status(204).end();
   });
+  app.get('/kept', (req, res) => { res.json({ mustChangePassword: req.session.mustChangePassword }); });
   app.use(requireSetupComplete);
   app.use(createTestApp());
 });
@@ -138,7 +142,7 @@ describe('before setup', () => {
     try {
       const res = await init({ email: 'admin@example.com', password: PASSWORD, displayName: 'Admin' });
       expect(res.status).toBe(500);
-      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'An unexpected error occurred during setup' });
+      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'Failed to finish the setup. The administrator may have been made all the same, so try to sign in before you start again.' });
     } finally {
       spy.mockRestore();
     }
@@ -170,6 +174,8 @@ describe('running setup', () => {
     const after = sessionCookie(res);
     expect(after).toBeDefined();
     expect(after).not.toBe(before);
+    // Whether the password must be changed is kept from the start (sessionEndedMeanwhile.e2e.test.ts).
+    expect((await agent.get('/kept')).body).toEqual({ mustChangePassword: false });
     expect((await agent.get('/api/auth/me')).body.user.platformRole).toBe('ADMIN');
     expect((await request(app).get('/api/auth/me').set('Cookie', before ?? '')).status).toBe(401);
 
@@ -260,6 +266,54 @@ describe('the administrator the wizard makes', () => {
 
     expect(res.status).toBe(200);
     expect(await db.systemLog.count({ where: { message: { contains: 'accepted an invitation' } } })).toBe(0);
+  });
+});
+
+describe('a setup whose sign-in was ended before it was answered', () => {
+  beforeAll(freshInstance);
+
+  it('makes the administrator and leaves nobody signed in', async () => {
+    // Sessions where the server keeps them, on this file's schema.
+    const { sessionConfig, sessionPool } = require('../../config/session') as typeof import('../../config/session');
+    const { createApp } = require('../../app') as typeof import('../../app');
+    const adminMfaPolicy = require('../../services/adminMfaPolicy') as typeof import('../../services/adminMfaPolicy');
+    const { destroyUserLoginSessions } = require('../../services/sessionStore') as typeof import('../../services/sessionStore');
+    // Read for the answer, once the session is stored and found to stand.
+    const deadline = adminMfaPolicy.adminMfaDeadline;
+    let ended = 0;
+    const read = jest.spyOn(adminMfaPolicy, 'adminMfaDeadline').mockImplementation(async (user) => {
+      ended += await destroyUserLoginSessions(user.id);
+      return deadline(user);
+    });
+    try {
+      const agent = request.agent(createApp({ session: sessionConfig, generalApiLimiter: false }));
+      const res = await init({ email: 'warden@example.com', password: PASSWORD, displayName: 'Warden' }, agent);
+      expect([res.status, ended]).toEqual([201, 1]);
+      expect(await db.$queryRaw`SELECT sid FROM session`).toEqual([]);
+      expect((await agent.get('/api/auth/me')).status).toBe(401);
+    } finally {
+      read.mockRestore();
+      await sessionPool.end();
+    }
+  });
+});
+
+describe('a setup that a restore overtakes as its sign-in is stored', () => {
+  beforeAll(freshInstance);
+
+  it('leaves nobody signed in to the restored database', async () => {
+    const utils = require('../../utils/session') as typeof import('../../utils/session');
+    const save = utils.saveSession;
+    const once = jest.spyOn(utils, 'saveSession').mockImplementationOnce(async (req) => {
+      await restored();
+      return save(req);
+    });
+    const agent = request.agent(app);
+    const res = await init({ email: 'castellan@example.com', password: PASSWORD, displayName: 'Castellan' }, agent);
+    once.mockRestore();
+    expect({ status: res.status, body: res.body as unknown }).toEqual({ status: 503, body: { error: 'Service Unavailable', message: RESTORING_MESSAGE } });
+    expect(sessionCookie(res)).toBeUndefined();
+    expect((await agent.get('/api/auth/me')).status).toBe(401);
   });
 });
 

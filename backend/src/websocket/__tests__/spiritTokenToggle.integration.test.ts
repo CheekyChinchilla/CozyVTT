@@ -181,7 +181,7 @@ describe('spirit_layer.token.toggle', () => {
 
     const heard: string[] = [];
     player.onAny((event: string) => { heard.push(event); });
-    const resync = waitForEvent<MapChanged>(gm, 'map.changed', 5000);
+    const resync = waitForEvent<MapChanged>(gm, 'map.changed');
     gm.emit('spirit_layer.token.toggle', { mapId, tokenId: TARGET, visible: true });
     await toggleWaitingForLock();
     release();

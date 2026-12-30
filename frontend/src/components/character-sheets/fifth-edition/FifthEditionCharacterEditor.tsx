@@ -30,6 +30,7 @@ import type {
   FifthEditionSpellSlots,
 } from '../../../types/game-systems';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { FIFTH_EDITION_CONDITIONS } from '@/utils/conditions';
 import { collectSheetFeatures, readFeatureEntriesForEditing } from '@/utils/featureEntries';
 import SheetRefusals from '../SheetRefusals';
@@ -37,7 +38,7 @@ import { askedAsItOpens, askedBox, isEntryName, isNamelessText, stillAsked, type
 import { useServerConfigQuery } from '@/hooks/queries';
 import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import NumberField from '../../ui/NumberField';
-import ListLimitNote, { ADD_BUTTON_OFF, listChangeAllowed, listIsFull } from '../ListLimitNote';
+import ListLimitNote, { ADD_BUTTON_OFF, listChangeAllowed, entryChangeAllowed, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
 import PortraitPicker from '../PortraitPicker';
 import {
@@ -85,6 +86,7 @@ import {
   SHEET_ABILITY_SCORE_MAX,
   SHEET_ABILITY_SCORE_MIN,
   SHEET_LIST_MAX,
+  SHEET_LONG_TEXT_MAX,
   SHEET_NAME_MAX,
   SHEET_SHORT_TEXT_MAX,
   SPELL_SLOTS_MAX,
@@ -984,7 +986,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
           newTokenImageUrl = await uploadTokenPicture(tokenImageFile, formData.characterName || 'Character', character.campaignId);
         } catch (uploadError: unknown) {
           console.error('Error uploading token image:', errorSummary(uploadError));
-          setErrors((prev) => ({ ...prev, tokenImage: apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.' }));
+          if (!saidByNotice(uploadError)) setErrors((prev) => ({ ...prev, tokenImage: apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.' }));
           setIsSaving(false);
           return;
         }
@@ -1230,6 +1232,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 {/* Hex Code Input */}
                 <div className="flex-1">
                   <input
+                    // No shared limit: only a whole #RRGGBB is taken.
                     type="text"
                     value={customColorHex}
                     onChange={(e) => {
@@ -2491,6 +2494,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   aria-label={`Notes: ${attackNames[index]}`}
                   type="text"
                   value={attack.notes || ''}
+                  maxLength={SHEET_LONG_TEXT_MAX}
                   onChange={(e) => updateField(`attacks.${index}.notes`, e.target.value)}
                   placeholder="e.g., silvered, returns when thrown"
                   className="w-full px-2 py-1 field-edge rounded-sm"
@@ -2607,14 +2611,18 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
       <div className="bg-ink/5 border border-ink/10 rounded-lg p-4">
         <h3 className="text-lg font-semibold text-ink mb-3">Cantrips</h3>
         <textarea
+          // No shared limit: each cantrip in it stops at its own.
           value={cantripsText}
           onChange={(e) => {
             // The box is turned into a list when the sheet is saved, so the
             // count is held to the limit here, as a list's add button is.
-            if (!listChangeAllowed(parseCommaSeparated(e.target.value).length, parseCommaSeparated(cantripsText).length)) {
+            const next = parseCommaSeparated(e.target.value);
+            const now = parseCommaSeparated(cantripsText);
+            if (!listChangeAllowed(next.length, now.length)) {
               setCantripsTurnedAway(true);
               return;
             }
+            if (!entryChangeAllowed(next, now)) return;
             setCantripsTurnedAway(false);
             updateField('spellcasting.cantrips', e.target.value);
           }}
@@ -2908,6 +2916,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   aria-label={`Notes: ${itemNames[index]}`}
                   type="text"
                   value={item.notes || ''}
+                  maxLength={SHEET_LONG_TEXT_MAX}
                   onChange={(e) => updateField(`inventory.${index}.notes`, e.target.value)}
                   placeholder="Item description or notes"
                   className="w-full px-2 py-1 field-edge rounded-sm"
@@ -3075,6 +3084,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     <input
                       type="text"
                       value={feature.name}
+                      maxLength={SHEET_LONG_TEXT_MAX}
                       onChange={(e) =>
                         updateField(
                           'featuresAndTraits',
@@ -3104,6 +3114,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   {fieldError(`featuresAndTraits.${index}.name`)}
                   <textarea
                     value={feature.description}
+                    maxLength={SHEET_LONG_TEXT_MAX}
                     onChange={(e) =>
                       updateField(
                         'featuresAndTraits',
@@ -3132,6 +3143,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
           <textarea
             id="fifth-edition-additional-features"
             value={formData.additionalFeaturesAndTraits || ''}
+            maxLength={SHEET_LONG_TEXT_MAX}
             onChange={(e) => updateField('additionalFeaturesAndTraits', e.target.value)}
             placeholder="Describe any additional features, traits, or special abilities in detail..."
             rows={8}
@@ -3229,6 +3241,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             <textarea
               id="fifth-edition-personality-traits"
               value={formData.personality?.traits || ''}
+              maxLength={SHEET_LONG_TEXT_MAX}
               onChange={(e) => updateField('personality.traits', e.target.value)}
               placeholder="Describe your character's personality traits..."
               rows={2}
@@ -3240,6 +3253,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             <textarea
               id="fifth-edition-personality-ideals"
               value={formData.personality?.ideals || ''}
+              maxLength={SHEET_LONG_TEXT_MAX}
               onChange={(e) => updateField('personality.ideals', e.target.value)}
               placeholder="What drives your character? What do they believe in?"
               rows={2}
@@ -3251,6 +3265,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             <textarea
               id="fifth-edition-personality-bonds"
               value={formData.personality?.bonds || ''}
+              maxLength={SHEET_LONG_TEXT_MAX}
               onChange={(e) => updateField('personality.bonds', e.target.value)}
               placeholder="What connections does your character have?"
               rows={2}
@@ -3262,6 +3277,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             <textarea
               id="fifth-edition-personality-flaws"
               value={formData.personality?.flaws || ''}
+              maxLength={SHEET_LONG_TEXT_MAX}
               onChange={(e) => updateField('personality.flaws', e.target.value)}
               placeholder="What are your character's weaknesses or flaws?"
               rows={2}
@@ -3279,6 +3295,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
         <textarea
           id="fifth-edition-backstory"
           value={formData.backstory || ''}
+          maxLength={SHEET_LONG_TEXT_MAX}
           onChange={(e) => updateField('backstory', e.target.value)}
           placeholder="Tell your character's story..."
           rows={6}
@@ -3296,6 +3313,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               id="fifth-edition-allies-name"
               type="text"
               value={formData.alliesAndOrganizations?.name || ''}
+              maxLength={SHEET_LONG_TEXT_MAX}
               onChange={(e) => updateField('alliesAndOrganizations.name', e.target.value)}
               placeholder="e.g., The Riverside Guild"
               className="w-full px-2 py-1 field-edge rounded-sm"
@@ -3306,6 +3324,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             <textarea
               id="fifth-edition-allies-description"
               value={formData.alliesAndOrganizations?.description || ''}
+              maxLength={SHEET_LONG_TEXT_MAX}
               onChange={(e) => updateField('alliesAndOrganizations.description', e.target.value)}
               placeholder="Describe your allies and organizations..."
               rows={3}
@@ -3323,6 +3342,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
         <textarea
           id="fifth-edition-treasure"
           value={formData.treasure || ''}
+          maxLength={SHEET_LONG_TEXT_MAX}
           onChange={(e) => updateField('treasure', e.target.value)}
           placeholder="Special items, treasure, or other important notes..."
           rows={4}

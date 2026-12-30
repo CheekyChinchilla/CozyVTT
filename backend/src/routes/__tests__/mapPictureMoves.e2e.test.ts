@@ -30,7 +30,7 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
-import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import * as mapTokens from '../../utils/mapTokens';
 import * as exploration from '../../websocket/handlers/exploration';
 import { isLight, isWall, readJsonArray, readTokens, toJson } from '../../utils/prisma-json';
 
@@ -148,10 +148,10 @@ const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms)
 /** Send each edit once the one before it waits for the map's lock, so they are saved in this order. */
 async function queued(mapId: string, bodies: Record<string, unknown>[]): Promise<request.Response[]> {
   const answers: Promise<request.Response>[] = [];
-  await withMapsLocked([mapId], async () => {
+  await mapTokens.withMapsLocked([mapId], async () => {
     for (const body of bodies) {
       answers.push(edit(mapId, body).then((res) => res));
-      while (writersWaitingFor(mapId) < answers.length) await pause(10);
+      while (mapTokens.writersWaitingFor(mapId) < answers.length) await pause(10);
     }
   });
   return Promise.all(answers);
@@ -386,16 +386,21 @@ describe('an edit that changes the picture itself', () => {
   });
 
   // The file is read before the edit waits its turn, so a save ahead of it
-  // can change the picture: the edit then measures again.
+  // can change the picture: the edit then measures again, and has one limit
+  // for both its turns, so its answer comes before the page stops waiting.
   it('is seen by an edit that had already read the size of the old one', async () => {
     const mapId = await newMap({ width: 20, height: 10, gridSize: 70 });
+    const turns = jest.spyOn(mapTokens, 'withMapsLocked');
     let answer: Promise<request.Response> | undefined;
-    await withMapsLocked([mapId], async (tx) => {
+    await mapTokens.withMapsLocked([mapId], async (tx) => {
       answer = edit(mapId, { imageCellSize: 70 }).then((res) => res);
-      while (writersWaitingFor(mapId) < 1) await pause(10);
+      while (mapTokens.writersWaitingFor(mapId) < 1) await pause(10);
       await tx.map.update({ where: { id: mapId }, data: { imageUrl: small, baseLayerUrl: small } });
     });
     expect((await answer)?.status).toBe(200);
+    const limits = turns.mock.calls.flatMap(([, , change]) => (change?.sender === gmId ? [change.until] : []));
+    turns.mockRestore();
+    expect(limits).toEqual([expect.any(Number), limits[0]]);
     expect(await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).toMatchObject({ imageUrl: small, imageCellSize: 70 });
     expect(await standing(mapId)).toMatchObject(tracedAt([1000, 1000], [0, 0]));
   });
@@ -595,13 +600,13 @@ describe('fog and explored areas, when a picture moves', () => {
     const { deleteExploredNow: works } = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
     // Forgotten with the save, then once more when the report is written.
     let written = 0;
-    deleteExploredNow.mockImplementationOnce(async (id, isWanted) => {
+    deleteExploredNow.mockImplementationOnce(async (sender, id, isWanted) => {
       const giveUp = Date.now() + 3000;
       while (written === 0 && Date.now() < giveUp) {
         await pause(20);
         written = await prisma.mapExploration.count({ where: { mapId } });
       }
-      await works(id, isWanted);
+      await works(sender, id, isWanted);
     });
     const reported = waitForEvent(player, 'walls:replaced').then(() => { player.emit('exploration:reveal', { mapId, cells: [40] }); });
     await save(mapId, FAR);
@@ -754,15 +759,23 @@ describe('who is told', () => {
   const at = () => ({ width: 20, height: 10, gridSize: 70, imageUrl: small, baseLayerUrl: small, imageCellSize: 70, fogEnabled: false });
   const move = { imageOffsetX: 26, imageOffsetY: 60 };
 
+  // On a map with dynamic lighting, since a player hears of no light of any
+  // other: the scout is theirs, in its light.
   it('every member at the table, once, of everything where it now stands', async () => {
-    const mapId = await newMap(at(), { tokens: [token('ash', 3, 7), token('hidden', 0, 0, { visible: false })] });
+    const mapId = await newMap({ ...at(), lightingEnabled: true, globalIllumination: true }, {
+      lights: [light('l', 1000, 400)], tokens: [token('ash', 3, 7), token('hidden', 0, 0, { visible: false }), token('scout', 14, 4, { controlledBy: playerId })],
+    });
     await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
     const { toGm, toPlayer } = await sentWhile(async () => { expect((await edit(mapId, move)).status).toBe(200); });
-    for (const [sent, tokens] of [[toGm, { ash: [4, 7], hidden: [1, 0] }], [toPlayer, { ash: [4, 7] }]] as const) {
-      expect(named(sent)).toEqual(['drawings:state', 'lights:replaced', 'map.changed', 'walls:replaced']);
+    const moved = light('l', 1044, 410);
+    for (const [sent, tokens, lights, asSent] of [
+      [toGm, { ash: [4, 7], hidden: [1, 0], scout: [15, 4] }, 'lights:replaced', { lights: [moved] }],
+      [toPlayer, { ash: [4, 7], scout: [15, 4] }, 'light:updated', { light: moved }],
+    ] as const) {
+      expect(named(sent)).toEqual(['drawings:state', lights, 'map.changed', 'walls:replaced']);
       const told = Object.fromEntries(sent) as Record<string, Record<string, unknown>>;
       expect(told['walls:replaced']).toMatchObject({ mapId, segments: [wall('w', 1044, 1010, 44, 10)] });
-      expect(told['lights:replaced']).toMatchObject({ mapId, lights: [light('l', 1044, 1010)] });
+      expect(told[lights]).toMatchObject({ mapId, ...asSent });
       expect(told['drawings:state']).toMatchObject({ mapId, drawings: [{ points: [[1044, 1010], [44, 10]] }] });
       const map = told['map.changed'].mapData as { tokens: { id: string; position: Point }[] };
       expect(map).toMatchObject({ id: mapId, imageCellSize: 70, ...move });

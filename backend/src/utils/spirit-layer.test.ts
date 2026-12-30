@@ -1,14 +1,15 @@
 /**
- * Spirit Layer — filterTokensByLighting Unit Tests
- *
- * Tests server-side visibility enforcement for dynamic lighting.
- * The function should only pass tokens that are within the player's
- * raycasting visibility polygon (or tokens controlled by the player themselves).
+ * The tokens a player is sent of a map with dynamic lighting: their own, and
+ * those one of theirs has in line of sight and that are lit, or near enough to
+ * be made out in the dark.
  */
 
-import { filterTokensByLighting, filterMapData, filterTokensByRole } from './spirit-layer';
+import { atOnce } from './inSteps';
+import { filterMapData as mapInSteps, filterTokensByRole, tokensAndLightsSentTo } from './spirit-layer';
 import type { WallSegment } from '../types/walls';
 import type { Map as MapRow } from '@prisma/client';
+
+const filterMapData = (...asked: Parameters<typeof mapInSteps>) => atOnce(mapInSteps(...asked));
 
 // Minimal token factory
 function makeToken(
@@ -42,12 +43,19 @@ function makeWall(id: string, x1: number, y1: number, x2: number, y2: number): W
 const MAP_WIDTH = 10;
 const MAP_HEIGHT = 10;
 const GRID_SIZE = 100;
-const NO_WALLS: WallSegment[] = [];
 
-describe('filterTokensByLighting', () => {
+interface LitMap { userId?: string; walls?: WallSegment[]; lights?: MapRow['lights']; side?: number; lightingEnabled?: boolean; globalIllumination?: boolean }
+/** The tokens a player is sent of a map with these on it, `side` squares each way and with no fog. */
+const tokensSent = (tokens: ReturnType<typeof makeToken>[], { userId = 'user1', walls = [], lights = [], side = MAP_WIDTH, lightingEnabled = true, globalIllumination = false }: LitMap = {}) =>
+  atOnce(tokensAndLightsSentTo({
+    id: 'map', tokens, wallSegments: walls.map((wall) => ({ ...wall })), lights, width: side, height: side, gridSize: GRID_SIZE,
+    fogEnabled: false, fogData: null, lightingEnabled, globalIllumination,
+  }, 'PLAYER', false, userId)).tokens;
+
+describe('the tokens a player is sent of a lit map', () => {
   it('returns all tokens when lightingEnabled is false', () => {
     const tokens = [makeToken('a', 2, 2), makeToken('b', 7, 7)];
-    const result = filterTokensByLighting(tokens, 'user1', NO_WALLS, MAP_WIDTH, MAP_HEIGHT, GRID_SIZE, false);
+    const result = tokensSent(tokens, { lightingEnabled: false });
     expect(result).toHaveLength(2);
   });
 
@@ -56,8 +64,8 @@ describe('filterTokensByLighting', () => {
     // viewer, and a token-less player learning positions was a leak.
     const tokens = [makeToken('a', 2, 2), { ...makeToken('b', 5, 5), visible: false }];
     const lights = [{ id: 'l', x: 250, y: 750, brightRadius: 3, dimRadius: 6, enabled: true }];
-    expect(filterTokensByLighting(tokens, 'user-nobody', NO_WALLS, MAP_WIDTH, MAP_HEIGHT, GRID_SIZE, true, lights)).toEqual([]);
-    expect(filterTokensByLighting(tokens, 'user-nobody', NO_WALLS, MAP_WIDTH, MAP_HEIGHT, GRID_SIZE, true, undefined, true)).toEqual([]);
+    expect(tokensSent(tokens, { userId: 'user-nobody', lights })).toEqual([]);
+    expect(tokensSent(tokens, { userId: 'user-nobody', globalIllumination: true })).toEqual([]);
   });
 
   it('always includes the player\'s own token regardless of sight', () => {
@@ -67,7 +75,7 @@ describe('filterTokensByLighting', () => {
     const farToken = makeToken('far', 8, 8);
     const tokens = [playerToken, farToken];
 
-    const result = filterTokensByLighting(tokens, 'user1', NO_WALLS, MAP_WIDTH, MAP_HEIGHT, GRID_SIZE, true);
+    const result = tokensSent(tokens);
     // Own token always included
     expect(result.some((t) => t.id === 'mine')).toBe(true);
   });
@@ -78,7 +86,7 @@ describe('filterTokensByLighting', () => {
     const nearbyToken = makeToken('nearby', 5, 4);
     const tokens = [playerToken, nearbyToken];
 
-    const result = filterTokensByLighting(tokens, 'user1', NO_WALLS, MAP_WIDTH, MAP_HEIGHT, GRID_SIZE, true, undefined, true);
+    const result = tokensSent(tokens, { globalIllumination: true });
     expect(result.some((t) => t.id === 'nearby')).toBe(true);
   });
 
@@ -86,7 +94,7 @@ describe('filterTokensByLighting', () => {
     const playerToken = makeToken('player', 4, 4, 'user1', 0);
     const nearbyToken = makeToken('nearby', 5, 4);
 
-    const result = filterTokensByLighting([playerToken, nearbyToken], 'user1', NO_WALLS, MAP_WIDTH, MAP_HEIGHT, GRID_SIZE, true);
+    const result = tokensSent([playerToken, nearbyToken]);
     expect(result.some((t) => t.id === 'nearby')).toBe(false);
   });
 
@@ -99,17 +107,8 @@ describe('filterTokensByLighting', () => {
     // Token on the far side of the wall at grid (7,5) = pixel center ~(750,550)
     const blockedToken = makeToken('blocked', 7, 5);
 
-    const result = filterTokensByLighting(
-      [playerToken, blockedToken],
-      'user1',
-      [wall],
-      MAP_WIDTH,
-      MAP_HEIGHT,
-      GRID_SIZE,
-      true,
-      undefined,
-      true // global illumination: the wall alone must do the hiding
-    );
+    // Everything lit: the wall alone must do the hiding.
+    const result = tokensSent([playerToken, blockedToken], { walls: [wall], globalIllumination: true });
 
     expect(result.some((t) => t.id === 'blocked')).toBe(false);
     // Player's own token still included
@@ -123,17 +122,7 @@ describe('filterTokensByLighting', () => {
     const playerToken = makeToken('player', 2, 5, 'user1', 0);
     const otherToken = makeToken('other', 7, 5);
 
-    const result = filterTokensByLighting(
-      [playerToken, otherToken],
-      'user1',
-      [openDoor],
-      MAP_WIDTH,
-      MAP_HEIGHT,
-      GRID_SIZE,
-      true,
-      undefined,
-      true
-    );
+    const result = tokensSent([playerToken, otherToken], { walls: [openDoor], globalIllumination: true });
 
     // Open door doesn't block — token should be visible
     expect(result.some((t) => t.id === 'other')).toBe(true);
@@ -168,9 +157,7 @@ describe('filterTokensByLighting', () => {
       const player = makeToken('player', 1, 5, 'user1', 0);
       const inRoom = makeToken('inRoom', 6, 3); // inside the walls, fully lit
 
-      const result = filterTokensByLighting(
-        [player, inRoom], 'user1', sealedRoom(), MAP_WIDTH, MAP_HEIGHT, GRID_SIZE, true, roomLight
-      );
+      const result = tokensSent([player, inRoom], { walls: sealedRoom(), lights: roomLight });
 
       expect(result.some((t) => t.id === 'inRoom')).toBe(false);
       expect(result.some((t) => t.id === 'player')).toBe(true);
@@ -182,9 +169,7 @@ describe('filterTokensByLighting', () => {
       const player = makeToken('player', 6, 3, 'user1', 0);
       const inRoom = makeToken('inRoom', 7, 2);
 
-      const result = filterTokensByLighting(
-        [player, inRoom], 'user1', sealedRoom(), MAP_WIDTH, MAP_HEIGHT, GRID_SIZE, true, roomLight
-      );
+      const result = tokensSent([player, inRoom], { walls: sealedRoom(), lights: roomLight });
 
       expect(result.some((t) => t.id === 'inRoom')).toBe(true);
     });
@@ -193,9 +178,7 @@ describe('filterTokensByLighting', () => {
       const player = makeToken('player', 1, 5, 'user1', 0);
       const inRoom = makeToken('inRoom', 6, 3);
 
-      const result = filterTokensByLighting(
-        [player, inRoom], 'user1', sealedRoom(true), MAP_WIDTH, MAP_HEIGHT, GRID_SIZE, true, roomLight
-      );
+      const result = tokensSent([player, inRoom], { walls: sealedRoom(true), lights: roomLight });
 
       expect(result.some((t) => t.id === 'inRoom')).toBe(true);
     });
@@ -206,9 +189,7 @@ describe('filterTokensByLighting', () => {
       const lit = makeToken('lit', 3, 5);
       const openLight = [{ id: 'l2', x: 300, y: 450, brightRadius: 3, dimRadius: 5, enabled: true }];
 
-      const result = filterTokensByLighting(
-        [player, lit], 'user1', NO_WALLS, MAP_WIDTH, MAP_HEIGHT, GRID_SIZE, true, openLight
-      );
+      const result = tokensSent([player, lit], { lights: openLight });
 
       expect(result.some((t) => t.id === 'lit')).toBe(true);
     });
@@ -281,21 +262,20 @@ describe('filterTokensByLighting', () => {
    */
   describe('sight radius, light and global illumination', () => {
     // A 20×20 map, so a token can stand further than 12 squares away.
-    const W = 20;
-    const H = 20;
+    const SIDE = 20;
 
     it('sees within its sight radius and not beyond it', () => {
       const viewer = makeToken('viewer', 0, 5, 'user1', 12);
       const near = makeToken('near', 10, 5); // 10 squares off
       const far = makeToken('far', 14, 5);   // 14 squares off
-      const out = filterTokensByLighting([viewer, near, far], 'user1', NO_WALLS, W, H, GRID_SIZE, true);
+      const out = tokensSent([viewer, near, far], { side: SIDE });
       expect(out.map((t) => t.id)).toEqual(['viewer', 'near']);
     });
 
     it('a radius of 0 means none: nothing unlit is sent', () => {
       const viewer = makeToken('viewer', 2, 2, 'user1', 0);
       const next = makeToken('next', 3, 2);
-      const out = filterTokensByLighting([viewer, next], 'user1', NO_WALLS, MAP_WIDTH, MAP_HEIGHT, GRID_SIZE, true);
+      const out = tokensSent([viewer, next]);
       expect(out.map((t) => t.id)).toEqual(['viewer']);
     });
 
@@ -306,7 +286,7 @@ describe('filterTokensByLighting', () => {
     ])('reads a radius stored as %s as a light\'s is read', (_what, held, seen) => {
       const viewer = { ...makeToken('viewer', 0, 5, 'user1'), sightRadius: JSON.parse(held) };
       const others = [makeToken('next', 1, 5), makeToken('near', 10, 5), makeToken('far', 14, 5)];
-      const out = filterTokensByLighting([viewer, ...others], 'user1', NO_WALLS, W, H, GRID_SIZE, true);
+      const out = tokensSent([viewer, ...others], { side: SIDE });
       expect(out.map((t) => t.id)).toEqual(seen);
     });
 
@@ -314,7 +294,7 @@ describe('filterTokensByLighting', () => {
       const viewer = makeToken('viewer', 0, 5, 'user1', 2);
       const lit = makeToken('lit', 8, 5); // centre px (850, 1450) on a 20-high map
       const light = [{ id: 'l', x: 850, y: 1450, brightRadius: 2, dimRadius: 3, enabled: true }];
-      const out = filterTokensByLighting([viewer, lit], 'user1', NO_WALLS, W, H, GRID_SIZE, true, light);
+      const out = tokensSent([viewer, lit], { side: SIDE, lights: light });
       expect(out.map((t) => t.id)).toEqual(['viewer', 'lit']);
     });
 
@@ -326,14 +306,14 @@ describe('filterTokensByLighting', () => {
       const viewer = makeToken('viewer', 2, 14, 'user1', 0);
       const lit = makeToken('lit', 12, 14);
       const light = [{ id: 'l', x: 500, y: 500, brightRadius: 4, dimRadius: 8, enabled: true }];
-      const out = filterTokensByLighting([viewer, lit], 'user1', NO_WALLS, W, H, GRID_SIZE, true, light);
+      const out = tokensSent([viewer, lit], { side: SIDE, lights: light });
       expect(out.map((t) => t.id)).toEqual(['viewer', 'lit']);
     });
 
     it('with global illumination on, everything in line of sight is sent', () => {
       const viewer = makeToken('viewer', 0, 5, 'user1', 0);
       const far = makeToken('far', 19, 5);
-      const out = filterTokensByLighting([viewer, far], 'user1', NO_WALLS, W, H, GRID_SIZE, true, undefined, true);
+      const out = tokensSent([viewer, far], { side: SIDE, globalIllumination: true });
       expect(out.map((t) => t.id)).toEqual(['viewer', 'far']);
     });
   });
@@ -349,17 +329,7 @@ describe('filterTokensByLighting', () => {
     const leftNPC = makeToken('leftNPC', 2, 5);
     const rightNPC = makeToken('rightNPC', 7, 5);
 
-    const result = filterTokensByLighting(
-      [leftToken, rightToken, leftNPC, rightNPC],
-      'user1',
-      [wall],
-      MAP_WIDTH,
-      MAP_HEIGHT,
-      GRID_SIZE,
-      true,
-      undefined,
-      true
-    );
+    const result = tokensSent([leftToken, rightToken, leftNPC, rightNPC], { walls: [wall], globalIllumination: true });
 
     // Both NPCs visible because combined sight covers the whole map
     expect(result.some((t) => t.id === 'leftNPC')).toBe(true);
@@ -569,7 +539,7 @@ describe('filterMapData on a whole map', () => {
   };
 
   // Anyone but the GM: no time of last change, a locked door as a closed one,
-  // only the lights that are on, and no fog data.
+  // only the lights that are on, both players seeing that one, and no fog data.
   const { updatedAt: _updatedAt, ...withoutTime } = row;
   const asPlayersHaveIt = {
     wallSegments: [wall, { ...lockedDoor, type: 'door-closed' }],
@@ -600,11 +570,12 @@ describe('filterMapData on a whole map', () => {
     });
   });
 
-  it('sends a spectator no tokens on a lit map, and the rest as a player has it', () => {
+  it('sends a spectator no tokens and no lights on a lit map, and the rest as a player has it', () => {
     expect(filterMapData(row, 'SPECTATOR', false, 'spectator-c')).toStrictEqual({
       ...withoutTime,
       ...asPlayersHaveIt,
       tokens: [],
+      lights: [],
       spiritLayerUrl: null,
       annotations: [],
     });

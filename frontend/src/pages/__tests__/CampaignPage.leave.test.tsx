@@ -56,6 +56,7 @@ const failure = vi.hoisted(() => ({ error: null as string | null }));
 const nothing = vi.hoisted(() => () => ({ default: () => null }));
 // The banner over a map being prepared: none here, no map is.
 vi.mock('@/components/campaign/PreparingBanner', nothing);
+vi.mock('@/components/campaign/MapLoadNotice', nothing);
 const infoProps = vi.hoisted(() => [] as Array<{ onLeft?: unknown }>);
 vi.mock('@/components/campaign/CampaignInfo', () => ({
   default: (props: { onLeft?: unknown }) => { infoProps.push(props); return null; },

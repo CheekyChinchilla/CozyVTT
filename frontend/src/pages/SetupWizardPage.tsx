@@ -15,6 +15,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import {
   isValidEmail,
   isStrongPassword,
+  MAX_EMAIL_LENGTH,
   getPasswordStrength,
   type PasswordStrength,
 } from '@/utils/validation';
@@ -22,7 +23,7 @@ import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import PasswordStrengthIndicator from '@/components/PasswordStrengthIndicator';
 import { apiErrorMessage, apiErrorStatus, apiErrorText, errorSummary } from '@/utils/errors';
-import { DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
+import { DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH, INSTANCE_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 
 // ============================================
 // Types
@@ -44,6 +45,7 @@ interface SystemConfigData {
 // Main Component
 // ============================================
 
+// Not kept here: nobody is signed in here, and a refusal loads no other page (utils/publicRoutes).
 export default function SetupWizardPage() {
   const navigate = useNavigate();
   const { adoptSession } = useAuth();
@@ -182,6 +184,13 @@ export default function SetupWizardPage() {
     if (currentStep < totalSteps) {
       setCurrentStep(currentStep + 1);
     }
+  };
+
+  /** The form of the step shown, which Next submits, as Enter in one of its boxes does. */
+  const stepFormId = `setup-step-${currentStep}`;
+  const handleStep = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    handleNext();
   };
 
   const handleBack = () => {
@@ -340,7 +349,11 @@ export default function SetupWizardPage() {
             exit={stepExit}
             transition={{ duration: 0.3 }}
           >
-            {renderStep()}
+            {/* Within what moves: a step on its way out keeps its own handler,
+                so a key held down cannot go on from the step after it. */}
+            <form id={stepFormId} onSubmit={handleStep} noValidate>
+              {renderStep()}
+            </form>
           </motion.div>
         </AnimatePresence>
 
@@ -360,8 +373,8 @@ export default function SetupWizardPage() {
 
           {currentStep < totalSteps ? (
             <Button
-              type="button"
-              onClick={handleNext}
+              type="submit"
+              form={stepFormId}
               busy={loading}
               className="flex items-center gap-2"
             >
@@ -493,6 +506,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             Setup token
           </label>
           <input
+            // No shared limit: it is the token from the server log.
             id="setupToken"
             aria-invalid={!!fieldErrors.setupToken}
             aria-describedby={fieldErrors.setupToken ? 'setupToken-error' : undefined}
@@ -546,6 +560,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             aria-describedby={fieldErrors.email ? 'email-error' : undefined}
             type="email"
             value={data.email}
+            maxLength={MAX_EMAIL_LENGTH}
             onChange={(e) => setData({ ...data, email: e.target.value })}
             className="input-cozy w-full"
             placeholder="admin@example.com"
@@ -641,6 +656,7 @@ function Step3SystemConfig({ data, setData, fieldErrors }: Step3Props) {
             aria-describedby={fieldErrors.instanceName ? 'instanceName-error' : undefined}
             type="text"
             value={data.instanceName}
+            maxLength={INSTANCE_NAME_MAX_LENGTH}
             onChange={(e) => setData({ ...data, instanceName: e.target.value })}
             className="input-cozy w-full"
             placeholder="CozyVTT"

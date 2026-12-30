@@ -45,12 +45,16 @@
 
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { errorCode, lockWaitRanOut } from '../utils/errors';
+import { errorCode, lockWaitRanOut, noConnectionInTime } from '../utils/errors';
+import logger from '../utils/logger';
 import { toJson } from '../utils/prisma-json';
 import { packageChanges, changesStoredCreatures, type PackageChangeReport } from '../game-systems/packageChanges';
 import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
+import { refuseWhereARestoreOvertook } from './changeThatWaits';
+import { isAdminNow } from './permissions';
+import { changeAsAdmin, holdToAdmin, type Asker } from './platformAdmins';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
 import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts, type SheetChange } from './retiredSheetValues';
 import { NO_CREATURE_VALUES_MOVED, moveStoredCreatureValues, type CreatureValueCounts, type CreaturesCarrying } from './storedCreatureValues';
@@ -63,6 +67,7 @@ import {
 } from './gameSystemRemoval';
 import type { ConversionSource, ConvertedRecord } from '../game-systems/packageConversion';
 import { provenOpenPartIds } from '../game-systems/gmOnlyMarks';
+import { Refused } from '../utils/refused';
 
 /** How many rows of each kind name a system. */
 export interface GameSystemCounts {
@@ -255,6 +260,7 @@ function answerRow(row: SelectedRow, described: Described): GameSystemRow {
 
 /** Every system: the ones CozyVTT ships first, then the packages, each group by id. */
 export async function listGameSystems(): Promise<GameSystemRow[]> {
+  // Asks nobody: it changes nothing.
   const [rows, described] = await prisma.$transaction(async (tx) => [
     await tx.installedGameSystem.findMany({ select: ROW_SELECT, orderBy: [{ builtIn: 'desc' }, { id: 'asc' }] }),
     await describedRows(tx),
@@ -329,6 +335,26 @@ async function unlockable(id: string): Promise<{ kind: 'notFound' } | { kind: 'b
   return row.builtIn ? { kind: 'builtIn' } : null;
 }
 
+/**
+ * Asked once a change of an installed system is done: whether it was made in
+ * the database it was asked of, since it may have waited for the system while
+ * a restore replaced that, and whether `admin` still is an administrator, and
+ * signed in.
+ * Last, so that the row of their account is held for a moment and not for all
+ * the time a change may take.
+ */
+async function holdToWhoAsked(tx: Db, admin: Asker): Promise<void> {
+  refuseWhereARestoreOvertook();
+  await holdToAdmin(tx, admin);
+}
+
+/** What `admin` changes of an installed system, kept only if holdToWhoAsked finds nothing against it. */
+const keptForAdmin = <T>(admin: Asker, change: (tx: Db) => Promise<T>) => async (tx: Db): Promise<T> => {
+  const outcome = await change(tx);
+  await holdToWhoAsked(tx, admin);
+  return outcome;
+};
+
 /** The transaction of a route that waits for a system's lock: room for the wait, and for an update's reading of the installed package. */
 const LOCKING_TRANSACTION = { maxWait: 10_000, timeout: SYSTEM_LOCK_WAIT_MS + 30_000 } as const;
 
@@ -337,13 +363,18 @@ const LOCKING_TRANSACTION = { maxWait: 10_000, timeout: SYSTEM_LOCK_WAIT_MS + 30
  * wait and the work. One the database client ends for running past that
  * time (P2028, at its next query or when it would be kept) has written
  * nothing that stays, and is answered as `busy`, as a lock that could not
- * be taken is: the server had no time for it, and it can be asked again.
+ * be taken is: the server had no time for it, and it can be asked again. No
+ * wait for a lock is longer than an update's (boundLockWaits).
  */
 async function changeHoldingLock<T>(change: (tx: Db) => Promise<T>): Promise<T | { kind: 'busy' }> {
   try {
-    return await prisma.$transaction(change, LOCKING_TRANSACTION);
+    // Asks nobody: the change it is handed asks.
+    return await prisma.$transaction(async (tx) => {
+      await boundLockWaits(tx);
+      return change(tx);
+    }, LOCKING_TRANSACTION);
   } catch (error) {
-    if (errorCode(error) === 'P2028') return { kind: 'busy' };
+    if (ranOutOfTime(error) || lockWaitRanOut(error)) return { kind: 'busy' };
     throw error;
   }
 }
@@ -481,6 +512,7 @@ async function retiredValuesOf(db: Db, id: string, change: SheetChange, onSystem
  */
 async function readingAsOfNow<T>(read: (tx: Db, pace: Pace) => Promise<T>): Promise<T | 'timedOut'> {
   try {
+    // Asks nobody: it changes nothing.
     return await prisma.$transaction(async (tx) => {
       const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
       await boundLockWaits(tx);
@@ -564,16 +596,16 @@ export type ImportOutcome =
   | { kind: 'builtIn' };
 
 /** Stores a package under its id. Of two imports of one id at once, the database lets one through. */
-export async function importGameSystem(accepted: AcceptedPackage, adminId: string): Promise<ImportOutcome> {
+export async function importGameSystem(accepted: AcceptedPackage, admin: Asker): Promise<ImportOutcome> {
   const { definition, checksum } = accepted;
   const existing = await prisma.installedGameSystem.findUnique({ where: { id: definition.id }, select: { builtIn: true } });
   if (existing !== null) return { kind: existing.builtIn ? 'builtIn' : 'installed' };
-  const row = await prisma.$transaction(async (tx) => {
+  const row = await changeAsAdmin(admin, async (tx) => {
     // Written so that an id already there is passed over and counted, with no
     // error raised: another import of the id that came first is an ordinary
     // refusal, and the primary key still lets one of the two through.
     const written = await tx.installedGameSystem.createMany({
-      data: [{ id: definition.id, name: definition.name, version: definition.version, definition: toJson(definition), checksum, importedById: adminId }],
+      data: [{ id: definition.id, name: definition.name, version: definition.version, definition: toJson(definition), checksum, importedById: admin.id }],
       skipDuplicates: true,
     });
     return written.count === 0 ? null : rowOf(tx, definition.id, describedBy(definition));
@@ -652,8 +684,8 @@ export const PACKAGE_FILE_READ_MS = 5_000;
 /**
  * The transaction of the count of who holds the most on a package
  * (heaviestAccountsOn), after a change ran out of time and before its answer
- * is sent: a short wait for a connection, and its one statement ended by the
- * database at HEAVIEST_ACCOUNTS_QUERY_MS.
+ * is sent: a short wait for a connection, and its two reads, of who asks and
+ * of the count, ended by the database at HEAVIEST_ACCOUNTS_QUERY_MS together.
  */
 export const HEAVIEST_ACCOUNTS_QUERY_MS = 2_000;
 export const HEAVIEST_ACCOUNTS_TRANSACTION = { maxWait: 500, timeout: HEAVIEST_ACCOUNTS_QUERY_MS + 500 } as const;
@@ -673,14 +705,31 @@ export interface HeavyAccount {
  * The accounts that hold the most on the package `id`, by the stored size of
  * their characters and the templates they made, the largest first: whom an
  * administrator can ask to trim or delete sheets when a change to the
- * package runs out of time. One query, in a transaction of its own given
- * HEAVIEST_ACCOUNTS_QUERY_MS; null when it cannot be answered in that time.
- * For the administrator's routes alone: it names accounts by their email.
+ * package runs out of time. Read in a transaction of its own given
+ * HEAVIEST_ACCOUNTS_QUERY_MS; null when it cannot be counted in that time.
+ *
+ * It names accounts by their email, up to a minute after they were asked for,
+ * so `admin`, who asked, is first asked for their role again, 'notAnAdmin'
+ * where they are none, and then for their sign-in: what `stillSentBy` throws
+ * is thrown on. Where either cannot be read it is null too, and logged.
  */
-export async function heaviestAccountsOn(id: string): Promise<HeavyAccount[] | null> {
+export async function heaviestAccountsOn(id: string, admin: Asker): Promise<HeavyAccount[] | 'notAnAdmin' | null> {
+  // What the reading found: nothing yet, or whether they are one, and then that they are signed in.
+  const asked: { admin: boolean | null; signedIn: boolean } = { admin: null, signedIn: false };
   try {
+    // Asks nobody last: it changes nothing, and asks before it reads whom to
+    // name.
     return await prisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${HEAVIEST_ACCOUNTS_QUERY_MS}ms'`);
+      const until = Date.now() + HEAVIEST_ACCOUNTS_QUERY_MS;
+      const endStatementsAfter = (ms: number) => tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${ms}ms'`);
+      await endStatementsAfter(HEAVIEST_ACCOUNTS_QUERY_MS);
+      asked.admin = await isAdminNow(tx, admin.id, true);
+      if (!asked.admin) return 'notAnAdmin';
+      await admin.stillSentBy(tx);
+      asked.signedIn = true;
+      const left = until - Date.now();
+      if (left <= 0) return null;
+      await endStatementsAfter(left);
       const rows = await tx.$queryRaw<{ displayName: string; email: string; sheets: bigint; bytes: bigint }[]>`
         SELECT u."displayName", u."email", SUM(held.sheets)::bigint AS sheets, SUM(held.bytes)::bigint AS bytes
         FROM (
@@ -696,7 +745,10 @@ export async function heaviestAccountsOn(id: string): Promise<HeavyAccount[] | n
         LIMIT ${HEAVIEST_ACCOUNTS_LISTED}`;
       return rows.map((row) => ({ displayName: row.displayName, email: row.email, sheets: Number(row.sheets), bytes: Number(row.bytes) }));
     }, HEAVIEST_ACCOUNTS_TRANSACTION);
-  } catch {
+  } catch (error) {
+    if (asked.admin === false) return 'notAnAdmin';
+    if (error instanceof Refused) throw error;
+    if (!asked.signedIn) logger.error('Could not read whether someone still is an administrator and signed in, so an answer names no accounts', { userId: admin.id, err: error });
     return null;
   }
 }
@@ -707,8 +759,8 @@ async function boundLockWaits(tx: Db): Promise<void> {
 }
 
 
-/** Whether the database client ended a change for running past its time (P2028). Nothing it wrote was kept. */
-const ranOutOfTime = (error: unknown): boolean => errorCode(error) === 'P2028';
+/** Whether the database client ended a change for running past its time (P2028). Nothing it wrote was kept. One that had no connection to begin with is another matter: it took no time. */
+const ranOutOfTime = (error: unknown): boolean => errorCode(error) === 'P2028' && !noConnectionInTime(error);
 
 /** Thrown inside the transaction to undo what it wrote when a sheet's record would grow past its limit. */
 class RetiredFull extends Error {
@@ -730,12 +782,12 @@ interface ReplacedRow {
  * every creature labelled with it, is brought to the new definition in the
  * same transaction, so either all of it is kept or none.
  */
-async function replaceDefinition(id: string, choose: (row: ReplacedRow) => AcceptedPackage | RestoreRefusal): Promise<UpdateOutcome | RestoreRefusal> {
+async function replaceDefinition(id: string, admin: Asker, choose: (row: ReplacedRow) => AcceptedPackage | RestoreRefusal): Promise<UpdateOutcome | RestoreRefusal> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
   const retiredAt = new Date().toISOString();
   try {
-    const outcome = await prisma.$transaction(async (tx): Promise<UpdateOutcome | RestoreRefusal> => {
+    const outcome = await prisma.$transaction(keptForAdmin(admin, async (tx): Promise<UpdateOutcome | RestoreRefusal> => {
       const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
       await boundLockWaits(tx);
       const lock = await lockSystem(tx, id);
@@ -767,6 +819,8 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
       const change = sheetChange(row, stored, compared, definition, retiredAt);
       const retiredValues = await retireStoredSheets(tx, id, change, true, pace);
       if (heldBack(retiredValues) === 'retiredFull') {
+        // Thrown past keptForAdmin, and answered with what is on the system.
+        await holdToWhoAsked(tx, admin);
         throw new RetiredFull({ kind: 'refused', reason: 'retiredFull', changes, ...sheets, ...NOT_COUNTED, retiredValues });
       }
       // The creatures after the sheets, on the same deadline: one change, one time.
@@ -787,7 +841,7 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
       const updated = await rowOf(tx, id, describedBy(definition, previousVersionOf(row.definition)));
       if (updated === null) throw new Error('The updated game system has no row');
       return { kind: 'updated', row: updated, previous: { version: row.version, checksum: row.checksum }, changes, ...onSystem, retiredValues, creatureValues: creatures.moved, touchedCampaigns: [...creatures.campaigns] };
-    }, REPLACING_TRANSACTION);
+    }), REPLACING_TRANSACTION);
     if (outcome.kind === 'updated') await reloadAfterChange(id);
     return outcome;
   } catch (error) {
@@ -801,10 +855,10 @@ async function replaceDefinition(id: string, choose: (row: ReplacedRow) => Accep
 /**
  * Replaces the installed package of `id` with `accepted`, which the caller
  * has checked is of that id, and keeps the replaced definition as the
- * previous one.
+ * previous one. For `admin` as an administrator (keptForAdmin).
  */
-export async function updateGameSystem(id: string, accepted: AcceptedPackage): Promise<UpdateOutcome> {
-  const outcome = await replaceDefinition(id, () => accepted);
+export async function updateGameSystem(id: string, accepted: AcceptedPackage, admin: Asker): Promise<UpdateOutcome> {
+  const outcome = await replaceDefinition(id, admin, () => accepted);
   // Taking the file given, an update meets no refusal of a restore's.
   if (outcome.kind === 'noPrevious' || outcome.kind === 'previousUnreadable') throw new Error('An update has its file');
   return outcome;
@@ -813,10 +867,10 @@ export async function updateGameSystem(id: string, accepted: AcceptedPackage): P
 /**
  * Puts back the definition the last update of `id` replaced, as an update
  * to it, and keeps the one it replaces as the previous one: a second
- * restore goes forward again.
+ * restore goes forward again. For `admin` as an administrator.
  */
-export async function restoreGameSystem(id: string): Promise<UpdateOutcome | RestoreRefusal> {
-  return replaceDefinition(id, (row) => previousIn(id, row.previousDefinition));
+export async function restoreGameSystem(id: string, admin: Asker): Promise<UpdateOutcome | RestoreRefusal> {
+  return replaceDefinition(id, admin, (row) => previousIn(id, row.previousDefinition));
 }
 
 export type EnableOutcome =
@@ -830,12 +884,13 @@ export type EnableOutcome =
  * Sets a package's `enabled`. A disabled package is left out of what a new
  * campaign, character or template may choose and of the list people are
  * offered; everything already on it works as before. Nothing else of the
- * row, and nothing on the system, is touched.
+ * row, and nothing on the system, is touched. For `admin` as an
+ * administrator (keptForAdmin).
  */
-export async function setGameSystemEnabled(id: string, enabled: boolean): Promise<EnableOutcome> {
+export async function setGameSystemEnabled(id: string, enabled: boolean, admin: Asker): Promise<EnableOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
-  const outcome = await changeHoldingLock(async (tx): Promise<EnableOutcome> => {
+  const outcome = await changeHoldingLock(keptForAdmin(admin, async (tx): Promise<EnableOutcome> => {
     const lock = await lockSystem(tx, id);
     if (lock !== 'held') return { kind: lock === 'gone' ? 'notFound' : 'busy' };
     const row = await tx.installedGameSystem.findUniqueOrThrow({ where: { id }, select: { builtIn: true, enabled: true } });
@@ -845,14 +900,14 @@ export async function setGameSystemEnabled(id: string, enabled: boolean): Promis
     const answer = await rowOf(tx, id);
     if (answer === null) throw new Error('The game system has no row');
     return { kind: 'set', row: answer, changed };
-  });
+  }));
   if (outcome.kind === 'set' && outcome.changed) await reloadAfterChange(id);
   return outcome;
 }
 
 /** The ids of the campaigns on the system `id`, whose open pages are told when its package changes. */
 export async function campaignsOn(id: string): Promise<string[]> {
-  return (await prisma.campaign.findMany({ where: { gameSystem: id }, select: { id: true } })).map((campaign) => campaign.id);
+  return (await prisma.campaign.findMany({ where: { gameSystem: id }, orderBy: { id: 'asc' }, select: { id: true } })).map((campaign) => campaign.id);
 }
 
 /** What is on a package and what removing it would do, or null for a package that is not installed or that CozyVTT ships. */
@@ -922,13 +977,14 @@ export type RemoveOutcome =
  * confirmed with its id, which the route checks), in the same transaction
  * under the row's lock (services/gameSystemRemoval.ts); without it, the
  * answer is what is on it. A failure or a timeout part-way undoes
- * everything.
+ * everything, and so does the end of `admin`'s being an administrator, or signed in
+ * (keptForAdmin).
  */
-export async function removeGameSystem(id: string, convert: boolean): Promise<RemoveOutcome> {
+export async function removeGameSystem(id: string, convert: boolean, admin: Asker): Promise<RemoveOutcome> {
   const refused = await unlockable(id);
   if (refused !== null) return refused;
   try {
-    const outcome = await prisma.$transaction(async (tx): Promise<RemoveOutcome> => {
+    const outcome = await prisma.$transaction(keptForAdmin(admin, async (tx): Promise<RemoveOutcome> => {
       const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
       await boundLockWaits(tx);
       const lock = await lockSystem(tx, id);
@@ -946,7 +1002,7 @@ export async function removeGameSystem(id: string, convert: boolean): Promise<Re
       const { counts, campaigns, touched } = await convertForRemoval(tx, id, source, record, pace);
       await tx.installedGameSystem.delete({ where: { id } });
       return { kind: 'converted', removed, counts, campaigns, touchedCampaigns: [...touched] };
-    }, REPLACING_TRANSACTION);
+    }), REPLACING_TRANSACTION);
     if (outcome.kind === 'removed' || outcome.kind === 'converted') await reloadAfterChange(id);
     return outcome;
   } catch (error) {

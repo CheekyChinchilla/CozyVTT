@@ -8,6 +8,7 @@
 
 import { foggedTable, square, token, type FoggedTable, type Listener, type Sent, type StoredToken, type Who } from '../../__tests__/helpers/foggedTable';
 import { prisma } from '../../__tests__/helpers/db';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 import { prisma as appPrisma } from '../../config/database';
 import { clearState } from '../initiativeState';
 import { applyRoleToLiveSockets } from '../utils';
@@ -36,7 +37,7 @@ type Answer = { ok: true; id: string } | { ok: false; error: string };
 const EVERYONE: Who[] = ['gm', 'player', 'other', 'spectator'];
 
 const ask = (who: Who, over: Record<string, unknown> = {}): Promise<Answer> => (
-  table[who].client.timeout(3000).emitWithAck('dice.roll', { expression: '1d20+4', characterName: NAME, purpose: 'Bite', ...over }));
+  table[who].client.timeout(ON_ITS_WAY_MS).emitWithAck('dice.roll', { expression: '1d20+4', characterName: NAME, purpose: 'Bite', ...over }));
 /** A roll that is made, told to the GM and to those `sent` names. */
 const roll = (who: Who, over: Record<string, unknown>, sent: Sent) => table.told(() => ask(who, over), sent);
 /** The GM's roll from the creature, as the page sends it from Roll... */

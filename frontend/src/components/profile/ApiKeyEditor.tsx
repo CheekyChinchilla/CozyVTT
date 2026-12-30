@@ -19,6 +19,7 @@ import Modal from '@/components/ui/Modal';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import ErrorLine from '@/components/common/ErrorLine';
 import { radioKeys, radioTabIndex } from '@/components/common/radioKeys';
 import SignInAgain from '@/components/common/SignInAgain';
@@ -35,6 +36,7 @@ import {
   levelAtLeast,
   type ExpiryChoice,
 } from './apiKeyFormat';
+import { API_KEY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 
 export interface ApiKeyDraft {
   name: string;
@@ -55,7 +57,6 @@ interface ApiKeyEditorProps {
   onClose: () => void;
 }
 
-const NAME_MAX_LENGTH = 100;
 const FLOOR_LEVELS: ApiKeyLevel[] = ['none', 'read', 'write'];
 
 function LevelPicker({
@@ -121,6 +122,8 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
     Object.fromEntries(held.filter(([id]) => offeredIds.has(id)))
   );
   const [expiry, setExpiry] = useState<ExpiryChoice>(editing ? 'keep' : DEFAULT_EXPIRY);
+  const [opened] = useState({ name, granted, expiry });
+  const changed = name !== opened.name || granted !== opened.granted || expiry !== opened.expiry || currentPassword !== '';
 
   const floor = (granted[ALL_PERMISSIONS] ?? 'none') as ApiKeyLevel;
   const setLevel = (id: string, level: ApiKeyLevel) =>
@@ -167,6 +170,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
       {/* The form scrolls between the header and the buttons, which stay in view. The
           padding keeps a focused box's ring inside the scrolling area. */}
       <form id={`${nameId}-form`} onSubmit={submit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain -m-1 p-1 space-y-5">
+        <KeptWhileSignedOut typed={open && changed} then={`then come back and press ${editing ? 'Save changes' : 'Create key'}.`} />
         {error && (
           <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
             {error}<SignInAgain />
@@ -184,7 +188,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
               // The note below is there as the window opens, too late to be announced: the box it opens in says it.
               aria-describedby={dropped > 0 ? droppedId : undefined}
               value={name}
-              maxLength={NAME_MAX_LENGTH}
+              maxLength={API_KEY_NAME_MAX_LENGTH}
               onChange={(e) => setName(e.target.value)}
               placeholder="What uses it, such as Dice bot for our group chat"
               className="input-cozy w-full text-sm"

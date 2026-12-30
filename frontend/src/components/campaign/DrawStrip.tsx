@@ -40,8 +40,9 @@ import {
 import { PICKER, PICKER_CHOSEN, SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function DrawStrip({
-  kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = false, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
+  kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = null, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
 }: DrawControlsProps) {
   const [asking, setAsking] = useState<ClearAsking>(null);
   const [clearChoicesOpen, setClearChoicesOpen] = useState(false);
@@ -126,7 +127,7 @@ export default function DrawStrip({
         </>
       )}
       hint={<>
-        {onlyErase && 'Drawing is off for now. '}
+        {onlyErase !== null && `${onlyErase}. `}
         {HINTS[kind]}
         {kind === 'eraser' && !isGM && ' You can erase only your own.'}
       </>}

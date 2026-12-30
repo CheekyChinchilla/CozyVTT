@@ -21,9 +21,11 @@ import ImportCharacterModal from '@/components/character/ImportCharacterModal';
 import CharacterSheetViewerModal from '@/components/character/CharacterSheetViewerModal';
 import ErrorLine from '@/components/common/ErrorLine';
 import EmptyState from '@/components/common/EmptyState';
-import type { Character, CharacterSummary, Campaign } from '@/types';
+import type { Character, CharacterSummary, ListedCampaign } from '@/types';
 import Button from '@/components/ui/Button';
+import { downloadFailure } from '@/utils/downloadFailure';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { canEditCharacterIn } from '@/services/permissions';
 import type { CharacterData } from '@/types';
 import { namesApart } from '@/utils/namesApart';
@@ -160,7 +162,8 @@ export default function CharactersPage() {
       await characterService.exportCharacterJSON(await characterService.getCharacter(character.id));
       showSuccess(`Exported ${character.name}`);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to export the character. Try again.', 'error');
+      if (saidByNotice(err)) return;
+      showToast(downloadFailure(err, 'export the character'), 'error');
     }
   };
 
@@ -187,7 +190,7 @@ export default function CharactersPage() {
   };
 
   // Get campaign for a character
-  const getCharacterCampaign = (character: CharacterSummary): Campaign | null => {
+  const getCharacterCampaign = (character: CharacterSummary): ListedCampaign | null => {
     if (!character.campaignId) return null;
     return campaigns.find((c) => c.id === character.campaignId) || null;
   };

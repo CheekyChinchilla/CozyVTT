@@ -16,7 +16,8 @@ import path from 'path';
 const UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-uvtt-export-picture-'));
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
+import { ServerResponse } from 'http';
 import request from 'supertest';
 import sharp from 'sharp';
 import { createTestApp } from '../../__tests__/helpers/test-app';
@@ -109,6 +110,61 @@ describe('a picture stretched across its map', () => {
     const map = await mapOf(await plain(1408, 704).png().toBuffer(), 'png', { width: 20, height: 10 });
     const res = await gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).attach('file', await fileOf(map.id), 'quay.uvtt');
     expect(res.body).toMatchObject({ map: { width: 20, height: 10, imageCellSize: 70.4, imageOffsetX: 0, imageOffsetY: 0 }, warnings: [] });
+  });
+});
+
+describe('a picture that is most of the file', () => {
+  /** A picture that does not get smaller for being a PNG: some 600 KB. */
+  const noise = () => sharp(randomBytes(450 * 450 * 3), { raw: { width: 450, height: 450, channels: 3 } }).png().toBuffer();
+
+  it('is sent a piece at a time, byte for byte, with the length of the file said first', async () => {
+    const picture = await noise();
+    const map = await mapOf(picture, 'png', { width: 9, height: 9 });
+    const longest = { made: 0, sent: 0 };
+    const size = (piece: unknown) => (typeof piece === 'string' || Buffer.isBuffer(piece) ? piece.length : 0);
+    const { write, end } = ServerResponse.prototype;
+    const toString = Buffer.prototype.toString;
+    const spies = [
+      jest.spyOn(ServerResponse.prototype, 'write').mockImplementation(function (this: ServerResponse, ...args: unknown[]) {
+        longest.sent = Math.max(longest.sent, size(args[0]));
+        return Reflect.apply(write, this, args) as boolean;
+      }),
+      jest.spyOn(ServerResponse.prototype, 'end').mockImplementation(function (this: ServerResponse, ...args: unknown[]) {
+        longest.sent = Math.max(longest.sent, size(args[0]));
+        return Reflect.apply(end, this, args) as ServerResponse;
+      }),
+      jest.spyOn(Buffer.prototype, 'toString').mockImplementation(function (this: Buffer, ...args) {
+        const made = Reflect.apply(toString, this, args) as string;
+        if (args[0] === 'base64') longest.made = Math.max(longest.made, made.length);
+        return made;
+      }),
+    ];
+    const readFile = jest.spyOn(fs.promises, 'readFile');
+    const res = await gm.get(`/api/campaigns/${campaignId}/maps/${map.id}/export-uvtt`).buffer(true).expect(200);
+    const wholeFiles = readFile.mock.calls.map(([file]) => String(file)).filter((file) => file.startsWith(UPLOAD_DIR));
+    for (const spy of [...spies, readFile]) spy.mockRestore();
+
+    const { image } = JSON.parse(res.text) as { image: string };
+    expect(Buffer.from(image, 'base64').equals(picture)).toBe(true);
+    expect(res.headers['content-length']).toBe(String(Buffer.byteLength(res.text)));
+    expect(wholeFiles).toEqual([]);
+    expect(longest.made).toBeLessThanOrEqual(64 * 1024);
+    expect(longest.sent).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  it('cuts the download off where the file holds less than it did', async () => {
+    const map = await mapOf(await noise(), 'png', { width: 9, height: 9 });
+    const file = (await prisma.asset.findUniqueOrThrow({ where: { id: map.imageUrl!.split('/').pop() } })).filePath;
+    const write = ServerResponse.prototype.write;
+    const spy = jest.spyOn(ServerResponse.prototype, 'write').mockImplementation(function (this: ServerResponse, ...args: unknown[]) {
+      fs.truncateSync(file, 1000);
+      return Reflect.apply(write, this, args) as boolean;
+    });
+    try {
+      await expect(gm.get(`/api/campaigns/${campaignId}/maps/${map.id}/export-uvtt`).buffer(true)).rejects.toThrow(/aborted|hang up/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

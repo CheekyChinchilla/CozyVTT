@@ -87,6 +87,15 @@ describe('an admin acting on an account', () => {
     expect(await dropped).toBe('io server disconnect');
   });
 
+  it('resetting its two-factor sign-in ends its live connections', async () => {
+    const { user, client } = await userWithSocket('mfa-reset');
+    await prisma.user.update({ where: { id: user.id }, data: { mfaEnabled: true, mfaSecret: 'JBSWY3DPEHPK3PXP' } });
+    const { told, dropped } = expectEnding(client);
+    expect((await admin.post(`/api/admin/users/${user.id}/reset-mfa`)).status).toBe(200);
+    expect((await told).message).toMatch(/two-factor/i);
+    expect(await dropped).toBe('io server disconnect');
+  });
+
   it('deleting it ends its live connections', async () => {
     const { user, client } = await userWithSocket('deleted');
     const { told, dropped } = expectEnding(client);
@@ -142,7 +151,7 @@ describe('the account holder', () => {
       const res = await request(app).post('/api/auth/reset-password').send({ token, newPassword: 'Recovered-Str0ng-one!' });
       expect(res.status).toBe(200);
 
-      expect(destroyed).toHaveBeenCalledWith(user.id);
+      expect(destroyed).toHaveBeenCalledWith(user.id, undefined, expect.anything());
       expect((await told).message).toMatch(/password/i);
       expect(await dropped).toBe('io server disconnect');
     } finally {

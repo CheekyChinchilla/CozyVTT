@@ -33,7 +33,7 @@ This guide covers deploying CozyVTT to a **production server** using Docker Comp
 - A Linux server (Ubuntu 22.04 LTS recommended)
 - Docker 24+ and Docker Compose v2
 - A domain name pointing to your server's IP (optional for LAN-only use)
-- At least 1 GB RAM; 2 GB recommended for comfortable operation
+- At least 1 GB RAM; 2 GB recommended for comfortable operation. With 1 GB, set the backend's memory limit to 512M ([Backend memory](#backend-memory))
 - PostgreSQL 13 or newer, only if you use a database server of your own instead of the one the Docker setup runs (which is 15). On an older one the backend does not start, and its log says `CozyVTT needs PostgreSQL 13 or newer`; without Docker, see [Install PostgreSQL 15](#2-install-postgresql-15)
 
 Once it is built, CozyVTT needs no internet access to run, and visitors' browsers contact no site but yours: the pages, pictures and fonts all come from your own server. Building the images, or pulling the published ones, downloads software, and the Creature Library's **Import 5E SRD** button fetches the creatures from Open5e (api.open5e.com) when an administrator presses it; email is sent only through the SMTP server you configure.
@@ -277,7 +277,7 @@ Stopping the backend takes about a second. A backend still starting stops once t
 
 **While the Admin Panel is making or restoring a backup, stopping waits for it.** The backend takes no new requests, lets the backup or restore finish for up to 10 minutes, and then stops as above. `docker compose stop`, `restart` and an upgrade's `up -d --build` show the backend as stopping until then, and `docker compose logs backend` says `A backup is being written; waiting up to 10 minutes for it to finish before stopping` (`A backup is being restored` for a restore). `docker-compose.yml` lets the backend take ten and a half minutes to stop before Docker forces it. A backup still unfinished after 10 minutes is lost, and the log says so; make it again once the backend is back. A restore still unfinished then may be left half done, and the log says so; restoring the backup again puts everything as it was in the backup.
 
-**Deleting an account removes its files just after the page confirms it.** If the backend is stopped in those seconds it waits up to 4 seconds for the removal to finish. Files it did not reach stay as assets with no owner, which an administrator can find with the **No Uploader (account deleted)** filter on the **Assets** tab of the Admin Panel and delete.
+**Deleting an account removes its files just after the page confirms it.** If something else has one of them then, such as the deletion of a campaign, the backend goes on asking for it for five minutes, and the **Activity** tab names any it could not delete. If the backend is stopped in those seconds it waits up to 4 seconds for the removal to finish. The next start writes one line in the **Activity** tab for files with no owner that no line there has named: how many there are, and the names of up to ten. They stay as assets with no owner, which an administrator can find with the **No Uploader (account deleted)** filter on the **Assets** tab of the Admin Panel and delete.
 
 **Some work goes on for a moment after the change that started it, and stopping waits up to 2 seconds for it.** The squares a player explored in the last second are saved, the map is sent to the table again after a change, and a password reset email asked for a moment before goes out. Nothing needs doing; if that work is still going after 2 seconds, `docker compose logs backend` says `Work started before the shutdown was still under way after 2 seconds; stopping without it` and the backend stops anyway.
 
@@ -996,6 +996,21 @@ pm2 startup  # Follow the printed instructions to enable autostart
 
 `pm2 status` should then list `cozyvtt-backend` as `online`. If it says `errored`, or the restart count under `↺` keeps rising, `pm2 logs cozyvtt-backend` shows why; a line containing `[FATAL]` names the setting in `backend/.env` to fix.
 
+#### Optional: use less memory under heavy work
+
+You can skip this. Ordinary use does not need it, and nothing works differently with it. It is for a server with little memory to spare: these three settings make the system take back sooner what the backend has finished with.
+
+```bash
+MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 pm2 restart cozyvtt-backend --update-env
+pm2 save
+```
+
+The first command restarts the backend with the settings, and `pm2 save` keeps them for when the server itself restarts. Type them as they are, with the `_` at the end of two of the names. They have no effect in `backend/.env`, because the system reads them before the backend starts.
+
+What they saved was measured under an extreme load only: every kind of large work at the same moment, with a dozen tables on maps full of lights. Without the settings the backend took 940 MB to 1 GB. With them, and held to 768 MB, it got through each of three runs with about 690 MB. A quieter server saves less.
+
+To go back, run `pm2 delete cozyvtt-backend`, then `pm2 start dist/server.js --name cozyvtt-backend` and `pm2 save` from the `backend` folder.
+
 ### 5. Serve with Nginx
 
 Create `/etc/nginx/sites-available/cozyvtt`:
@@ -1199,7 +1214,7 @@ APP_URL=https://your-domain.com
 
 Email counts as set up only when `SMTP_HOST`, `SMTP_USER` and `SMTP_PASS` are **all** set. A mail server that needs no login, such as a relay on your own network, is not supported: leave the user or password empty and the **Settings** tab of the Admin Panel says **Not configured** and names the three settings, there is no **Send Test Email** button, and password-reset and invitation emails stay off, whatever else you set. `SMTP_PORT` defaults to 587 and `SMTP_SECURE` to `false`.
 
-Test it after deploying with **Send Test Email** on the **Settings** tab of the Admin Panel.
+Test it after deploying with **Send Test Email** on the **Settings** tab of the Admin Panel. A mail server that has not taken an email in ten seconds counts as not reached, and the page then says that the email was not sent.
 
 #### What SMTP unlocks
 
@@ -1320,9 +1335,17 @@ Uploading pictures, sound and documents, and importing Universal VTT maps, are n
 
 ### Backend memory
 
-The backend container may use up to 512 MB of memory, and Node gives about half of that to the work in hand at once, such as a campaign archive being read. That is enough for an ordinary instance. On a server with memory to spare, raise it if importing a large campaign fails or the backend restarts during one:
+The backend container may use up to 768 MB of memory, and Node gives about half of that to the work in hand at once, such as a campaign archive being read. This is the most it may have: it takes far less most of the time, and only 256 MB is set aside for it. Every kind of large work at the same moment fits in it. In ten tests out of ten the backend came through five people uploading pictures and long documents, importing and exporting campaigns and maps, saving long sheets and opening full maps at once, with a dozen tables on maps full of lights. If your `.env` has a `BACKEND_MEMORY_LIMIT` line, that value still applies.
 
-1. Add this line to `.env` (pick a size your server can spare: `1G`, `2G`):
+**On a server with 1 GB of memory, set it to 512M.** The database, nginx and the system need the rest. Ordinary play fits in 512 MB, and so does each kind of large work on its own. Several hostile accounts doing all of it at the same moment can bring the backend to its limit. Docker then ends it and starts it again: every table loses its connection, and the pages reconnect by themselves once the backend is back. What was saved is kept. An upload, an import or a change that was under way has to be made again.
+
+**Without Docker nothing limits the backend's memory,** and it takes more there than in the container: about 1 GB for that same large work, where the container took up to 680 MB. [An optional step](#optional-use-less-memory-under-heavy-work) brings it down.
+
+**On a server with memory to spare**, raise it if importing a large campaign fails or the backend restarts during one.
+
+To set it:
+
+1. Add this line to `.env`, with the size you want (`512M`, `1G`, `2G`):
 
    ```env
    BACKEND_MEMORY_LIMIT=1G
@@ -1336,7 +1359,7 @@ The backend container may use up to 512 MB of memory, and Node gives about half 
 
    The backend is recreated with the new limit. `docker stats` shows it in the **MEM USAGE / LIMIT** column.
 
-It cannot go below **256M**, the amount reserved for the backend: with a smaller value Docker does not start the backend at all, and `docker compose up -d` says "Minimum memory limit can not be less than memory reservation limit". Leave the line out and the default of 512M applies. A limit set in `docker-compose.override.yml` still takes precedence.
+It cannot go below **256M**, the amount reserved for the backend: with a smaller value Docker does not start the backend at all, and `docker compose up -d` says "Minimum memory limit can not be less than memory reservation limit". Leave the line out and the default of 768M applies. A limit set in `docker-compose.override.yml` still takes precedence.
 
 ### Other settings
 
@@ -1504,7 +1527,7 @@ sudo sh -c 'mv backend/backups/*.zip /srv/cozyvtt-backups/'
 
 **Admin Panel → Backups → Restore** replaces the database with the backup's, copies the backup's uploaded files over the existing ones (a file the backup does not have is left where it is), then runs this version's migrations and converts a backup's Horror d100 characters and templates from before 1.7.0 to the rebuilt sheet, so a backup from an older CozyVTT can be restored into a newer one and is brought up to date on its own, with no restart. A backup made by any version from 1.5.0 to 1.7.0 restores this way, and ends up as an instance upgraded to this version does: the game systems and the GM's role under their current names, the game systems in a table of their own, and every Horror d100 sheet converted with its original values kept. If either step fails, or some sheets could not be converted, the restore says the backup was restored but is not complete (with how many sheets, which the backend log names), and asks you to restart the backend, which runs both again. A sheet that could not be converted is still shown in the rebuilt shape meanwhile.
 
-Before anything is touched, the file is checked: its name must end in `.zip`, it must be a ZIP archive of at most 4 GB that unpacks to at most 10 GiB in at most 100,000 files, each with a name of at most 1,024 bytes that the server can write (a damaged backup can hold a file and a folder of the same name), and its database must be a complete `pg_dump` of a CozyVTT database, holding nothing but SQL. A file that fails any of these is refused with the reason on screen, and nothing has changed. Only one restore runs at a time: while one is running, a second restore, and **Create Backup**, are refused until it has finished. A backup of the database as it is at that moment is then written to the backup list (database only, named like any other backup), so restoring the wrong file can be undone by restoring that one; the restore names it when it finishes. The database is loaded in a single step that is undone as a whole if any part of it fails, so a backup that cannot be applied leaves your existing data untouched, and the reason is in the backend log:
+Before anything is touched, the file is checked: its name must end in `.zip`, it must be a ZIP archive of at most 4 GB that unpacks to at most 10 GiB in at most 100,000 files, each with a name of at most 1,024 bytes that the server can write (a damaged backup can hold a file and a folder of the same name), and its database must be a complete `pg_dump` of a CozyVTT database, holding nothing but SQL. A file that fails any of these is refused with the reason on screen, and nothing has changed. Only one restore runs at a time: while one is running, a second restore, and **Create Backup**, are refused until it has finished. A backup of the database as it is at that moment is then written to the backup list (database only, named like any other backup), so restoring the wrong file can be undone by restoring that one; the restore names it when it finishes. Just before the database is replaced, the server checks again that you are still an administrator and still signed in; if you signed out meanwhile, or a new password ended your sign-in, nothing is restored, and the page says so. Sign in again in another tab, and the file you chose is still there to restore. A slow upload does not sign you out. The database is loaded in a single step that is undone as a whole if any part of it fails, so a backup that cannot be applied leaves your existing data untouched. If the load is cut off instead, such as by a lost connection to the database, the server cannot tell whether it was finished: the page then says that the database may have been replaced, and asks you to restart the backend and see which one is there. The reason is in the backend log:
 
 ```bash
 docker compose logs backend | grep -i restore
@@ -1529,7 +1552,7 @@ rm restore-me.sql.gz
 
 A database-only backup (the kind a restore makes first) has no uploaded files, and the `unzip` for the uploaded files then says nothing matched; that is expected. If `unzip` is missing, install it (`sudo apt install unzip` on Debian or Ubuntu). Without Docker, run `restore.sh` with `DATABASE_URL` set, as in [Via the included scripts](#via-the-included-scripts), unpack the uploaded files into your uploads folder, run `cd backend && npx prisma migrate deploy` to bring an older backup up to this version (without Docker the backend does not do this when it starts), and restart the backend the way you run it, which converts its Horror d100 sheets.
 
-**A restore signs everyone out.** Backups made from now on leave the login sessions out, and a restore empties whatever sessions an older backup carried, so a sign-in that was ended after the backup was made (a password change, a removed account) cannot come back with it. Every open game connection is dropped just before the database is replaced, and until the restore has finished nobody can reconnect and every page's requests are answered "The instance is being restored from a backup. Try again in a minute": a change someone made during the load would otherwise be written over the restored data. Everyone signs in again afterwards. Stopping play before you restore spares your players the interruption.
+**A restore signs everyone out.** Backups made from now on leave the login sessions out, and a restore empties whatever sessions an older backup carried, so a sign-in that was ended after the backup was made (a password change, a removed account) cannot come back with it. Every open game connection is dropped just before the database is replaced, and until the restore has finished nobody can reconnect and every page's requests are answered "The instance is being restored from a backup. Try again in a minute": a change someone made during the load would otherwise be written over the restored data. A file still being uploaded when the load begins is refused the same way. Everyone signs in again afterwards. Stopping play before you restore spares your players the interruption.
 
 **A restore brings back the API keys the backup held.** Personal API keys are kept in every backup, so a script or tool that uses one goes on working after a restore. The other side of that: a key revoked since the backup was made works again, and a key made since is gone. The Admin Panel's restore says so when it finishes. Afterwards, sign in and open **Admin Panel → Settings → API keys on this instance**, and revoke any key there that should not be working, such as one you revoked because it leaked. A restore from the command line brings the keys back the same way and does not remind you, so check the list then too. See [API keys](USER_GUIDE.md#api-keys).
 
@@ -1570,7 +1593,9 @@ whole, and what is inside has to be a complete backup of a CozyVTT database
 holding nothing but SQL. Anything else is refused with the reason, and nothing
 has changed. It then replaces the database's contents in a single step that is
 undone entirely if any part of it fails, so a backup that cannot be applied
-leaves your existing data as it was. Ownership and permission lines from
+leaves your existing data as it was. If the connection to the database is lost
+meanwhile, the script cannot tell whether the restore was finished, and says so:
+restart the backend and see which data is there. Ownership and permission lines from
 another instance are ignored, as the Admin Panel's restore ignores them, so a
 backup made under a different database user name still restores. Like the
 Admin Panel's restore, the script runs `psql` in its restricted mode, which

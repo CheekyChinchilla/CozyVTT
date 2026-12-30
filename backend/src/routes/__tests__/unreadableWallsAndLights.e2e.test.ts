@@ -177,15 +177,16 @@ describe('opening the map', () => {
     ['text, and too far from the cat', { x: '100', y: '0', brightRadius: '1', dimRadius: '2' }, { x: 100, y: 0, brightRadius: 1, dimRadius: 2 }, false],
     ['a side that gives no number', { x: 'left' }, { x: 'left' }, false],
     ['no dim radius', { dimRadius: undefined }, { dimRadius: 4 }, true],
+    ['a dim radius of 0', { dimRadius: 0 }, { dimRadius: 4 }, true],
     ['neither radius', { brightRadius: null, dimRadius: null }, { brightRadius: 0, dimRadius: 3 }, true],
     ['radii that give no number', { brightRadius: 'wide', dimRadius: {} }, { brightRadius: 0, dimRadius: 0 }, false],
     ['text for being on', { enabled: 'false' }, { enabled: false }, false],
-  ])('a light stored with %s lights what it is read as, and is sent so', async (_what, held, read, lit) => {
+  ])('a light stored with %s lights what it is read as, and is sent so where it lights anything', async (_what, held, read, lit) => {
     await prisma.map.update({ where: { id: mapId }, data: { wallSegments: [], lights: toJson([{ ...LAMP, ...held }]) } });
     const res = await agents.player.get(at());
     expect(res.status).toBe(200);
     expect(res.body.map.tokens.map((t: { id: string }) => t.id)).toEqual(lit ? expect.arrayContaining(['hero', 'cat']) : ['hero']);
-    expect(res.body.map.lights).toEqual(read.enabled === false ? [] : [{ ...LAMP, ...read }]);
+    expect(res.body.map.lights).toEqual(lit ? [{ ...LAMP, ...read }] : []);
     expect((await agents.gm.get(at('/lights'))).body.lights).toEqual([{ ...LAMP, ...read }]);
   });
 
@@ -269,6 +270,7 @@ describe('at the table', () => {
   it.each([
     ['wall:add', () => ({ segment: { ...WALL, id: SPARE_ID } }), 'wall:added', 'wallSegments', [WALL, DOOR, { ...WALL, id: SPARE_ID }]],
     ['wall:remove', () => ({ segmentId: WALL_ID }), 'wall:removed', 'wallSegments', [DOOR]],
+    ['wall:split', () => ({ segmentId: WALL_ID, segments: [{ ...WALL, id: SPARE_ID }] }), 'walls:replaced', 'wallSegments', [DOOR, { ...WALL, id: SPARE_ID }]],
     ['wall:update', () => ({ segment: { ...WALL, x1: 300 } }), 'wall:updated', 'wallSegments', [{ ...WALL, x1: 300 }, DOOR]],
     ['light:add', () => ({ light: { ...LAMP, id: WALL_ID } }), 'light:added', 'lights', [LAMP, SPARE, { ...LAMP, id: WALL_ID }]],
     ['light:remove', () => ({ lightId: LAMP_ID }), 'light:removed', 'lights', [SPARE]],
@@ -282,8 +284,8 @@ describe('at the table', () => {
 
   it.each([
     ['walls:replace', { segments: [DOOR] }, 'walls:replaced', { segments: [DOOR] }],
-    ['lights:replace', { lights: [{ ...LAMP, x: 130 }] }, 'lights:replaced', { lights: [{ ...LAMP, x: 130 }] }],
-  ])('%s reaches the player', async (event, data, heard, sent) => {
+    ['lights:replace', { lights: [{ ...LAMP, x: 130 }] }, 'light:updated', { light: { ...LAMP, x: 130 } }],
+  ])('%s reaches the player as what it changed', async (event, data, heard, sent) => {
     const told = waitForEvent(player, heard);
     gm.emit(event, { mapId, ...data });
     expect(await told).toEqual({ mapId, ...sent });

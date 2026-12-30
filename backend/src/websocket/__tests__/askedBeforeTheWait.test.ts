@@ -12,34 +12,14 @@
  * before its first `await`, and not in a loop that waits. Anywhere else is after
  * a wait, or may be called after one, and asks through mapAccess.ts: roleIn
  * for a connection still in the campaign, roleSince for a member, roleNow
- * under a lock.
+ * under a lock. `sentOn`, from which how long an event has waited is counted,
+ * is called there alone too. What may read it elsewhere says so in a comment
+ * above it: "Asks the connection itself", and why that is sound.
  */
 
-import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import ts from 'typescript';
-
-const FOLDER = join(__dirname, '..');
-const FILES = [
-  ...readdirSync(join(FOLDER, 'handlers')).filter((name) => name.endsWith('.ts')).map((name) => `handlers/${name}`),
-  ...readdirSync(FOLDER).filter((name) => name.endsWith('.ts')),
-];
-
-/** What may read it elsewhere, by file and what the function is called, and why that is sound. */
-const SOUND: Readonly<Record<string, string>> = {
-  'mapAccess.ts roleIn': 'the question itself, asked with the campaign and answered in one step',
-  'events.ts authenticateInto': 'sets them, and after each wait asks whether the connection is still in the campaign it joined',
-  'events.ts leaveCampaignRooms': 'clears them in its first step',
-  'events.ts settleMembership': 'asks, after its read, whether the connection is still in the campaign it was read for',
-  'handlers/tokens.ts frameRecipient': 'takes down a member a frame of a drag is for, as they are when it is asked',
-  'events.ts disconnect': 'takes a connection that has closed, and joins nothing again, out of what it is still in',
-  'utils.ts what oncePerMember returns': 'asks a member what they are as they are sent something, in one step (oncePerMember)',
-  'utils.ts endSignedOutSocket': 'tells a connection what it is in, and ends it, in one step',
-  'utils.ts applyRoleToLiveSockets': 'gives each connection its new role, in one step once they are found',
-  'utils.ts clearCampaignFromLiveSockets': 'takes each connection out of the campaign, in one step once they are found',
-  'utils.ts clearDeletedCampaignFromLiveSockets': 'takes each connection out of the campaign, in one step once they are found',
-  'shared.ts sendFogTo': 'sends in one step, for a caller that has just asked roleIn or roleNow',
-};
+import { parsed, saysBeside, sourcesIn, SRC, whereIs } from '../../__tests__/helpers/sources';
 
 const isFunction = (node: ts.Node): node is ts.FunctionLikeDeclaration =>
   ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) || ts.isMethodDeclaration(node);
@@ -48,18 +28,6 @@ const isFunction = (node: ts.Node): node is ts.FunctionLikeDeclaration =>
 const isHandler = (node: ts.Node, names: ReadonlySet<string>): boolean => ts.isCallExpression(node.parent)
   && ts.isPropertyAccessExpression(node.parent.expression) && node.parent.expression.name.text === 'on'
   && names.has(node.parent.expression.expression.getText()) && node.parent.arguments[1] === node;
-
-/** The function a node is in, if any. */
-const functionAround = (node: ts.Node): ts.FunctionLikeDeclaration | null => (node.parent === undefined ? null : isFunction(node.parent) ? node.parent : functionAround(node.parent));
-
-/** What a function is called: its name, the event it handles, what it is passed to or kept as, or the function it comes from. */
-function nameOf(node: ts.FunctionLikeDeclaration): string {
-  if (node.name) return node.name.getText();
-  if (ts.isCallExpression(node.parent)) return node.parent.arguments[0] !== node ? node.parent.arguments[0].getText().replace(/'/g, '') : node.parent.expression.getText();
-  if (ts.isVariableDeclaration(node.parent)) return node.parent.name.getText();
-  const from = functionAround(node);
-  return from ? `what ${nameOf(from)} returns` : 'a function';
-}
 
 /** An expression without the casts and brackets around it. */
 function bare(node: ts.Expression): ts.Expression {
@@ -116,12 +84,11 @@ function comesRoundAfterAWait(node: ts.Node, within: ts.Node): boolean {
   return false;
 }
 
-/** Where a file reads what a connection is, outside a handler's first step: in which function, as SOUND names it, and the line. */
-function readsLate(file: string, text: string): { within: string; at: string }[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+/** What a file reads of a connection outside a handler's first step. */
+function readsLate(source: ts.SourceFile): ts.Node[] {
   const names = connectionsNamed(source);
   const isConnection = (node: ts.Expression): boolean => isNamed(node, names);
-  const found: { within: string; at: string }[] = [];
+  const found: ts.Node[] = [];
   const visit = (node: ts.Node, within: ts.FunctionLikeDeclaration | null, firstWait: number): void => {
     let [inside, waited] = [within, firstWait];
     if (isFunction(node)) {
@@ -140,91 +107,73 @@ function readsLate(file: string, text: string): { within: string; at: string }[]
       || (ts.isElementAccessExpression(node) && isConnection(node.expression) && !(ts.isStringLiteralLike(node.argumentExpression) && !CHANGES.includes(node.argumentExpression.text))));
     const unpacks = (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer !== undefined && isConnection(node.initializer))
       || (ts.isParameter(node) && ts.isObjectBindingPattern(node.name) && node.type !== undefined && CONNECTION.test(node.type.getText()));
-    if ((reads || unpacks) && inside && !(isHandler(inside, names) && node.getStart() < waited && !comesRoundAfterAWait(node, inside))) {
-      found.push({ within: `${file} ${nameOf(inside)}`, at: `line ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.parent.getText().split('\n')[0]}` });
-    }
+    const namesSender = ts.isCallExpression(node) && node.expression.getText() === 'sentOn';
+    if ((reads || unpacks || namesSender) && inside && !(isHandler(inside, names) && node.getStart() < waited && !comesRoundAfterAWait(node, inside))) found.push(node);
     ts.forEachChild(node, (child) => visit(child, inside, waited));
   };
   ts.forEachChild(source, (child) => visit(child, null, Infinity));
   return found;
 }
 
-/** The same, but for those that are sound. */
-const readsAfterAWait = (file: string, text: string): string[] =>
-  readsLate(file, text).filter(({ within }) => !(within in SOUND)).map(({ within, at }) => `${within}, ${at}`);
+const handler = (body: string): string => `socket.on('x', async () => { ${body} });`;
+const register = (body: string): string => `function register(io: Server, conn: AuthenticatedSocket) { conn.on('x', async () => { ${body} }); }`;
+const lateIn = (text: string): number => readsLate(ts.createSourceFile('x.ts', text, ts.ScriptTarget.Latest, true)).length;
 
-it('finds a read after a wait, in a function a handler calls and in one it leaves for later', () => {
-  const handler = (body: string) => readsAfterAWait('x.ts', `socket.on('x', async () => { ${body} });`).length;
-  expect(handler('const { campaignId, role } = socket; await wait(campaignId, role);')).toBe(0);
-  expect(handler('if (socket.role !== "GM") return; await wait(socket.campaignId);')).toBe(0);
-  expect(handler('await wait(); send(socket.campaignId);')).toBe(1);
-  expect(handler('for (;;) { await wait(); if (socket.role) return; }')).toBe(1);
-  expect(handler('await wait(); const { campaignId } = socket;')).toBe(1);
-  expect(handler('await wait(() => socket.role);')).toBe(1);
-  expect(handler('await wait(); const inIt = socket.rooms.has(id);')).toBe(1);
-  expect(handler('await wait(); socket.role = role;')).toBe(0);
-  expect(readsAfterAWait('x.ts', 'async function told() { send(socket.campaignId); }')).toHaveLength(1);
+it.each([
+  'const { campaignId, role } = socket; await wait(campaignId, role);',
+  'if (socket.role !== "GM") return; await wait(socket.campaignId);',
+  'await wait(); socket.role = role;',
+  "await wait(); send(socket['id']);",
+  'await wait(); send(ctx.member.role);',
+  'const sender = sentOn(socket, sent); await change(sender);',
+  'await change(sentOn(socket, sent));',
+  'for (let role = socket.role; role; role = next()) await wait(role);',
+  'for (const id of idsIn(socket.campaignId)) await wait(id);',
+  'for (const id of ids) send(socket.campaignId, id); await wait();',
+])('lets be what is asked before the wait: %s', (body) => {
+  expect(lateIn(handler(body))).toBe(0);
 });
 
-it('finds one a loop comes round to again, though it stands above the wait', () => {
-  const handler = (body: string) => readsAfterAWait('x.ts', `socket.on('x', async () => { ${body} });`).length;
-  expect(handler('for (const id of ids) { send(socket.campaignId); await wait(id); }')).toBe(1);
-  expect(handler('while (socket.campaignId === campaignId) await wait();')).toBe(1);
-  expect(handler('do { send(socket.role); } while (await wait());')).toBe(1);
-  expect(handler('for (let role = socket.role; role; role = next()) await wait(role);')).toBe(0);
-  expect(handler('for (const id of idsIn(socket.campaignId)) await wait(id);')).toBe(0);
-  expect(handler('for (const id of ids) send(socket.campaignId, id); await wait();')).toBe(0);
+it.each([
+  'await wait(); send(socket.campaignId);',
+  'await wait(); const { campaignId } = socket;',
+  'await wait(() => socket.role);',
+  'await wait(); const inIt = socket.rooms.has(id);',
+  'await wait(); await change(sentOn(socket, sent));',
+  'await inTurn(() => change(sentOn(socket, sent)));',
+  // Come round to again by a loop, though it stands above the wait.
+  'for (;;) { await wait(); if (socket.role) return; }',
+  'for (const id of ids) { send(socket.campaignId); await wait(id); }',
+  'while (socket.campaignId === campaignId) await wait();',
+  'do { send(socket.role); } while (await wait());',
+  // By another name, or in another way.
+  'await wait(); send((socket as AuthenticatedFields).role);',
+  "await wait(); send(socket['role']);",
+  'await wait(); send(socket[key]);',
+  'const sender = socket as AuthenticatedFields; await wait(); send(sender.campaignId);',
+  'await wait(); const { role } = ctx.socket;',
+  'let sender; sender = socket; await wait(); send(sender.campaignId);',
+  'ctx.sender = socket; await wait(); send(ctx.sender.role);',
+  'const again = async () => { await wait(); send(sender.role); }; let sender = socket;',
+])('finds what is asked after it: %s', (body) => {
+  expect(lateIn(handler(body))).toBe(1);
 });
 
-it('finds one by whatever name and in whatever way the connection is asked', () => {
-  const handler = (body: string) => readsAfterAWait('x.ts', `socket.on('x', async () => { ${body} });`).length;
-  expect(handler('await wait(); send((socket as AuthenticatedFields).role);')).toBe(1);
-  expect(handler("await wait(); send(socket['role']);")).toBe(1);
-  expect(handler('await wait(); send(socket[key]);')).toBe(1);
-  expect(handler("await wait(); send(socket['id']);")).toBe(0);
-  expect(handler('const sender = socket as unknown as AuthenticatedFields; await wait(); send(sender.campaignId);')).toBe(1);
-  expect(handler('await wait(); const { role } = socket as AuthenticatedFields;')).toBe(1);
-  expect(handler('await wait(); send(ctx.socket.role);')).toBe(1);
-  expect(handler('await wait(); const { role } = ctx.socket;')).toBe(1);
-  expect(handler('const from = ctx.socket; await wait(); send(from.role);')).toBe(1);
-  expect(handler('let sender; sender = socket; await wait(); send(sender.campaignId);')).toBe(1);
-  expect(handler('ctx.sender = socket; await wait(); send(ctx.sender.role);')).toBe(1);
-  expect(handler('const again = async () => { await wait(); send(sender.role); }; let sender = socket;')).toBe(1);
-  expect(handler('await wait(); send(ctx.member.role);')).toBe(0);
-  const renamed = (body: string) => readsAfterAWait('x.ts', `function register(io: Server, conn: AuthenticatedSocket) { conn.on('x', async () => { ${body} }); }`).length;
-  expect(renamed('send(conn.role); await wait();')).toBe(0);
-  expect(renamed('await wait(); send(conn.role);')).toBe(1);
-  expect(readsAfterAWait('x.ts', 'const told = ({ role }: AuthenticatedSocket) => send(role);')).toHaveLength(1);
+it('finds it in a function a handler calls, and where the connection has another name', () => {
+  expect(lateIn('async function told() { send(socket.campaignId); }')).toBe(1);
+  expect(lateIn('const told = ({ role }: AuthenticatedSocket) => send(role);')).toBe(1);
+  expect(lateIn(register('send(conn.role); await wait();'))).toBe(0);
+  expect(lateIn(register('await wait(); send(conn.role);'))).toBe(1);
 });
 
-it('has every file that knows what a connection is to read', () => {
-  const src = join(FOLDER, '..');
-  const naming = readdirSync(src, { recursive: true, encoding: 'utf8' })
-    .filter((name) => name.endsWith('.ts') && !name.includes('__tests__') && !name.endsWith('.test.ts'))
-    .filter((name) => CONNECTION.test(readFileSync(join(src, name), 'utf8')))
-    .map((name) => name.replace(/\\/g, '/'));
-  expect(naming.length).toBeGreaterThan(10);
-  expect(naming.filter((name) => !FILES.includes(name.replace(/^websocket\//, '')) || !name.startsWith('websocket/'))).toEqual([]);
-});
+const files = sourcesIn(SRC).map(parsed).filter((source) => source.fileName.startsWith(join(SRC, 'websocket')) || CONNECTION.test(source.text));
 
-it('excuses only what is there, by its name, and needs it', () => {
-  const late = new Set(FILES.flatMap((file) => readsLate(file, readFileSync(join(FOLDER, file), 'utf8'))).map(({ within }) => within));
-  expect(Object.keys(SOUND).filter((name) => !late.has(name))).toEqual([]);
-  expect(Object.keys(SOUND).filter((name) => name.endsWith(' a function'))).toEqual([]);
-});
-
-it('names a function that has no name by where it comes from', () => {
-  const names = (text: string) => readsLate('x.ts', text).map(({ within }) => within);
-  expect(names('function told() { return () => send(socket.role); }')).toEqual(['x.ts what told returns']);
-  expect(names('const told = () => ({ send: () => socket.role });')).toEqual(['x.ts what told returns']);
-  expect(names('export default () => socket.role;')).toEqual(['x.ts a function']);
-});
-
-it.each(FILES)('%s asks what the connection is before it waits', (file) => {
-  expect(readsAfterAWait(file, readFileSync(join(FOLDER, file), 'utf8'))).toEqual([]);
+it('asks what a connection is before it waits, in every file that knows what one is', () => {
+  const late = files.flatMap(readsLate);
+  expect(late).not.toHaveLength(0);
+  expect(late.filter((node) => !saysBeside(node, 'Asks the connection itself')).map(whereIs)).toEqual([]);
 });
 
 it('takes the user of a connection for one that never changes', () => {
-  const setting = FILES.filter((file) => /\bsocket\.userId = /.test(readFileSync(join(FOLDER, file), 'utf8')));
-  expect(setting).toEqual(['auth.ts']);
+  expect(files.filter(({ text }) => /\bsocket\.userId = /.test(text)).map(({ fileName }) => fileName)).toEqual([join(SRC, 'websocket/auth.ts')]);
 });

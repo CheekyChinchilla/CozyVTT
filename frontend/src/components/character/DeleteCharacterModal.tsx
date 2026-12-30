@@ -5,7 +5,7 @@
 
 import { useState } from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
-import type { CharacterSummary, Campaign } from '@/types';
+import type { CharacterSummary, ListedCampaign } from '@/types';
 import ErrorLine from '@/components/common/ErrorLine';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage } from '@/utils/errors';
@@ -14,7 +14,7 @@ import { gameSystemName } from '@/constants/game-systems';
 interface DeleteCharacterModalProps {
   isOpen: boolean;
   character: CharacterSummary | null;
-  campaign?: Campaign | null;
+  campaign?: ListedCampaign | null;
   onClose: () => void;
   onConfirm: (characterId: string) => Promise<void>;
 }

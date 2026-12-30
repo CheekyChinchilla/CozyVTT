@@ -5,7 +5,7 @@
 // page around it draws every account on the instance.
 // ============================================
 
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { unlessBusy } from '@/utils/unlessBusy';
@@ -15,14 +15,23 @@ interface ConfirmByEmailProps {
   deleting: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Whether something is typed. A state's setter, or as stable. */
+  onTyped: (isTyped: boolean) => void;
 }
 
-export default function ConfirmByEmail({ email, deleting, onConfirm, onCancel }: ConfirmByEmailProps) {
+// Not kept here: the page keeps it, and says so above the table.
+export default function ConfirmByEmail({ email, deleting, onConfirm, onCancel, onTyped }: ConfirmByEmailProps) {
   const [typed, setTyped] = useState('');
+  const isTyped = typed !== '';
+  useLayoutEffect(() => {
+    onTyped(isTyped);
+    return () => onTyped(false);
+  }, [isTyped, onTyped]);
 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input
+        // No shared limit: it confirms a deletion.
         type="email"
         placeholder={email}
         value={typed}

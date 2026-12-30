@@ -18,11 +18,11 @@ import type { MapDrawing, Prisma } from '@prisma/client';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
-import { NOT_THEIR_MAP, roleIn, withMapLockedFor, type MapMember } from '../mapAccess';
+import { NOT_THEIR_MAP, roleIn, sentOn, withMapLockedFor, type MapMember } from '../mapAccess';
 import { ackFrom, refuseRequest } from '../ack';
 import { echoedOpId } from '../opId';
 import { campaignSockets } from '../utils';
-import { withinCeiling, stateRequestAllowed, drawingPreviewLimiter, DRAWING_PREVIEWS_PER_SECOND, limiterKey, tellingChange } from '../shared';
+import { withinCeiling, stateRequestAllowed, drawingPreviewLimiter, DRAWING_PREVIEWS_PER_SECOND, limiterKey, tellingChange, toldNotMade } from '../shared';
 import { emitNewestState } from '../outgoingQueue';
 import { tableOf, toldApart } from '../readAgain';
 import {
@@ -38,6 +38,8 @@ import {
   type DrawingAddedBroadcast, type DrawingRemovedBroadcast, type DrawingsClearedBroadcast, type DrawingPreviewedBroadcast,
   type DrawingsStateBroadcast,
 } from '../../services/mapDrawings';
+import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 /** What a drawing write reads of the map under its lock: whose it is, its extent, and its campaign's state. */
 const LOCKED_MAP = {
@@ -113,14 +115,15 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       if (!withinCeiling(socket, 'drawing:add', ack)) return;
       const parsed = DrawingAddEventSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Invalid drawing');
+        refuse(firstIssueMessage(parsed.error, 'Invalid drawing'));
         return;
       }
       const { mapId, drawing, previewId } = parsed.data;
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
       const userId = socket.userId!;
 
-      const outcome = await withMapLockedFor(mapId, { campaignId, userId, role: socket.role }, async (tx, role): Promise<Locked<MapDrawing>> => {
+      const outcome = await withMapLockedFor(mapId, sentOn(socket, { campaignId, role: socket.role }), async (tx, role): Promise<Locked<MapDrawing>> => {
         const map = await readableMap(tx, mapId, campaignId, role);
         if (!map) return { refused: MAP_NOT_FOUND };
         if (!canDraw(role, map.campaign)) return { refused: drawRefusal(role, map.campaign) };
@@ -160,7 +163,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
           if ('refused' in edit) return null;
           const row = edit.done;
           const sent = drawingSent(row);
-          const labels = { ...echoedOpId(data), ...(previewId ? { previewId } : {}) };
+          const labels = { ...echoed, ...(previewId ? { previewId } : {}) };
           return tellingChange(io, campaignId, mapId, 'drawing:added', (reader) => (
             drawingSentTo(reader, row) ? { event: 'drawing:added', data: { mapId, drawing: sent, ...labels } satisfies DrawingAddedBroadcast } : null
           ), { drawings: true });
@@ -170,10 +173,11 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         refuse(outcome.refused);
         return;
       }
-      ack?.({ ok: true, id: outcome.done.id, ...echoedOpId(data) });
+      ack?.({ ok: true, id: outcome.done.id, ...echoed });
     } catch (error) {
+      if (toldNotMade(socket, ack, 'drawing:add', error)) return;
       logger.error('drawing:add failed', { err: error, userId: socket.userId });
-      refuse('Failed to add the drawing');
+      refuse(failedTo('add the drawing'));
     }
   });
 
@@ -193,14 +197,15 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       if (!withinCeiling(socket, 'drawing:remove', ack)) return;
       const parsed = DrawingRemoveEventSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? DRAWING_NOT_FOUND);
+        refuse(firstIssueMessage(parsed.error, DRAWING_NOT_FOUND));
         return;
       }
       const { mapId, drawingId } = parsed.data;
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
       const userId = socket.userId;
 
-      const outcome = await withMapLockedFor(mapId, { campaignId, userId, role: socket.role }, async (tx, role): Promise<Locked<MapDrawing>> => {
+      const outcome = await withMapLockedFor(mapId, sentOn(socket, { campaignId, role: socket.role }), async (tx, role): Promise<Locked<MapDrawing>> => {
         if (!(await readableMap(tx, mapId, campaignId, role))) return { refused: MAP_NOT_FOUND };
         const drawing = await tx.mapDrawing.findUnique({ where: { id: drawingId } });
         if (!drawing || drawing.mapId !== mapId || !drawingSentTo(role, drawing)) return { refused: DRAWING_NOT_FOUND };
@@ -209,17 +214,18 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         return { done: drawing };
       }, {
         telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'drawing:removed', (reader) => (
-          drawingSentTo(reader, edit.done) ? { event: 'drawing:removed', data: { mapId, drawingId, ...echoedOpId(data) } satisfies DrawingRemovedBroadcast } : null
+          drawingSentTo(reader, edit.done) ? { event: 'drawing:removed', data: { mapId, drawingId, ...echoed } satisfies DrawingRemovedBroadcast } : null
         ), { drawings: true }),
       });
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;
       }
-      ack?.({ ok: true, ...echoedOpId(data) });
+      ack?.({ ok: true, ...echoed });
     } catch (error) {
+      if (toldNotMade(socket, ack, 'drawing:remove', error)) return;
       logger.error('drawing:remove failed', { err: error, userId: socket.userId });
-      refuse('Failed to erase the drawing');
+      refuse(failedTo('erase the drawing'));
     }
   });
 
@@ -247,13 +253,14 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       const parsed = DrawingClearMineEventSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? MAP_NOT_FOUND);
+        refuse(firstIssueMessage(parsed.error, MAP_NOT_FOUND));
         return;
       }
       const { mapId } = parsed.data;
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
 
-      const outcome = await withMapLockedFor(mapId, { campaignId, userId, role: socket.role }, async (tx, role): Promise<Locked<{ all: number; forEveryone: number }>> => {
+      const outcome = await withMapLockedFor(mapId, sentOn(socket, { campaignId, role: socket.role }), async (tx, role): Promise<Locked<{ all: number; forEveryone: number }>> => {
         if (!canEraseDrawing(role, userId, ownDrawing)) return { refused: eraseRefusal(role) };
         if (!(await readableMap(tx, mapId, campaignId, role))) return { refused: MAP_NOT_FOUND };
         return { done: await clearWhere(tx, { mapId, layer: 'MARKUP', authorId: userId, ...(role === 'GM' ? {} : { audience: 'ALL' as const }) }) };
@@ -261,7 +268,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         telling: (edit) => {
           if ('refused' in edit) return null;
           const { all, forEveryone } = edit.done;
-          const cleared = { mapId, layer: 'MARKUP', authorId: userId, ...echoedOpId(data) } satisfies DrawingsClearedBroadcast;
+          const cleared = { mapId, layer: 'MARKUP', authorId: userId, ...echoed } satisfies DrawingsClearedBroadcast;
           return tellingChange(io, campaignId, mapId, 'drawings:cleared', (reader) => (
             (reader === 'GM' ? all : forEveryone) > 0 ? { event: 'drawings:cleared', data: cleared } : null
           ), { drawings: true });
@@ -271,10 +278,11 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         refuse(outcome.refused);
         return;
       }
-      ack?.({ ok: true, ...echoedOpId(data) });
+      ack?.({ ok: true, ...echoed });
     } catch (error) {
+      if (toldNotMade(socket, ack, 'drawing:clear_mine', error)) return;
       logger.error('drawing:clear_mine failed', { err: error, userId: socket.userId });
-      refuse('Failed to clear your drawings');
+      refuse(failedTo('clear your drawings'));
     }
   });
 
@@ -301,16 +309,17 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       const parsed = DrawingClearEventSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? MAP_NOT_FOUND);
+        refuse(firstIssueMessage(parsed.error, MAP_NOT_FOUND));
         return;
       }
       const { mapId, layer, authorId } = parsed.data;
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
       const whose: Prisma.MapDrawingWhereInput = authorId === undefined
         ? {}
         : { authorId, ...(authorId === socket.userId ? {} : { audience: 'ALL' as const }) };
 
-      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked<{ all: number; forEveryone: number }>> => {
+      const outcome = await withMapLockedFor(mapId, sentOn(socket, { campaignId, role: socket.role }), async (tx): Promise<Locked<{ all: number; forEveryone: number }>> => {
         if (!(await readableMap(tx, mapId, campaignId, 'GM'))) return { refused: MAP_NOT_FOUND };
         return { done: await clearWhere(tx, { mapId, layer, ...whose }) };
       }, {
@@ -318,7 +327,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         telling: (edit) => {
           if ('refused' in edit) return null;
           const { all, forEveryone } = edit.done;
-          const cleared = { mapId, layer, ...(authorId === undefined ? {} : { authorId }), ...echoedOpId(data) } satisfies DrawingsClearedBroadcast;
+          const cleared = { mapId, layer, ...(authorId === undefined ? {} : { authorId }), ...echoed } satisfies DrawingsClearedBroadcast;
           return tellingChange(io, campaignId, mapId, 'drawings:cleared', (reader) => (
             (reader === 'GM' ? all : forEveryone) > 0 ? { event: 'drawings:cleared', data: cleared } : null
           ), { drawings: true });
@@ -328,10 +337,11 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         refuse(outcome.refused);
         return;
       }
-      ack?.({ ok: true, ...echoedOpId(data) });
+      ack?.({ ok: true, ...echoed });
     } catch (error) {
+      if (toldNotMade(socket, ack, 'drawing:clear', error)) return;
       logger.error('drawing:clear failed', { err: error, userId: socket.userId });
-      refuse('Failed to clear the drawings');
+      refuse(failedTo('clear the drawings'));
     }
   });
 
@@ -346,7 +356,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
   const previewDecisions = new Map<string, {
     campaignId: string; mapId: string; role: string | undefined; switches: number; at: number; deciding: Promise<PreviewDecision>;
   }>();
-  function previewDecision(previewId: string, mapId: string, { campaignId, role }: MapMember): Promise<PreviewDecision> {
+  function previewDecision(previewId: string, mapId: string, { campaignId, role }: Pick<MapMember, 'campaignId' | 'role'>): Promise<PreviewDecision> {
     const now = Date.now();
     const switches = currentMapChanges.get(campaignId) ?? 0;
     const cached = previewDecisions.get(previewId);
@@ -374,14 +384,14 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
    */
   socket.on('drawing:preview', async (data: unknown) => {
     try {
-      const { campaignId, userId, role } = socket;
+      const { campaignId, role } = socket;
       if (!campaignId) return;
       if (!drawingPreviewLimiter.check(limiterKey(socket), DRAWING_PREVIEWS_PER_SECOND, 1000)) return;
       const parsed = DrawingPreviewEventSchema.safeParse(data);
       if (!parsed.success) return;
       const { mapId, preview } = parsed.data;
 
-      const { allowed, currentMapId } = await previewDecision(preview.previewId, mapId, { campaignId, userId, role });
+      const { allowed, currentMapId } = await previewDecision(preview.previewId, mapId, { campaignId, role });
       if (preview.end) previewDecisions.delete(preview.previewId);
       // One frame of many: dropped where its sender's role or campaign changed meanwhile, as the next is judged afresh.
       if (!allowed || roleIn(socket, campaignId) !== role) return;

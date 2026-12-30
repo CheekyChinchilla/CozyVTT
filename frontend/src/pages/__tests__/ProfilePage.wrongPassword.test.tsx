@@ -14,8 +14,8 @@ import { MemoryRouter } from 'react-router';
 import { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 
 const handleUnauthorized = vi.fn();
-vi.mock('@/services/unsavedWork', async (original) => ({
-  ...await original<typeof import('@/services/unsavedWork')>(),
+vi.mock('@/services/unsavedWork', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/unsavedWork')>()),
   handleUnauthorized: (...args: unknown[]) => handleUnauthorized(...args),
 }));
 

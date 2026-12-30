@@ -20,28 +20,52 @@ import { isPublicPath } from '@/utils/publicRoutes';
 /** Asked before the page is left: true to let it go, false to stay. */
 export type LeaveGuard = () => Promise<boolean>;
 
-interface Hold {
+/** Whose the unsaved work is, and how it says that the sign-in is lost. */
+export interface WorkHeld {
+  /** It is a campaign's (a note, a saved roll, a chat message), so whoever is no longer in the campaign cannot save it. */
+  ofCampaign?: boolean;
+  /** Its editor shows a notice of a lost sign-in (common/SignedOutNotice), so what was refused for it need not say so too. */
+  hasNotice?: boolean;
+}
+
+interface Hold extends WorkHeld {
   ask?: LeaveGuard;
 }
 
 const holds = new Set<Hold>();
 const releaseListeners = new Set<() => void>();
-/** A move already asked about is under way, so the router lets it through. */
+const heldListeners = new Set<() => void>();
+/** A move already asked about, or with nothing to ask, is under way, so the router lets it through. */
 let going = false;
 
 const questions = (): LeaveGuard[] => [...holds].flatMap(({ ask }) => (ask ? [ask] : []));
 
+const work = (): Hold[] => [...holds].filter(({ ask }) => !ask);
+
 /** Whether something keeps the page where it is when the sign-in is lost. */
-export function hasUnsavedWork(): boolean {
-  return [...holds].some(({ ask }) => !ask);
+export const hasUnsavedWork = (): boolean => work().length > 0;
+
+/** Whether any of it can be saved still by someone who is no longer in the campaign. */
+export const hasWorkOutsideCampaign = (): boolean => work().some(({ ofCampaign }) => !ofCampaign);
+
+/** Whether any of it is in an editor that says itself that the sign-in is lost. */
+export const hasSignedOutNotice = (): boolean => work().some(({ hasNotice }) => hasNotice);
+
+/** For useSyncExternalStore: hears each hold without a question taken or released. */
+export function subscribeWorkHeld(listener: () => void): () => void {
+  heldListeners.add(listener);
+  return () => { heldListeners.delete(listener); };
 }
 
 /** Keeps the page where it is when the sign-in is lost. Returns the release. */
-export function holdUnsavedWork(): () => void {
-  const hold: Hold = {};
+export function holdUnsavedWork(held: WorkHeld = {}): () => void {
+  const hold: Hold = { ...held };
   holds.add(hold);
+  heldListeners.forEach((listener) => listener());
   return () => {
-    if (holds.delete(hold) && !hasUnsavedWork()) releaseListeners.forEach((listener) => listener());
+    if (!holds.delete(hold)) return;
+    releaseListeners.forEach((listener) => listener());
+    heldListeners.forEach((listener) => listener());
   };
 }
 
@@ -62,10 +86,9 @@ export function forgetLeaveGuards(): void {
 }
 
 /**
- * Hears each time the last hold without a question is released: saved,
- * discarded, or its editor gone. Another may be taken in the same moment, so
- * ask `hasUnsavedWork` again before acting on it. Returns the way to stop
- * hearing.
+ * Hears each time a hold without a question is released: saved, discarded, or
+ * its editor gone. Others may be there still, or be taken in the same moment,
+ * so ask what is left before acting on it. Returns the way to stop hearing.
  */
 export function onUnsavedWorkReleased(listener: () => void): () => void {
   releaseListeners.add(listener);
@@ -93,6 +116,16 @@ export async function mayLeavePage(): Promise<boolean> {
   return true;
 }
 
+/** Leaves the page with `go` and asks nothing: what is on it is lost whether or not it stays. */
+export function leavePageUnasked(go: () => void): void {
+  going = true;
+  try {
+    go();
+  } finally {
+    going = false;
+  }
+}
+
 /** Leaves the page with `go`: at once with nothing to ask, otherwise once every question has let it. */
 export function leavePageWith(go: () => void): void {
   if (going || questions().length === 0) {
@@ -100,13 +133,7 @@ export function leavePageWith(go: () => void): void {
     return;
   }
   void mayLeavePage().then((leave) => {
-    if (!leave) return;
-    going = true;
-    try {
-      go();
-    } finally {
-      going = false;
-    }
+    if (leave) leavePageUnasked(go);
   });
 }
 

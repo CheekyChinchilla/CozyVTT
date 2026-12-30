@@ -2,13 +2,15 @@ import { useState, useRef, useCallback, useEffect, useId } from 'react';
 import { motion } from 'framer-motion';
 import { X, Upload, FileImage, FileAudio, User, MapPin, Loader, Tag as TagIcon, Globe, Users } from 'lucide-react';
 import { api } from '../../services/api';
-import { Asset, AssetType, AssetScope, PlatformRole, Campaign } from '../../types';
+import { Asset, AssetType, AssetScope, PlatformRole, ListedCampaign } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import campaignService from '../../services/campaign.service';
 import { Button, Modal } from '@/components/ui';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
 import { ASSET_LIMITS, DRAWN_MAP_TAG, DRAWN_MAP_TAG_REFUSAL } from '@/constants/assetLimits';
 import { assetNameFrom } from '@/utils/assetName';
@@ -92,7 +94,7 @@ export default function AssetUploadModal({
   const [tagKept, setTagKept] = useState(false);
 
   // Campaign selection state
-  const [allCampaigns, setAllCampaigns] = useState<Campaign[] | null>(null);
+  const [allCampaigns, setAllCampaigns] = useState<ListedCampaign[] | null>(null);
   // With campaignOption, the campaign Campaign uploads to; it is sent only
   // once Campaign is chosen.
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>(defaultCampaignId ?? campaignOption ?? '');
@@ -308,6 +310,7 @@ export default function AssetUploadModal({
         onClose();
       }, 500);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) || 'Failed to upload asset. Try again.');
       setUploadProgress(0);
     } finally {
@@ -361,6 +364,7 @@ export default function AssetUploadModal({
     <Modal open={isOpen} onClose={handleClose} title="Upload Asset" icon={Upload} size="lg" closeDisabled={uploading}>
           {/* Content */}
           <div className="space-y-6">
+            <KeptWhileSignedOut typed={selectedFile !== null || [name, description, tagInput, ...tags].some((text) => text !== '')} then="then come back and press Upload." />
             {/* Locked context banner */}
             {lockedLabel && (
               <div className="flex items-center gap-2 px-3 py-2 bg-moss-green/10 border border-moss-green/20 rounded-lg text-sm text-brand-ink">

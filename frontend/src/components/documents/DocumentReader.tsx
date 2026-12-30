@@ -26,9 +26,13 @@ import ErrorLine from '@/components/common/ErrorLine';
 import Markdown from '@/components/common/Markdown';
 import { Modal, Button, Textarea } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { apiErrorMessage, messageFor, SaidError } from '@/utils/errors';
+import { typedDocumentTooLong } from '@/utils/documentLimits';
+import { saidByNotice } from '@/utils/signedOut';
 import api from '@/services/api';
 import '@/styles/note-markdown.css';
 
@@ -166,6 +170,7 @@ export default function DocumentReader({
   // Closing, or cancelling the edit, drops the draft. Ask first once it differs
   // from what is saved.
   const hasChanges = editing && draft !== (text ?? '');
+  const signedOut = useUnsavedWorkGuard(isOpen && hasChanges);
   const requestClose = () => {
     if (hasChanges) setConfirmingDiscard('close');
     else onClose();
@@ -187,6 +192,11 @@ export default function DocumentReader({
 
   const handleSave = async () => {
     if (!documentId) return;
+    const tooLong = typedDocumentTooLong(draft);
+    if (tooLong) {
+      setSaveError(tooLong);
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -195,6 +205,7 @@ export default function DocumentReader({
       setEditing(false);
       onSaved?.(asset.id, asset.fileSize);
     } catch (err) {
+      if (saidByNotice(err)) return;
       // The server's own wording, which says what was wrong with the text.
       setSaveError(apiErrorMessage(err) ?? 'Could not save the document. Your text is still here.');
     } finally {
@@ -261,12 +272,14 @@ export default function DocumentReader({
              what makes it harmless is how it is rendered and served, not what
              is stripped here. A refused save keeps the text and shows why. */
           <>
+            {signedOut && <SignedOutNotice />}
             {saveError && (
               <ErrorLine className="text-xs text-danger-ink mb-2">
                 {saveError}
               </ErrorLine>
             )}
             <Textarea
+              // No shared limit: a document is measured in bytes, as it is saved.
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               aria-label={`Edit ${name}`}

@@ -14,7 +14,7 @@ import { sheetShortTextSchema } from './sheetText';
 export const themeColorSchema = z
   .string()
   .max(40)
-  .regex(THEME_COLOR_PATTERN, 'themeColor must be a preset name or a #RRGGBB colour')
+  .regex(THEME_COLOR_PATTERN, 'Must be one of the preset colours or a colour written as #RRGGBB')
   .optional();
 
 /**

@@ -5,7 +5,7 @@
 // MapCanvas, which draws them and keeps them in step with the server.
 // ============================================
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { CampaignMap } from '@/types';
 import type { WallSegment, WallType } from '@/types/walls';
 import type { WallToolMode, GmWallControlsProps } from '@/components/campaign/GmWallControls';
@@ -18,8 +18,9 @@ import { useWallSelection } from '../useWallSelection';
 import { cornersApartPx, gridExtentPx, hasGridLines, isHex, mapGrid, snapPx, wholePx } from '../coords';
 import { pictureArea, sizeOfPicture, type PicturePlacement } from '../picturePlacement';
 import { distToSegment, translateWallSegments, gridSquaresToPx } from '../mapGeometry';
-import type { OwnEdits } from '../ownEdits';
-import { answeredWithin, pastWallCap, refusalIn, WallSendLog, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
+import type { MapEdits } from '../useMapEdits';
+import { pastWallCap, WallSendLog } from '../wallLightCaps';
+import { lineAsItStands, type LinePoint } from '../lineInProgress';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapControls, MapTool, PointerAt, ToolSocketSource } from './types';
 import { DOUBLE_TAP_PX } from '../mapPointer';
@@ -42,7 +43,7 @@ interface UseWallToolArgs {
   canUndoWalls: boolean;
   canRedoWalls: boolean;
   socket: ToolSocketSource | null | undefined;
-  ownEdits: OwnEdits;
+  edits: MapEdits;
   mapControls: MapControls;
   /** Set while the right button pans the map under a GM tool. */
   rightPanActiveRef: RefObject<boolean>;
@@ -100,7 +101,7 @@ function withEndpointsAt(
 export function useWallTool({
   isGM, currentMap, wallMode, setWallMode, wallSegments,
   pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
-  socket, ownEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement, markDirty, refuse,
+  socket, edits, mapControls, rightPanActiveRef, mapImage, picturePlacement, markDirty, refuse,
 }: UseWallToolArgs) {
   // Wall tool state (GM only)
   const [wallType, setWallType] = useState<WallType>('wall');
@@ -112,7 +113,9 @@ export function useWallTool({
   const snapToGrid = canSnapToGrid && snapToGridSet;
   const [snapToEndpointSet, setSnapToEndpoint] = useState(false);
   const snapToEndpoint = snapToEndpointSet && !snapToGrid;
-  const [wallInProgress, setWallInProgress] = useState<{ x: number; y: number }[]>([]); // current polyline points
+  const [pointsPlaced, setWallInProgress] = useState<LinePoint[]>([]); // current polyline points
+  // The line goes with its walls: one refused, or taken away, is off it too.
+  const wallInProgress = useMemo(() => lineAsItStands(pointsPlaced, wallSegments), [pointsPlaced, wallSegments]);
   const [hoveredWallId, setHoveredWallId] = useState<string | null>(null);
   const [wallColor, setWallColor] = useState('#f97316'); // default orange
   const [splitHoverPoint, setSplitHoverPoint] = useState<{ x: number; y: number; wallId: string } | null>(null);
@@ -157,44 +160,50 @@ export function useWallTool({
    * since, so the next Ctrl+Z tries again.
    */
   const sendWalls = useCallback((segments: WallSegment[], before: WallSegment[], step?: { from: number; to: number }) => {
-    const socketInstance = socket?.getSocket();
-    if (!socketInstance || !currentMap) return;
+    if (!socket?.getSocket() || !currentMap) return;
     const mapId = currentMap.id;
     const seq = sendLog.sent(true);
-    socketInstance.emit('walls:replace', ownEdits.tag({ mapId, segments }), answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
-      if (mapIdRef.current !== mapId) return;
-      const why = refusalIn(reply);
+    edits.send('walls', 'walls:replace', { mapId, segments }, (why) => {
+      if (mapIdRef.current !== mapId) return true;
       if (why === null) {
         sendLog.stored(seq);
-        return;
+        return true;
       }
       sendLog.refused(seq, () => {
         if (step && historyIndexRef.current === step.from) stepWallHistoryBack(step.from, step.to);
         else takeBackRef.current((walls) => carryChange(segments, before, walls));
         refuse(why);
       });
-    }));
-  }, [socket, currentMap, ownEdits, refuse, sendLog, stepWallHistoryBack]);
+      return true;
+    });
+  }, [socket, currentMap, edits, refuse, sendLog, stepWallHistoryBack]);
 
-  /** Send one new wall; if the server refuses it, it is taken back and the GM told why, as a list is. */
-  const sendWallAdd = useCallback((segment: WallSegment) => {
-    const socketInstance = socket?.getSocket();
-    if (!socketInstance || !currentMap) return;
+  /**
+   * Send, as one event, a change of the walls `ids` that is drawn already. If
+   * the server refuses it, whoever sent it is told why, as for a list, and the
+   * walls are shown as they are stored once those come (useMapEdits). A wall
+   * that was `added` is taken back at once.
+   */
+  const sendChange = useCallback((event: string, payload: object, ids: string[], added = false) => {
+    if (!socket?.getSocket() || !currentMap) return;
     const mapId = currentMap.id;
     const seq = sendLog.sent(false);
-    socketInstance.emit('wall:add', ownEdits.tag({ mapId, segment }), answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
-      if (mapIdRef.current !== mapId) return;
-      const why = refusalIn(reply);
+    edits.send('walls', event, { mapId, ...payload }, (why) => {
+      if (mapIdRef.current !== mapId) return true;
       if (why === null) {
         sendLog.stored(seq);
-        return;
+        return true;
       }
       sendLog.refused(seq, () => {
-        takeBackRef.current((walls) => walls.filter((w) => w.id !== segment.id));
+        if (added) takeBackRef.current((walls) => walls.filter((wall) => !ids.includes(wall.id)));
         refuse(why);
       });
-    }));
-  }, [socket, currentMap, ownEdits, refuse, sendLog]);
+      return added || 'told';
+    }, ids);
+  }, [socket, currentMap, edits, refuse, sendLog]);
+
+  /** Send a door opened, closed or locked. */
+  const sendWall = useCallback((segment: WallSegment) => sendChange('wall:update', { segment }, [segment.id]), [sendChange]);
 
   /**
    * Whether an edit that takes the walls from `before` to `after` in number
@@ -250,14 +259,13 @@ export function useWallTool({
    * Given two points on the same wall, splits the wall into up to 3 pieces:
    *   wallA (original type) | newSeg (door/window) | wallB (original type)
    * If a point is near an endpoint of the wall, that stub is omitted.
-   * Returns the new segments to add and the wall IDs to remove, or null if not applicable.
    */
   const buildWallReplace = (
     pt1: { x: number; y: number; t: number },
     pt2: { x: number; y: number; t: number },
     wall: WallSegment,
     newType: WallType,
-  ): { remove: string[]; add: WallSegment[] } | null => {
+  ): WallSegment[] => {
     // Ensure t1 < t2 along the wall
     const [tA, tB] = pt1.t < pt2.t ? [pt1, pt2] : [pt2, pt1];
 
@@ -296,7 +304,7 @@ export function useWallTool({
       });
     }
 
-    return { remove: [wall.id], add: result };
+    return result;
   };
 
   /**
@@ -460,7 +468,8 @@ export function useWallTool({
       if (wallMode === 'wall-draw' && isGM) {
         const snapped = snapPoint(mapPx);
 
-        if (secondPressEnds(e, snapped, wallInProgress[wallInProgress.length - 1])) {
+        // The point the first press placed, whatever has become of its wall since.
+        if (secondPressEnds(e, snapped, pointsPlaced[pointsPlaced.length - 1])) {
           // The first click of the double-click placed the last point; end the line there.
           setWallInProgress([]);
           return true;
@@ -494,24 +503,15 @@ export function useWallTool({
 
           if (hitA && hitB && hitA.seg.id === hitB.seg.id) {
             // Both points land on the same wall — do a replace
-            const replace = buildWallReplace(hitA.point, hitB.point, hitA.seg, wallType);
-            if (replace) {
-              const newSegs = wallSegments.filter((s) => !replace.remove.includes(s.id)).concat(replace.add);
-              if (!roomFor(wallSegments.length, newSegs.length)) return true;
-              pushWallHistory(newSegs);
+            const parts = buildWallReplace(hitA.point, hitB.point, hitA.seg, wallType);
+            const newSegs = wallSegments.filter((s) => s.id !== hitA.seg.id).concat(parts);
+            if (!roomFor(wallSegments.length, newSegs.length) || !edits.canSend()) return true;
+            pushWallHistory(newSegs);
+            sendChange('wall:split', { segmentId: hitA.seg.id, segments: parts }, [hitA.seg.id]);
 
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                for (const id of replace.remove) {
-                  socketInstance.emit('wall:remove', ownEdits.tag({ mapId: currentMap.id, segmentId: id }));
-                }
-                for (const seg of replace.add) sendWallAdd(seg);
-              }
-
-              // End the polyline after placing a door/window
-              setWallInProgress([]);
-              return true;
-            }
+            // End the polyline after placing a door/window
+            setWallInProgress([]);
+            return true;
           }
         }
 
@@ -527,9 +527,9 @@ export function useWallTool({
         // has no room for it; a refusal takes it back.
         if (!roomFor(wallSegments.length, wallSegments.length + 1)) return true;
         pushWallHistory([...wallSegments, newSeg]);
-        sendWallAdd(newSeg);
+        sendChange('wall:add', { segment: newSeg }, [newSeg.id], true);
 
-        setWallInProgress((prev) => [...prev, snapped]);
+        setWallInProgress([...wallInProgress, { ...snapped, wallId: newSeg.id }]);
         return true;
       }
 
@@ -647,14 +647,9 @@ export function useWallTool({
           const segA: WallSegment = { id: randomId(), x1: hit.x1, y1: hit.y1, x2: cp.x, y2: cp.y, type: hit.type };
           const segB: WallSegment = { id: randomId(), x1: cp.x, y1: cp.y, x2: hit.x2, y2: hit.y2, type: hit.type };
           const newSegs = wallSegments.filter((s) => s.id !== hit.id).concat(segA, segB);
-          if (!roomFor(wallSegments.length, newSegs.length)) return true;
+          if (!roomFor(wallSegments.length, newSegs.length) || !edits.canSend()) return true;
           pushWallHistory(newSegs);
-          const socketInstance = socket?.getSocket();
-          if (socketInstance && currentMap) {
-            socketInstance.emit('wall:remove', ownEdits.tag({ mapId: currentMap.id, segmentId: hit.id }));
-            sendWallAdd(segA);
-            sendWallAdd(segB);
-          }
+          sendChange('wall:split', { segmentId: hit.id, segments: [segA, segB] }, [hit.id]);
         }
         return true;
       }
@@ -1095,7 +1090,7 @@ export function useWallTool({
 
   return {
     tool, selectKey, undoKey, redoKey: redoEdit, panel,
-    commitWalls, carryIntoDrags,
+    commitWalls, sendWall, carryIntoDrags,
     wallType, wallColor, snapToGrid, brushSize, snapPoint, findWallAtPoint,
     wallInProgress, polygonPoints, splitHoverPoint, hoveredWallId, nearEndpoint,
     wallErasedIdsRef, wallBrushPointsRef, WALL_ERASE_RADIUS, POLYGON_CLOSE_RADIUS,

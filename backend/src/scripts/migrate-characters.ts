@@ -113,6 +113,7 @@ async function migrateCharacters(
 
   const characters = await prisma.character.findMany({
     where: options.where,
+    orderBy: { id: 'asc' },
     select: {
       id: true,
       name: true,

@@ -26,6 +26,10 @@ import type { Asset, Campaign, CampaignMap, CreateTokenRequest, Token, TokenDisp
 import { AssetType, AssetScope, TokenLayer, TokenType, TokenDisposition } from '@/types';
 import { gmTokenControls } from '@/utils/gmTokenMenu';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
+import { TOKEN_LIMITS } from '@/constants/tokenLimits';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import AssetGrid from '@/components/assets/AssetGrid';
@@ -371,6 +375,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
   const viewedMapId = viewedMap?.id;
   const otherMaps = useMemo(() => (maps ?? []).filter((m) => m.id !== viewedMapId), [maps, viewedMapId]);
   const canAdd = !!tokenName.trim() && !!viewedMap;
+  const signedOut = useUnsavedWorkGuard(isOpen && (tokenName.trim() !== '' || tokenNotes.trim() !== ''), { ofCampaign: true });
 
   // ============================================
   // Add Token
@@ -493,6 +498,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
       setSightRadius(0);
       setPlaceHidden(tokenType === TokenType.OBJECT);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) || 'Failed to add token to map. Try again.');
     } finally {
       setIsAdding(false);
@@ -614,6 +620,8 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-5 space-y-6">
+        {signedOut && <SignedOutNotice className="mb-0" kept="What you typed is still here, but the token can't be added until you sign in again." then="then come back and add it." />}
+
         {/* Error */}
         {error && (
           <ErrorLine className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">
@@ -764,6 +772,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
               id={nameBoxId}
               type="text"
               value={tokenName}
+              maxLength={TOKEN_LIMITS.maxNameLength}
               onChange={(e) => setTokenName(e.target.value)}
               placeholder="e.g. Goblin, Party Wizard…"
               className="input-cozy w-full text-sm"
@@ -859,6 +868,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
                 <textarea
                   id={notesBoxId}
                   value={tokenNotes}
+                  maxLength={TOKEN_LIMITS.maxNotesLength}
                   onChange={(e) => setTokenNotes(e.target.value)}
                   placeholder="Guard post, key holder…"
                   rows={2}
@@ -897,6 +907,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
                 <textarea
                   id={notesBoxId}
                   value={tokenNotes}
+                  maxLength={TOKEN_LIMITS.maxNotesLength}
                   onChange={(e) => setTokenNotes(e.target.value)}
                   placeholder="Locked with iron key…"
                   rows={2}

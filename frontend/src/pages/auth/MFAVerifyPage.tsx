@@ -185,6 +185,7 @@ export default function MFAVerifyPage() {
                 Authentication Code
               </label>
               <input
+                // No shared limit: it is a code of six digits.
                 id="token"
                 type="text"
                 inputMode="numeric"
@@ -255,6 +256,7 @@ export default function MFAVerifyPage() {
                 Backup Code
               </label>
               <input
+                // No shared limit: it is a backup code.
                 id="backupCode"
                 type="text"
                 maxLength={9} // 8 chars + 1 dash

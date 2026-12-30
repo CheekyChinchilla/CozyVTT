@@ -15,8 +15,11 @@ import { offeredSystems, systemEntry } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { Button, Modal, Field, Input, Textarea, Select } from '@/components/ui';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
 
 interface CreateCampaignModalProps {
@@ -38,6 +41,8 @@ export default function CreateCampaignModal({
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const signedOut = useUnsavedWorkGuard(isOpen && (name.trim() !== '' || description.trim() !== ''));
 
   const offered = offeredSystems();
   const chosen = systemEntry(gameSystem);
@@ -82,6 +87,7 @@ export default function CreateCampaignModal({
       // Close modal
       onClose();
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) || 'Failed to create campaign. Try again.');
       // A package refused here may have been disabled since the list was
       // fetched: the list is fetched again, and a package it no longer
@@ -96,6 +102,8 @@ export default function CreateCampaignModal({
 
   return (
     <Modal open={isOpen} onClose={handleClose} title="Create Campaign" icon={Plus} closeDisabled={loading}>
+      {signedOut && <SignedOutNotice kept="What you have written is still here, but the campaign can't be created until you sign in again." then="then come back and press Create Campaign." />}
+
       {/* Error Alert */}
       {error && (
         <ErrorLine

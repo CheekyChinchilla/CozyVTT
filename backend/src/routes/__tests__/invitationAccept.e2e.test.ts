@@ -23,6 +23,9 @@ import request from 'supertest';
 import type { GameSystem } from '../../game-systems';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { takeRows } from '../../__tests__/helpers/lockWaits';
+import { soon } from '../../__tests__/helpers/soon';
+import { changesWaiting } from '../../services/changeThatWaits';
 
 jest.setTimeout(30000);
 
@@ -137,5 +140,44 @@ describe('POST /api/invitations/:id/accept', () => {
       select: { campaignId: true },
     });
     expect(listing).toEqual([{ campaignId: placed }]);
+  });
+});
+
+describe('POST /api/invitations/:id/decline', () => {
+  const WITHDRAWN = 'This invitation was withdrawn, or its campaign was deleted.';
+  const decline = (id: string) => player.post(`/api/invitations/${id}/decline`);
+  const standing = async ({ id, campaignId }: { id: string; campaignId: string }) => ({
+    status: (await prisma.campaignInvitation.findUnique({ where: { id } }))?.status,
+    members: await prisma.campaignMembership.count({ where: { userId: playerId, campaignId } }),
+  });
+
+  it.each<[string, 'ACCEPTED' | null, number, string, typeof decline]>([
+    ['is refused where the invitation is accepted', 'ACCEPTED', 400, 'Invitation already processed', decline],
+    ['says that the invitation was withdrawn', null, 404, WITHDRAWN, decline],
+    ['and an accept says that the invitation was withdrawn', null, 404, WITHDRAWN, (id) => accept(id, { characterIds: [] })],
+  ])('%s while it waits, and changes nothing', async (_what, by, status, message, answer) => {
+    const invite = await invitation(null);
+    const where = { id: invite.id };
+    const hold = takeRows(prisma, async (tx) => {
+      if (by === null) return tx.campaignInvitation.delete({ where });
+      await tx.campaignMembership.create({ data: { userId: playerId, campaignId: invite.campaignId, role: 'PLAYER', characterIds: [] } });
+      return tx.campaignInvitation.update({ where, data: { status: by } });
+    });
+    await hold.taken();
+    const sent = answer(invite.id).then((res) => res);
+    await soon(() => changesWaiting() > 0);
+    await hold.letGo();
+    const res = await sent;
+    expect({ status: res.status, body: res.body as unknown }).toEqual({ status, body: { message } });
+    expect(await standing(invite)).toEqual(by === null ? { status: undefined, members: 0 } : { status: by, members: 1 });
+  });
+
+  it('and an accept sent together come to one answer', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const invite = await invitation(null);
+      const [accepted, declined] = await Promise.all([accept(invite.id, { characterIds: [] }), decline(invite.id)]);
+      expect([accepted.status, declined.status].sort()).toEqual([200, 400]);
+      expect(await standing(invite)).toEqual(accepted.status === 200 ? { status: 'ACCEPTED', members: 1 } : { status: 'DECLINED', members: 0 });
+    }
   });
 });

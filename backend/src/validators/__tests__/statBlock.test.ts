@@ -190,13 +190,13 @@ describe('NpcStatBlockSchema', () => {
 
     it('still refuses a 5E score over 30, with the same message', () => {
       const fifthEdition = { ...invented, gameSystem: 'FIFTH_EDITION', skills: undefined, abilities: { ...baseStatBlock.abilities, str: 31 } };
-      expect(messages(fifthEdition)).toBe('abilities.str: Too big: expected number to be <=30');
+      expect(messages(fifthEdition)).toBe('STR can be at most 30');
     });
 
     it('still refuses a skill over 50 in 5E, in Fantasy d20 and with no game system', () => {
       for (const gameSystem of ['FIFTH_EDITION', 'FANTASY_D20', undefined]) {
         expect(messages({ ...baseStatBlock, gameSystem, skills: { Athletics: 51 } })).toBe(
-          'skills.Athletics: Too big: expected number to be <=50'
+          'Athletics can be at most 50'
         );
       }
     });
@@ -219,10 +219,10 @@ describe('NpcStatBlockSchema', () => {
       };
       expect(messages(atBound)).toBe('');
       expect(messages({ ...atBound, abilities: { ...atBound.abilities, str: maxHorrorD100Characteristic + 1 } })).toBe(
-        `abilities.str: Too big: expected number to be <=${maxHorrorD100Characteristic}`
+        `STR can be at most ${maxHorrorD100Characteristic}`
       );
       expect(messages({ ...atBound, skills: { 'Lurk in Mud': maxHorrorD100Skill + 1 } })).toBe(
-        `skills.Lurk in Mud: Too big: expected number to be <=${maxHorrorD100Skill}`
+        `Lurk in mud can be at most ${maxHorrorD100Skill}`
       );
     });
 

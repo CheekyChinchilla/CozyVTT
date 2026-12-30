@@ -36,7 +36,7 @@ const RAW_COLOR =
 
 // Vite inlines every component's source at build time, so the check needs no
 // filesystem access and runs in the same environment as the rest of the suite.
-const SOURCES = import.meta.glob(['/src/**/*.tsx', '/src/**/*.ts', '!/src/**/__tests__/**', '!/src/**/*.test.ts', '!/src/**/*.test.tsx'], {
+const SOURCES = import.meta.glob(['/src/**/*.tsx', '/src/**/*.ts', '!/src/**/__tests__/**', '!/src/test/**', '!/src/**/*.test.ts', '!/src/**/*.test.tsx'], {
   query: '?raw',
   import: 'default',
   eager: true,

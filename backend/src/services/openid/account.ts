@@ -7,17 +7,19 @@
  * found once by email when an administrator has turned that on.
  */
 
+import type { Request } from 'express';
 import { Prisma, type PlatformRole, type User } from '@prisma/client';
-import { prisma } from '../../config/database';
 import { getSystemSettings } from '../systemSettings';
 import type { SignInSettings } from '../signInSettings';
+import { changeThatWaits, theServerFor } from '../changeThatWaits';
+import { holdToPassword, type ConfirmedAccount } from '../confirmIdentity';
+import { writeAsSender } from '../gmNow';
 import { isOnlyAdmin } from '../platformAdmins';
 import { restartAdminMfaGrace } from '../adminMfaPolicy';
 import { destroyUserLoginSessions } from '../sessionStore';
 import { writeSystemLog } from '../systemLog';
 import { voidOutstandingResetLinks } from '../passwordResetTokens';
 import { endLiveSockets } from '../../websocket/utils';
-import { inSerializableTransaction } from '../../utils/serializable';
 import { validateEmail } from '../../utils/validation';
 import { parseDisplayName } from '../../validators/users';
 import type { Claims, ProviderIdentity } from './provider';
@@ -96,13 +98,20 @@ async function accountToLink(tx: Prisma.TransactionClient, identity: ProviderIde
 }
 
 /**
- * Let the person `identity` names sign in to `userId`, whose owner has just
- * proved they hold both. No email address comes into it, so this works with a
+ * Let the person `identity` names sign in to `account`, whose owner has just
+ * proved they hold both, if it still has the password they gave
+ * (holdToPassword). No email address comes into it, so this works with a
  * provider that verifies none, and the account keeps its password.
+ * `req` is the request that asks for it: nothing is connected for a browser
+ * that signed out while the provider was asked.
  */
-export async function connectAccount(userId: string, { issuer, subject }: ProviderIdentity): Promise<void> {
+export async function connectAccount(req: Request, account: ConfirmedAccount, { issuer, subject }: ProviderIdentity): Promise<void> {
+  const userId = account.id;
   try {
-    await prisma.user.update({ where: { id: userId }, data: { oidcIssuer: issuer, oidcSubject: subject } });
+    await writeAsSender(req, async (tx) => {
+      await holdToPassword(tx, account);
+      await tx.user.update({ where: { id: userId }, data: { oidcIssuer: issuer, oidcSubject: subject } });
+    });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new SignInRefused('connected_elsewhere');
     throw error;
@@ -125,7 +134,7 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
   type Outcome = { user: User; was: PlatformRole; event: 'found' | 'linked' | 'created' };
   let outcome: Outcome;
   try {
-    outcome = await inSerializableTransaction(async (tx): Promise<Outcome> => {
+    outcome = await changeThatWaits(theServerFor(`${issuer} ${subject}`), async (tx): Promise<Outcome> => {
       const linked = await tx.user.findUnique({ where: { oidcIssuer_oidcSubject: { oidcIssuer: issuer, oidcSubject: subject } } });
       const existing = linked ?? (await accountToLink(tx, identity, email, settings));
       const nextRole = role ?? existing?.platformRole ?? 'USER';
@@ -177,7 +186,7 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
       });
       if (!linked) await voidOutstandingResetLinks(user.id, tx);
       return { user, was: existing.platformRole, event: linked ? 'found' : 'linked' };
-    });
+    }, { serializable: true });
   } catch (error) {
     // Another sign-in made an account with this address at the same moment.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new SignInRefused('email_taken');
@@ -185,6 +194,14 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
   }
 
   const { user, was, event } = outcome;
+  // Other sign-ins still carry the old role, or were made with the old
+  // password. They end before anything else is waited for, and not in the
+  // change itself: that is a serializable transaction, which would be refused
+  // whenever one of them wrote its session meanwhile, as every answer does.
+  if (user.platformRole !== was || event === 'linked') {
+    await destroyUserLoginSessions(user.id);
+    await endLiveSockets(user.id, 'Your account changed. Sign in again.');
+  }
   const log = (level: 'INFO' | 'WARNING', message: string) =>
     writeSystemLog({ level, message, userId: user.id, context: { targetUserId: user.id, issuer } });
   if (event === 'created') {
@@ -197,11 +214,6 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
     } else {
       await log('WARNING', `Removed the administrator role from ${user.email}, from the groups the OpenID Connect provider gives`);
     }
-  }
-  // Other sign-ins still carry the old role, or were made with the old password.
-  if (user.platformRole !== was || event === 'linked') {
-    await destroyUserLoginSessions(user.id);
-    await endLiveSockets(user.id, 'Your account changed. Sign in again.');
   }
   if (!user.isApproved) throw new SignInRefused('pending');
   return user;

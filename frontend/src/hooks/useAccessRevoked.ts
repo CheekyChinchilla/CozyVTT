@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import socketClient from '@/services/socket';
 import { useToast } from '@/contexts/ToastContext';
-import { handleUnauthorized, hasUnsavedWork, onUnsavedWorkReleased } from '@/services/unsavedWork';
+import { handleUnauthorized, hasWorkOutsideCampaign, leavePageUnasked, onUnsavedWorkReleased } from '@/services/unsavedWork';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { loadPage } from '@/services/pageLoad';
 import { signInPath } from '@/utils/returnTo';
@@ -15,17 +15,19 @@ import type { AccessRevoked } from '@/types';
 const NOTICE_MS = 10_000;
 
 /**
- * Runs `leave` once nothing on the page is unsaved. An editor lets go only
+ * Runs `leave` once nothing on the page is unsaved but what is the campaign's,
+ * which cannot be saved any more. An editor lets go only
  * after the server has stored its changes, or the person has discarded them.
  * Another may hold the page by the time its history entry is off, and is
  * waited for in turn. Returns the way to stop waiting.
  */
-function onceNothingIsUnsaved(leave: () => void): () => void {
+function onceTheRestIsSaved(leave: () => void): () => void {
   let callOff: (() => void) | undefined;
   const stopHearing = onUnsavedWorkReleased(() => {
     callOff?.();
+    if (hasWorkOutsideCampaign()) return;
     callOff = onceOffTheEntry(() => {
-      if (hasUnsavedWork()) return;
+      if (hasWorkOutsideCampaign()) return;
       stopHearing();
       leave();
     });
@@ -85,14 +87,15 @@ export function useAccessRevoked(): (revoked: AccessRevoked) => void {
     const leave = () => {
       noLongerOpen();
       showToast(revoked.message, revoked.reason === 'left' ? 'success' : 'warning', NOTICE_MS);
-      // In place of the campaign's page, with no open sheet's entry left over it.
-      offTheSheetEntry(() => navigate('/dashboard', { replace: true }));
+      // In place of the campaign's page, with no open sheet's entry left over it. What is
+      // unsaved there still is the campaign's, a note say, so nothing asks whether to stay.
+      offTheSheetEntry(() => leavePageUnasked(() => navigate('/dashboard', { replace: true })));
     };
     stopWaiting.current?.();
-    if (hasUnsavedWork()) {
+    if (hasWorkOutsideCampaign()) {
       noLongerOpen();
       stillOpen.current = showToast(`${revoked.message} Your unsaved changes are still open: save them before you leave this page.`, 'warning', NOTICE_MS);
-      stopWaiting.current = onceNothingIsUnsaved(leave);
+      stopWaiting.current = onceTheRestIsSaved(leave);
       return;
     }
     leave();

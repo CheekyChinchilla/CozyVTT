@@ -4,7 +4,8 @@
  * offers only the levels their account can use.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import ApiKeysSection from '../ApiKeysSection';
 import type { ApiKey, ApiKeyPermission } from '@/types';
 import { aMomentLater } from '@/test/leavingAPage';
@@ -164,6 +165,39 @@ describe('ApiKeysSection', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Regenerate' }));
     expect(await screen.findByRole('dialog', { name: 'Your new key' })).toBeInTheDocument();
     expect(regenerateApiKey).toHaveBeenLastCalledWith('k1', 'right');
+  });
+
+  it('regenerates on Enter in the password box, as its button does', async () => {
+    const user = userEvent.setup();
+    regenerateApiKey.mockResolvedValueOnce({ apiKey: KEY, key: 'cozy_replaced' });
+    render(<ApiKeysSection />);
+    await user.click(await screen.findByRole('button', { name: 'Regenerate Party dashboard' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Regenerate this key?' });
+
+    await user.click(within(confirm).getByLabelText('Current password'));
+    await user.keyboard('{Enter}');
+    expect(await within(confirm).findByRole('alert')).toHaveTextContent('Enter your current password');
+    expect(regenerateApiKey).not.toHaveBeenCalled();
+
+    await user.keyboard('right{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Your new key' })).toBeInTheDocument();
+    expect(regenerateApiKey.mock.calls).toEqual([['k1', 'right']]);
+  });
+
+  it('regenerates once however often Enter is pressed meanwhile', async () => {
+    const user = userEvent.setup();
+    let answer: (made: unknown) => void = () => undefined;
+    regenerateApiKey.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    render(<ApiKeysSection />);
+    await user.click(await screen.findByRole('button', { name: 'Regenerate Party dashboard' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Regenerate this key?' });
+
+    await user.click(within(confirm).getByLabelText('Current password'));
+    await user.keyboard('right{Enter}{Enter}');
+    expect(regenerateApiKey).toHaveBeenCalledTimes(1);
+
+    await act(async () => { answer({ apiKey: KEY, key: 'cozy_replaced' }); });
+    expect(await screen.findByRole('dialog', { name: 'Your new key' })).toBeInTheDocument();
   });
 
   it('sends the password with a change only when one was typed', async () => {

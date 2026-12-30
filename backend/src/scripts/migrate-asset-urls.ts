@@ -24,6 +24,7 @@ import { changeTokens, toJson } from '../utils/prisma-json';
 export async function migrateTokenAssetUrls(where: Prisma.MapWhereInput = {}): Promise<number> {
   const mapsWithTokens = await prisma.map.findMany({
     where: { ...where, tokens: { not: [] } },
+    orderBy: { id: 'asc' },
     select: { id: true, name: true },
   });
 
@@ -31,6 +32,7 @@ export async function migrateTokenAssetUrls(where: Prisma.MapWhereInput = {}): P
   for (const { id, name } of mapsWithTokens) {
     // Read and written with the map's lock held, as every change of its
     // tokens is: a token moved at the table meanwhile keeps its place.
+    // Asks nobody: this is run by hand on the server.
     tokensUpdated += await withMapsLocked([id], async (tx) => {
       const map = await tx.map.findUnique({ where: { id }, select: { tokens: true } });
       if (!map) return 0;
@@ -59,7 +61,7 @@ async function migrateAssetUrls() {
     // 1. Migrate Maps
     // ============================================
     console.log('📍 Migrating map asset URLs...');
-    const maps = await prisma.map.findMany();
+    const maps = await prisma.map.findMany({ orderBy: { id: 'asc' } });
 
     let mapsUpdated = 0;
     for (const map of maps) {
@@ -107,7 +109,8 @@ async function migrateAssetUrls() {
         tokenImageUrl: {
           not: null
         }
-      }
+      },
+      orderBy: { id: 'asc' },
     });
 
     let charactersUpdated = 0;

@@ -46,6 +46,17 @@ export const WallSegmentsArraySchema = z
   .max(MAX_WALL_SEGMENTS, TOO_MANY_WALLS_MESSAGE)
   .superRefine(refuseRepeatedIds('wall segments'));
 
+/** Most walls one is split into: a door or a window put in it, and what is left on either side. */
+export const MAX_WALL_PARTS = 3;
+export const WALL_PARTS_MESSAGE = `A wall is split into 1 to ${MAX_WALL_PARTS} walls`;
+
+/** What a wall is split into. */
+export const WallPartsSchema = z
+  .array(WallSegmentSchema)
+  .min(1, WALL_PARTS_MESSAGE)
+  .max(MAX_WALL_PARTS, WALL_PARTS_MESSAGE)
+  .superRefine(refuseRepeatedIds('wall segments'));
+
 // ── Light Sources ────────────────────────────────────────────────────────────
 
 /** Base shape for a light source (without cross-field refinement). */
@@ -55,13 +66,16 @@ const LightSourceBaseShape = z.object({
   y: CoordinateSchema,
   brightRadius: z.number().min(0).max(100),
   dimRadius: z.number().min(0.5).max(100),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Must be a colour written as #RRGGBB'),
   enabled: z.boolean(),
 });
 
+/** What a light whose dim radius is under its bright one is refused with. */
+export const DIM_UNDER_BRIGHT_MESSAGE = "A light's dim radius cannot be smaller than its bright radius";
+
 export const LightSourceSchema = LightSourceBaseShape.refine(
   (obj) => obj.dimRadius >= obj.brightRadius,
-  { message: 'dimRadius must be >= brightRadius' }
+  { message: DIM_UNDER_BRIGHT_MESSAGE }
 );
 
 export const LightSourcesArraySchema = z
@@ -72,7 +86,7 @@ export const LightSourcesArraySchema = z
       if (lights[i].dimRadius < lights[i].brightRadius) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `Light at index ${i}: dimRadius must be >= brightRadius`,
+          message: `Light ${i + 1}: ${DIM_UNDER_BRIGHT_MESSAGE}`,
           path: [i, 'dimRadius'],
         });
       }

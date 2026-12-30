@@ -84,7 +84,7 @@ export interface PaintControlsProps {
   /** Download the picture as it is now, as a PNG, to keep paint that cannot be saved. */
   onDownload: () => void;
   saving: boolean;
-  /** The browser was signed out while there was paint not saved. */
+  /** The browser was signed out while there was paint not saved, or words not painted yet. */
   signedOut?: boolean;
   onClose: () => void;
   /** Select's buttons, shown while Select is chosen: a phone has no Ctrl+C. */
@@ -126,6 +126,7 @@ const toolButton = (on: boolean) =>
 
 const actionButton = 'touch-target inline-flex items-center justify-center gap-1 px-2 h-8 rounded border text-[11px] bg-stone-700/60 text-stone-300 border-stone-400/75 hover:bg-stone-700 disabled:opacity-40 disabled:cursor-not-allowed';
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function PaintControls({ settings, onSettingsChange, canUndo, canRedo, onUndo, onRedo, unsaved, onSave, saving, onDownload, signedOut = false, onClose, selection }: PaintControlsProps) {
   const [slot, setSlot] = useState<Slot>('colour');
   const chosen = settings[slot];
@@ -163,7 +164,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
       {unsaved && !saving && (
         <p className="text-[11px] leading-snug text-amber-200">Not saved yet: on your screen only. Done keeps it on the map until you save.</p>
       )}
-      {signedOut && unsaved && <SignedOutNotice />}
+      {signedOut && <SignedOutNotice />}
 
       <div className="flex flex-wrap gap-1">
         {(Object.keys(TOOLS) as PaintTool[]).map((tool) => {

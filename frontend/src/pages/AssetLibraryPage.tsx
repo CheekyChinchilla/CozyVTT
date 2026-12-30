@@ -43,6 +43,7 @@ const NO_ASSETS: Asset[] = [];
  * Asset Library Page
  * Asset Library Refactor — three-scope model, tag filtering, search UX
  */
+// Not kept here: what is typed finds things in a list, and is sent nowhere.
 export default function AssetLibraryPage() {
   const { user } = useAuth();
   const navigate = useNavigate();

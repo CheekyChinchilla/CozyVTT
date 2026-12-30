@@ -13,7 +13,6 @@ import type { CampaignMap } from '@/types';
 import { cubeRect, snapSpanCentre, snapToGridLine, snapToSquareCentre } from '../aoeGeometry';
 import { cornersApartPx, snapPx, type MapGrid } from '../coords';
 import { snapToGrid, snapToSquares } from '../drawingGeometry';
-import { createOwnEdits } from '../ownEdits';
 import { gridCorner, roomBox } from '../paint/paintRoom';
 import { stampCentre } from '../paint/paintStamps';
 import { useWallTool } from '../tools/useWallTool';
@@ -141,7 +140,7 @@ describe("the wall tool's snap", () => {
       isGM: true, currentMap, wallMode: 'wall-draw', setWallMode: nothing, wallSegments: [],
       pushWallHistory: nothing, replaceWallHistory: nothing, carryWallHistory: nothing, undoWalls: () => null, redoWalls: () => null,
       wallHistoryIndex: 0, stepWallHistoryBack: nothing, canUndoWalls: false, canRedoWalls: false,
-      socket: null, ownEdits: createOwnEdits(), mapControls: useMapControls({ gridSize: 50, mapWidth: 20, mapHeight: 15, gridType: 'square' }),
+      socket: null, edits: { send: nothing, heard: nothing, tookWhole: nothing, canSend: () => true, signInEnded: nothing }, mapControls: useMapControls({ gridSize: 50, mapWidth: 20, mapHeight: 15, gridType: 'square' }),
       rightPanActiveRef: { current: false }, mapImage: null, picturePlacement: null, markDirty: vi.fn(), refuse: vi.fn(),
     })).result;
   }

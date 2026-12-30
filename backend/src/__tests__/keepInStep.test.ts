@@ -248,8 +248,9 @@ import vm from 'vm';
 import { RESTORE_TRAILER } from '../utils/pgRestore';
 import { sessionSecretProblem } from '../config/sessionSecret';
 import { OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
+import { RESTORING_MESSAGE } from '../services/restoreState';
 import { SOCKET_CEILINGS, SOCKET_EVENTS_PER_SECOND, type CeilingWindow } from '../websocket/shared';
-import { MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER } from '../websocket/outgoingQueue';
+import { MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER, QUEUED_IN_ALL } from '../websocket/outgoingQueue';
 import { REVEALS_PER_SECOND } from '../websocket/handlers/exploration';
 import { THEME_IDS, FONT_IDS } from '../validators/appearance';
 import { sheetTypeMismatches } from './helpers/sheetTypeParity';
@@ -266,7 +267,10 @@ import {
   NewDrawingSchema, DrawingPreviewSchema, DrawingAddEventSchema, DrawingRemoveEventSchema, DrawingClearMineEventSchema,
   DrawingClearEventSchema, DrawingPreviewEventSchema, DrawingsRequestEventSchema,
 } from '../validators/drawings';
-import { FILE_SAVE_LIMITS } from '../services/fileSaves';
+import { ACCOUNT_DELETION, FILE_REMOVAL } from '../services/accountDeletion';
+import { CAMPAIGN_DELETION } from '../services/campaignDeletion';
+import { beforeALiveChange, LIVE_CHANGE, longestChange } from '../services/changeThatWaits';
+import { longestSave } from '../services/fileSaves';
 import { UVTT_IMPORT_MAX_WAIT_MS, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/uvttImportQueue';
 import { Prisma, type MapDrawing } from '@prisma/client';
 import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
@@ -299,6 +303,11 @@ import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
 import { GUARDED_TRANSACTION_MS, PACKAGE_ROW_WAIT_MS } from '../services/statBlockInCampaign';
+import { notSignedIn, signInTooOld } from '../middleware/auth';
+import { REQUEST_WAITS } from '../middleware/oneAfterAnother';
+import { ANSWER_BY_MS } from '../utils/backgroundWork';
+import { LONG_WORK_LIMITS } from '../utils/longWork';
+import { MAP_TURN_LIMITS } from '../utils/mapTokens';
 
 const root = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -506,15 +515,26 @@ describe('what someone who may not change their own email address is told', () =
   });
 });
 
+describe('what someone is told while a backup is restored', () => {
+  // A sign-in through a provider ends on a page, which has the sentence of its own.
+  it('is one sentence in the server\'s answers and after a sign-in through a provider', () => {
+    const shown = /^ {2}restoring: '([^']*)',$/m.exec(read('frontend/src/services/openidErrors.ts'))?.[1];
+    expect(shown).toBe(RESTORING_MESSAGE);
+  });
+});
+
 describe('a refusal for want of a sign-in', () => {
-  // A form that checks the password shows every 401 itself, and offers the
-  // way to sign in for this one alone.
-  const errors = (file: string) => [...read(file).matchAll(/error: '([^']*)'/g)].map((m) => m[1]);
-  it('goes by the name the frontend knows it by, which no wrong password has', () => {
-    const known = /const NOT_SIGNED_IN = '([^']*)';/.exec(read('frontend/src/services/signInEnded.ts'))?.[1];
-    expect(errors('backend/src/middleware/auth.ts')).toContain(known);
-    expect(errors('backend/src/services/confirmIdentity.ts')).toContain('Authentication Failed');
-    expect(errors('backend/src/services/confirmIdentity.ts')).not.toContain(known);
+  // A form that checks the password shows every 401 itself, and holds its page
+  // for this one alone: it goes by the code.
+  it('carries a code the frontend knows, which no wrong password has', () => {
+    const known = /export function signInHasEnded[\s\S]*?\[([^\]]*)\]/.exec(read('frontend/src/utils/errors.ts'))?.[1].split(',').map((code) => code.trim().slice(1, -1));
+    expect(known).toEqual([notSignedIn(null).code, signInTooOld().code]);
+    // The guards have it from there alone.
+    for (const file of ['stillAllowed.ts', 'rbac.ts', 'adminMfa.ts', 'auth.ts']) {
+      expect([file, read(`backend/src/middleware/${file}`).match(/status\(401\)/g)]).toEqual([file, null]);
+    }
+    const wrong = read('backend/src/services/confirmIdentity.ts');
+    for (const code of known ?? []) expect(wrong).not.toContain(code);
   });
 });
 
@@ -933,6 +953,12 @@ describe('the chat limits', () => {
   });
 });
 
+describe('the limits of a note, and of the texts of the sign-in settings', () => {
+  it.each(['noteLimits.ts', 'signInLimits.ts'])('are the same file in the browser and on the server: %s', (file) => {
+    expect(read(`frontend/src/constants/${file}`)).toBe(read(`backend/src/validators/${file}`));
+  });
+});
+
 describe('the dice limits', () => {
   it('are the same file in the browser and on the server', () => {
     expect(read('frontend/src/constants/diceLimits.ts')).toBe(read('backend/src/validators/diceLimits.ts'));
@@ -1004,6 +1030,7 @@ describe('the socket flood ceilings in the WebSocket guide', () => {
       `more than ${MAX_QUEUED_PACKETS.toLocaleString('en-US')} packets, or ${MAX_QUEUED_BYTES / (1024 * 1024)} MiB of them, wait`
     );
     expect(guide).toContain(`more than ${MAX_QUEUED_BYTES_PER_USER / (1024 * 1024)} MiB waiting over all its connections`);
+    expect(guide).toContain(`more than ${QUEUED_IN_ALL.atMostBytes / (1024 * 1024)} MiB wait for everybody together`);
   });
 });
 
@@ -1916,10 +1943,10 @@ describe('a saved roll as the routes send it', () => {
 // email the server never sent.
 describe('the account fields a campaign membership and a chat message carry', () => {
   it.each([
-    ['MEMBER_USER_SELECT', 'MemberUser'],
-    ['MESSAGE_USER_SELECT', 'MessageUser'],
-  ])('%s in the routes and %s in the frontend name the same fields', (constant, type) => {
-    const select = new RegExp(`export const ${constant} = \\{([^}]*)\\}`).exec(read('backend/src/routes/campaigns.ts'))?.[1] ?? '';
+    ['MEMBER_USER_SELECT', 'MemberUser', 'services/campaignLists.ts'],
+    ['MESSAGE_USER_SELECT', 'MessageUser', 'routes/campaigns.ts'],
+  ])('%s in the backend and %s in the frontend name the same fields', (constant, type, file) => {
+    const select = new RegExp(`export const ${constant} = \\{([^}]*)\\}`).exec(read(`backend/src/${file}`))?.[1] ?? '';
     const selected = [...select.matchAll(/(\w+):\s*true/g)].map((m) => m[1]).sort();
     const pick = new RegExp(`export type ${type} = Pick<User, ([^>]*)>`).exec(read('frontend/src/types/index.ts'))?.[1] ?? '';
     const declared = [...pick.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort();
@@ -2001,11 +2028,79 @@ describe('the Universal VTT import\'s longest wait', () => {
   });
 });
 
-describe('a save over a document or a drawn picture that the disk stops', () => {
+describe('a change that waits for what someone else has', () => {
+  // Beside the change, a request does a few short reads.
+  const READS_MS = 2_000;
+
+  it('says that it was not made before the page stops waiting', () => {
+    const page = /axios\.create\(\{[^}]*\btimeout: (\d+),/.exec(read('frontend/src/services/api.ts'));
+    if (!page) throw new Error('the page\'s client sets no timeout; teach this test where it is');
+    expect(longestChange() + READS_MS).toBeLessThanOrEqual(Number(page[1]));
+    // A backup code is spent, and then the sign-in stamped, each once it has the account.
+    expect(longestChange(beforeALiveChange()) + longestChange(LIVE_CHANGE) + READS_MS).toBeLessThanOrEqual(Number(page[1]));
+    // What follows a saved change keeps the answer for a part of the time those reads are given.
+    expect(ANSWER_BY_MS).toBeLessThan(READS_MS);
+  });
+
+  it('says so of a change of a map before the page stops waiting, for a request and for an event', () => {
+    const { waitMs, connectMs } = MAP_TURN_LIMITS;
+    const [page, table] = [/axios\.create\(\{[^}]*\btimeout: (\d+),/.exec(read('frontend/src/services/api.ts')), /DRAWING_ANSWER_TIMEOUT_MS = (\d[\d_]*);/.exec(read('frontend/src/services/socket.ts'))];
+    if (!page || !table) throw new Error('the page\'s limits are elsewhere; teach this test where they are');
+    // One that asks as its time runs out is still made, by the longest work a write of a map is given.
+    expect(waitMs + connectMs + GUARDED_TRANSACTION_MS + READS_MS).toBeLessThanOrEqual(Number(page[1]));
+    // It is answered a second after it is saved at the latest, told to the table or not.
+    expect(waitMs + connectMs + 1_000).toBeLessThanOrEqual(Number(table[1].replaceAll('_', '')));
+  });
+
+  // The page leaves these to the proxy (longRequests.test.ts).
+  it('says that a campaign was not deleted at least five seconds before nginx stops waiting', () => {
+    // One that has its rows by then goes on, however long that takes.
+    expect(CAMPAIGN_DELETION.timeout + CAMPAIGN_DELETION.maxWait + READS_MS + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), '/api/campaigns/c1')));
+  });
+
+  it.each(['/api/auth/account', '/api/users/u1'])('%s says that the account was not deleted at least five seconds before nginx stops waiting', (route) => {
+    expect(longestChange(ACCOUNT_DELETION) + READS_MS + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
+  });
+
+  // What uses the files is looked at first, for as long as the account or the campaign has files.
+  it.each([
+    ['accountDeletion', 'deleteAccount', 'ACCOUNT_DELETION'],
+    ['campaignDeletion', 'deleteCampaignAndFiles', 'CAMPAIGN_DELETION'],
+  ])('%s has one limit for looking at what uses the files and for deleting them', (file, name, limits) => {
+    const source = read(`backend/src/services/${file}.ts`);
+    const body = source.slice(source.indexOf(`export async function ${name}(`)).split('\n}\n')[0];
+    const begins = body.indexOf(`const until = Date.now() + ${limits}.timeout;`);
+    expect(begins).toBeGreaterThan(0);
+    expect(body.indexOf('await ')).toBeGreaterThan(begins);
+    expect(body).toMatch(new RegExp(`\\{ \\.\\.\\.${limits}, until\\b`));
+  });
+
+  it('goes on removing an account\'s files for longer than the deletion of a campaign may have them', () => {
+    expect(FILE_REMOVAL.timeout).toBeGreaterThan(CAMPAIGN_DELETION.workMs + longestChange());
+  });
+});
+
+describe('a save over a document or a drawn picture that has to wait', () => {
   it.each(['/api/assets/documents/d1/content', '/api/assets/a1/picture'])('%s is answered at least five seconds before nginx stops waiting', (route) => {
-    // The write, then what was written beside the file removed, then the upload.
-    const slowest = FILE_SAVE_LIMITS.writeMs + 2 * FILE_SAVE_LIMITS.tidyMs;
-    expect(slowest + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
+    expect(longestSave() + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
+  });
+});
+
+describe('what waits for a map', () => {
+  /** What a change takes at most once its turn has come: its sender asked for again, its transaction and that undone. */
+  const MADE_MS = GUARDED_TRANSACTION_MS + 2 * MAP_TURN_LIMITS.saveMs;
+  const page = Number(/\btimeout: (\d+),\n\s*\/\/ What a page shows/.exec(read('frontend/src/services/api.ts'))?.[1]);
+
+  it.each([
+    ['a change, for its turn', MAP_TURN_LIMITS.waitMs],
+    ['a read, for its place', LONG_WORK_LIMITS.waitMs],
+    ['a request, for everything together', REQUEST_WAITS.inAllMs],
+  ])('is told that nothing was done while it is still waited for: %s', (_what, waitMs) => {
+    expect(page).toBe(30_000);
+    expect(waitMs + 5_000).toBeLessThanOrEqual(page);
+    for (const route of ['/api/campaigns/c1/maps/m1', '/api/campaigns/c1/maps/m1/tokens/t1']) {
+      expect(waitMs + MADE_MS + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
+    }
   });
 });
 
@@ -2047,7 +2142,8 @@ describe('an update, a restore or a removal of a game system package', () => {
     // An update or a preview of a file: the file read and checked, the wait for a connection, the walk to its deadline
     // (services/walkPace.ts, checked after each row) and a statement still waiting on a lock then. A restore and a
     // removal read no file, and every preview reads in a transaction of the same time.
-    // One that ran out of time then counts who holds the most on the package before it answers.
+    // One that ran out of time then asks that the sender still is an administrator and counts who holds the most on the
+    // package, both in one transaction, before it answers.
     const slowest = PACKAGE_FILE_READ_MS + REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + REPLACING_LOCK_WAIT_MS
       + HEAVIEST_ACCOUNTS_TRANSACTION.maxWait + HEAVIEST_ACCOUNTS_TRANSACTION.timeout;
     expect(slowest + 2_000).toBeLessThanOrEqual(proxy);
@@ -2559,5 +2655,22 @@ describe('where the page puts a token and where the server does', () => {
     }
     expect(counted).toMatchObject({ maps: 120, differ: 0, sharing: 0 });
     expect(counted.moved).toBeGreaterThan(20);
+  });
+});
+
+describe('the memory the backend has when BACKEND_MEMORY_LIMIT is not set', () => {
+  // docker-compose.yml sets it, and a comment or a guide cannot read it from there.
+  const unset = /\$\{BACKEND_MEMORY_LIMIT:-(\d+)M\}/.exec(read('docker-compose.yml'))?.[1] ?? 'not found';
+
+  it.each<[file: string, said: (mb: string) => string]>([
+    ['docker-compose.yml', (mb) => `BACKEND_MEMORY_LIMIT in .env, ${mb}M when unset`],
+    ['.env.example', (mb) => `\n# BACKEND_MEMORY_LIMIT=${mb}M\n`],
+    ['docker-compose.override.example.yml', (mb) => `than the default ${mb}M limit`],
+    ['docs/DEPLOYMENT.md', (mb) => `The backend container may use up to ${mb} MB of memory`],
+    ['docs/DEPLOYMENT.md', (mb) => `the default of ${mb}M applies`],
+    ['docs/ARCHITECTURE.md', (mb) => `for the backend, ${mb} MB when unset`],
+    ['docs/ARCHITECTURE.md', (mb) => `in a container of ${mb} MB, the default`],
+  ])('is said in %s as docker-compose.yml has it', (file, said) => {
+    expect(read(file)).toContain(said(unset));
   });
 });

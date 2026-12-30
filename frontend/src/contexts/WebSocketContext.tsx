@@ -16,9 +16,11 @@ import {
 } from 'react';
 import { useParams } from 'react-router';
 import type { Socket } from 'socket.io-client';
+import { isRefusedSignIn } from '@/services/refusedSignIn';
 import socketClient from '@/services/socket';
 import { errorSummary, messageFor } from '@/utils/errors';
 import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
+import { useSignedOut } from '@/hooks/useSignedOut';
 import type { AccessRevoked } from '@/types';
 
 // ============================================
@@ -171,6 +173,13 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
       setStatus('disconnected');
     });
 
+    // Refused as it tried to come back: nothing is retrying this one, and
+    // the client asks whether the sign-in is still good.
+    socket.on('connect_error', (failure) => {
+      if (!isMountedRef.current || revokedRef.current || !isRefusedSignIn(failure)) return;
+      setStatus('disconnected');
+    });
+
     // The reconnect lifecycle belongs to the Manager (`socket.io`), not the
     // Socket: socket.io-client v4 never emits `reconnect_attempt`,
     // `reconnect` or `reconnect_failed` on the Socket itself. Listening
@@ -314,6 +323,17 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
 
     await connect(campaignId);
   }, [campaignId, disconnect, connect]);
+
+  // Signed in again, on a page that stayed for what was unsaved on it: the
+  // server closed this connection with the sign-in it was made under, or
+  // refuses what it sends.
+  const signedOut = useSignedOut();
+  const wasSignedOut = useRef(signedOut);
+  const reconnectNow = useEffectEvent(() => reconnect());
+  useEffect(() => {
+    if (wasSignedOut.current && !signedOut) void reconnectNow();
+    wasSignedOut.current = signedOut;
+  }, [signedOut]);
 
   // Auto-connect when campaign ID changes. connect is called as an effect
   // event: as a dependency, its every change would run the cleanup below and

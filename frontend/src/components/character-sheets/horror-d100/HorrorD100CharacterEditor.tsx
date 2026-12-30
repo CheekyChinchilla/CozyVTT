@@ -27,6 +27,7 @@ import { Character } from '../../../types';
 import type { CharacterData } from '../../../types';
 import type { HorrorD100Sheet, HorrorD100SheetAppearance, HorrorD100SheetWealth } from '@/types/game-systems/horrorD100Sheet';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { HORROR_D100_CONDITIONS } from '@/utils/conditions';
 
 /**
@@ -67,11 +68,12 @@ import {
   withHorrorD100Edu,
   withHorrorD100Skills,
 } from './sheetForm';
-import { formatPossessions, namedPossessions, parsePossessions } from './possessions';
+import { formatPossessions, namedPossessions, parsePossessions, possessionFits } from './possessions';
 import { HORROR_D100_VALUE_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
 import PortraitPicker from '../PortraitPicker';
+import { listed } from '@/utils/format';
 import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { COLOR_PRESETS } from './colorPresets';
@@ -102,9 +104,6 @@ type TabId = 'overview' | 'skills' | 'combat' | 'possessions' | 'story';
 
 /** The required names Save checks, whose old messages a new check replaces. */
 const REQUIRED_NAMES_CHECKED = { characterName: true, profession: true, era: true, characteristics: true };
-
-/** "STR, CON and POW". */
-const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 /** Where Save keeps what is wrong with a list's names: "weapons.2.name". */
 const LIST_NAME_ERROR = /^(weapons|armor)\.(\d+)\.name$/;
@@ -296,7 +295,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           newTokenImageUrl = await uploadTokenPicture(tokenImageFile, formData.characterName || 'Character', character.campaignId);
         } catch (uploadError: unknown) {
           console.error('Error uploading token image:', errorSummary(uploadError));
-          setErrors((prev) => ({ ...prev, tokenImage: apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.' }));
+          if (!saidByNotice(uploadError)) setErrors((prev) => ({ ...prev, tokenImage: apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.' }));
           setIsSaving(false);
           return;
         }
@@ -401,6 +400,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 {/* Hex Code Input */}
                 <div className="flex-1">
                   <input
+                    // No shared limit: only a whole #RRGGBB is taken.
                     type="text"
                     value={customColorHex}
                     onChange={(e) => {
@@ -878,6 +878,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           onChange={(possessions) => setFormData((prev) => ({ ...prev, possessions }))}
           parse={parsePossessions}
           format={formatPossessions}
+          fits={possessionFits}
           max={SHEET_LIST_MAX}
           noteClassName={LIMIT_NOTE_CLASS}
           placeholder="List possessions, one per line. Format: Item Name - Notes"

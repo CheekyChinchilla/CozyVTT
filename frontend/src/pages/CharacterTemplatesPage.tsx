@@ -123,6 +123,7 @@ const TemplateCard = memo(function TemplateCard({ template, called, canModify, u
   );
 });
 
+// Not kept here: what is typed finds things in a list, and is sent nowhere.
 export default function CharacterTemplatesPage() {
   // Names an installed package's templates, and filters by it, once the list of systems arrives.
   useInstalledSystems();

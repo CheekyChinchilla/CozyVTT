@@ -22,6 +22,8 @@ process.env.UPLOAD_DIR = UPLOAD_DIR;
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma as appPrisma } from '../../config/database';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { restored } from '../../__tests__/helpers/restored';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 
 const app = createTestApp();
 
@@ -58,6 +60,7 @@ beforeAll(async () => {
 afterEach(() => jest.restoreAllMocks());
 
 afterAll(async () => {
+  await prisma.systemLog.deleteMany({ where: { userId: gmId } });
   await cleanupCampaigns([campaignId]);
   await cleanupUsers([gmId]);
   await prisma.$disconnect();
@@ -82,9 +85,17 @@ function storedFiles(): string[] {
 const importUvtt = () =>
   gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).field('name', 'Cleanup Map').attach('file', UVTT, 'cleanup.uvtt');
 
+/** The import writes its asset in one transaction and its map in the next: fail the `nth`. */
+function failTheWrite(nth: 1 | 2): void {
+  const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+  const writes = jest.spyOn(appPrisma, '$transaction');
+  if (nth === 2) writes.mockImplementationOnce(((...args: unknown[]) => real(...args)) as never);
+  writes.mockRejectedValueOnce(new Error('database unavailable'));
+}
+
 describe('POST /api/campaigns/:campaignId/maps/import-uvtt when saving fails', () => {
   it('removes the picture and thumbnail when the asset row cannot be written', async () => {
-    jest.spyOn(appPrisma.asset, 'create').mockRejectedValueOnce(new Error('database unavailable'));
+    failTheWrite(1);
 
     const res = await importUvtt();
 
@@ -93,13 +104,52 @@ describe('POST /api/campaigns/:campaignId/maps/import-uvtt when saving fails', (
   });
 
   it('removes the asset, row and files, when the map cannot be written', async () => {
-    jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(new Error('database unavailable'));
+    failTheWrite(2);
+    const written = jest.spyOn(appPrisma, '$transaction');
 
     const res = await importUvtt();
 
+    // The asset, the map, and the removal of the asset.
+    expect(written).toHaveBeenCalledTimes(3);
     expect(res.status).toBe(500);
     expect(await prisma.asset.count({ where: { campaignId } })).toBe(0);
     expect(storedFiles()).toEqual([]);
+  });
+
+  it('says so where the picture stays, for want of a way to remove it', async () => {
+    failTheWrite(2);
+    jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(new Error('database unavailable'));
+
+    const { status, body } = await importUvtt();
+
+    expect([status, body]).toEqual([500, {
+      error: 'Internal Server Error',
+      message: 'Failed to import UVTT file. Its picture could not be removed again: it is still among the campaign\'s assets, as "Cleanup Map", and you can delete it in the Asset Library.',
+    }]);
+    expect(await prisma.asset.findMany({ where: { campaignId }, select: { name: true } })).toEqual([{ name: 'Cleanup Map' }]);
+    expect(storedFiles()).toHaveLength(2);
+    const logged = await prisma.systemLog.findMany({ where: { userId: gmId, level: 'WARNING' }, select: { message: true } });
+    expect(logged).toEqual([{ message: 'The import of the map "Cleanup Map" failed, and its picture could not be removed again' }]);
+
+    await prisma.asset.deleteMany({ where: { campaignId } });
+    for (const file of storedFiles()) fs.rmSync(file);
+  });
+
+  it('says that the instance is being restored where a restore replaced the database the picture is in, and names no picture', async () => {
+    const warnings = () => prisma.systemLog.count({ where: { userId: gmId, level: 'WARNING' } });
+    const before = await warnings();
+    const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    jest.spyOn(appPrisma, '$transaction')
+      .mockImplementationOnce(((...args: unknown[]) => real(...args)) as never)
+      .mockImplementationOnce((async () => { await restored(); throw new Error('the connection has gone'); }) as never);
+
+    const { status, body } = await importUvtt();
+
+    expect([status, body]).toEqual([503, { error: 'Service Unavailable', message: RESTORING_MESSAGE }]);
+    expect(await warnings()).toBe(before);
+
+    await prisma.asset.deleteMany({ where: { campaignId } });
+    for (const file of storedFiles()) fs.rmSync(file);
   });
 
   it('keeps the picture, thumbnail and asset of an import that works', async () => {

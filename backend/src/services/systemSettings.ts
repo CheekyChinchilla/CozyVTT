@@ -2,6 +2,7 @@ import { prisma } from '../config/database';
 import { Prisma } from '@prisma/client';
 import type { CustomThemeColors } from '../validators/appearance';
 import logger from '../utils/logger';
+import { changeAsAdmin, type Asker } from './platformAdmins';
 
 /**
  * System Settings Service
@@ -99,9 +100,11 @@ export async function getAppearanceSettings() {
 }
 
 /**
- * Update system settings
+ * Update system settings, if `admin` who asked for it still is one, and
+ * signed in. It waits as any change does (changeAsAdmin), so that one a
+ * restore overtook leaves the settings that were restored.
  */
-export async function updateSystemSettings(data: {
+export async function updateSystemSettings(admin: Asker, data: {
   instanceName?: string;
   allowRegistration?: boolean;
   requireAdminApproval?: boolean;
@@ -118,15 +121,14 @@ export async function updateSystemSettings(data: {
   customFaviconUrl?: string | null;
   customMascotUrl?: string | null;
 }) {
-  const settings = await getSystemSettings();
   const { customThemeColors, ...rest } = data;
 
-  return await prisma.systemSettings.update({
-    where: { id: settings.id },
+  return changeAsAdmin(admin, async (tx) => tx.systemSettings.update({
+    where: { id: (await getSystemSettings(tx)).id },
     data: {
       ...rest,
       ...(customThemeColors !== undefined && { customThemeColors: customThemeColors ?? Prisma.DbNull }),
     },
-  });
+  }));
 }
 

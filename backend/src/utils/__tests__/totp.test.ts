@@ -9,7 +9,10 @@
  * that library gave for it, is checked here as it is stored.
  */
 
-import { verifyTotpOnce } from '../totp';
+import { acceptTotp } from '../totp';
+
+/** Whether a code is right and has not been used, which it is now. */
+const verifyTotpOnce = (...sent: Parameters<typeof acceptTotp>): boolean => acceptTotp(...sent) !== null;
 
 /**
  * A secret as CozyVTT stored it until now: twenty printable characters
@@ -82,5 +85,28 @@ describe('a code', () => {
   it('is refused, without an error, against a stored secret that cannot be read', () => {
     at(1_111_111_109);
     expect(verifyTotpOnce(freshUser(), 'not a base32 secret!', '081804')).toBe(false);
+  });
+});
+
+describe('a code given back, for what it was good for was not done', () => {
+  it('is good once more, and an earlier one is not', () => {
+    at(STORED_AT);
+    const person = freshUser();
+    const accepted = acceptTotp(person, STORED_SECRET, STORED_CODES['0']);
+    expect(verifyTotpOnce(person, STORED_SECRET, STORED_CODES['0'])).toBe(false);
+    accepted?.giveBack();
+    expect(verifyTotpOnce(person, STORED_SECRET, STORED_CODES['-30'])).toBe(false);
+    expect(verifyTotpOnce(person, STORED_SECRET, STORED_CODES['0'])).toBe(true);
+    expect(verifyTotpOnce(person, STORED_SECRET, STORED_CODES['0'])).toBe(false);
+  });
+
+  it('is not good again once a later one was accepted', () => {
+    at(STORED_AT);
+    const person = freshUser();
+    const accepted = acceptTotp(person, STORED_SECRET, STORED_CODES['0']);
+    expect(verifyTotpOnce(person, STORED_SECRET, STORED_CODES['30'])).toBe(true);
+    accepted?.giveBack();
+    expect(verifyTotpOnce(person, STORED_SECRET, STORED_CODES['0'])).toBe(false);
+    expect(verifyTotpOnce(person, STORED_SECRET, STORED_CODES['30'])).toBe(false);
   });
 });

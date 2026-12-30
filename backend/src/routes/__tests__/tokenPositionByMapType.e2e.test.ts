@@ -126,7 +126,7 @@ describe('POST /tokens', () => {
     const mapId = await newMap(type);
     const res = await add(mapId, withPosition(x, y, ',"name":"Heron"'));
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ error: 'Validation Error', message: `Invalid token position (${side}): ${why}` });
+    expect(res.body).toEqual({ error: 'Validation Error', message: `Token position ${side} ${why}` });
     expect(await storedTokens(mapId)).toEqual([]);
   });
 
@@ -216,7 +216,7 @@ describe('PUT /tokens/:tokenId', () => {
     const mapId = await newMap(type, [there]);
     const res = await gm.put(`${tokensOf(mapId)}/${there.id}`).set('Content-Type', 'application/json').send(withPosition(x, y, ',"rotation":90'));
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ error: 'Validation Error', message: `Invalid token position (${side}): ${why}` });
+    expect(res.body).toEqual({ error: 'Validation Error', message: `Token position ${side} ${why}` });
     expect((await storedTokens(mapId))[0]).toMatchObject({ position: { x: 1, y: 1 }, rotation: 0 });
   });
 
@@ -225,7 +225,7 @@ describe('PUT /tokens/:tokenId', () => {
     const square = await newMap('square', [own]);
     await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: square } });
     const no = await player.put(`${tokensOf(square)}/${own.id}`).send({ position: { x: 3.5, y: 4 } });
-    expect([no.status, no.body.message]).toEqual([400, `Invalid token position (x): ${WHOLE}`]);
+    expect([no.status, no.body.message]).toEqual([400, `Token position x ${WHOLE}`]);
 
     const none = await newMap('none', [own]);
     await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: none } });
@@ -244,7 +244,7 @@ describe('PUT /tokens/:tokenId', () => {
     const there = token();
     const mapId = await newMap('square', [there]);
     const res = await gm.put(`${tokensOf(mapId)}/${there.id}`).send({ position: { x: 3.5, y: 4 }, gridType: 'none' });
-    expect([res.status, res.body.message]).toEqual([400, `Invalid token position (x): ${WHOLE}`]);
+    expect([res.status, res.body.message]).toEqual([400, `Token position x ${WHOLE}`]);
   });
 
   // The request has read the map and waits for its lock, which this test
@@ -289,14 +289,14 @@ describe('a map that becomes one of squares while a request waits for its lock',
   it('refuses a token added at a fraction, and stores none', async () => {
     const mapId = await newMap('none');
     const res = await whileMapBecomesSquare(mapId, () => gm.post(tokensOf(mapId)).send({ name: 'Heron', position: { x: 3.5, y: 4 } }).then((r) => r));
-    expect([res.status, res.body.message]).toEqual([400, `Invalid token position (x): ${WHOLE}`]);
+    expect([res.status, res.body.message]).toEqual([400, `Token position x ${WHOLE}`]);
     expect(await storedTokens(mapId)).toEqual([]);
   });
 
   it('refuses one to be put at the nearest free square to a fraction', async () => {
     const mapId = await newMap('none');
     const res = await whileMapBecomesSquare(mapId, () => gm.post(tokensOf(mapId)).send({ name: 'Heron', position: { x: 3, y: 4.25 }, autoPlace: true }).then((r) => r));
-    expect([res.status, res.body.message]).toEqual([400, `Invalid token position (y): ${WHOLE}`]);
+    expect([res.status, res.body.message]).toEqual([400, `Token position y ${WHOLE}`]);
     expect(await storedTokens(mapId)).toEqual([]);
   });
 

@@ -1,5 +1,6 @@
 import type { LogLevel } from '@prisma/client';
 import { prisma } from '../config/database';
+import { refuseWhereARestoreOvertook } from './changeThatWaits';
 import { getSignInConfig } from './signInSettings';
 import logger from '../utils/logger';
 
@@ -23,7 +24,8 @@ import logger from '../utils/logger';
  * written there as admin actions in any case; their rows carry a mark in
  * their context so the latest one for an account can be found. The start is
  * read once per process, and each account's latest mark once per process,
- * kept current by the writes made here.
+ * kept current by the writes made here. A restore puts another log in its
+ * place, so it calls resetAdminMfaPolicyCache.
  */
 
 export const ADMIN_MFA_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -40,6 +42,7 @@ const graceRestarts = new Map<string, Promise<Date | null>>();
 async function readOrRecordPolicyStart(): Promise<Date> {
   const existing = await prisma.systemLog.findFirst({
     where: { message: ADMIN_MFA_POLICY_MESSAGE },
+    // Ends in no id: only the time is read.
     orderBy: { createdAt: 'asc' },
     select: { createdAt: true },
   });
@@ -72,6 +75,7 @@ async function readGraceRestart(userId: string): Promise<Date | null> {
         { context: { path: [GRACE_RESTART_MARK], equals: true } },
       ],
     },
+    // Ends in no id: only the time is read.
     orderBy: { createdAt: 'desc' },
     select: { createdAt: true },
   });
@@ -99,7 +103,9 @@ function latestGraceRestart(userId: string): Promise<Date | null> {
  * the rule afresh (another administrator reset its MFA; it was made an
  * administrator), marked so that its time starts the account's 7 days. The
  * action has already happened, so a failure to write is logged and swallowed,
- * as for every activity line; the account then keeps the deadline it had.
+ * as for every activity line; the account then keeps the deadline it had, as
+ * it does where a restore overtook the action, which the account it restored
+ * knows nothing of.
  */
 export async function restartAdminMfaGrace(entry: {
   targetUserId: string;
@@ -108,14 +114,19 @@ export async function restartAdminMfaGrace(entry: {
   message: string;
 }): Promise<void> {
   try {
-    const row = await prisma.systemLog.create({
-      data: {
-        level: entry.level,
-        message: entry.message,
-        userId: entry.byUserId,
-        context: { targetUserId: entry.targetUserId, [GRACE_RESTART_MARK]: true },
-      },
-      select: { createdAt: true },
+    // Asks nobody: a line in the log of a change that is made already.
+    const row = await prisma.$transaction(async (tx) => {
+      const written = await tx.systemLog.create({
+        data: {
+          level: entry.level,
+          message: entry.message,
+          userId: entry.byUserId,
+          context: { targetUserId: entry.targetUserId, [GRACE_RESTART_MARK]: true },
+        },
+        select: { createdAt: true },
+      });
+      refuseWhereARestoreOvertook();
+      return written;
     });
     graceRestarts.set(entry.targetUserId, Promise.resolve(row.createdAt));
   } catch (err) {
@@ -126,7 +137,7 @@ export async function restartAdminMfaGrace(entry: {
   }
 }
 
-/** Forget the cached start and restarts, so a test can move them. */
+/** Read the start and the restarts again when they are next needed; for a restore, and for a test that moves them. */
 export function resetAdminMfaPolicyCache(): void {
   policyStart = null;
   graceRestarts.clear();

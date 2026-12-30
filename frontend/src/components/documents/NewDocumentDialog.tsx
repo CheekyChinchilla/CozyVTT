@@ -17,14 +17,17 @@ import { FilePlus, Loader2 } from 'lucide-react';
 import { Modal, Button, Input, Textarea } from '@/components/ui';
 import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 import { PlatformRole, AssetScope, type Asset } from '@/types';
 import { assetScopeLabel } from '@/utils/assetUrl';
-import { MAX_DOCUMENT_NAME_LENGTH, MAX_TYPED_DOCUMENT_BYTES } from '@/utils/documentLimits';
+import { MAX_DOCUMENT_NAME_LENGTH, MAX_TYPED_DOCUMENT_BYTES, typedDocumentTooLong } from '@/utils/documentLimits';
 import { CHOICE, CHOICE_ON } from '@/components/common/choice';
 import { radioKeys, radioTabIndex } from '@/components/common/radioKeys';
 
@@ -70,6 +73,7 @@ export default function NewDocumentDialog({
   // Closing from Escape, the X or Cancel throws away what was typed, so once
   // there is any, ask first. Saving closes through onClose directly.
   const hasText = name.trim().length > 0 || content.trim().length > 0;
+  const signedOut = useUnsavedWorkGuard(isOpen && hasText, { ofCampaign: scope === AssetScope.CAMPAIGN });
   const requestClose = () => {
     if (hasText) setConfirmingDiscard(true);
     else onClose();
@@ -79,6 +83,11 @@ export default function NewDocumentDialog({
   const leaving = useLeaveQuestion(isOpen && hasText, { holdBack: !useCompactLayout() });
 
   const handleSave = async () => {
+    const tooLong = typedDocumentTooLong(content);
+    if (tooLong) {
+      setError(tooLong);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -92,6 +101,7 @@ export default function NewDocumentDialog({
       onCreated(asset);
       onClose();
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) ?? 'Could not create the document. Try again.');
     } finally {
       setSaving(false);
@@ -120,6 +130,7 @@ export default function NewDocumentDialog({
       }
     >
       <div className="space-y-4">
+        {signedOut && <SignedOutNotice kept="What you have written is still here, but it can't be saved until you sign in again." then="then come back and press Create." />}
         {error && (
           <ErrorLine className="text-xs text-danger-ink">
             {error}
@@ -185,6 +196,7 @@ export default function NewDocumentDialog({
         )}
 
         <Textarea
+          // No shared limit: a document is measured in bytes, as it is saved.
           value={content}
           onChange={(e) => setContent(e.target.value)}
           placeholder={format === 'md' ? '# Heading\n\nWrite in Markdown…' : 'Write here…'}

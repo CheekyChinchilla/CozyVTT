@@ -9,6 +9,9 @@
 
 import { prisma } from '../config/database';
 import type { Prisma, SignInSettings as Row } from '@prisma/client';
+import { changeThatWaits } from './changeThatWaits';
+import { holdToPassword, type ConfirmedAccount } from './confirmIdentity';
+import { holdToAdmin, type Asker } from './platformAdmins';
 import { signInFields } from '../validators/signInSettings';
 import { seal, unseal } from '../utils/sealed';
 import { publicUrl } from '../utils/publicUrl';
@@ -177,9 +180,19 @@ export async function previewSignInConfig(changes: SignInChanges): Promise<SignI
   return configOf({ ...(await storedRow()), ...asStored(changes) } as Row);
 }
 
-export async function saveSignInSettings(changes: SignInChanges): Promise<SignInConfig> {
+/**
+ * Store a change of them, if `admin` who asked for it still is an
+ * administrator, and signed in, and still has the password they confirmed it
+ * with (holdToPassword). One that changes nothing is confirmed with none.
+ */
+export async function saveSignInSettings(admin: Asker, changes: SignInChanges, confirmed?: ConfirmedAccount): Promise<SignInConfig> {
   await storedRow();
-  return configOf(await prisma.signInSettings.update({ where: { id: 1 }, data: asStored(changes) }));
+  return configOf(await changeThatWaits(admin.id, async (tx) => {
+    if (confirmed) await holdToPassword(tx, confirmed);
+    const saved = await tx.signInSettings.update({ where: { id: 1 }, data: asStored(changes) });
+    await holdToAdmin(tx, admin);
+    return saved;
+  }));
 }
 
 /** The address the provider sends people back to, to be registered with it. */

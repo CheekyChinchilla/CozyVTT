@@ -38,7 +38,9 @@ import { newerMap } from '@/utils/newerMap';
 import { pictureIsDrawn, rememberPictureAsset } from './map/paint/mapPicture';
 import { usePaintStore } from '@/stores/paintStore';
 import { dropDrafts, paintDraftStore } from './map/paint/paintDrafts';
+import { downloadFailure } from '@/utils/downloadFailure';
 import { apiErrorCode, apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import {
   uvttImportDecision,
   uvttImportMessage,
@@ -419,7 +421,8 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
     try {
       await api.downloadUVTTExport(campaign.id, map.id, `${map.name}.uvtt`);
     } catch (err: unknown) {
-      setError(apiErrorMessage(err) || 'Failed to export map. Try again.');
+      if (saidByNotice(err)) return;
+      setError(downloadFailure(err, 'export the map'));
     }
   };
 

@@ -15,12 +15,14 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useGrowingTextarea } from '@/hooks/useGrowingTextarea';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { getMessages } from '@/services/message.service';
 import { mergeMessages } from '@/utils/messageMerge';
 import { cursorBefore } from '@/utils/messageHistory';
 import { api } from '@/services/api';
 import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import ChatMessage from './ChatMessage';
 import JumpToNewest from './JumpToNewest';
 import ChatMessageSkeleton from '@/components/skeletons/ChatMessageSkeleton';
@@ -206,6 +208,10 @@ export default function ChatPanel() {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const [messageInput, setMessageInput] = useState('');
+  // What was typed and is not at the server yet, in the box or in the log as
+  // sending or Not sent, keeps the page where it is when the sign-in is lost.
+  const holdsText = messageInput.trim() !== '' || messages.some(isPending);
+  const signedOut = useUnsavedWorkGuard(holdsText, { ofCampaign: true });
   // The box grows with what is typed: 4 lines in the compact layout's Chat
   // sheet, where the log gives up the rows, and 6 on a computer.
   useGrowingTextarea(textareaRef, messageInput, compact ? 4 : 6);
@@ -228,9 +234,10 @@ export default function ChatPanel() {
     }
   }, []);
 
-  // Rate limiting state (10 messages per minute = 1 per 6 seconds)
-  const [canSend, setCanSend] = useState(true);
+  // The seconds left of the campaign's cooldown. The box goes by these alone,
+  // so it is free in the same render that says why a message was not sent.
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const canSend = cooldownSeconds <= 0;
 
   // Refs
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -386,21 +393,21 @@ export default function ChatPanel() {
   }, [campaignId, tries]);
 
   /**
-   * Resync chat history after a WebSocket reconnect.
+   * Resync chat history once the connection has joined the campaign.
    *
-   * The realtime stream may have missed messages while we were disconnected
-   * (the backend stores every message in Postgres, but only live subscribers
-   * see them in real time). On reconnect, read back from the newest message
+   * The realtime stream may have missed messages while we were disconnected,
+   * or not joined yet (the backend stores every message in Postgres, but only
+   * live subscribers see them in real time). On each join, read back from the newest message
    * until a page holds one already shown, and merge, deduping by id: reading
    * only the newest page left a lasting gap after a busy absence, behind
    * which Load More cannot reach. When MAX_RESYNC_PAGES do not get back to
    * what is shown, the list starts again from what was read, and Load More
    * carries on from there.
    *
-   * Driven by `joinedEpoch`, which counts joins of the campaign: every join
-   * after the first is a rejoin. The transport's own reconnect comes before
-   * the socket is back in the campaign's room, and a message sent in that
-   * gap would be missed by a read made then.
+   * Driven by `joinedEpoch`, which counts joins of the campaign: the first
+   * counts too where the panel read its history before it (useOnRejoin). The
+   * transport's own reconnect comes before the socket is back in the campaign's
+   * room, and a message sent in that gap would be missed by a read made then.
    */
   useOnRejoin(joinedEpoch, () => {
     if (!campaignId) return;
@@ -594,20 +601,32 @@ export default function ChatPanel() {
       }, 1000);
 
       return () => clearTimeout(timer);
-    } else if (cooldownSeconds === 0 && !canSend) {
-      setCanSend(true);
     }
 
     return undefined;
-  }, [cooldownSeconds, canSend]);
+  }, [cooldownSeconds]);
+
+  /** The message the countdown was started for, by the name it was sent under. */
+  const countingForRef = useRef<string | null>(null);
 
   /**
-   * Start rate limit cooldown (only if the GM has enabled it for this campaign)
+   * Start the countdown for a message on its way, where the GM has a cooldown
+   * on for this campaign and none runs already.
    */
-  const startCooldown = () => {
-    if (!campaign?.chatCooldownEnabled) return;
-    setCanSend(false);
+  const startCooldown = (clientId: string) => {
+    if (!campaign?.chatCooldownEnabled || !canSend) return;
+    countingForRef.current = clientId;
     setCooldownSeconds(campaign.chatCooldownSeconds ?? 5);
+  };
+
+  /**
+   * End it where its message was refused: only a stored message starts the
+   * server's cooldown. A refusal for that cooldown leaves it running.
+   */
+  const endCooldownOf = (clientId: string, why: string) => {
+    if (countingForRef.current !== clientId || why.startsWith('Rate limit: wait')) return;
+    countingForRef.current = null;
+    setCooldownSeconds(0);
   };
 
   // ============================================
@@ -643,6 +662,7 @@ export default function ChatPanel() {
     if (!socket) return;
     const id = pendingId(clientId);
     setNotSent((prev) => withoutKey(prev, id));
+    startCooldown(clientId);
     const answer = await socket.sendChatMessage({ content, type, clientId, ...(recipientId ? { recipientId } : {}) });
     if (answer.ok) {
       // Usually the message itself has come back first and taken its place.
@@ -654,6 +674,7 @@ export default function ChatPanel() {
       });
     } else if (messagesRef.current.some((msg) => msg.id === id)) {
       // Still showing as sending: the message itself has not come back.
+      endCooldownOf(clientId, answer.error);
       setNotSent((reasons) => ({ ...reasons, [id]: answer.error }));
     }
   };
@@ -719,9 +740,6 @@ export default function ChatPanel() {
     // to everyone unless the list is set again.
     if (to === recipient) setRecipient(null);
     setTimeout(() => scrollToBottom(true), 50);
-
-    // Start rate limit cooldown
-    startCooldown();
 
     void deliver(clientId, content, messageType, to?.id);
   };
@@ -837,6 +855,7 @@ export default function ChatPanel() {
   );
   const messageBox = (
     <textarea
+      // No shared limit: there is room for the whisper command before the longest message.
       key="box"
       ref={textareaRef}
       value={messageInput}
@@ -865,7 +884,7 @@ export default function ChatPanel() {
       disabled={!messageInput.trim() || !canSend}
       aria-label={!canSend ? `Rate limited - wait ${counted(cooldownSeconds, 'second')}` : 'Send message'}
     >
-      {!canSend && cooldownSeconds > 0 ? (
+      {!canSend ? (
         <span className="text-sm font-mono" aria-hidden="true">{cooldownSeconds}s</span>
       ) : (
         <Send className="w-4 h-4" aria-hidden="true" />
@@ -1024,6 +1043,13 @@ export default function ChatPanel() {
         data-whispering={goesTo ? 'true' : undefined}
         className={`${compact ? 'px-3 py-2' : 'p-4'} border-t ${goesTo ? 'border-accent bg-accent/15' : 'border-moss-green/20'}`}
       >
+        {signedOut && holdsText && (
+          <SignedOutNotice
+            className="mb-2"
+            kept="What you wrote is still here, but it can't be sent until you sign in again."
+            then="then come back and send it. Retry sends a message marked Not sent."
+          />
+        )}
         <form onSubmit={handleSubmit} className="space-y-2">
           {/* Who the message goes to (keyed by user id: display names are not
               unique), the box and Send. The compact layout's Chat sheet puts
@@ -1070,7 +1096,7 @@ export default function ChatPanel() {
           )}
 
           {/* Rate Limiting Feedback */}
-          {!canSend && cooldownSeconds > 0 && (
+          {!canSend && (
             <p className="text-xs text-warning-ink text-center">
               Wait {cooldownSeconds}s before sending another message
             </p>

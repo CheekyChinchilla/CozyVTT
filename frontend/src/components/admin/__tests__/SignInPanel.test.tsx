@@ -89,21 +89,21 @@ it('says when leaving two-factor to the provider is safe to turn on', async () =
 });
 
 it('names a refused field as the panel labels it', async () => {
-  api.updateAdminSignIn.mockRejectedValue({ response: { status: 400, data: { message: 'issuerUrl: must be an http:// or https:// address' } } });
+  api.updateAdminSignIn.mockRejectedValue({ response: { status: 400, data: { message: 'Issuer URL must be an http:// or https:// address' } } });
   render(<SignInPanel />);
   fireEvent.change(await screen.findByLabelText('Issuer URL'), { target: { value: 'ftp://id.example.com' } });
   fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } });
   fireEvent.click(save());
-  expect(await screen.findByRole('alert')).toHaveTextContent('Issuer URL: must be an http:// or https:// address');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Issuer URL must be an http:// or https:// address');
 });
 
-it('names a refused password as the panel labels it', async () => {
-  api.updateAdminSignIn.mockRejectedValue({ response: { status: 400, data: { message: 'currentPassword: must be 1024 characters or fewer' } } });
+it('names a refused field whose label has other words as the panel labels it', async () => {
+  api.updateAdminSignIn.mockRejectedValue({ response: { status: 400, data: { message: 'Admin group must be 200 characters or fewer' } } });
   render(<SignInPanel />);
   fireEvent.change(await screen.findByLabelText('Issuer URL'), { target: { value: 'https://other.example.com' } });
   fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } });
   fireEvent.click(save());
-  expect(await screen.findByRole('alert')).toHaveTextContent('Current password: must be 1024 characters or fewer');
+  expect(await screen.findByRole('alert')).toHaveTextContent("Administrators' group must be 200 characters or fewer");
 });
 
 it('says beside Autopopulate what it filled in, and opens Endpoints to show it', async () => {

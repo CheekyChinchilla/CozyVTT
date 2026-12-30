@@ -84,6 +84,7 @@ const ALL_WALL_TYPES: WallType[] = ['wall', 'door-closed', 'door-open', 'door-lo
 /** Done, which ends a line or closes a polygon. */
 const FINISH_BUTTON = 'touch-target px-2 py-1.5 rounded text-xs font-medium transition-colors border bg-emerald-600/30 text-emerald-300 border-emerald-400/80 hover:bg-emerald-600/40 disabled:opacity-40 disabled:cursor-not-allowed';
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function GmWallControls({
   wallMode,
   onWallModeChange,

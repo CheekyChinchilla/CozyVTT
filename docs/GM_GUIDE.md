@@ -232,6 +232,8 @@ Create Map and Edit Map offer nothing outside these, and applying a **Grid detec
 
 A map holds up to **1,000 tokens**. Adding one more, or moving tokens onto a map that would take it past 1,000, is refused with a message; a map that already had more before version 1.5.1 keeps them, and you can still move, edit and remove them.
 
+What is written on a map's tokens has a limit too, for all of them together: there is room for about 500 creatures with detailed stat blocks, or for 1,000 with a few lines of notes each. Adding a token, writing more on one or moving some onto a map is refused past it, with a message that says what you can do: shorten the notes or stat blocks of some, remove some, or put them on another map. A map that already held more keeps it. You can still play on it, and move, shorten and remove its tokens.
+
 A map made before version 1.5.1 may be larger than this. It still opens, and Edit Map still saves changes that leave its size alone, but fog of war and explored areas cannot be turned on for a map with more than 250,000 squares (500 by 500). Turning either on there says so, and a map that already had fog on shows none. To use fog on it, make it 500 squares or fewer on each side in Edit Map.
 
 *Screenshot pending — Map Library panel with multiple maps.*
@@ -773,7 +775,7 @@ The first time you open the Creature Library on a new server, it may be empty. A
 **Only an administrator can run the import**, because every campaign on the server shares what it adds. If you are a GM but not an administrator, the empty library says so instead of offering the button: ask your server's administrator to open the Creature Library in any campaign of theirs and import the creatures, and they appear in yours too.
 
 - The button names the system it imports because it always seeds **5E** content, whatever system your campaign uses. It stays available in any campaign — a 5E stat block is a reasonable starting point for homebrew — but you'll be importing 5E monsters
-- Seeding takes a few seconds, and a progress indicator shows while it runs. If Open5e cannot be reached, or takes more than 15 seconds over a page, the import stops, says why, and adds nothing; try again later
+- Seeding takes a few seconds, or a few minutes when Open5e is slow, and a progress indicator shows while it runs. If Open5e cannot be reached, or takes more than 15 seconds over a page, the import stops, says why, and adds nothing; try again later
 - SRD creatures are **global** (shared across all campaigns on the instance) and **read-only**
 - You can duplicate any SRD creature to create an editable custom version
 - The button is offered only while no SRD creatures have been imported, so it disappears once they are in. An import that runs again adds no creature twice, and on a library seeded before CozyVTT 1.1.1 it fills in each SRD creature's hit points; custom creatures are never modified
@@ -1016,9 +1018,9 @@ Export your campaign as a portable `.cozyvtt` archive and import it on another C
 4. Click **Export Campaign**
 5. In Chrome and Edge, choose where to save the file; the archive is written there as it arrives. Other browsers download it as they would any file, and save it once it has all arrived
 
-A large campaign takes as long to export as your connection needs; nothing gives up after a set time. Choose where to save within a minute or so: on a large campaign, the web proxy that comes with CozyVTT gives up on a download that nothing has taken for longer than that, and the export has to be started again.
+A large campaign takes as long to export as your connection needs, up to three hours. Its maps, creatures and templates come first, and a connection too slow for them to arrive within five minutes ends the download. It keeps you signed in however long it takes. Signing out, or handing the GM seat on, before it is done ends the download too. When several people on the server export at once, you may be told that the server is busy with other exports, or a download that has taken long may end so that others get their turn: export again in a moment. An export that stops before all of it has arrived says so, and saves no file. Choose where to save within a minute or so: on a large campaign, the web proxy that comes with CozyVTT gives up on a download that nothing has taken for longer than that, and the export has to be started again.
 
-**Size limit.** A campaign archive can hold up to **500 MB** of pictures, sound and campaign data, which is the most an import accepts. If the campaign's files add up to more, **Export Campaign** says how large they are instead of making an archive no server could import. If leaving out audio would bring it under the limit, the message says so; otherwise remove maps or pictures the campaign no longer uses and export again. Each person can export 20 campaigns an hour, one at a time.
+**Size limit.** A campaign archive can hold up to **500 MB** of pictures, sound and campaign data, which is the most an import accepts. If the campaign's files add up to more, **Export Campaign** says so instead of making an archive no server could import. If leaving out audio would bring it under the limit, the message says so; otherwise remove maps or pictures the campaign no longer uses and export again. Each person can export 20 campaigns an hour, one at a time.
 
 **What's included:**
 - All maps (images, grid settings, wall segments, fog, lighting, and the drawings, those for you alone included)
@@ -1049,6 +1051,8 @@ A large campaign takes as long to export as your connection needs; nothing gives
 
 While **Importing campaign...** is showing, the window cannot be closed: Escape, a click outside it and the X do nothing, so you always see how the import ended. The window can be closed again once it says the import is complete or has failed.
 
+An import that fails leaves nothing behind. In the rare case that the server could not clean up after itself, the window says so: the campaign is then among yours with pictures or sounds missing. Delete it under **Danger Zone** in its Campaign Settings and import the archive again.
+
 An archive can be up to **500 MB**. Anyone with an account can import one, players included, and becomes the new campaign's GM. Each person can import 20 campaigns an hour, one at a time. If the import window says the archive is larger than the server accepts, the web proxy in front of the server has a lower size limit than CozyVTT's; whoever runs the server can raise it as the deployment guide describes.
 
 The imported campaign is created fresh with new IDs — it does not interfere with any existing campaigns. You become the GM automatically.
@@ -1070,7 +1074,7 @@ An archive exported by an older version of CozyVTT imports into a newer one, wit
   - The way its picture was lined up with its grid, when a number in it is outside what CozyVTT takes, is dropped, and the picture is stretched across the map. Its walls, lights and tokens stay on their squares. Its fog of war starts fully covered, since the squares you had revealed would show other parts of the picture.
 - **Creatures of a game system your administrator installed:** a creature, token template or token whose stat block is that game system's keeps its numbers when the same game system is installed on this server and they fit it. When some fit, it keeps those and the game system, and only the rest are written into its **Notes** as below; when none fit, it keeps the game system with every number in its **Notes**, so it still opens in that game system's boxes. When the game system is not installed here, or the campaign is imported on another game system, its stat block arrives with no game system, its numbers are written into its **Notes** (under the names the archive's copy of the game system gives them, and as the archive stored them when it carries no copy), and what the notes' 5,000 characters cannot hold into further traits named **Values (part 2)** and on, and **Changed to fit** says so. A stat block names such a game system only in a campaign on it, and so does a creature in the library, which is otherwise imported with none, also listed.
 - **Moved:** a token that hangs off the edge of its map is put inside it, and on a map with a square grid a token between squares is put on the nearest whole one.
-- **Left out on its own:** a token that CozyVTT cannot store (one with no position, for example), and any tokens past the first 1,000 on a map. The rest of the map is imported. A stat block that cannot be stored even when shortened is left off its token or template, which are kept; a creature, which needs one, is left out.
+- **Left out on its own:** a token that CozyVTT cannot store (one with no position, for example), and any tokens past the first 1,000 on a map or past what the tokens of one map may hold together (see [Adding Maps to Your Campaign](#adding-maps-to-your-campaign)). The rest of the map is imported. A stat block that cannot be stored even when shortened is left off its token or template, which are kept; a creature, which needs one, is left out.
 - **Walls, doors and lights left behind:** a wall, door or light that CozyVTT cannot store, one more than 500 squares outside its map, and any past the first 5,000 walls and doors or the first 200 lights on a map are not imported. The rest of the map is. The window lists these under **Changed to fit**, as a note on the map they belonged to, and not under **Left out**.
 - **Left out whole:** a map of more than 500 squares on a side, or with a grid size outside 10 to 500. So is a map whose whole-number scale is missing or outside 1 to 100, even when its decimal scale is a good one. **Left out** gives the reason; for the scale it is "Scale per square must be a whole number from 1 to 100". On the server the map came from, open **Edit Map**, make the map smaller or choose another **Grid Scale**, then export again and import that.
 - **Files built too deeply:** a data file built far more deeply than any export writes, as a damaged or hand-made file can be, costs only what it holds. For a map, that map is left out; the creatures file leaves out every creature, and the token templates file every template, each listed under **Left out**. In the campaign's own files (its settings and the lists of what the archive holds) it stops the import, with a message naming the file.
@@ -1099,7 +1103,7 @@ Imported archives are validated at multiple levels:
 - An archive listing more than 1,000 files is refused before it is opened
 - An archive with a file name longer than 1,024 bytes is refused before any file in it is read. An export from this version never writes one: a picture's name in the archive is its ID and its extension
 - Each picture and sound file must be, by its content, a format the upload window accepts for its kind (a map picture is PNG, JPEG or WebP; a token picture PNG, JPEG, WebP or GIF; a sound file MP3, Ogg or WAV), and is stored as what it really is, whatever the archive calls it. Anything else is left out of the import
-- All JSON data is validated against strict schemas with size limits, the same ones the app applies when you make or edit a map, token, creature or template. Data built more than 32 levels deep, far deeper than any export writes, leaves out the map holding it, or every creature or every template when it is in their file, and stops the import when it is in the campaign's own files
+- All JSON data is validated against strict schemas with size limits, the same ones the app applies when you make or edit a map, token, creature or template. Data built more than 32 levels deep, or holding far more in one file than any export writes, leaves out the map holding it, or every creature or every template when it is in their file, and stops the import when it is in the campaign's own files
 - New UUIDs are generated for all entities — nothing from the archive can reference existing data
 
 ---
@@ -1299,7 +1303,7 @@ Need a break? Click **Pause Session**. This:
 
 - Changes the campaign status to **Paused**
 - Stops players moving and turning their tokens and drawing on the map; they can still erase their own drawings
-- Shows players a banner above the map: *Session is paused. Token movement is disabled, and rolls from the Dice tab stay on your own screen.*
+- Shows players a banner above the map: *Session is paused. Token movement is disabled, and rolls from the Dice tab stay on your own screen.* A spectator's leaves out the rolls, as they have none
 
 *Screenshot pending — Paused session indicator from player view.*
 
@@ -1557,7 +1561,7 @@ Click **End combat** (the circled ✕ beside **Next Turn**) and confirm with **E
 
 Fog of war covers your map and lets you reveal it a piece at a time, so players discover a dungeon room by room instead of seeing the whole floor plan at once. You control it by hand — nothing is revealed until you say so.
 
-**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. A token under fog stays out of their browsers too, with dynamic lighting or without, and a creature there is not in their initiative tracker. The rest is sent, and only not drawn. [What players' browsers receive](#what-players-browsers-receive) below says exactly what reaches them.
+**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. A token under fog stays out of their browsers too, with dynamic lighting or without, and a creature there is not in their initiative tracker. So does a light whose glow they would see only under fog. The rest is sent, and only not drawn. [What players' browsers receive](#what-players-browsers-receive) below says exactly what reaches them.
 
 > 💡 **Fog of war and dynamic lighting are two different things.** Fog is manual: you decide what has been revealed, and it stays revealed. Dynamic lighting (the next section) is automatic and depends on where each character is standing and what walls block their view. You can use either on its own, or both together.
 
@@ -1614,7 +1618,7 @@ A **hidden** token is never sent to anyone but you, whatever is revealed.
 
 ### What players' browsers receive
 
-Fog is drawn over the map in each player's browser, so the picture, the walls, the lights and the drawings under it have already arrived there. A determined player can read what their browser was sent, with the browser's developer tools, even where their screen shows nothing. For the map you are showing, each player and spectator receives:
+Fog is drawn over the map in each player's browser, so the picture, the walls and the drawings under it have already arrived there. A determined player can read what their browser was sent, with the browser's developer tools, even where their screen shows nothing. For the map you are showing, each player and spectator receives:
 
 | What | What they receive |
 |---|---|
@@ -1624,18 +1628,18 @@ Fog is drawn over the map in each player's browser, so the picture, the walls, t
 | **The initiative order** | Every combatant on this map and on the plane they are on that is not **hidden** or under fog, even one out of their sight in the dark: its name, picture, disposition and place in the order, and its hit points only when its HP bar is on. An obscured one is listed as an unknown creature. Their own token is always listed, unless you hide it. While nobody in the fight is listed for them, they receive no fight. |
 | **Your dice rolls** | Every roll you make in the **Dice** tab without **Secret Roll** ticked, and from the **Campaign Roster**. One you make from a token only while they receive that token, or it is listed in their initiative order. |
 | **Walls, windows and doors** | Every one, because their browser works out what their characters can see from them. Each door arrives open or closed. A **locked** door arrives as an ordinary closed door, so the lock is not given away, and locking or unlocking a closed door sends them nothing at all, whether you change one door or a whole selection with **Change type**; a player who tries it is told it is locked. |
-| **Lights** | Every light that is on: where it is, how far it reaches and its colour. A light you have switched off is not sent until you switch it on, and adding, moving or deleting one that is off sends them nothing at all, **Clear All** included when every light left is off. |
+| **Lights** | With dynamic lighting on, each light whose glow falls on ground one of their own characters can see and no fog covers: where it is, how far it reaches and its colour, all of it even when only the edge of the glow is in view. Any other light is not sent until a character comes to see its glow, and neither is one you have switched off, so adding, moving, changing or deleting one sends them nothing at all. Without dynamic lighting, none, and none to a spectator or to a player with no token on the map. |
 | **Fog** | Only which squares are revealed to them. |
 | **Drawings** | Every drawing for everyone on the map, wherever it is, fog or no fog. A drawing made with **Only I can see this** is never sent. |
 | **Whether something uses a picture they uploaded** | A player who deletes a picture from their **Personal** library while nothing they can see uses it is told "Somewhere you cannot see" if something of yours does, never what or where. A picture they added to the campaign cannot be deleted or moved out by them while something of anyone else's uses it, and saying so tells them that something does. For a surprise, use a picture a player did not upload. |
 
-With dynamic lighting on, a change to a wall, door or light also sends each player the tokens their characters can now see. A change that sends them nothing in the table above, such as locking a closed door, does not, so nothing reaches their browser to say that anything happened.
+With dynamic lighting on, a change to a wall, a door or the fog also sends each player the lights and the tokens their characters can now see, and so does a change to a light for the players who see its glow. A change that sends them nothing in the table above, such as locking a closed door or moving a light in a room they cannot see into, does not, so nothing reaches their browser to say that anything happened.
 
 A map you have prepared but not switched to sends them nothing at all. So, for anything that must stay secret:
 
 - a creature or object: set its token **hidden**;
 - a whole area: keep it on a separate map until the party gets there, since a map's picture arrives whole;
-- a lit room: switch its lights off until it matters.
+- a lit room: turn dynamic lighting on, and keep its door closed with no gap in its walls, or fog over it. Its lights reach nobody until a character sees their glow.
 
 ---
 
@@ -1784,13 +1788,14 @@ option to import it as Personal; moving it to **Personal** afterwards (under
 **Move to…** in the Asset Library) changes only what happens to it if you
 leave the campaign (see [Adding Maps to Your Campaign](#adding-maps-to-your-campaign)).
 
-**Size limits.** The picture inside the file must be a PNG, JPEG or WebP no larger than the map size limit (50 MB unless your host changed it), and at most 16,384 pixels on each side. An animated WebP also has the frame limits an uploaded map has (see [Asset Types](USER_GUIDE.md#asset-types) in the User Guide). A file whose picture is over a limit is refused with a message saying which, and nothing is imported. It travels inside the file as text, which makes the file about a third bigger than the picture, so the import accepts a file of up to the map limit plus a third plus 8 MB (75 MB at 50 MB). A file over that is refused straight away with a message saying so. A map holds at most 5,000 wall segments, doors included, and 200 lights; a file with more is refused before anything is imported, and if it would fit without its furniture walls the message says so. A file holding more than a million points, doors, lights and settings in all, far more than any map uses even with its furniture walls left in the file, is refused straight away. The map's name can be up to 200 characters. A PDF is not accepted as a map picture, here or anywhere else, since a PDF cannot be drawn on the map. If the file is refused although it is under these limits, the proxy in front of CozyVTT may have a smaller limit (your host can raise it; see *Upload Size Limits* in the Deployment guide).
+**Size limits.** The picture inside the file must be a PNG, JPEG or WebP no larger than the map size limit (50 MB unless your host changed it), and at most 16,384 pixels on each side. An animated WebP also has the frame limits an uploaded map has (see [Asset Types](USER_GUIDE.md#asset-types) in the User Guide). A file whose picture is over a limit is refused with a message saying which, and nothing is imported. It travels inside the file as text, which makes the file about a third bigger than the picture, so the import accepts a file of up to the map limit plus a third plus 8 MB (75 MB at 50 MB). A file over that is refused straight away with a message saying so. A map holds at most 5,000 wall segments, doors included, and 200 lights; a file with more is refused before anything is imported, and if it would fit without its furniture walls the message says so. A file holding more than a million points, doors, lights and settings in all, or more than 8 MB of anything beside its picture, is refused straight away: that is far more than any map uses, even with its furniture walls left in the file. The map's name can be up to 200 characters. A PDF is not accepted as a map picture, here or anywhere else, since a PDF cannot be drawn on the map. If the file is refused although it is under these limits, the proxy in front of CozyVTT may have a smaller limit (your host can raise it; see *Upload Size Limits* in the Deployment guide).
 
-**One import at a time.** Start the next import once the last one has finished. A second file sent while one is still being read is refused with "Another import is still running", and nothing is lost: send it again. Importing a folder of maps one after another is never slowed down. If another GM on the same server is importing a map at the same moment, yours waits until theirs has been read and then goes ahead; with very large files that can add a few seconds. While yours uploads, waits and runs, the **Import UVTT** button shows a spinning circle. Two limits keep one import from holding up everyone else's, and either way the answer comes within a minute of your file finishing its upload, in red at the top of the Map Library:
+**One import at a time.** Start the next import once the last one has finished. A second file sent while one is still being read is refused with "Another import is still running", and nothing is lost: send it again. Importing a folder of maps one after another is never slowed down. If another GM on the same server is importing a map at the same moment, yours waits until theirs has been read and then goes ahead; with very large files that can add a few seconds. While yours uploads, waits and runs, the **Import UVTT** button shows a spinning circle. Three limits keep one import from holding up everyone else's, and either way the answer comes within a minute of your file finishing its upload, in red at the top of the Map Library:
 
 | What happens | What the Map Library shows | What to do |
 |---|---|---|
 | Your import would have to wait more than 20 seconds for other GMs' imports | "Another map import is running on the server. Try again in a minute." | Import the file again a minute later. Nothing was saved. |
+| The server has no room to read your file within 20 seconds, because many large maps are being loaded at once | "The server is busy with other requests, so nothing was done. Try again in a moment." | Import the file again in a moment. Nothing was saved. |
 | Your import takes longer than 30 seconds once it has started | "This map import took longer than 30 seconds and was stopped, so nothing was saved. Try again in a minute." | Import the file again a minute later. If it happens every time, the server may be too busy or too slow for a picture that large: export it smaller from your mapping tool. |
 
 If you close the page or lose your connection while your import is waiting its turn, it is dropped and nothing is imported.
@@ -1889,8 +1894,9 @@ When two dim zones from different light sources overlap, the combined area is tr
 
 A light shows a player something only where their own character could already
 have seen it. Walls block sight as well as light, so a lamp burning inside a
-closed room reveals nothing to someone standing outside it, and the creatures in
-that room are not sent to their browser at all until they can see in. This is how
+closed room reveals nothing to someone standing outside it, and neither the lamp
+nor the creatures in that room are sent to their browser at all until they can
+see in. This is how
 dynamic lighting works in every virtual tabletop that has it, and it is what lets
 you light a building in advance without spoiling what is inside.
 
@@ -1913,6 +1919,25 @@ Three practical consequences when you are building a map:
   players'. One on the map's edge or past it lights nothing. A light that lights
   nothing has no glow on your players' map either. Put a lamp that hangs on a
   wall a little to the side it should light.
+
+A player who controls very many tokens on a map with thousands of walls sees by
+the first of them. The server looks through at least 6 of one player's tokens,
+in the order they were put on the map, and through more than a hundred on most
+maps. The others stay on that player's screen and move as before, but a creature
+or a lamp that only they could see is missing there. You still see all of it,
+and a line over your map names the tokens left out. Fewer, longer walls let the
+server look through more of them, and so does giving some to another player.
+
+**If a line over your map says that a token sees nothing, or a light lights
+nothing,** too many walls lie close together there, as on a map whose walls were
+traced in very short pieces or drawn over each other many times. Or thousands of
+walls each cross the map from one side to the other, or one player has too many
+tokens, as above. The player who controls the token sees nothing by it, and
+**Preview Player View** shows you the same. Only you are told. Delete the walls
+there and draw fewer, longer ones, or move the token or the light. Where the
+walls cross the whole map, moving does not help: delete some of them. The line
+goes by itself some seconds after the token sees again; **Dismiss** puts it away
+until the server has another to name.
 
 > Maps made before 1.5.0 have **Global Illumination** on, so a lit room is
 > visible to everyone with line of sight into it, as it always was. Untick it

@@ -287,11 +287,11 @@ describe('the live table', () => {
     await packageCharacter();
     const stranger = ioc(server.url, { transports: ['websocket'], forceNew: true, reconnection: false, timeout: 5000 });
     const heard = record(stranger);
-    const refused = waitForEvent<{ message: string }>(stranger, 'error');
+    const refused = new Promise<void>((resolve) => { stranger.once('connect_error', () => resolve()); });
     stranger.emit('authenticate', { campaignId });
-    expect((await refused).message).toBe('Unauthorized');
-    await new Promise<void>((resolve) => (stranger.connected ? stranger.once('disconnect', () => resolve()) : resolve()));
-    expect(heard.map(([event]) => event)).toEqual(['error']);
+    await refused;
+    expect(stranger.connected).toBe(false);
+    expect(heard).toEqual([]);
     stranger.close();
   });
 });

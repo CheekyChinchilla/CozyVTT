@@ -26,8 +26,10 @@ import {
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useToast } from '@/contexts/ToastContext';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { conditionKey, conditionsOffered, effectsOffered } from '@/utils/conditions';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
+import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
@@ -47,6 +49,8 @@ import { StatBlockReloaded, drawnFields, statBlockDrawnWith, unsavedStatBlockLin
 import { TokenType, TokenDisposition, AssetType, AssetScope } from '@/types';
 import { StatBlockViewer, StatBlockEditor } from './npc-stat-blocks';
 import { blankStatBlock } from './npc-stat-blocks/creatureModel';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import AssetGrid from '@/components/assets/AssetGrid';
@@ -173,7 +177,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     // an earlier release can hold more than the server now accepts (notes
     // past 5,000 characters, a name past 200), and the reason names the field.
     console.error('NpcQuickEditor: failed to update token', errorSummary(err));
-    answered.current.showToast(apiErrorMessage(err) || 'Could not save that change to the token. Try again.', 'error');
+    if (!saidByNotice(err)) answered.current.showToast(apiErrorMessage(err) || 'Could not save that change to the token. Try again.', 'error');
   }, []);
 
   // Each quick control shows the GM's change at once, in place of the
@@ -632,6 +636,23 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setNotesDraft(null);
   }, [notesDraft, current.notes, saveUpdate]);
 
+  // ── Signed out while typing ──
+  // What is typed and not stored keeps the page where it is, and is saved
+  // once the browser is signed in again.
+  const signedOut = useUnsavedWorkGuard(
+    nameDraft !== null || initiativeDraft !== null || notesDraft !== null || statBlockDraft !== null, { ofCampaign: true },
+  );
+  const wasSignedOut = useRef(signedOut);
+  useEffect(() => {
+    if (wasSignedOut.current && !signedOut) {
+      void handleNameBlur();
+      void handleInitiativeBlur();
+      void handleNotesBlur();
+      if (statBlockDraft?.value && pendingStatBlock.current === null) handleStatBlockChange(statBlockDraft.value);
+    }
+    wasSignedOut.current = signedOut;
+  }, [signedOut, handleNameBlur, handleInitiativeBlur, handleNotesBlur, handleStatBlockChange, statBlockDraft]);
+
   // ── Visibility toggle ──
   // Shown from the store, so the button changes when the save is stored and
   // not before; it waits meanwhile.
@@ -732,6 +753,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         <input
           type="text"
           value={name}
+          maxLength={TOKEN_LIMITS.maxNameLength}
           aria-label="Token name"
           onChange={(e) => setNameDraft(e.target.value)}
           onBlur={handleNameBlur}
@@ -756,6 +778,13 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
       {/* ── Body ── */}
       <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        {signedOut && (
+          <SignedOutNotice
+            className="mb-0"
+            kept="What you typed is still here, but it can't be saved until you sign in again."
+            then="then come back. It is saved by itself."
+          />
+        )}
 
         {/* ── Token Image Picker ── */}
         {showImagePicker && (
@@ -845,6 +874,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                         id={duplicateNameId}
                         type="text"
                         value={duplicateName}
+                        maxLength={STAT_BLOCK_LIMITS.maxNameLength}
                         onChange={(e) => setDuplicateName(e.target.value)}
                         placeholder="e.g. Goblin (Forest Variant)"
                         className="input-cozy w-full text-xs"
@@ -1290,6 +1320,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
           <textarea
             aria-labelledby={notesHeadingId}
             value={notes}
+            maxLength={TOKEN_LIMITS.maxNotesLength}
             onChange={(e) => setNotesDraft(e.target.value)}
             onBlur={handleNotesBlur}
             placeholder="Guard post, special abilities, loot…"

@@ -13,9 +13,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const emitAtmosphereAudioSet = vi.fn();
+const changeAtmosphereAudio = vi.fn((_to: object): Promise<{ ok: true } | { ok: false; error: string }> => Promise.resolve({ ok: true }));
+const showToast = vi.fn();
 
 // One object, as the real context holds: the panel takes its volume from
 // the playing track whenever that changes.
@@ -26,11 +27,12 @@ const playing = {
 };
 vi.mock('@/contexts/CampaignContext', () => ({ useCampaign: () => playing }));
 vi.mock('@/contexts/WebSocketContext', () => ({
-  useWebSocket: () => ({ socket: { emitAtmosphereAudioSet, emitAtmosphereEffectSet: vi.fn() }, isConnected: true }),
+  useWebSocket: () => ({ socket: { changeAtmosphereAudio, emitAtmosphereAudioSet: vi.fn(), emitAtmosphereEffectSet: vi.fn() }, isConnected: true }),
 }));
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'dm', platformRole: 'USER' } }),
 }));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('@/services/api', () => {
   const client = { listAssets: vi.fn().mockResolvedValue({ assets: [], pagination: { page: 1, limit: 25, total: 0 } }) };
   return { api: client, default: client };
@@ -39,7 +41,8 @@ vi.mock('@/services/api', () => {
 import AtmospherePanel from '../AtmospherePanel';
 
 beforeEach(() => {
-  emitAtmosphereAudioSet.mockClear();
+  changeAtmosphereAudio.mockClear();
+  showToast.mockClear();
 });
 
 describe('the ambient volume slider', () => {
@@ -48,13 +51,13 @@ describe('the ambient volume slider', () => {
     const slider = screen.getByTitle('Volume');
 
     for (const step of [0.55, 0.6, 0.65, 0.7, 0.75, 0.8]) fireEvent.input(slider, { target: { value: String(step) } });
-    expect(emitAtmosphereAudioSet).not.toHaveBeenCalled();
+    expect(changeAtmosphereAudio).not.toHaveBeenCalled();
     expect(screen.getByText('80%')).toBeTruthy();
 
     fireEvent.pointerUp(slider);
     fireEvent.change(slider);
-    expect(emitAtmosphereAudioSet).toHaveBeenCalledTimes(1);
-    expect(emitAtmosphereAudioSet).toHaveBeenCalledWith({ assetId: 'rain', volume: 0.8, loop: true });
+    expect(changeAtmosphereAudio).toHaveBeenCalledTimes(1);
+    expect(changeAtmosphereAudio).toHaveBeenCalledWith({ assetId: 'rain', volume: 0.8, loop: true });
   });
 
   it('sends the volume when a key moves it', () => {
@@ -64,15 +67,15 @@ describe('the ambient volume slider', () => {
     fireEvent.input(slider, { target: { value: '0.45' } });
     fireEvent.change(slider);
     fireEvent.keyUp(slider, { key: 'ArrowLeft' });
-    expect(emitAtmosphereAudioSet).toHaveBeenCalledTimes(1);
-    expect(emitAtmosphereAudioSet).toHaveBeenCalledWith({ assetId: 'rain', volume: 0.45, loop: true });
+    expect(changeAtmosphereAudio).toHaveBeenCalledTimes(1);
+    expect(changeAtmosphereAudio).toHaveBeenCalledWith({ assetId: 'rain', volume: 0.45, loop: true });
   });
 
   it('sends a volume set without a pointer or a key, as a screen reader sets it', () => {
     render(<AtmospherePanel isOpen onClose={() => {}} />);
     fireEvent.change(screen.getByTitle('Volume'), { target: { value: '0.3' } });
-    expect(emitAtmosphereAudioSet).toHaveBeenCalledTimes(1);
-    expect(emitAtmosphereAudioSet).toHaveBeenCalledWith({ assetId: 'rain', volume: 0.3, loop: true });
+    expect(changeAtmosphereAudio).toHaveBeenCalledTimes(1);
+    expect(changeAtmosphereAudio).toHaveBeenCalledWith({ assetId: 'rain', volume: 0.3, loop: true });
   });
 });
 
@@ -97,6 +100,35 @@ describe('the Loop track switch', () => {
     fireEvent.click(loop);
 
     expect(loop).toHaveAttribute('aria-checked', 'false');
-    expect(emitAtmosphereAudioSet).toHaveBeenCalledWith({ assetId: 'rain', volume: 0.5, loop: false });
+    expect(changeAtmosphereAudio).toHaveBeenCalledWith({ assetId: 'rain', volume: 0.5, loop: false });
+  });
+});
+
+// The panel shows a change as it is made, and went on showing one the server refused.
+describe('a change that the server refuses', () => {
+  const refusal = 'Someone else is changing this, so your change was not made. Try again in a moment.';
+  beforeEach(() => { changeAtmosphereAudio.mockResolvedValueOnce({ ok: false, error: refusal }); });
+
+  it('puts the volume back to what the table hears, and says why', async () => {
+    render(<AtmospherePanel isOpen onClose={() => {}} />);
+    fireEvent.change(screen.getByTitle('Volume'), { target: { value: '0.9' } });
+    expect(await screen.findByText('50%')).toBeTruthy();
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(refusal, 'error');
+  });
+
+  it('turns the sound back on where it was muted', async () => {
+    render(<AtmospherePanel isOpen onClose={() => {}} />);
+    fireEvent.click(screen.getByTitle('Mute'));
+    expect(screen.getByTitle('Unmute')).toBeTruthy();
+    expect(await screen.findByTitle('Mute')).toBeTruthy();
+    expect(screen.getByText('50%')).toBeTruthy();
+  });
+
+  it('turns the loop back on', async () => {
+    render(<AtmospherePanel isOpen onClose={() => {}} />);
+    const loop = screen.getByRole('switch', { name: 'Loop track' });
+    fireEvent.click(loop);
+    expect(loop).toHaveAttribute('aria-checked', 'false');
+    await waitFor(() => expect(loop).toHaveAttribute('aria-checked', 'true'));
   });
 });

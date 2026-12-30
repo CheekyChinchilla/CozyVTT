@@ -13,9 +13,11 @@
 
 import { randomUUID } from 'crypto';
 import {
-  LINED_UP_TOO_LARGE_WARNING, NO_SQUARE_SIZE_WARNING, SQUARE_SIZE_DOES_NOT_FIT_WARNING, mapFromUVTT, readUVTT, type UVTTParseOptions,
+  LINED_UP_TOO_LARGE_WARNING, MAX_UVTT_BYTES_ONCE_READ, NO_SQUARE_SIZE_WARNING, SQUARE_SIZE_DOES_NOT_FIT_WARNING, contentsOfUVTT, mapFromUVTT, type UVTTParseOptions,
 } from './uvttParser';
+import { MAX_UVTT_TEXT_BYTES, scanUvtt, TOO_MUCH_BESIDE_THE_PICTURE } from './uvttScan';
 import { STRETCHED_PICTURE } from '../validators/maps';
+import { collected } from '../__tests__/helpers/heldInMemory';
 import { timeBudget } from '../__tests__/helpers/timeBudget';
 
 // Wrapped so a test can see whether the parser made an id for anything.
@@ -29,8 +31,18 @@ const uuidMock = randomUUID as unknown as jest.Mock;
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
+type ReadOptions = UVTTParseOptions & { maxImageBytes?: number };
+
+/** A file in memory read as the import reads one from the disk, `pieceBytes` of it at a time. */
+function readUVTT(file: Buffer, options: ReadOptions = {}, pieceBytes = file.length) {
+  let decoded: Buffer[] = [];
+  const scan = scanUvtt({ begin: () => { decoded = []; }, write: (bytes) => { decoded.push(bytes); } }, options.maxImageBytes);
+  for (let at = 0; at < file.length; at += pieceBytes) scan.take(file.subarray(at, at + pieceBytes));
+  return { ...contentsOfUVTT(scan.end(), options), imageBuffer: Buffer.concat(decoded) };
+}
+
 /** A file read and made into a map in one go, its picture as small as PNG_BASE64 is. */
-function parseUVTT(file: Buffer, gridSizePx = 70, options: UVTTParseOptions = {}) {
+function parseUVTT(file: Buffer, gridSizePx = 70, options: ReadOptions = {}) {
   const contents = readUVTT(file, options);
   return { ...mapFromUVTT(contents, gridSizePx, { width: 1, height: 1 }), imageBuffer: contents.imageBuffer };
 }
@@ -574,3 +586,92 @@ describe('reading a large picture', () => {
     expect(parseUVTT(file).imageBuffer.equals(Buffer.from(PNG_BASE64, 'base64'))).toBe(true);
   });
 });
+
+describe('a file read in pieces', () => {
+  const place = '"resolution":{"map_size":{"x":3,"y":2}},"line_of_sight":[[{"x":0,"y":0},{"x":1,"y":0}]]';
+  const escaped = PNG_BASE64.replace(/\//g, '\\/').replace('i', '\\u0069');
+  const files: Array<[string, string]> = [
+    ['with a plain picture', `{${place},"image":"${PNG_BASE64}"}`],
+    ['with its picture first, behind an address', `{"image":"data:image/png;base64,${PNG_BASE64}",${place}}`],
+    ['with escapes in its picture', `{"image":"${escaped}",${place}}`],
+    ['with its picture broken into lines', `{"image":"${PNG_BASE64.replace(/.{20}/g, '$&\\r\\n')}",${place}}`],
+    ['with the key of its picture written by numbers', `{"\\u0069mage":"${PNG_BASE64}",${place}}`],
+    ['with two pictures', `{"image":"${Buffer.from('another').toString('base64')}",${place},"image":"${PNG_BASE64}"}`],
+    ['with other text that is no picture', `{"note":"café \\"image\\": 日本語 \\\\","environment":{"image":"bm90IHRoaXM="},${place},"image":"${PNG_BASE64}"}`],
+  ];
+
+  it.each(files)('comes to the same whatever they are, %s', (_what, text) => {
+    const file = Buffer.from(text);
+    const whole = readUVTT(file);
+    expect(whole).toMatchObject({ mapSize: { x: 3, y: 2 }, walls: [[{ x: 0, y: 0 }, { x: 1, y: 0 }]] });
+    expect(whole.imageBuffer.toString('base64')).toBe(PNG_BASE64);
+    for (const pieceBytes of [1, 2, 3, 5, 64, 131]) expect(readUVTT(file, {}, pieceBytes)).toEqual(whole);
+  });
+
+  it('is refused as before where it is cut short, in its picture or after it', () => {
+    const text = files[1][1];
+    for (const length of [30, 60, text.length - 1]) {
+      expect(() => readUVTT(Buffer.from(text.slice(0, length)), {}, 7)).toThrow('Invalid UVTT file: not valid JSON');
+    }
+  });
+});
+
+describe('a file with a great deal beside its picture', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('is refused once it is past what a file may hold, and nothing more of it is kept', () => {
+    const scan = scanUvtt({ begin: () => undefined, write: () => undefined });
+    scan.take(Buffer.from('{"note":"'));
+    const piece = Buffer.alloc(64 * 1024, 'a');
+    let taken = 0;
+    expect(() => {
+      for (; taken < 2 * MAX_UVTT_TEXT_BYTES; taken += piece.length) scan.take(piece);
+    }).toThrow(TOO_MUCH_BESIDE_THE_PICTURE);
+    expect(taken).toBeLessThanOrEqual(MAX_UVTT_TEXT_BYTES);
+  });
+
+  it('takes no more memory for its text where that comes in many small pieces', async () => {
+    await collected();
+    const before = process.memoryUsage().heapUsed;
+    const scan = scanUvtt({ begin: () => undefined, write: () => undefined });
+    // What is beside each of the pictures is a piece of its own.
+    const pictures = Buffer.from('"image":"",'.repeat(1_000));
+    scan.take(Buffer.from('{'));
+    for (let i = 0; i < 100; i += 1) scan.take(pictures);
+    await collected();
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(2_000_000);
+    expect(scan.end().text).toHaveLength(1 + 100 * pictures.length);
+  });
+
+  it('may have a picture of any size within its limit, which is not counted', () => {
+    const scan = scanUvtt({ begin: () => undefined, write: () => undefined });
+    scan.take(Buffer.from('{"image":"'));
+    const piece = Buffer.alloc(64 * 1024, 'A');
+    for (let taken = 0; taken < 2 * MAX_UVTT_TEXT_BYTES; taken += piece.length) scan.take(piece);
+    scan.take(Buffer.from('"}'));
+    expect(scan.end()).toEqual({ text: Buffer.from('{"image":""}'), hasPicture: true });
+  });
+
+  it('is refused unread where what it holds would take far more memory than its text', () => {
+    const parse = jest.spyOn(JSON, 'parse');
+    // Little text for each object, as the walls of a map are never written.
+    const file = Buffer.from(`{"line_of_sight":[${'{"x":{}},'.repeat(300_000)}0],"image":"${PNG_BASE64}"}`);
+    expect(() => readUVTT(file)).toThrow(TOO_MUCH_BESIDE_THE_PICTURE);
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it.each([['é'], ['日']])('is counted at two bytes for each character where one of them is %s', (character) => {
+    const ofNotes = (length: number, last: string) => Buffer.from(`{"line_of_sight":[],"resolution":{"map_size":{"x":1,"y":1}},"note":"${'a'.repeat(length)}","format":"${last}","image":"${PNG_BASE64}"}`);
+    // The text and the note read from it come to under the limit at one byte each, and past it at two for the text.
+    const length = MAX_UVTT_BYTES_ONCE_READ * 0.4;
+    expect(readUVTT(ofNotes(length, 'a'))).toMatchObject({ mapSize: { x: 1, y: 1 } });
+    expect(() => readUVTT(ofNotes(length, character))).toThrow(TOO_MUCH_BESIDE_THE_PICTURE);
+  });
+
+  it('is read where it is the largest a map can hold, with ten times that in furniture', () => {
+    const polylines = (count: number) => Array.from({ length: count }, (_, i) => Array.from({ length: 26 }, (_, j) => ({ x: i + 0.123456, y: j + 0.654321 })));
+    const file = uvtt({ lineOfSight: polylines(200), objectsLineOfSight: polylines(2_000) });
+    expect(parseUVTT(file)).toMatchObject({ wallCount: 5_000, objectWallCount: 50_000 });
+  });
+});
+

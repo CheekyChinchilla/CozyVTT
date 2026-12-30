@@ -18,8 +18,11 @@ import { useServerConfigQuery } from '@/hooks/queries';
 import { useToast } from '@/contexts/ToastContext';
 import type { InvitableUser } from '@/types';
 import { Button, Modal, Field, Input } from '@/components/ui';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { INVITE_SEARCH_MIN_LENGTH, INVITE_SEARCH_MAX_RESULTS } from '@/constants/inviteSearchLimits';
+import { DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 import { namesApart } from '@/utils/namesApart';
 
 /** How long typing has to pause before a search goes out. */
@@ -128,6 +131,7 @@ export default function InvitePlayerModal({
       onClose();
     } catch (err) {
       console.error('Error sending invitation:', errorSummary(err));
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) || 'Failed to send invitation. Try again.');
     } finally {
       setSending(false);
@@ -164,6 +168,7 @@ export default function InvitePlayerModal({
       }
     >
       <div className="space-y-4">
+        <KeptWhileSignedOut typed={open && (term !== '' || selectedUserId !== '')} ofCampaign then="then come back and press Send Invitation." />
         {/* Error */}
         {error && (
           <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30">
@@ -181,7 +186,7 @@ export default function InvitePlayerModal({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              maxLength={50}
+              maxLength={DISPLAY_NAME_MAX_LENGTH}
               autoComplete="off"
               data-autofocus
               disabled={sending}

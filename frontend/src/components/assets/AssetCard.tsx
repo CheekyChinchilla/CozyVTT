@@ -111,6 +111,7 @@ function AssetCardInner({ asset, called, viewMode, onView, onDelete }: AssetCard
 
   // Handle download
   const handleDownload = () => {
+    // Tells no failure: the browser opens it in a tab of its own, which shows the answer.
     window.open(api.getAssetDownloadUrl(asset.id), '_blank', 'noopener,noreferrer');
   };
 

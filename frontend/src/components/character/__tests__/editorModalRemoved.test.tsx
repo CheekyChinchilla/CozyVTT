@@ -86,7 +86,7 @@ describe.each([['a desktop', false], ['a phone', true]])('removed from the campa
     expect(window.location.pathname).toBe('/before');
   });
 
-  // Leaving the campaign changes the character, so the first save after it is refused as one from an older version.
+  // The GM changed the character before the removal, so the first save is refused as one from an older version.
   it('goes to the dashboard once the changes are stored over the newer version, and not while that is asked', async () => {
     const newer = { ...fantasyD20Character(), campaignId: null, updatedAt: '2026-02-01T00:00:00.000Z' };
     updateCharacter.mockRejectedValueOnce({ response: { status: 409, data: { error: 'Conflict', code: 'CHARACTER_CHANGED', message: 'changed' } } });

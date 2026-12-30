@@ -32,6 +32,7 @@ function squaresFrom(raw: string): number | null {
   return Math.max(0, Math.min(MAX_SIGHT_RADIUS, n));
 }
 
+// Not kept here: the form it is a part of keeps it.
 export default function TokenVisionField({ value, scale, onChange, onCommit, disabled }: TokenVisionFieldProps) {
   const boxId = useId();
   const [draft, setDraft] = useState(String(value));

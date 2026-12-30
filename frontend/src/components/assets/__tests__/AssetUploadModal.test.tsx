@@ -14,6 +14,7 @@ import AssetUploadModal from '../AssetUploadModal';
 import { DRAWN_MAP_TAG } from '@/constants/assetLimits';
 import { AssetType } from '@/types';
 import type { Campaign } from '@/types';
+import { SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
 
 let campaigns: Campaign[] = [];
 let manager = false;
@@ -303,7 +304,8 @@ describe('upload progress', () => {
     // runs animation frames on an interval of 1000 / 60 ms while any frame is
     // asked for, which the dialog's opening animation does; on a slow machine it
     // is still running when the message appears. That one is left out, and a
-    // frame is asked for here so the test meets it on every machine.
+    // frame is asked for here so the test meets it on every machine. The file
+    // is still chosen, so the sign-in it needs is kept from running out.
     const frameTimer = 1000 / 60;
     const started = vi.spyOn(window, 'setInterval');
     const cleared = vi.spyOn(window, 'clearInterval');
@@ -314,7 +316,7 @@ describe('upload progress', () => {
       const clearedIds = new Set(cleared.mock.calls.map(([id]) => id));
       const running = started.mock.calls.flatMap(([, delay], i) => {
         const id = started.mock.results[i].value;
-        return delay === frameTimer || clearedIds.has(id) ? [] : [delay];
+        return delay === frameTimer || delay === SESSION_KEEPALIVE_MS || clearedIds.has(id) ? [] : [delay];
       });
       expect(running).toEqual([]);
     } finally {

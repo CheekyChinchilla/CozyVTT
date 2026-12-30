@@ -1,7 +1,9 @@
-import session from 'express-session';
+import session, { type SessionData } from 'express-session';
 import connectPgSimple from 'connect-pg-simple';
-import { Pool } from 'pg';
+import type { Request } from 'express';
+import { escapeIdentifier, Pool } from 'pg';
 import { databaseConnectionSettings } from './prismaClient';
+import { endSessionWithoutAccount } from '../services/sessionStore';
 import logger from '../utils/logger';
 import { rememberMeMaxAge } from './sessionDurations';
 import { sessionOptions } from './sessionOptions';
@@ -9,7 +11,44 @@ import { sessionSecretProblem, sessionSecretWarning, signingSecret } from './ses
 
 export { rememberMeMaxAge };
 
-const PgSession = connectPgSimple(session);
+/**
+ * Sessions in PostgreSQL, none of which is there again once it was ended. The
+ * library's own `set` makes a row where there is none by that id. A request
+ * that changed its session stores it as it is answered, and a sign-in stores
+ * its own a second time then, so one that was ended meanwhile, by signing out,
+ * a new password or the account's deletion, came back. Here a row is made the
+ * first time a new session is stored, and after that only changed, where it
+ * still is.
+ */
+class PgSession extends connectPgSimple(session) {
+  /** The sessions of the requests under way that have a row or had one: read from it, or stored once. */
+  readonly #stored = new WeakSet<SessionData>();
+
+  /** A session as a request gets it, read from its row. */
+  override createSession(req: Request, sess: SessionData): session.Session & SessionData {
+    const read = super.createSession(req, sess);
+    this.#stored.add(read);
+    return read;
+  }
+
+  override set(sid: string, sess: SessionData, done?: (err?: unknown) => void): void {
+    this.#write(sid, sess).then(() => done?.(), (error: unknown) => done?.(error));
+  }
+
+  async #write(sid: string, sess: SessionData): Promise<void> {
+    if (this.#stored.has(sess)) {
+      // Nothing changed means it was ended, and it stays so.
+      await sessionPool.query(CHANGE_SESSION, [sess, Math.ceil(endOf(sess) / 1000), sid]);
+      return;
+    }
+    await new Promise<void>((resolve, reject) => {
+      super.set(sid, sess, (error?: unknown) => (error ? reject(error) : resolve()));
+    });
+    this.#stored.add(sess);
+    // An account deleted before this was stored has ended its sessions already.
+    if (sess.userId) await endSessionWithoutAccount(sid, sess.userId);
+  }
+}
 
 // PostgreSQL connection pool for session storage. Exported so a clean
 // shutdown can close it. Built from the settings the app's own connection
@@ -23,6 +62,11 @@ const { pool: poolSettings, schema: sessionSchema } = databaseUrl
   : { pool: {}, schema: 'public' };
 
 export const sessionPool = new Pool(poolSettings);
+
+const CHANGE_SESSION = `UPDATE ${escapeIdentifier(sessionSchema)}.session SET sess = $1, expire = to_timestamp($2) WHERE sid = $3`;
+
+/** When a session ends if nothing more is asked with it, as the store's library has it: when its cookie does, or in a day. */
+const endOf = ({ cookie: { expires } }: SessionData): number => (expires ? new Date(expires).getTime() : Date.now() + 24 * 60 * 60 * 1000);
 
 // node-postgres emits 'error' on the pool when an idle connection drops, as
 // every one does when PostgreSQL stops or restarts. An 'error' event with no

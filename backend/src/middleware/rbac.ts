@@ -2,6 +2,10 @@ import { Request, Response, NextFunction } from 'express';
 import { CampaignRole } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
+import { notSignedIn } from './auth';
+import { route, sendRefusal } from './route';
+import { failedTo } from '../utils/failedTo';
+import { GM_ROLE_NEEDED, NOT_A_MEMBER } from '../utils/refused';
 
 /**
  * Campaign-Level RBAC Middleware
@@ -27,18 +31,6 @@ export interface AuthenticatedRequest<P = Record<string, string>> extends Reques
 }
 
 /**
- * What a signed-in user is told when they are not a member of the campaign a
- * route names: the 403 the membership check answers, the map routes' own
- * checks (routes/maps.ts), the leave route's answer when a removal wins the
- * race with the leave (routes/campaigns.ts), and the live table's refusal to
- * join (websocket/auth.ts).
- */
-export const NOT_A_MEMBER_MESSAGE = 'You are not a member of this campaign';
-
-/** What anyone but the GM is told by a route that is the GM's: requireGM, and a map's change whose sender handed the role over while it waited (routes/maps.ts). */
-export const GM_ROLE_NEEDED_MESSAGE = 'This action requires the GM role';
-
-/**
  * Load campaign membership for authenticated user
  * Attaches membership info to req.campaignMembership
  * Must be used after requireAuth middleware
@@ -46,61 +38,49 @@ export const GM_ROLE_NEEDED_MESSAGE = 'This action requires the GM role';
  * The campaign comes from the route's `:campaignId` only (directly, or through
  * a mount with `mergeParams`). The request body never chooses it.
  */
-export async function loadCampaignMembership(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-) {
-  try {
-    const userId = req.session.userId;
-    const campaignId = req.params.campaignId;
+export const loadCampaignMembership = route('verify campaign membership', async function loadCampaignMembership(req, res, next: NextFunction) {
+  const userId = req.session.userId;
+  const campaignId = req.params.campaignId;
 
-    if (!userId) {
-      return res.status(401).json({
-        error: 'Unauthorized',
-        message: 'Authentication required',
-      });
-    }
+  if (!userId) {
+    return sendRefusal(res, notSignedIn(req.session, 'Authentication required'));
+  }
 
-    if (!campaignId) {
-      return res.status(400).json({
-        error: 'Bad Request',
-        message: 'Campaign ID is required',
-      });
-    }
-
-    // Find user's membership in this campaign
-    const membership = await prisma.campaignMembership.findUnique({
-      where: {
-        userId_campaignId: {
-          userId,
-          campaignId,
-        },
-      },
-    });
-
-    if (!membership) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: NOT_A_MEMBER_MESSAGE,
-      });
-    }
-
-    // Attach membership to request
-    req.campaignMembership = {
-      role: membership.role,
-      characterIds: membership.characterIds,
-      campaignId: membership.campaignId,
-    };
-
-    return next();
-  } catch (error) {
-    logger.error('Error loading campaign membership', { err: error });
-    return res.status(500).json({
-      error: 'Internal Server Error',
-      message: 'Failed to verify campaign membership',
+  if (!campaignId) {
+    return res.status(400).json({
+      error: 'Bad Request',
+      message: 'Campaign ID is required',
     });
   }
+
+  // Find user's membership in this campaign
+  const membership = await prisma.campaignMembership.findUnique({
+    where: {
+      userId_campaignId: {
+        userId,
+        campaignId,
+      },
+    },
+  });
+
+  if (!membership) {
+    return sendRefusal(res, NOT_A_MEMBER);
+  }
+
+  // Attach membership to request
+  req.campaignMembership = {
+    role: membership.role,
+    characterIds: membership.characterIds,
+    campaignId: membership.campaignId,
+  };
+
+  return next();
+});
+
+/** The route has one of the guards below without loadCampaignMembership before it, which is a mistake in the route. */
+function membershipNotLoaded(req: Request, res: Response): Response {
+  logger.error('Campaign membership not loaded: loadCampaignMembership has to come before this guard', { method: req.method, route: `${req.baseUrl}${req.path}` });
+  return sendRefusal(res, { status: 500, error: 'Internal Server Error', message: failedTo('verify campaign membership') });
 }
 
 /**
@@ -109,17 +89,11 @@ export async function loadCampaignMembership(
  */
 export function requireGM(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (!req.campaignMembership) {
-    return res.status(500).json({
-      error: 'Internal Server Error',
-      message: 'Campaign membership not loaded. Use loadCampaignMembership middleware first.',
-    });
+    return membershipNotLoaded(req, res);
   }
 
   if (req.campaignMembership.role !== 'GM') {
-    return res.status(403).json({
-      error: 'Forbidden',
-      message: GM_ROLE_NEEDED_MESSAGE,
-    });
+    return sendRefusal(res, GM_ROLE_NEEDED);
   }
 
   return next();
@@ -130,10 +104,7 @@ export function requireGM(req: AuthenticatedRequest, res: Response, next: NextFu
  */
 export function requireGMOrPlayer(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (!req.campaignMembership) {
-    return res.status(500).json({
-      error: 'Internal Server Error',
-      message: 'Campaign membership not loaded. Use loadCampaignMembership middleware first.',
-    });
+    return membershipNotLoaded(req, res);
   }
 
   if (req.campaignMembership.role === 'SPECTATOR') {
@@ -152,10 +123,7 @@ export function requireGMOrPlayer(req: AuthenticatedRequest, res: Response, next
  */
 export function requireCampaignMember(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (!req.campaignMembership) {
-    return res.status(500).json({
-      error: 'Internal Server Error',
-      message: 'Campaign membership not loaded. Use loadCampaignMembership middleware first.',
-    });
+    return membershipNotLoaded(req, res);
   }
 
   // If we got here, membership exists and is valid

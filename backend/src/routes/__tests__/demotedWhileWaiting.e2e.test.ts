@@ -11,22 +11,26 @@ import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { backgroundWork } from '../../utils/backgroundWork';
-import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
+import { MAP_TURN_LIMITS, tellInMapTurn, writersWaitingFor } from '../../utils/mapTokens';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
+import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
+import { createWsTestServer, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { toJson } from '../../utils/prisma-json';
-import { ACCOUNT_DELETION_TIMEOUT_MS } from '../../services/accountDeletion';
-import { CAMPAIGN_DELETION_TIMEOUT_MS } from '../../services/campaignDeletion';
-import { WAITING_TRANSACTION } from '../../services/gmNow';
-import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 
 jest.setTimeout(20000);
 
 const app = createTestApp();
 type Agent = ReturnType<typeof request.agent>;
+/** A session step that is made is told to the table, which has to be there. */
+let table: WsTestServer;
 let sender: Agent;
 let player: Agent;
+let gmEmail: string;
 let gmId: string;
 let playerId: string;
 let campaignId: string;
@@ -47,18 +51,14 @@ beforeAll(async () => {
     await createTestUser({ email: `rest-demoted-gm-${stamp}@test.cozyvtt.local`, displayName: 'GM' }),
     await createTestUser({ email: `rest-demoted-player-${stamp}@test.cozyvtt.local`, displayName: 'Player' }),
   ];
-  [gmId, playerId] = [gm.id, member.id];
+  [gmEmail, gmId, playerId] = [gm.email, gm.id, member.id];
   campaignId = (await createTestCampaign(gmId, { name: `REST demoted ${stamp}` })).id;
   await prisma.campaignMembership.createMany({
     data: [{ userId: gmId, campaignId, role: 'GM', characterIds: [] }, { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] }],
   });
-  const signedIn = async (email: string) => {
-    const agent = request.agent(app);
-    expect((await agent.post('/api/auth/login').send({ email, password: TEST_PASSWORD })).status).toBe(200);
-    return agent;
-  };
-  [sender, player] = [await signedIn(gm.email), await signedIn(member.email)];
+  [sender, player] = [(await signedIn(app, gm.email)).agent, (await signedIn(app, member.email)).agent];
   [ROOK, HELD] = [token(null), token(gmId)];
+  table = await createWsTestServer();
 });
 
 beforeEach(async () => {
@@ -69,10 +69,11 @@ beforeEach(async () => {
     },
   })).id;
   [mapId, otherMapId] = [await made('Demoted', [ROOK, HELD]), await made('Other', [])];
-  await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId, status: 'ACTIVE' } });
+  await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId, status: 'ACTIVE', name: 'REST demoted', vibeSettings: {} } });
 });
 
 afterEach(async () => {
+  jest.restoreAllMocks();
   await backgroundWork.finished();
   await become('GM');
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: null } });
@@ -80,6 +81,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  await table.close();
   await cleanupCampaigns([campaignId]);
   await cleanupUsers([gmId, playerId]);
   await prisma.$disconnect();
@@ -105,7 +107,7 @@ async function answerWhile(agent: Agent, asked: Request, meanwhile: () => Promis
   let letGo!: () => void;
   const free = new Promise<void>((resolve) => { letGo = resolve; });
   let holding!: Promise<void>;
-  await new Promise<void>((resolve) => { holding = withMapsLocked([mapId], () => { resolve(); return free; }); });
+  await new Promise<void>((resolve) => { holding = tellInMapTurn(mapId, { campaignId, tell: () => { resolve(); return free; }, missed: () => undefined }); });
   try {
     const answer = answerOf(agent, asked);
     for (let tries = 0; writersWaitingFor(mapId) === 0; tries += 1) {
@@ -121,7 +123,7 @@ async function answerWhile(agent: Agent, asked: Request, meanwhile: () => Promis
   }
 }
 
-const everything = async () => (await prisma.map.findMany({ where: { campaignId }, orderBy: { name: 'asc' } }))
+const everything = async () => (await prisma.map.findMany({ where: { campaignId }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }))
   .map(({ updatedAt: _updatedAt, ...map }) => map);
 
 const GM_REQUESTS: Request[] = [
@@ -155,6 +157,26 @@ it('refuses the delete of a token, and one from someone who has left, as it refu
   expect(await answerWhenDemoted(asked)).toEqual(await answerOf(player, asked));
   await become('GM');
   expect(await answerWhenDemoted(asked, null)).toEqual(await answerOf(sender, asked));
+  expect(await everything()).toEqual(before);
+});
+
+it.each<Request>([
+  ...GM_REQUESTS,
+  ['put', '/tokens/:rook', () => ({ name: 'Renamed' })],
+  ['delete', '/tokens/:rook', () => ({})],
+])('%s maps/:id%s says so, and changes nothing, where somebody has the map for as long as it may wait', async (method, path, body) => {
+  const before = await everything();
+  const limit = jest.replaceProperty(MAP_TURN_LIMITS, 'waitMs', 60);
+  try {
+    const { status, body: answer } = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Map" WHERE id = ${mapId} FOR UPDATE`;
+      return answerOf(sender, [method, path.replace(':rook', ROOK.id), body]);
+    }, { timeout: 10_000 });
+    expect({ status, body: answer }).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
+  } finally {
+    limit.restore();
+  }
+  await backgroundWork.finished();
   expect(await everything()).toEqual(before);
 });
 
@@ -233,7 +255,10 @@ describe('a change that waits for the campaign', () => {
   const stored = async () => {
     const { updatedAt: _updatedAt, ...campaign } = await prisma.campaign.findUniqueOrThrow({
       where: { id: campaignId },
-      include: { sessions: true, messages: true, assets: { select: { id: true } }, maps: { select: { id: true, name: true }, orderBy: { id: 'asc' } } },
+      include: {
+        sessions: { orderBy: { id: 'asc' } }, messages: { orderBy: { id: 'asc' } },
+        assets: { select: { id: true }, orderBy: { id: 'asc' } }, maps: { select: { id: true, name: true }, orderBy: { id: 'asc' } },
+      },
     });
     return campaign;
   };
@@ -257,10 +282,14 @@ describe('a change that waits for the campaign', () => {
     ['resuming a session', (agent) => agent.put(at('/resume')).send({}), 'PAUSED'],
   ];
 
-  it.each(CHANGES)('%s ends as a player’s once its sender is no longer the GM', async (...[what, asked, status]) => {
-    // A status is set, and a session started, with none open.
+  /** The campaign as the change needs it: a status is set, and a session started, with none open. */
+  async function madeReady(what: string, status: 'PAUSED' | 'INACTIVE' | undefined): Promise<void> {
     if (what === 'setting its status' || status === 'INACTIVE') await prisma.session.update({ where: { id: sessionId }, data: { endedAt: new Date() } });
     if (status) await prisma.campaign.update({ where: { id: campaignId }, data: { status } });
+  }
+
+  it.each(CHANGES)('%s ends as a player’s once its sender is no longer the GM', async (...[what, asked, status]) => {
+    await madeReady(what, status);
     const before = await stored();
     const answer = await answerWhenDemotedAtRow(() => asked(sender), campaignHeld);
     const { status: playersStatus, body } = await asked(player);
@@ -269,6 +298,46 @@ describe('a change that waits for the campaign', () => {
     expect(await stored()).toEqual(before);
   });
 
+  it.each(CHANGES)('%s says so, and changes nothing, where somebody has the campaign for as long as it may wait', async (...[what, asked, status]) => {
+    await madeReady(what, status);
+    const before = await stored();
+    const limit = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 60);
+    try {
+      const { status: answered, body } = await prisma.$transaction(async (tx) => {
+        await campaignHeld(tx);
+        return asked(sender).timeout(8_000);
+      }, { timeout: 10_000 });
+      expect({ status: answered, body: body as unknown }).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
+    } finally {
+      limit.restore();
+    }
+    expect(await stored()).toEqual(before);
+  });
+
+  const recap = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${sessionId} FOR UPDATE`;
+  const WAITED: [what: string, asked: (agent: Agent) => request.Test, status: 'PAUSED' | 'INACTIVE' | undefined, lock: typeof recap][] = [
+    ...CHANGES.map(([what, asked, status]): (typeof WAITED)[number] => [what, asked, status, campaignHeld]),
+    ['a session’s recap', (agent) => agent.put(at(`/sessions/${sessionId}/notes`)).send({ notes: 'The mill burnt down.' }), undefined, recap],
+  ];
+
+  it.each(WAITED)('%s is not done for one who signed out while it waited', async (what, asked, status, lock) => {
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    await madeReady(what, status);
+    const { agent, signOut } = await signedIn(app, gmEmail);
+    const before = await stored();
+    const answer = await askedWhileHeld(prisma, { lock, ask: () => asked(agent).timeout(12_000), meanwhile: signOut });
+    expect({ status: answer.status, body: answer.body as unknown }).toEqual(NOT_SIGNED_IN);
+    expect(await stored()).toEqual(before);
+  });
+
+  it.each(WAITED)('%s is done for one who is signed in still', async (what, asked, status, lock) => {
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    await madeReady(what, status);
+    const before = await stored();
+    const answer = await askedWhileHeld(prisma, { lock, ask: () => asked(sender).timeout(12_000), meanwhile: async () => undefined });
+    expect({ what, status: answer.status }).toEqual({ what, status: [200, 201].includes(answer.status) ? answer.status : 'done' });
+    expect(await stored()).not.toEqual(before);
+  });
   it('is refused to a GM who has been taken out as it is to anyone outside', async () => {
     const asked = (agent: Agent) => agent.put(at('')).send({ name: 'Renamed' });
     const answer = await answerWhenDemotedAtRow(() => asked(sender), campaignHeld, null);
@@ -279,7 +348,7 @@ describe('a change that waits for the campaign', () => {
   it('ends the same way for a session’s recap, which waits for the session', async () => {
     const answer = await answerWhenDemotedAtRow(
       () => sender.put(at(`/sessions/${sessionId}/notes`)).send({ notes: 'The mill burnt down.' }),
-      (tx) => tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${sessionId} FOR UPDATE`,
+      recap,
     );
     expect(answer.status).toBe(403);
     expect((await stored()).sessions[0].notes).toBeNull();
@@ -288,16 +357,12 @@ describe('a change that waits for the campaign', () => {
   it('writes the recap of a GM who is one still, however long the session was held', async () => {
     // Longer than the five seconds a transaction is given by default: the change was a single statement once, which waited.
     const { status } = await askedWhileHeld(prisma, {
-      lock: (tx) => tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${sessionId} FOR UPDATE`,
+      lock: recap,
       ask: () => sender.put(at(`/sessions/${sessionId}/notes`)).send({ notes: 'The mill burnt down.' }).timeout(12_000),
       meanwhile: () => new Promise((resolve) => { setTimeout(resolve, 5_500); }),
     });
     expect(status).toBe(200);
     expect((await stored()).sessions[0].notes).toBe('The mill burnt down.');
-  });
-
-  it('gives a change that waits longer than a deletion may hold what it waits for', () => {
-    expect(WAITING_TRANSACTION.timeout).toBeGreaterThan(Math.max(CAMPAIGN_DELETION_TIMEOUT_MS, ACCOUNT_DELETION_TIMEOUT_MS, REPLACING_TRANSACTION.timeout));
   });
 
   it('ends the same way for the deletion of a map, which waits for a change of it', async () => {

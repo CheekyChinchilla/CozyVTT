@@ -679,6 +679,8 @@ export interface OrphanedFilesDeletion {
   /** Named, but not a leftover file by the time of the delete. */
   skipped: string[];
   failed: string[];
+  /** Those of `failed` left where they are because a restore started. */
+  leftForRestore: string[];
 }
 
 export interface AuthResponse {
@@ -759,6 +761,9 @@ export interface Campaign {
   /** Most recent open (non-ended) session, if any — populated by GET /campaigns/:id */
   activeSession?: { id: string; sessionNumber: number; startedAt: string } | null;
 }
+
+/** A campaign as the lists give it: its vibe settings come with the campaign alone (`GET /campaigns/:id`). */
+export type ListedCampaign = Omit<Campaign, 'vibeSettings'>;
 
 export interface VibeSettings {
   /** The server treats a missing flag as on, for settings saved before it existed. */
@@ -1493,6 +1498,8 @@ export interface CreateTokenRequest {
    * the nearest clear place. The name stays as it is sent.
    */
   keepClear?: boolean;
+  /** Names this add, so that sending it again adds it once (services/tokenAdds.ts). */
+  clientId?: string;
   /**
    * With a stat block labelled with a game system package: the checksum of
    * the definition the list it was placed from was drawn with

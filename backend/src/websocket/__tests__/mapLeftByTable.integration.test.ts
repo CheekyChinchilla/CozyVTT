@@ -16,6 +16,7 @@
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
 import { broadcastExplorationState, broadcastMapData } from '../shared';
 
 jest.setTimeout(20000);
@@ -200,7 +201,7 @@ describe("the GM's report of a player's explored memory", () => {
   it('of the map the table is on is stored', async () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     gm.emit('exploration:reveal', { mapId: villageId, userId: playerId, cells: [3, 4] });
-    for (let i = 0; i < 30 && (await remembered(villageId)) === 0; i += 1) await pause(100);
+    await soon(async () => (await remembered(villageId)) > 0);
     expect(await remembered(villageId)).toBe(1);
     gm.disconnect();
   });

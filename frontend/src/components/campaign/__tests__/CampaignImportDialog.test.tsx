@@ -81,6 +81,23 @@ describe('CampaignImportDialog', () => {
 
     await waitFor(() => expect(screen.getByText(/This archive is larger than the server accepts\./)).toBeTruthy());
   });
+
+  it('has the list of campaigns read again also where the import failed, since a campaign can be left', async () => {
+    previewCampaignImport.mockResolvedValue({
+      formatVersion: 1, exportedAt: '2026-10-06T00:00:00.000Z', exportedFrom: 'CozyVTT v1.9.0', campaignName: 'Keep',
+      gameSystem: 'FIFTH_EDITION', mapCount: 1, tokenCount: 0, creatureCount: 0, tokenTemplateCount: 0, assetCount: 1,
+      includesAudio: false, totalSizeBytes: 100,
+    });
+    importCampaign.mockRejectedValue(httpError(500, { error: 'Import Failed', message: 'It is among your campaigns as "Keep".' }));
+    const onEnded = vi.fn();
+    render(<CampaignImportDialog isOpen onClose={() => undefined} onEnded={onEnded} />);
+
+    chooseArchive();
+    fireEvent.click(await screen.findByRole('button', { name: /Import Campaign/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('It is among your campaigns as "Keep".');
+    expect(onEnded).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('CampaignImportDialog done screen', () => {

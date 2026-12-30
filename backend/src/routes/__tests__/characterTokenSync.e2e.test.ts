@@ -30,6 +30,8 @@ import {
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
 import { backgroundWork } from '../../utils/backgroundWork';
+import { bytesOnceStored } from '../../utils/bytesHeld';
+import { MAX_TOKENS_BYTES } from '../../utils/tokensHeld';
 
 const app = createTestApp();
 
@@ -246,6 +248,17 @@ describe('character token image sync', () => {
     const bound = (await tokensOf(mapAId)).find((t) => t.id === 'a-bound');
     expect(bound!.imageUrl).toBe(OLD_IMAGE);
     expect(bound!.name).toBe('Aldra (charmed)');
+  });
+
+  // Why a new picture is not held to what a map's tokens may hold together: this is all it can add, however often.
+  it('takes only an address of an asset, which adds a thirtieth of the limit to a map of a thousand tokens of the character', async () => {
+    for (const address of [`https://pictures.example/${'p'.repeat(2_000)}`, `/api/assets/tokens/${'p'.repeat(2_000)}`, `${NEW_IMAGE}?v=${'1'.repeat(2_000)}`]) {
+      const res = await playerAgent.put(`/api/characters/${characterId}`).send({ tokenImageUrl: address });
+      expect([res.status, res.body.message]).toEqual([403, 'You do not have access to that image']);
+    }
+    const longest = '/api/assets/documents/00000000-0000-4000-8000-00000000b3e7';
+    const thousand = (imageUrl: string) => bytesOnceStored(Array.from({ length: 1_000 }, () => ({ imageUrl })));
+    expect(thousand(longest) - thousand('')).toBeLessThan(MAX_TOKENS_BYTES / 30);
   });
 
   it('clears the token image when the character image is removed', async () => {

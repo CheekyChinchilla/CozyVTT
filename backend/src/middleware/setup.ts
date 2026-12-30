@@ -1,6 +1,6 @@
-import { Request, Response, NextFunction } from 'express';
+import { NextFunction } from 'express';
 import { setupState } from '../services/systemSettings';
-import logger from '../utils/logger';
+import { route } from './route';
 
 /**
  * The setup gate: until the one-time setup wizard has run, every route is
@@ -30,35 +30,23 @@ function isSetupRoute(path: string): boolean {
  * Check if setup is completed
  * If not, return 403 with setup required message
  */
-export async function requireSetupComplete(
-  req: Request,
-  res: Response,
-  next: NextFunction
-) {
+export const requireSetupComplete = route('verify setup status', async function requireSetupComplete(req, res, next: NextFunction) {
   if (setupKnownComplete || isSetupRoute(req.path) || req.path === '/health') {
     return next();
   }
 
-  try {
-    // setupState also finishes a setup an older version left with its
-    // administrator created but unmarked, so that administrator can sign in.
-    const { setupCompleted } = await setupState();
+  // setupState also finishes a setup an older version left with its
+  // administrator created but unmarked, so that administrator can sign in.
+  const { setupCompleted } = await setupState();
 
-    if (!setupCompleted) {
-      return res.status(403).json({
-        error: 'Setup Required',
-        message: 'System setup must be completed before accessing this resource',
-        setupUrl: '/api/setup/status',
-      });
-    }
-
-    setupKnownComplete = true;
-    next();
-  } catch (error) {
-    logger.error('Error checking setup status', { err: error });
-    res.status(500).json({
-      error: 'Internal Server Error',
-      message: 'Failed to verify setup status',
+  if (!setupCompleted) {
+    return res.status(403).json({
+      error: 'Setup Required',
+      message: 'System setup must be completed before accessing this resource',
+      setupUrl: '/api/setup/status',
     });
   }
-}
+
+  setupKnownComplete = true;
+  next();
+});

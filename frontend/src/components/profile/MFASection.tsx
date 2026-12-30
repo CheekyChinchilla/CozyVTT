@@ -23,11 +23,13 @@ import {
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { useFocusNext, useFocusOnReturn } from '@/hooks/useFocusNext';
 import ErrorLine from '@/components/common/ErrorLine';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import SignInAgain from '@/components/common/SignInAgain';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { holdWhile } from '@/services/unsavedWork';
 import { useOnceSeen } from '@/hooks/useOnceSeen';
 import { copyText } from '@/utils/clipboard';
@@ -86,6 +88,7 @@ function DisableForm({ submitting, error, success, onSubmit, onClose }: DisableF
 
   return (
     <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-moss-green/10 pt-4">
+      <KeptWhileSignedOut typed={password !== '' || token !== ''} then="then come back and press Disable MFA." />
       {error && (
         <ErrorLine className={REFUSED}>
           {error}<SignInAgain />
@@ -107,6 +110,7 @@ function DisableForm({ submitting, error, success, onSubmit, onClose }: DisableF
           Authentication Code
         </label>
         <input
+          // No shared limit: it is a code of six digits.
           id={`${fieldId}-code`}
           type="text"
           inputMode="numeric"
@@ -160,6 +164,7 @@ function RegenerateForm({ submitting, error, onSubmit, onClose }: RegenerateForm
 
   return (
     <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-moss-green/10 pt-4">
+      <KeptWhileSignedOut typed={password !== ''} then="then come back and press Regenerate." />
       {error && (
         <ErrorLine className={REFUSED}>{error}<SignInAgain /></ErrorLine>
       )}
@@ -289,7 +294,7 @@ export default function MFASection() {
       // The count of codes left, shown beside Enabled, starts again.
       holdWhile(refreshUser());
     } catch (err) {
-      setRegenerateError(apiErrorMessage(err) || NO_REASON);
+      if (!saidByNotice(err)) setRegenerateError(apiErrorMessage(err) || NO_REASON);
     } finally {
       setRegenerating(false);
     }
@@ -316,7 +321,7 @@ export default function MFASection() {
         focusNext(`${formId}-enable`);
       }, 1500);
     } catch (err) {
-      setDisableError(apiErrorMessage(err) || NO_REASON);
+      if (!saidByNotice(err)) setDisableError(apiErrorMessage(err) || NO_REASON);
     } finally {
       setDisabling(false);
     }

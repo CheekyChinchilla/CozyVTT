@@ -136,7 +136,7 @@ describe('an error carrying a status it was not marked safe to show', () => {
     await logs.stop();
 
     expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: 'Internal Server Error', message: 'An unexpected error occurred' });
+    expect(res.body).toEqual({ error: 'Internal Server Error', message: 'An unexpected error occurred. Try again in a moment.' });
   });
 });
 
@@ -163,7 +163,7 @@ describe('an error that is not an Error object', () => {
     const entries = await logs.stop();
 
     expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: 'Internal Server Error', message: 'An unexpected error occurred' });
+    expect(res.body).toEqual({ error: 'Internal Server Error', message: 'An unexpected error occurred. Try again in a moment.' });
     expect(String(entries.find((e) => e.level === 'error')?.message)).toContain('plain words');
     expect(passedOn).toEqual([]);
   });

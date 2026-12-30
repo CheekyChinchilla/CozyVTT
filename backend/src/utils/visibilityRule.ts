@@ -29,25 +29,25 @@ export interface RulePolygon {
   points: RulePoint[];
 }
 
-/** Whether a point lies inside a polygon; supplied by the caller's raycaster. */
-export type InsideFn = (p: RulePoint, poly: RulePolygon) => boolean;
+/** Whether a point lies inside a polygon; supplied by the caller's raycaster, for polygons as that caller keeps them. */
+export type InsideFn<P = RulePolygon> = (p: RulePoint, poly: P) => boolean;
 
-export interface Viewer {
+export interface Viewer<P = RulePolygon> {
   cx: number;
   cy: number;
   /** Line of sight, bounded by walls only, never by the sight radius. */
-  sight: RulePolygon;
+  sight: P;
   /** How far the viewer makes things out unlit, in px. 0 means none. */
   darkvisionPx: number;
   /** Half the viewer's own footprint, in px. */
   selfPx: number;
 }
 
-export interface Lit {
+export interface Lit<P = RulePolygon> {
   cx: number;
   cy: number;
   /** What the light reaches: bounded by walls and by its dim radius. */
-  reach: RulePolygon;
+  reach: P;
   brightPx: number;
   dimPx: number;
 }
@@ -59,12 +59,12 @@ function distance(p: RulePoint, o: { cx: number; cy: number }): number {
 }
 
 /** How well a point is seen by any of the viewers, given the lights. */
-export function tierAt(
+export function tierAt<P>(
   p: RulePoint,
-  viewers: readonly Viewer[],
-  lights: readonly Lit[],
+  viewers: readonly Viewer<P>[],
+  lights: readonly Lit<P>[],
   globalIllumination: boolean,
-  inside: InsideFn
+  inside: InsideFn<P>
 ): Tier {
   const seeing = viewers.filter((v) => inside(p, v.sight));
   if (seeing.length === 0) return 'dark';
@@ -85,12 +85,12 @@ export function tierAt(
 }
 
 /** Whether a point is seen at all. This is what decides if a token is sent. */
-export function isSeen(
+export function isSeen<P>(
   p: RulePoint,
-  viewers: readonly Viewer[],
-  lights: readonly Lit[],
+  viewers: readonly Viewer<P>[],
+  lights: readonly Lit<P>[],
   globalIllumination: boolean,
-  inside: InsideFn
+  inside: InsideFn<P>
 ): boolean {
   return tierAt(p, viewers, lights, globalIllumination, inside) !== 'dark';
 }

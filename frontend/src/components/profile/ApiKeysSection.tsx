@@ -14,12 +14,14 @@ import { Clock, KeyRound, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucid
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignInAgain from '@/components/common/SignInAgain';
 import { useFocusAfterRevoke } from '@/hooks/useFocusAfterRevoke';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { cn } from '@/utils/cn';
 import { formatDate } from '@/utils/format';
 import type { ApiKey, ApiKeyPermission } from '@/types';
@@ -100,6 +102,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       }
       setEditing(null);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setEditError(apiErrorMessage(err) || 'Failed to save the API key. Try again.');
     } finally {
       setSaving(false);
@@ -128,6 +131,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       }
       closeConfirm();
     } catch (err) {
+      if (saidByNotice(err)) return;
       const message = apiErrorMessage(err) || `Failed to ${action} the API key. Try again.`;
       if (action === 'regenerate') {
         // Kept open, so a mistyped password can be typed again.
@@ -304,7 +308,9 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
         onCancel={closeConfirm}
       >
         {confirming?.action === 'regenerate' && (
-          <div className="space-y-2">
+          // A form of one box, so Enter in it answers as the dialog's button does.
+          <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void confirm(); }}>
+            <KeptWhileSignedOut typed={regeneratePassword !== ''} then="then come back and press Regenerate." />
             {confirmError && (
               <ErrorLine className="text-sm text-danger-ink has-[.notice-target]:py-3">
                 {confirmError}<SignInAgain />
@@ -315,6 +321,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                 Current password
               </CurrentPasswordLabel>
               <CurrentPasswordInput
+                // Off while the first is under way.
                 id={regeneratePasswordId}
                 data-autofocus
                 value={regeneratePassword}
@@ -323,7 +330,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                 disabled={working}
               />
             </div>
-          </div>
+          </form>
         )}
       </ConfirmDialog>
 

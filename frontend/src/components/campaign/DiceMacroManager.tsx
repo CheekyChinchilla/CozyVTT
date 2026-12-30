@@ -19,10 +19,13 @@ import { Dices, Plus, Pencil, Trash2, Loader2, Check, X } from 'lucide-react';
 import LoadFailed from '@/components/common/LoadFailed';
 import { Button, Modal, Input } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { savedRollDetail } from '@/utils/savedRolls';
-import { MAX_MACRO_CHARACTER_NAME_LENGTH, MAX_MACRO_PURPOSE_LENGTH } from '@/constants/diceLimits';
+import { MAX_MACRO_CHARACTER_NAME_LENGTH, MAX_MACRO_EXPRESSION_LENGTH, MAX_MACRO_NAME_LENGTH, MAX_MACRO_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import type { DiceMacro } from '@/types';
 import { namesApart } from '@/utils/namesApart';
 import { unlessBusy } from '@/utils/unlessBusy';
@@ -68,6 +71,19 @@ export default function DiceMacroManager({
 
   const [macroToDelete, setMacroToDelete] = useState<DiceMacro | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const isEdited = (macro: DiceMacro) => {
+    const edit = edits.get(macro.id);
+    return edit !== undefined && (edit.name !== macro.name || edit.expression !== macro.expression
+      || edit.characterName !== (macro.characterName ?? '') || edit.purpose !== (macro.purpose ?? ''));
+  };
+  // The expression box opens with what the dice panel's holds, which stays there.
+  const typed = isOpen && (
+    [newName, newCharacter, newPurpose].some((text) => text.trim() !== '')
+    || newExpression.trim() !== initialExpression.trim()
+    || macros.some(isEdited)
+  );
+  const signedOut = useUnsavedWorkGuard(typed, { ofCampaign: true });
 
   const publish = useCallback(
     (next: DiceMacro[]) => {
@@ -124,6 +140,7 @@ export default function DiceMacroManager({
       setNewCharacter('');
       setNewPurpose('');
     } catch (err) {
+      if (saidByNotice(err)) return;
       // The server's wording explains itself — "Too many dice. Maximum 100 per
       // expression." — so it is shown rather than replaced with something vague.
       setError(apiErrorMessage(err) ?? 'Could not save that macro. Try again.');
@@ -156,6 +173,7 @@ export default function DiceMacroManager({
       publish(macros.map((m) => (m.id === macro.id ? macro : m)));
       closeEdit(id);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(apiErrorMessage(err) ?? 'Could not save that change. Try again.');
     } finally {
       setSaving(false);
@@ -200,6 +218,10 @@ export default function DiceMacroManager({
             with its purpose, or its name when it has none.
           </p>
 
+          {signedOut && typed && (
+            <SignedOutNotice kept="What you typed is still here, but it can't be saved until you sign in again." then="then come back and save the roll." />
+          )}
+
           {error && (
             <p className="text-xs text-danger-ink ligatures-none" role="alert">
               {error}
@@ -233,12 +255,14 @@ export default function DiceMacroManager({
                       <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <Input
                           value={edit.name}
+                          maxLength={MAX_MACRO_NAME_LENGTH}
                           onChange={(e) => typeEdit(macro.id, { ...edit, name: e.target.value })}
                           aria-label={`Name for ${called[index]}`}
                           className="min-w-0"
                         />
                         <Input
                           value={edit.expression}
+                          maxLength={MAX_MACRO_EXPRESSION_LENGTH}
                           onChange={(e) => typeEdit(macro.id, { ...edit, expression: e.target.value })}
                           aria-label={`Expression for ${called[index]}`}
                           className="min-w-0 font-mono"
@@ -324,6 +348,7 @@ export default function DiceMacroManager({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 value={newName}
+                maxLength={MAX_MACRO_NAME_LENGTH}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="Name, e.g. Random weather"
                 aria-label="Macro name"
@@ -332,6 +357,7 @@ export default function DiceMacroManager({
               />
               <Input
                 value={newExpression}
+                maxLength={MAX_MACRO_EXPRESSION_LENGTH}
                 onChange={(e) => setNewExpression(e.target.value)}
                 placeholder="e.g. 4d6kh3"
                 aria-label="Macro expression"

@@ -7,13 +7,17 @@
  *
  * The grid covers the map and nothing beyond it, with at most
  * MAX_CELLS_PER_SIDE cells along either side (the cells grow on a larger
- * map). Each wall is filed under the cells it passes through, column by
- * column, not every cell of its bounding box, and anything past the map's
- * edges is filed under the edge cells nearest it. What the grid costs
- * therefore depends on the map, never on how far a wall's coordinates
- * reach: one wall reaching ten million pixels used to mean a billion cells,
- * on every sight calculation. A wall off the map stays a candidate in the
- * edge cells, so the grid can return a wall it need not, never miss one.
+ * map). A wall is in the cells it passes through, taken column by column, not
+ * in every cell of its bounding box, and anything past the map's edges is in
+ * the edge cells nearest it. What the grid costs therefore depends on the
+ * map, never on how far a wall's coordinates reach: one wall reaching ten
+ * million pixels used to mean a billion cells, on every sight calculation. A
+ * wall off the map stays a candidate in the edge cells, so the grid can
+ * return a wall it need not, never miss one.
+ *
+ * No list of walls is kept for a cell: a grid is asked once, for the walls
+ * near one viewer, and thousands of walls as long as the map would each be
+ * put in hundreds of lists first.
  */
 
 import type { WallSegment } from '../types/walls';
@@ -22,8 +26,12 @@ import { wallEnds, type WallEnds } from './storedGeometry';
 /** The most cells the grid has along either side of the map. */
 const MAX_CELLS_PER_SIDE = 128;
 
+/** Cells of the grid, from the first to the last along each side. */
+interface CellBox { firstCol: number; lastCol: number; firstRow: number; lastRow: number }
+
 export class WallGrid {
-  private cells: Map<number, WallSegment[]> = new Map();
+  /** Each wall that has a place, once, with where it is. */
+  private walls: Map<WallSegment, WallEnds> = new Map();
   private cellSize: number;
   private cols: number;
   private rows: number;
@@ -36,7 +44,7 @@ export class WallGrid {
     this.rows = Math.max(1, Math.ceil(height / this.cellSize));
     for (const wall of walls) {
       const ends = wallEnds(wall);
-      if (ends) this.insert(wall, ends);
+      if (ends) this.walls.set(wall, ends);
     }
   }
 
@@ -50,7 +58,8 @@ export class WallGrid {
     return Math.min(this.rows - 1, Math.max(0, Math.floor(y / this.cellSize)));
   }
 
-  private insert(wall: WallSegment, ends: WallEnds): void {
+  /** Whether a wall passes through any of these cells. */
+  private isIn(box: CellBox, ends: WallEnds): boolean {
     // Left to right, so each column is visited once.
     const leftFirst = ends.x1 <= ends.x2;
     const ax = leftFirst ? ends.x1 : ends.x2;
@@ -60,26 +69,21 @@ export class WallGrid {
     const firstCol = this.col(ax);
     const lastCol = this.col(bx);
     const slope = bx > ax ? (by - ay) / (bx - ax) : 0;
-    // A hair either way, so a wall that runs along a cell boundary is filed
-    // on both sides of it whatever the rounding.
+    // A hair either way, so a wall that runs along a cell boundary is on
+    // both sides of it whatever the rounding.
     const pad = this.cellSize * 1e-6;
 
-    for (let c = firstCol; c <= lastCol; c++) {
+    const upTo = Math.min(lastCol, box.lastCol);
+    for (let c = Math.max(firstCol, box.firstCol); c <= upTo; c++) {
       // The stretch of the wall inside this column (the end columns take
       // whatever lies past the map's edge as well), and the rows it covers.
       const left = c === firstCol ? ax : c * this.cellSize;
       const right = c === lastCol ? bx : (c + 1) * this.cellSize;
       const yLeft = bx > ax ? ay + (left - ax) * slope : ay;
       const yRight = bx > ax ? ay + (right - ax) * slope : by;
-      const firstRow = this.row(Math.min(yLeft, yRight) - pad);
-      const lastRow = this.row(Math.max(yLeft, yRight) + pad);
-      for (let r = firstRow; r <= lastRow; r++) {
-        const key = c * this.rows + r;
-        const bucket = this.cells.get(key);
-        if (bucket) bucket.push(wall);
-        else this.cells.set(key, [wall]);
-      }
+      if (this.row(Math.min(yLeft, yRight) - pad) <= box.lastRow && this.row(Math.max(yLeft, yRight) + pad) >= box.firstRow) return true;
     }
+    return false;
   }
 
   /**
@@ -89,26 +93,15 @@ export class WallGrid {
    * to drop the second, and sight passed through it.
    */
   query(x: number, y: number, radius: number): WallSegment[] {
-    const minCX = this.col(x - radius);
-    const maxCX = this.col(x + radius);
-    const minCY = this.row(y - radius);
-    const maxCY = this.row(y + radius);
-
-    const seen = new Set<WallSegment>();
+    const box: CellBox = {
+      firstCol: this.col(x - radius),
+      lastCol: this.col(x + radius),
+      firstRow: this.row(y - radius),
+      lastRow: this.row(y + radius),
+    };
     const result: WallSegment[] = [];
-
-    for (let cx = minCX; cx <= maxCX; cx++) {
-      for (let cy = minCY; cy <= maxCY; cy++) {
-        const bucket = this.cells.get(cx * this.rows + cy);
-        if (bucket) {
-          for (const seg of bucket) {
-            if (!seen.has(seg)) {
-              seen.add(seg);
-              result.push(seg);
-            }
-          }
-        }
-      }
+    for (const [wall, ends] of this.walls) {
+      if (this.isIn(box, ends)) result.push(wall);
     }
     return result;
   }

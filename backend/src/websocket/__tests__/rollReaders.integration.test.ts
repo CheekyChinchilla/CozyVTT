@@ -9,6 +9,7 @@
 
 import { foggedTable, token, type FoggedTable, type Listener, type Sent, type StoredToken, type Who } from '../../__tests__/helpers/foggedTable';
 import { prisma } from '../../__tests__/helpers/db';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 import { clearState } from '../initiativeState';
 import { applyRoleToLiveSockets } from '../utils';
 
@@ -54,7 +55,7 @@ const heard = () => EVERYONE.filter((who) => table[who].events('dice.rolled', 'd
 
 /** The GM's roll from the creature, told to them and to those `sent` names. */
 async function roll(over: Record<string, unknown> = {}, sent: Sent = {}): Promise<void> {
-  const answer = await table.told(() => table.gm.client.timeout(3000).emitWithAck('dice.roll', { expression: '1d20+4', characterName: NAME, purpose: 'Bite', tokenId: GOBLIN, mapId: table.mapId, ...over }), sent);
+  const answer = await table.told(() => table.gm.client.timeout(ON_ITS_WAY_MS).emitWithAck('dice.roll', { expression: '1d20+4', characterName: NAME, purpose: 'Bite', tokenId: GOBLIN, mapId: table.mapId, ...over }), sent);
   expect(answer).toMatchObject({ ok: true });
 }
 /** An initiative roll, told to the GM and to these others. The order it changes comes beside it. */
@@ -322,7 +323,7 @@ it('a roll everyone is told of, one asked to be secret and a player’s are stor
   await table.set({ tokens: [of('player'), goblin(5, 5)], fogEnabled: false });
   await roll();
   await roll({ secret: true });
-  await table.player.client.timeout(3000).emitWithAck('dice.roll', { expression: '1d4', secret: true });
-  await table.player.client.timeout(3000).emitWithAck('dice.roll', { expression: '1d4' });
+  await table.player.client.timeout(ON_ITS_WAY_MS).emitWithAck('dice.roll', { expression: '1d4', secret: true });
+  await table.player.client.timeout(ON_ITS_WAY_MS).emitWithAck('dice.roll', { expression: '1d4' });
   expect(await withoutReaders()).toBe(4);
 });

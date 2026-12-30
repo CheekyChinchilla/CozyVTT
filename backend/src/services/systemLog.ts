@@ -9,7 +9,9 @@ import logger from '../utils/logger';
  * Admin actions are written here with the admin's id. Events the instance
  * notices by itself, such as an account locked for too many wrong passwords,
  * are written with no user. A failure to write is logged and swallowed: the
- * action being recorded has already happened and must not fail for it.
+ * action being recorded has already happened and must not fail for it. A line
+ * waits for nobody: it names an account by its id alone, which no key of the
+ * database's holds to the account's row.
  */
 export async function writeSystemLog(entry: {
   level: LogLevel;

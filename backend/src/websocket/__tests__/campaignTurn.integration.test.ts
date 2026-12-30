@@ -12,6 +12,7 @@ import type { Socket } from 'socket.io-client';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
 import { prisma as appPrisma } from '../../config/database';
 import { campaignChangesWaitingFor } from '../../services/gmNow';
 
@@ -56,27 +57,35 @@ const SENT = EVENTS.length * TIMES;
 it('holds one connection however many changes of a campaign are sent at once', async () => {
   const told: string[] = [];
   gm.onAny((event: string) => { told.push(event); });
-  const opened = jest.spyOn(appPrisma, '$transaction');
+  // Transactions open at once: the change whose turn it is asks for the row again and again, each time in another.
+  let open = 0;
+  let most = 0;
   let held = 0;
+  const original = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+  const opened = jest.spyOn(appPrisma, '$transaction').mockImplementation(((...args: unknown[]) => {
+    open += 1;
+    most = Math.max(most, open);
+    return original(...args).finally(() => { open -= 1; });
+  }) as never);
   await askedWhileHeld(prisma, {
     lock: (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`,
     ask: async () => {
       for (let n = 0; n < TIMES; n += 1) for (const [event, data] of EVENTS) gm.emit(event, data);
     },
     meanwhile: async () => {
-      // Every one sent has either opened its transaction or is in the line.
-      for (let tries = 0; opened.mock.calls.length + campaignChangesWaitingFor(campaignId) < SENT; tries += 1) {
-        if (tries > 400) throw new Error(`only ${opened.mock.calls.length + campaignChangesWaitingFor(campaignId)} of ${SENT} arrived`);
+      // Every one sent but the first is in the line.
+      for (let tries = 0; campaignChangesWaitingFor(campaignId) < SENT - 1; tries += 1) {
+        if (tries > 400) throw new Error(`only ${campaignChangesWaitingFor(campaignId)} of ${SENT - 1} are in the line`);
         await new Promise((resolve) => { setTimeout(resolve, 10); });
       }
-      held = opened.mock.calls.length;
+      held = most;
     },
   });
   expect(held).toBe(1);
 
   // And each is made once the row is free.
   const unanswered = () => EVENTS.filter(([, , answer]) => told.filter((event) => event === answer).length < TIMES).map(([event]) => event);
-  for (let tries = 0; unanswered().length > 0 && tries < 400; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  await soon(() => unanswered().length === 0);
   opened.mockRestore();
   expect(unanswered()).toEqual([]);
   expect(told).not.toContain('error');

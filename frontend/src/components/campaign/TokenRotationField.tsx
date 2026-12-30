@@ -21,6 +21,7 @@ function degreesFrom(raw: string): number | null {
   return raw.trim() === '' || !Number.isFinite(typed) ? null : facing(typed);
 }
 
+// Not kept here: the form it is a part of keeps it.
 export default function TokenRotationField({ value, onCommit }: TokenRotationFieldProps) {
   const shown = facing(value);
   const boxId = useId();

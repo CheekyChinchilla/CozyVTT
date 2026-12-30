@@ -23,10 +23,11 @@ import { useCampaign } from '@/contexts/CampaignContext';
 import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
-import type { TokenTemplate, NpcStatBlock, Campaign } from '@/types';
+import type { TokenTemplate, NpcStatBlock, ListedCampaign } from '@/types';
 import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
 import StatBlockEditor from './npc-stat-blocks/StatBlockEditor';
@@ -48,6 +49,7 @@ import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { cn } from '@/utils/cn';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
 import { autoPlacement } from './map/viewCentre';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -99,7 +101,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   const [copyingId, setCopyingId] = useState<string | null>(null);
   // What the last copy did, named for the campaign it went to.
   const [notice, setNotice] = useState<string | null>(null);
-  const [gmCampaigns, setGmCampaigns] = useState<Campaign[]>([]);
+  const [gmCampaigns, setGmCampaigns] = useState<ListedCampaign[]>([]);
   const [campaignsFailed, setCampaignsFailed] = useState(false);
   // On a narrow or a low screen the form is a step of its own, in place of the list.
   const {
@@ -274,7 +276,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   }, [formClosed, editingTemplate]);
 
   // ── Copy to campaign ──
-  const handleCopyToCampaign = useCallback(async (template: TokenTemplate, target: Campaign) => {
+  const handleCopyToCampaign = useCallback(async (template: TokenTemplate, target: ListedCampaign) => {
     if (!campaign || copyingId) return;
     setCopyingId(template.id);
     setNotice(null);
@@ -471,7 +473,7 @@ interface TemplateRowProps {
   showCopyMenu: boolean;
   /** A copy of this template is on its way. */
   isCopying: boolean;
-  gmCampaigns: Campaign[];
+  gmCampaigns: ListedCampaign[];
   /** The campaigns to copy to could not be loaded. */
   campaignsFailed: boolean;
   onLoadCampaigns: () => Promise<void>;
@@ -481,7 +483,7 @@ interface TemplateRowProps {
   onEdit: (template: TokenTemplate, opener: HTMLElement) => void;
   onDelete: (template: TokenTemplate) => void;
   onToggleCopyMenu: (template: TokenTemplate) => void;
-  onCopyToCampaign: (template: TokenTemplate, target: Campaign) => void;
+  onCopyToCampaign: (template: TokenTemplate, target: ListedCampaign) => void;
 }
 
 /** Drawn again only when something of its own changes. */
@@ -776,7 +778,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
   const [showStatBlock, setShowStatBlock] = useState(false);
   // Opening Stat Block on a template with none starts a blank one, which is
   // nothing typed. The lines a refused save lists to copy back are unsaved too.
-  useReportUnsaved(
+  const signedOut = useReportUnsaved(
     [name, type, disposition, displayMode, width, height, notes, imageUrl, showHpBar, hpMaxText],
     reloadedLines !== null
       || (!sameData(statBlock, openedBlock) && !(openedBlock === null && sameData(statBlock, blankStatBlock(campaign?.gameSystem)))),
@@ -808,6 +810,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
       const { asset } = await api.uploadAsset(formData);
       setImageUrl(asset.id);
     } catch (err) {
+      if (saidByNotice(err)) return;
       setFormError(apiErrorMessage(err) || 'Failed to upload image. Try again.');
     } finally {
       setIsUploading(false);
@@ -871,6 +874,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
         }
         return;
       }
+      if (saidByNotice(err)) return;
       setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update template. Try again.' : 'Failed to create template. Try again.'));
     } finally {
       setIsSubmitting(false);
@@ -896,6 +900,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
         )}
       </div>
 
+      {signedOut && <SignedOutNotice className="mb-0" then="then come back and save it." />}
       {formError && (
         <ErrorLine className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</ErrorLine>
       )}

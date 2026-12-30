@@ -16,6 +16,7 @@ import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { readJsonObject } from '../utils/prisma-json';
 import { canReadAsset } from './permissions';
+import { changeThatWaits, LIVE_CHANGE } from './changeThatWaits';
 import { changeCampaignAsGm } from './gmNow';
 import { setVibeSettingsLiveKey } from './vibeSettingsColumn';
 import type { MapMember } from '../websocket/mapAccess';
@@ -73,7 +74,7 @@ export async function setCampaignAmbientAudio(
 
   // Its own part of the vibe settings, in one statement (vibeSettingsColumn).
   const store = (db: Prisma.TransactionClient) => setVibeSettingsLiveKey(db, campaignId, 'atmosphereAudio', assetId ? { assetId, volume, loop } : null);
-  await (opts.sender ? changeCampaignAsGm(opts.sender, store) : store(prisma));
+  await (opts.sender ? changeCampaignAsGm(opts.sender, store, LIVE_CHANGE) : changeThatWaits(actingUserId, store, { ...LIVE_CHANGE, neverRefused: true }));
 
   io.to(campaignId).emit('atmosphere.audio.updated', {
     assetId,
@@ -108,5 +109,5 @@ export async function lastAmbientVolume(campaignId: string): Promise<number> {
 
 /** Store the campaign's weather effect (null for none), leaving the rest of its vibe settings alone, as its GM (changeCampaignAsGm). */
 export async function setCampaignAtmosphereEffect(sender: MapMember, effect: string | null): Promise<void> {
-  await changeCampaignAsGm(sender, (tx) => setVibeSettingsLiveKey(tx, sender.campaignId, 'atmosphereEffect', effect));
+  await changeCampaignAsGm(sender, (tx) => setVibeSettingsLiveKey(tx, sender.campaignId, 'atmosphereEffect', effect), LIVE_CHANGE);
 }

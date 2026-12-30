@@ -3,6 +3,7 @@
  * Exports validation schemas and helper functions
  */
 
+import '../issueWords';
 import { z } from 'zod';
 import { type SupportedGameSystem } from '../../game-systems';
 import { NO_SYSTEM, systemEntry, type SystemSheet } from '../../game-systems/registry';

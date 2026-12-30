@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CharacterSheetEditorModal from '../CharacterSheetEditorModal';
+import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { fantasyD20Character } from '@/components/character-sheets/fantasy-d20/__tests__/fantasyD20Fixture';
 import { waitForDialogFocus } from '@/test/dialogFocus';
 import { reportSignedIn, reportSignedOut } from '@/services/signInEnded';
@@ -29,7 +30,7 @@ vi.mock('@/services/api', () => ({
 /** Refuses a save as the API client does with the sign-in over. */
 const signedOut = async () => {
   reportSignedOut();
-  throw Object.assign(new Error('refused'), { response: { status: 401, data: { error: 'Unauthorized', message: 'Authentication required' } } });
+  throw Object.assign(new Error('refused'), { response: { status: 401, data: { error: 'Unauthorized', code: 'NOT_SIGNED_IN', message: 'You must be logged in to access this resource' } } });
 };
 
 beforeEach(() => {
@@ -46,14 +47,14 @@ describe('saving from the in-page editor while signed out', () => {
     await waitForDialogFocus();
 
     await userEvent.type(screen.getByPlaceholderText('Deity'), 'The Quiet Forge');
+    const before = wordsOnScreen();
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/signed out/i));
+    await expectOnlyTheNotice(before, showToast);
     expect(screen.getByRole('link', { name: /sign in/i })).toHaveAttribute('href', '/auth/login');
     expect(screen.getByRole('link', { name: /sign in/i })).toHaveAttribute('target', '_blank');
     expect(screen.getByPlaceholderText('Deity')).toHaveValue('The Quiet Forge');
     expect(onClose).not.toHaveBeenCalled();
-    expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/signed out/i), 'error');
   });
 
   it('saves with the same button once signed in again', async () => {

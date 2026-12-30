@@ -25,6 +25,7 @@ import {
   waitForEvent,
   WsTestServer,
 } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
 
 jest.setTimeout(20000);
 
@@ -216,16 +217,13 @@ describe('token.move.end, the event that saves', () => {
     const owner = await server.connectAndAuth(ownerCookie, campaignId);
     owner.emit('token.move.end', { tokenId: OWNED_TOKEN, mapId, x: 7, y: 7 });
 
-    await waitForEvent(owner, 'token.moved').catch(() => undefined);
-    // Poll the row, because the broadcast excludes the sender in some paths.
-    let stored: { position: { x: number } } | undefined;
-    for (let i = 0; i < 20 && stored?.position.x !== 7; i += 1) {
-      await new Promise((r) => setTimeout(r, 50));
+    // The row, because the broadcast excludes the sender in some paths.
+    const storedX = async () => {
       const saved = await prisma.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
-      stored = (saved!.tokens as unknown as { id: string; position: { x: number } }[])
-        .find((t) => t.id === OWNED_TOKEN);
-    }
-    expect(stored?.position.x).toBe(7);
+      return (saved!.tokens as unknown as { id: string; position: { x: number } }[]).find((t) => t.id === OWNED_TOKEN)?.position.x;
+    };
+    await soon(async () => (await storedX()) === 7);
+    expect(await storedX()).toBe(7);
 
     owner.disconnect();
   });

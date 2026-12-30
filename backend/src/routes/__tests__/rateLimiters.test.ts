@@ -182,6 +182,15 @@ describe('MFA limiters', () => {
     expect((await hit(app, ip, 401)).status).toBe(429);
   });
 
+  it.each([503, 429])('does not count a change that was not made, answered %i', async (status) => {
+    const app = appWith(mfaSetupLimiter);
+    const ip = `10.0.6.${status % 250}`;
+    for (let i = 0; i < 8; i++) expect((await hit(app, ip, status)).body).not.toHaveProperty('error', 'Rate Limited');
+    // Wrong codes still do.
+    for (let i = 0; i < 5; i++) expect((await hit(app, ip, 401)).status).toBe(401);
+    expect((await hit(app, ip, 401)).body).toHaveProperty('error', 'Rate Limited');
+  });
+
   it('keeps the setup and login windows separate', async () => {
     const ip = '10.0.4.1';
     const setupApp = appWith(mfaSetupLimiter);

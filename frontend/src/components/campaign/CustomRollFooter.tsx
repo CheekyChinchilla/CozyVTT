@@ -1,15 +1,23 @@
-import { useState, KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, KeyboardEvent } from 'react';
 import { Plus } from 'lucide-react';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { diceExpressionProblem } from '@/utils/diceExpression';
+import { MAX_EXPRESSION_LENGTH } from '@/utils/dice-parser';
+import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
+import { isSignedOut } from '@/services/signInEnded';
+import socketClient from '@/services/socket';
 
 interface CustomRollFooterProps {
   /**
    * Called with a validated expression and the label to file the roll under.
    *
    * The caller decides *who* the roll is for — a token's name, a character's —
-   * so this stays the same control in both pickers.
+   * so this stays the same control in both pickers. Resolves whether the
+   * table made the roll, where it says.
    */
-  onRoll: (expression: string, purpose: string) => void;
+  onRoll: (expression: string, purpose: string) => void | Promise<boolean>;
+  /** The roll was made: the menu closes. Refused, it stays, with what was typed. */
+  onRolled?: () => void;
   /** Boxes and Roll a finger can press, 44 px tall, in the compact layout's picker sheets. */
   compact?: boolean;
 }
@@ -23,18 +31,38 @@ interface CustomRollFooterProps {
  * dice panel on another tab — which files the roll under their own name
  * rather than their character's.
  */
-export default function CustomRollFooter({ onRoll, compact = false }: CustomRollFooterProps) {
+export default function CustomRollFooter({ onRoll, onRolled, compact = false }: CustomRollFooterProps) {
   const tall = compact ? ' min-h-11' : '';
   const [expression, setExpression] = useState('');
   const [label, setLabel] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [rolling, setRolling] = useState(false);
+  // An answer that comes once the menu is gone closes nothing opened since.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; };
+  }, []);
 
   const submit = () => {
+    if (rolling) return;
     const expr = expression.trim();
     if (!expr) { setError('Enter a dice expression'); return; }
     const problem = diceExpressionProblem(expr);
     if (problem) { setError(problem); return; }
-    onRoll(expr, label.trim() || 'Custom Roll');
+    // Not sent, for the reason the notice above gives.
+    if (isSignedOut() && !socketClient.isAtTable()) return;
+    const made = onRoll(expr, label.trim() || 'Custom Roll');
+    if (!made) {
+      onRolled?.();
+      return;
+    }
+    setRolling(true);
+    void made.then((ok) => {
+      if (!shown.current) return;
+      setRolling(false);
+      if (ok) onRolled?.();
+    });
   };
 
   const onEnter = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -47,11 +75,19 @@ export default function CustomRollFooter({ onRoll, compact = false }: CustomRoll
       <div className="text-xs font-semibold uppercase tracking-wider text-warm-gray">
         Custom Roll
       </div>
+      <KeptWhileSignedOut
+        className="mb-0"
+        typed={expression.trim() !== '' || label.trim() !== ''}
+        ofCampaign
+        kept="What you typed is still here, but it can't be rolled until you sign in again."
+        then="then come back and press Roll."
+      />
       <div className="flex gap-1.5">
         {/* TODO(ui): the two boxes have placeholders and no labels, so a screen reader names neither once one is typed in; each needs a label (aria-label or a visible one). */}
         <input
           type="text"
           value={expression}
+          maxLength={MAX_EXPRESSION_LENGTH}
           onChange={(e) => { setExpression(e.target.value); setError(null); }}
           onKeyDown={onEnter}
           placeholder="e.g. 2d6+3"
@@ -59,6 +95,7 @@ export default function CustomRollFooter({ onRoll, compact = false }: CustomRoll
         />
         <button
           onClick={submit}
+          aria-disabled={rolling}
           className={`flex items-center gap-1 px-2 py-1 text-xs rounded-cozy bg-moss-green/10 text-brand-ink border border-moss-green/30 hover:bg-moss-green/15 transition-colors${tall}`}
           title="Roll"
         >
@@ -68,6 +105,7 @@ export default function CustomRollFooter({ onRoll, compact = false }: CustomRoll
       <input
         type="text"
         value={label}
+        maxLength={MAX_ROLL_PURPOSE_LENGTH}
         onChange={(e) => setLabel(e.target.value)}
         onKeyDown={onEnter}
         placeholder="Label (optional, e.g. Fireball Damage)"

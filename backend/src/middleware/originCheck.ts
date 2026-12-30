@@ -19,14 +19,18 @@
  * would look like this one.
  */
 
-import type { IncomingHttpHeaders, IncomingMessage } from 'http';
+import type { IncomingHttpHeaders } from 'http';
 import type { Request, Response, NextFunction } from 'express';
+
+/** What such a request is answered. */
+export const FROM_ANOTHER_SITE = 'Requests from another site are not accepted';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 const header = (value: string | string[] | undefined): string | undefined =>
   Array.isArray(value) ? value[0] : value;
 
+/** Whether a request comes from another site. Asked of a live connection too, as it opens (websocket/handshake.ts). */
 export function crossSiteRefused(headers: IncomingHttpHeaders): boolean {
   const site = header(headers['sec-fetch-site']);
   if (site === undefined || site === 'same-origin' || site === 'none') return false;
@@ -39,11 +43,5 @@ export function originCheck(req: Request, res: Response, next: NextFunction): vo
     next();
     return;
   }
-  res.status(403).json({ error: 'Forbidden', message: 'Requests from another site are not accepted' });
-}
-
-/** Socket.io's allowRequest: the handshake of a live connection, which acts as the user. */
-export function socketAllowRequest(req: IncomingMessage, callback: (err: string | null | undefined, success: boolean) => void): void {
-  const refused = crossSiteRefused(req.headers);
-  callback(refused ? 'Requests from another site are not accepted' : null, !refused);
+  res.status(403).json({ error: 'Forbidden', message: FROM_ANOTHER_SITE });
 }

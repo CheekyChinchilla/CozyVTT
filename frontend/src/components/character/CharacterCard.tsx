@@ -4,7 +4,7 @@
 // ============================================
 
 import { memo, useId, useRef, useState } from 'react';
-import type { CharacterSummary, Campaign } from '@/types';
+import type { CharacterSummary, ListedCampaign } from '@/types';
 import { User, Calendar, Link2, MoreVertical, Edit, Copy, Trash2, FileDown, Link as LinkIcon } from 'lucide-react';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import { formatDaysAgo } from '@/utils/format';
@@ -17,7 +17,7 @@ interface CharacterCardProps {
   character: CharacterSummary;
   /** Its name for its controls, told apart from another of the same name. */
   called: string;
-  campaign?: Campaign | null;
+  campaign?: ListedCampaign | null;
   /** Clicking the card body — opens the sheet to read. */
   onView: (character: CharacterSummary) => void;
   onEdit: (character: CharacterSummary) => void;

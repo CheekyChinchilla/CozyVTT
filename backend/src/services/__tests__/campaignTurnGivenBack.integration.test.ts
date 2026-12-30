@@ -3,8 +3,7 @@
  *
  * Changes of a campaign's row, and steps of its session, are made one at a
  * time. A query that never came back kept the turn, and every later change of
- * that campaign waited for it: for the 150 seconds its transaction is given,
- * or until the server was started again where the transaction never ended.
+ * that campaign waited for it until the server was started again.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -12,10 +11,9 @@
 import { prisma as appPrisma } from '../../config/database';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { sessionOf, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
-import { lockWaitRanOut } from '../../utils/errors';
-import { CAMPAIGN_TURN_LIMITS, WAITING_TRANSACTION, campaignChangesWaitingFor, changeCampaignAsGm } from '../gmNow';
-import { REPLACING_TRANSACTION } from '../installedGameSystems';
-import { SESSION_STEP, sessionStepsWaitingFor, withSessionsHeld } from '../sessionState';
+import { IN_TURN, WaitedTooLong, WAITING_TRANSACTION } from '../changeThatWaits';
+import { campaignChangesWaitingFor, changeCampaignAsGm } from '../gmNow';
+import { sessionStepsWaitingFor, withSessionsHeld } from '../sessionState';
 
 jest.setTimeout(20_000);
 
@@ -39,7 +37,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-const sender = () => ({ campaignId, userId: gmId, role: 'GM' });
+const sender = () => ({ campaignId, userId: gmId, role: 'GM', isSignedIn: null });
 const never = () => new Promise<never>(() => undefined);
 const failure = (work: Promise<unknown>) => work.then(() => 'made', (error: unknown) => error);
 const description = async () => (await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } })).description;
@@ -65,76 +63,78 @@ async function whileHeld(during: (pid: number, letGo: () => void) => Promise<voi
   }
 }
 
-describe('the turn of a change of the campaign’s row', () => {
-  it('goes to the next change where one does not end, which is undone', async () => {
-    const limits = jest.replaceProperty(CAMPAIGN_TURN_LIMITS, 'workMs', 1_000);
+/** A limit that is over soon, and what is given beside it. */
+const SOON = { maxWait: 500, timeout: 200, workMs: 200 };
+const LATE = new Error('A change was still being made when its turn was over');
+
+describe.each<[string, (work: () => Promise<unknown>, time?: typeof WAITING_TRANSACTION) => Promise<unknown>, () => number]>([
+  ['a change of the campaign’s row', (work, time) => changeCampaignAsGm(sender(), work, time), () => campaignChangesWaitingFor(campaignId)],
+  ['a step of the session', async (work, time) => {
+    const limits = Object.entries(time ?? {}).map(([key, ms]) => jest.replaceProperty(WAITING_TRANSACTION, key as keyof typeof WAITING_TRANSACTION, ms));
+    const step = withSessionsHeld(sender(), work);
+    // It has read how long it is given.
+    for (const limit of limits) limit.restore();
+    return step;
+  }, () => sessionStepsWaitingFor(campaignId)],
+])('the turn of %s', (_what, make, waiting) => {
+  it('goes to the next one where one does not end, which is undone', async () => {
+    jest.replaceProperty(IN_TURN, 'endMs', 100);
     let started!: () => void;
     const under = new Promise<void>((resolve) => { started = resolve; });
-    const stuck = failure(changeCampaignAsGm(sender(), async (tx) => {
-      await tx.campaign.update({ where: { id: campaignId }, data: { description: 'stuck' } });
-      started();
-      await never();
-    }));
+    const stuck = failure(make(() => { started(); return never(); }, SOON));
     await under;
-    // The next one is given what it always is, so a slow machine does not end it too.
-    limits.restore();
-    const next = changeCampaignAsGm(sender(), async () => description());
-    expect(await stuck).toEqual(new Error('Making a change of a campaign took longer than 1 seconds'));
+    const next = make(async () => description());
+    expect(waiting()).toBe(1);
+    expect(await stuck).toEqual(LATE);
     expect(await next).toBeNull();
-    expect(campaignChangesWaitingFor(campaignId)).toBe(0);
+    expect(waiting()).toBe(0);
   });
 
-  it('goes to the next change where the transaction of one never ends', async () => {
-    jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 100);
-    jest.replaceProperty(WAITING_TRANSACTION, 'maxWait', 50);
-    jest.replaceProperty(CAMPAIGN_TURN_LIMITS, 'endMs', 50);
+  it('goes to the next one where the transaction of one never ends', async () => {
+    jest.replaceProperty(IN_TURN, 'endMs', 100);
     nextNeverEnds();
-    const stuck = failure(changeCampaignAsGm(sender(), async () => 'made'));
-    // It has the turn, and has read how long it is given.
-    await new Promise((resolve) => { setImmediate(resolve); });
-    jest.replaceProperty(WAITING_TRANSACTION, 'maxWait', 2_000);
-    jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 5_000);
-    const next = changeCampaignAsGm(sender(), async () => 'made');
-    expect(await stuck).toEqual(new Error('Waiting for a campaign took longer than 0.2 seconds'));
+    const stuck = failure(make(async () => 'made', SOON));
+    const next = make(async () => 'made');
+    expect(await stuck).toEqual(LATE);
     expect(await next).toBe('made');
   });
 
-  it('is not lost to the wait for whoever holds the row, however long that is beside what the change is given', async () => {
-    jest.replaceProperty(CAMPAIGN_TURN_LIMITS, 'workMs', 1_000);
-    jest.replaceProperty(CAMPAIGN_TURN_LIMITS, 'endMs', 500);
-    await whileHeld(async (pid, letGo) => {
-      const change = changeCampaignAsGm(sender(), async () => 'made');
+  it('is waited for with no connection held, and given up with it where the row is held for as long as they may wait', async () => {
+    const opened = jest.spyOn(appPrisma, '$transaction');
+    await whileHeld(async (pid) => {
+      const time = { maxWait: 500, timeout: 400, workMs: 200 };
+      const outcomes = Promise.all([0, 1, 2].map(() => failure(make(async () => 'made', time))));
       await untilBlockedBy(prisma, pid, 'the change');
-      await new Promise((resolve) => { setTimeout(resolve, 2_000); });
+      expect(waiting()).toBe(2);
+      const asked = opened.mock.calls.length;
+      const started = Date.now();
+      expect((await outcomes).map((error) => error instanceof WaitedTooLong)).toEqual([true, true, true]);
+      // One limit for the turn and the row: the last does not begin its own once it has the turn.
+      expect(Date.now() - started).toBeLessThan(800);
+      expect(opened.mock.calls.length - asked).toBeLessThan(10);
+      expect(await waitingFor(prisma, pid)).toEqual([]);
+    });
+    expect(await make(async () => 'made')).toBe('made');
+  });
+
+  it('is kept until whoever holds the row lets it go', async () => {
+    await whileHeld(async (pid, letGo) => {
+      const change = make(async () => 'made');
+      await untilBlockedBy(prisma, pid, 'the change');
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
       letGo();
       expect(await change).toBe('made');
     });
   });
 
-  it('gives its connection back where the row is held for longer than any change waits', async () => {
-    jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 2_000);
-    await whileHeld(async (pid) => {
-      const change = failure(changeCampaignAsGm(sender(), async () => 'made'));
-      await untilBlockedBy(prisma, pid, 'the change');
-      expect(lockWaitRanOut(await change)).toBe(true);
-      expect(await waitingFor(prisma, pid)).toEqual([]);
-    });
-  });
-
-  // The deletion of a map waits, once it has the campaign, for an update of a game system that is changing the map.
-  it('is given longer than an update of a game system holds a map', () => {
-    expect(CAMPAIGN_TURN_LIMITS.workMs).toBeGreaterThanOrEqual(REPLACING_TRANSACTION.timeout + 15_000);
-    expect(CAMPAIGN_TURN_LIMITS.workMs).toBeLessThan(WAITING_TRANSACTION.timeout / 2);
-  });
-
   it('ends nothing but itself where a change it gave up on fails later', async () => {
-    jest.replaceProperty(CAMPAIGN_TURN_LIMITS, 'workMs', 50);
+    jest.replaceProperty(IN_TURN, 'endMs', 50);
     const unhandled = jest.fn();
     process.on('unhandledRejection', unhandled);
     try {
       let fail!: (error: Error) => void;
       const late = new Promise<never>((_resolve, reject) => { fail = reject; });
-      expect(await failure(changeCampaignAsGm(sender(), () => late))).toBeInstanceOf(Error);
+      expect(await failure(make(() => late, SOON))).toEqual(LATE);
       fail(new Error('Connection terminated unexpectedly'));
       await new Promise((resolve) => { setTimeout(resolve, 20); });
       expect(unhandled).not.toHaveBeenCalled();
@@ -144,29 +144,27 @@ describe('the turn of a change of the campaign’s row', () => {
   });
 });
 
-describe('the turn of a step of the session', () => {
-  it('goes to the next step where the transaction of one never ends', async () => {
-    jest.replaceProperty(SESSION_STEP, 'endMs', 50);
-    jest.replaceProperty(SESSION_STEP, 'timeout', 100);
-    jest.replaceProperty(SESSION_STEP, 'maxWait', 50);
-    nextNeverEnds();
-    const stuck = failure(withSessionsHeld(campaignId, async () => 'made'));
-    // It has the turn, and has read how long it is given.
-    await new Promise((resolve) => { setImmediate(resolve); });
-    jest.replaceProperty(SESSION_STEP, 'timeout', 5_000);
-    jest.replaceProperty(SESSION_STEP, 'maxWait', 2_000);
-    const next = withSessionsHeld(campaignId, async () => 'made');
-    expect(await stuck).toEqual(new Error('A step of the session took longer than 0.2 seconds'));
-    expect(await next).toBe('made');
-    expect(sessionStepsWaitingFor(campaignId)).toBe(0);
-  });
-
-  it('gives its connection back where the row is held for longer than a step is given', async () => {
-    jest.replaceProperty(SESSION_STEP, 'timeout', 2_000);
-    await whileHeld(async (pid) => {
-      const step = failure(withSessionsHeld(campaignId, async () => 'made'));
-      await untilBlockedBy(prisma, pid, 'the step');
-      expect(lockWaitRanOut(await step)).toBe(true);
-    });
-  });
+it('a change that waits for a map keeps nobody from the campaign meanwhile, and is made once the map is free', async () => {
+  const { id: mapId } = await prisma.map.create({ data: { campaignId, name: 'Held', imageUrl: '', baseLayerUrl: '', width: 5, height: 5, tokens: [], annotations: [] } });
+  let letGo!: () => void;
+  const free = new Promise<void>((resolve) => { letGo = resolve; });
+  let held!: (pid: number) => void;
+  const session = new Promise<number>((resolve) => { held = resolve; });
+  const holding = prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Map" WHERE id = ${mapId} FOR UPDATE`;
+    held(await sessionOf(tx));
+    await free;
+  }, { timeout: 15_000 });
+  try {
+    const deleting = changeCampaignAsGm(sender(), (tx) => tx.map.delete({ where: { id: mapId } }));
+    await untilBlockedBy(prisma, await session, 'the deletion');
+    const started = Date.now();
+    await prisma.campaign.update({ where: { id: campaignId }, data: { description: 'meanwhile' } });
+    expect(Date.now() - started).toBeLessThan(500);
+    letGo();
+    expect((await deleting).id).toBe(mapId);
+  } finally {
+    letGo();
+    await holding;
+  }
 });

@@ -23,6 +23,7 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { readTokens, toJson } from '../../utils/prisma-json';
+import { fieldInWords } from '../../utils/rules/fieldInWords';
 import { PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import {
   prisma,
@@ -138,7 +139,7 @@ describe('map token validation', () => {
     it.each([['negative', -1], ['not a number', 'far'], ['over the cap', 201]])('rejects a radius that is %s', async (_label, sightRadius) => {
       const res = await place({ sightRadius });
       expect(res.status).toBe(400);
-      expect(res.body.message).toMatch(/sightRadius/);
+      expect(res.body.message).toMatch(/^Token sight radius /);
     });
 
     it('lets the GM change it, and refuses a player', async () => {
@@ -690,7 +691,7 @@ describe('map token validation', () => {
     ])('refuses to place a token whose %s is %j', async (field, value) => {
       const res = await place({ name: `Bad ${field}`, [field]: value });
       expect(res.status).toBe(400);
-      expect(res.body.message).toMatch(new RegExp(field));
+      expect(res.body.message).toMatch(new RegExp(`^Token ${fieldInWords(field)} `, 'i'));
       const after = await gm.get(`/api/campaigns/${campaignId}/maps/${mapId}`);
       expect(after.body.map.tokens.some((t: { name: string }) => t.name === `Bad ${field}`)).toBe(false);
     });

@@ -77,11 +77,11 @@ it('says why an uploaded picture was refused', async () => {
 const fromCreature: Token = { ...goblin, imageUrl: '/api/assets/tokens/goblin-art', creatureTemplateId: 'creature-1' };
 
 it('says why the picture could not be saved to the creature', async () => {
-  api.updateCreature.mockRejectedValue(refusal(400, 'imageUrl: Too big: expected string to have <=500 characters'));
+  api.updateCreature.mockRejectedValue(refusal(400, 'Image URL can be at most 500 characters'));
   open(fromCreature);
   fireEvent.click(screen.getByTitle('Change token image'));
   fireEvent.click(await screen.findByRole('button', { name: 'Save image to creature template' }));
-  await waitFor(() => expect(showToast).toHaveBeenCalledWith('imageUrl: Too big: expected string to have <=500 characters', 'error'));
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith('Image URL can be at most 500 characters', 'error'));
 });
 
 it('says why a custom copy of an SRD creature could not be made', async () => {

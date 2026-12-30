@@ -250,6 +250,19 @@ describe('DocumentReader', () => {
       expect(screen.queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument();
     });
 
+    it('says that a text is too long before sending it, and keeps it', async () => {
+      mockFetch('# Old');
+      render(<DocumentReader isOpen onClose={vi.fn()} documentId="d" name="N" filename="n.md" canEdit />);
+      await screen.findByRole('heading', { name: 'Old' });
+      fireEvent.click(screen.getByRole('button', { name: /^edit$/i }));
+      fireEvent.change(screen.getByLabelText('Edit N'), { target: { value: 'x'.repeat(901 * 1024) } });
+      fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+      expect(updateDocumentContent).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert')).toHaveTextContent('This is about 901 KB of text, and a document written here holds up to 900 KB.');
+      expect((screen.getByLabelText('Edit N') as HTMLTextAreaElement).value).toHaveLength(901 * 1024);
+    });
+
     it('saves what was typed and shows it', async () => {
       mockFetch('# Old');
       updateDocumentContent.mockResolvedValue({ asset: { id: 'd', fileSize: 5 } });

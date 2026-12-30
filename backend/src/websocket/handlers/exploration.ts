@@ -10,7 +10,7 @@
 // The server NEVER reads MapExploration when deciding which tokens to send:
 // exploration only greys in map artwork every client already holds. A forged
 // reveal can therefore show a player nothing they were not already given.
-// See filterTokensByLighting.
+// See tokensAndLightsSentTo.
 // ============================================
 
 import { Server } from 'socket.io';
@@ -22,13 +22,18 @@ import { MAX_EXPLORATION_REPORT_CELLS, MAX_FOG_CELLS } from '../../validators/ma
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
 import { exploredOf, sendAsRead } from '../readAgain';
-import { explorationRevealLimiter, limiterKey, stateRequestAllowed, withinCeiling, loadFogState, applyWsFogOperation, revealedCellIndices, broadcastExplorationState, fogFits, FogTooLargeError, tellNews } from '../shared';
+import { explorationRevealLimiter, limiterKey, stateRequestAllowed, toldNotMade, withinCeiling, loadFogState, applyWsFogOperation, revealedCellIndices, broadcastExplorationState, fogFits, FogTooLargeError, tellNews } from '../shared';
 import { emitNewestState } from '../outgoingQueue';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
-import { roleIn, roleSince } from '../mapAccess';
-import { gmEventRefusal, holdToGm, WAITING_TRANSACTION } from '../../services/gmNow';
+import { roleIn, roleSince, sentOn, type MapMember } from '../mapAccess';
+import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
+import { notMade } from '../../utils/refused';
+import { gmEventRefusal, holdToGm } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
+import { isOfADatabaseReplaced } from '../../utils/whoseWork';
+import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 const MAP_SELECT = {
   campaignId: true, explorationEnabled: true, width: true, height: true, gridSize: true,
@@ -55,6 +60,15 @@ export const REVEALS_PER_SECOND = 5 * REPORTS_PER_SIGHT;
 /** At most one write of a player's memory of a map in this long. */
 const REVEAL_WRITE_MS = 1000;
 
+/** Whoever reported a cell, and the sign-in they did it under, which a player's browsers each have their own of. */
+interface Reporter {
+  sender: MapMember;
+  session: string | undefined;
+}
+
+/** Cells, each with its newest reporter. */
+type ReportedCells = Map<number, Reporter>;
+
 /**
  * Cells reported and not yet written, per map and user. Each report used to
  * read and rewrite the whole memory, a boolean per grid cell; now the cells
@@ -65,28 +79,30 @@ interface QueuedReveal {
   campaignId: string;
   mapId: string;
   userId: string;
-  cells: Set<number>;
+  cells: ReportedCells;
   lastWrite: number;
   /** The map the cells were seen on: they name other places of another. */
   seenOn: DrawnMap;
   timer: WaitingWork | null;
   /** The cells of the write under way, which are no longer among `cells`. */
-  writing: readonly number[] | null;
+  writing: ReportedCells | null;
   /** How many times the map's memory was forgotten since this was made: a write under way then writes nothing. */
   forgotten: number;
 }
 const queuedReveals = new Map<string, QueuedReveal>();
 
-function queueReveal(io: Server, campaignId: string, mapId: string, userId: string, cells: Iterable<number>, seenOn: DrawnMap): void {
+/** Not of cells that were seen in a database a restore has replaced since: their write is refused in the restored one, and would be tried again each second. */
+function queueReveal(io: Server, campaignId: string, mapId: string, userId: string, cells: Iterable<readonly [cell: number, by: Reporter]>, seenOn: DrawnMap): void {
+  if (isOfADatabaseReplaced()) return;
   const key = `${mapId}:${userId}`;
   let queued = queuedReveals.get(key);
   if (!queued) {
-    queued = { io, campaignId, mapId, userId, cells: new Set(), lastWrite: 0, seenOn, timer: null, writing: null, forgotten: 0 };
+    queued = { io, campaignId, mapId, userId, cells: new Map(), lastWrite: 0, seenOn, timer: null, writing: null, forgotten: 0 };
     queuedReveals.set(key, queued);
   }
   if (!isOfMapAsItIs(queued.seenOn, seenOn)) queued.cells.clear();
   queued.seenOn = seenOn;
-  for (const cell of cells) queued.cells.add(cell);
+  for (const [cell, by] of cells) queued.cells.set(cell, by);
   scheduleRevealWrite(io, key, queued);
 }
 
@@ -96,12 +112,21 @@ function scheduleRevealWrite(io: Server, key: string, queued: QueuedReveal): voi
   queued.timer = inBackgroundAfter('explored ground written', wait, () => writeQueuedReveal(io, key, queued));
 }
 
+/** The cells whose reporters are signed in still, which each session is asked of once. */
+async function ofSignedIn(tx: Prisma.TransactionClient, reported: ReportedCells): Promise<number[]> {
+  const signedIn = new Map<string | undefined, boolean>();
+  for (const { session, sender } of reported.values()) {
+    if (!signedIn.has(session)) signedIn.set(session, sender.isSignedIn === null || await sender.isSignedIn(tx));
+  }
+  return [...reported].flatMap(([cell, { session }]) => (signedIn.get(session) ? [cell] : []));
+}
+
 async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal): Promise<void> {
   queued.timer = null;
   queued.lastWrite = Date.now();
-  const cells = [...queued.cells];
-  queued.writing = cells;
-  queued.cells.clear();
+  const reported = queued.cells;
+  queued.writing = reported;
+  queued.cells = new Map();
   const { campaignId, mapId, userId, forgotten, seenOn } = queued;
   const isForgotten = () => queued.forgotten !== forgotten;
   try {
@@ -113,16 +138,18 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
     // time it moves about known ground, are not worth a lock or a write.
     const held = await prisma.mapExploration.findUnique({ where: { mapId_userId: { mapId, userId } }, select: { explored: true } });
     const known = loadFogState(map, held?.explored);
-    if (cells.every((cell) => cell >= known.revealed.length || known.revealed[cell])) return;
+    if ([...reported.keys()].every((cell) => cell >= known.revealed.length || known.revealed[cell])) return;
     // One writer per (map, user) at a time. Two tabs, or two reports in
     // flight, would each read the row and write back only their own cells;
     // the lock is released when the transaction ends.
-    const cellsNow = await prisma.$transaction(async (tx) => {
+    const cellsNow = await changeThatWaits(userId, async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${userId}))`;
       if (isForgotten()) return null;
       // An edit that moves the squares holds this lock until it is saved.
       const drawn = await tx.map.findUnique({ where: { id: mapId }, select: MAP_SELECT });
       if (!drawn || !isOfMapAsItIs(seenOn, drawn)) return null;
+      // The write has waited its second, and for that lock.
+      const cells = await ofSignedIn(tx, reported);
       const row = await tx.mapExploration.findUnique({
         where: { mapId_userId: { mapId, userId } },
         select: { explored: true },
@@ -139,10 +166,16 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
         update: { explored: toJson(explored) },
       });
       return after;
-    });
+    }, LIVE_CHANGE);
     if (cellsNow) await broadcastExplorationState(io, campaignId, mapId, userId, cellsNow, () => !isForgotten());
   } catch (error) {
-    logger.error('exploration:reveal failed', { err: error });
+    // It waited too long for the memory's row, or too many wait: what was seen is written with the next report, or a second from now.
+    // Not of a map that has another shape by then: the squares are numbered by it. Nor of a database that was replaced (queueReveal).
+    if (notMade(error) === null) logger.error('exploration:reveal failed', { err: error });
+    else if (!isForgotten() && !isOfADatabaseReplaced() && isOfMapAsItIs(queued.seenOn, seenOn)) {
+      // One reported again meanwhile has its newer reporter.
+      for (const [cell, by] of reported) if (!queued.cells.has(cell)) queued.cells.set(cell, by);
+    }
   } finally {
     queued.writing = null;
     if (queued.cells.size > 0) {
@@ -163,11 +196,11 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
  * deletion that was undone.
  */
 function forgetQueuedReveals(mapId: string): () => void {
-  const dropped: Array<Pick<QueuedReveal, 'io' | 'campaignId' | 'userId' | 'seenOn'> & { cells: number[] }> = [];
+  const dropped: Array<Pick<QueuedReveal, 'io' | 'campaignId' | 'userId' | 'seenOn' | 'cells'>> = [];
   for (const [key, queued] of queuedReveals) {
     if (queued.mapId !== mapId) continue;
     const { io, campaignId, userId, seenOn } = queued;
-    dropped.push({ io, campaignId, userId, seenOn, cells: [...queued.cells, ...(queued.writing ?? [])] });
+    dropped.push({ io, campaignId, userId, seenOn, cells: new Map([...(queued.writing ?? []), ...queued.cells]) });
     queued.timer?.cancel();
     queued.timer = null;
     queued.cells.clear();
@@ -178,9 +211,24 @@ function forgetQueuedReveals(mapId: string): () => void {
     for (const { io, campaignId, userId, seenOn, cells } of dropped) {
       // What was seen since is of the map as it is by now.
       const since = queuedReveals.get(`${mapId}:${userId}`);
-      if (cells.length > 0 && (!since || isOfMapAsItIs(since.seenOn, seenOn))) queueReveal(io, campaignId, mapId, userId, cells, seenOn);
+      if (cells.size > 0 && (!since || isOfMapAsItIs(since.seenOn, seenOn))) queueReveal(io, campaignId, mapId, userId, cells, seenOn);
     }
   };
+}
+
+/**
+ * Drop what is waiting to be written for every map; for a restore, which has
+ * replaced the database it was seen in. Its write is refused there, and would
+ * be tried again each second, with all that its player sees after that.
+ */
+export function forgetUnwrittenReveals(): void {
+  for (const queued of queuedReveals.values()) {
+    queued.timer?.cancel();
+    queued.timer = null;
+    queued.cells.clear();
+    queued.forgotten += 1;
+  }
+  queuedReveals.clear();
 }
 
 /**
@@ -210,26 +258,30 @@ export async function deleteExplored(tx: Prisma.TransactionClient, mapId: string
 }
 
 /**
- * deleteExplored in a transaction of its own, which is undone where `isWanted`
- * says no, or throws, by the time it would be saved. It is asked before
- * anything is forgotten too. `limits` are the transaction's, where Prisma's
- * own are too short.
+ * deleteExplored in a change of its own by `sender`, which waits for the
+ * reports being written (changeThatWaits), and is undone where `isWanted` says
+ * no, or throws, by the time it would be saved. It is asked before anything is
+ * forgotten too. It has as long as an event's change (LIVE_CHANGE), which is
+ * within what a map's turn is given for telling its pages (MAP_TURN_LIMITS).
  */
 export async function deleteExploredNow(
+  sender: string | undefined,
   mapId: string,
   isWanted: (tx: Prisma.TransactionClient) => boolean | Promise<boolean> = () => true,
-  limits: { maxWait?: number; timeout?: number } = {},
 ): Promise<void> {
   const askWanted = async (tx: Prisma.TransactionClient) => {
     if (!(await isWanted(tx))) throw new Error('The explored areas are no longer to be deleted');
   };
   let putBack: (() => void) | undefined;
   try {
-    await prisma.$transaction(async (tx) => {
+    await changeThatWaits(sender, async (tx) => {
+      // What an attempt that was undone had forgotten.
+      putBack?.();
+      putBack = undefined;
       await askWanted(tx);
       putBack = await deleteExplored(tx, mapId);
       await askWanted(tx);
-    }, limits);
+    }, LIVE_CHANGE);
   } catch (error) {
     putBack?.();
     throw error;
@@ -256,11 +308,12 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
 
       const parsed = ExplorationRevealSchema.safeParse(data);
       if (!parsed.success) {
-        socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid exploration data' });
+        socket.emit('error', { message: firstIssueMessage(parsed.error, 'Invalid exploration data') });
         return;
       }
       const { mapId, cells, userId: named, ...seen } = parsed.data;
       const { campaignId, userId: senderId, role } = socket;
+      const sender = sentOn(socket, { campaignId, role });
       const isGM = role === 'GM';
       // The page reports as the GM only for the player Player Preview shows,
       // so a report of the GM's own memory comes from no page; each would
@@ -306,9 +359,12 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         userId = named;
       }
       // Asked again of a member whose role or campaign changed meanwhile.
-      const roleByNow = await roleSince(socket, { campaignId, userId: senderId, role });
+      const roleByNow = await roleSince(socket, sender);
       if (roleByNow === undefined || (isGM && roleByNow !== 'GM')) return;
-      queueReveal(io, campaignId, mapId, userId, cells, map);
+      const by: Reporter = { sender, session: socket.sessionId };
+      // Past the map's edge there is nothing to remember, and what is kept until the write has no other limit than the map's squares.
+      const onTheMap = cells.filter((cell) => cell < map.width * map.height);
+      if (onTheMap.length > 0) queueReveal(io, campaignId, mapId, userId, onTheMap.map((cell) => [cell, by] as const), map);
     } catch (error) {
       logger.error('exploration:reveal failed', { err: error });
     }
@@ -376,27 +432,29 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         socket.emit('error', { message: 'mapId required' });
         return;
       }
-      const { campaignId, userId, role } = socket;
+      const { campaignId, role } = socket;
+      const sender = sentOn(socket, { campaignId, role });
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { campaignId: true } });
       if (!map || map.campaignId !== campaignId) {
         socket.emit('error', { message: 'Map not found' });
         return;
       }
       // It waits for the reports being written (deleteExplored).
-      await deleteExploredNow(mapId, async (tx) => {
-        await holdToGm(tx, { campaignId, userId, role });
+      await deleteExploredNow(sender.userId, mapId, async (tx) => {
+        await holdToGm(tx, sender);
         return true;
-      }, WAITING_TRANSACTION);
+      });
       // In the map's turn, after any telling that read them before this.
       await tellNews(io, campaignId, mapId, { explored: true });
     } catch (error) {
+      if (toldNotMade(socket, null, 'exploration:reset', error)) return;
       const refused = gmEventRefusal(error, RESET_GM_ONLY);
       if (refused) {
         socket.emit('error', { message: refused });
         return;
       }
       logger.error('exploration:reset failed', { err: error });
-      socket.emit('error', { message: 'Failed to reset explored areas' });
+      socket.emit('error', { message: failedTo('reset explored areas') });
     }
   });
 }
