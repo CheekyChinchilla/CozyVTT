@@ -737,7 +737,7 @@ role.** No body.
 **Response `200`:** `{ message: "You left this campaign." }`
 
 The caller's characters in the campaign go back to their own list (their
-`campaignId` becomes null); their tokens, initiative entries, drawings, notes
+`campaignId` becomes null and their `updatedAt` stays as it was); their tokens, initiative entries, drawings, notes
 and saved rolls stay with the campaign, and the notes and saved rolls are
 listed under `GET /api/campaigns/left`. Each of the caller's live connections
 to the campaign is sent `campaign.access.revoked` with reason `left` and the

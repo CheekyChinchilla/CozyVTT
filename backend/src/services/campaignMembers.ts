@@ -72,8 +72,10 @@ export async function takeMemberOut(
     // Delete the membership, and take their characters out of the campaign
     // with it: a character that still named the campaign stayed readable by
     // every member and editable by the GM, and each save the owner made was
-    // still sent to the table they had left.
-    await tx.character.updateMany({ where: { userId, campaignId }, data: { campaignId: null } });
+    // still sent to the table they had left. In SQL, which leaves `updatedAt`
+    // as it is: nothing on the sheet changes, so a save by its owner, who may
+    // have it open, is not one of an older version.
+    await tx.$executeRaw`UPDATE "Character" SET "campaignId" = NULL WHERE "userId" = ${userId} AND "campaignId" = ${campaignId}`;
     // Before the delete commits. Read only while the membership is absent,
     // so a transaction that is refused or run again leaves nothing wrong.
     rememberDeparture(userId, campaignId, reason);

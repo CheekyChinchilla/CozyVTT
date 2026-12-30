@@ -347,6 +347,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered. The notice that the changes are still open goes with the page. The first character typed counts at once: a removal in the moment after it closed the editor.
 
+- **A character saves at the first press after its player leaves a campaign.** With its editor open as they were removed or left, **Save** said that the character had been changed somewhere else, and it took a second press. What the GM did change is still shown first.
+
 - **The browser's Back no longer returns to a campaign you are not in any more.** After you were removed with a panel open on a phone, or opened a campaign that was gone, Back opened it again, was refused and sent you to the dashboard a second time. The dashboard now takes the campaign's place.
 
 - **Back works at once after you sign in again where a sign-in ended.** The page was in the browser's history twice, so the first press seemed to do nothing.
