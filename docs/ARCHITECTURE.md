@@ -1141,7 +1141,7 @@ sends no `error` event: `chat.message`, `dice.roll`, `dice.clearHistory`,
 (the chat row's **Not sent**, the Dice panel's banner, `hooks/useTableRoll.ts`
 for rolls from a sheet or a menu, which sends none the shared dice parser
 refuses and gives its reason in the same message, the draw tool, which takes back a
-refused stroke, erase or clear and shows the reason, and the wall, light, fog and door tools and their panels, which send every edit through `map/useMapEdits.ts` and put back what the server refused: a wall or a light as the server has it, `map/wallLightCaps.ts` and `map/heldByServer.ts`, and the fog by asking for it again. After an edit that got no answer what is stored is asked for until it comes, `map/editsUnderWay.ts`. The initiative tracker and the Atmosphere panel go back to the order and the sound the table has). Every other refusal is an `error` event,
+refused stroke, erase or clear and shows the reason, and the wall, light, fog and door tools and their panels, which send every edit through `map/useMapEdits.ts`. After one that was refused or got no answer what is stored is asked for until it comes, and shown, `map/editsUnderWay.ts`; a whole list of walls is put back at once, `map/wallLightCaps.ts`, and a wall or a light that was only added is taken away. The initiative tracker and the Atmosphere panel go back to the order and the sound the table has). Every other refusal is an `error` event,
 and the campaign page shows each one as a message (`TableRefusals.tsx`), once
 the page has joined the campaign. No panel listens to `error` for itself.
 

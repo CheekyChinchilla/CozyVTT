@@ -754,7 +754,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const {
     tool: lightTool,
     selectedLightId, setSelectedLightId,
-    updateLight, deleteSelectedLight, clearLights, hearLight, hearLights,
+    updateLight, deleteSelectedLight, clearLights, hearLight,
     lightPlacementDefaults, setLightPlacementDefaults,
     draggingLightRef,
   } = useLightTool({
@@ -1003,7 +1003,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     wallInProgress, polygonPoints, splitHoverPoint, hoveredWallId, nearEndpoint,
     wallErasedIdsRef, wallBrushPointsRef, WALL_ERASE_RADIUS, POLYGON_CLOSE_RADIUS,
     selectedWallIds, setSelectedWallIds, wallMarquee, wallDragEndpointRef, selectedEndpoint,
-    sendWall, heldWalls, carryIntoDrags,
+    sendWall, carryIntoDrags,
   } = useWallTool({
     isGM, currentMap, wallMode, setWallMode, wallSegments,
     pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
@@ -1644,7 +1644,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleWallAdded = (data: { mapId: string; segment: WallSegment; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
-      heldWalls.heard(data.segment.id, data.segment);
+      mapEdits.heard('walls', data.segment.id);
       carryIncoming((walls) => walls.some((s) => s.id === data.segment.id)
         ? walls.map((s) => s.id === data.segment.id ? data.segment : s)
         : [...walls, data.segment]);
@@ -1653,14 +1653,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleWallRemoved = (data: { mapId: string; segmentId: string; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
-      heldWalls.heard(data.segmentId, null);
+      mapEdits.heard('walls', data.segmentId);
       carryIncoming((walls) => walls.filter((s) => s.id !== data.segmentId));
     };
 
     const handleWallUpdated = (data: { mapId: string; segment: WallSegment; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
-      heldWalls.heard(data.segment.id, data.segment);
+      mapEdits.heard('walls', data.segment.id);
       carryIncoming((walls) => walls.map((s) => s.id === data.segment.id ? data.segment : s));
     };
 
@@ -1668,7 +1668,6 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
       // The full stored list, from another page, the API or walls:request.
-      heldWalls.heardAll(data.segments);
       carryIncoming(() => data.segments);
       mapEdits.tookWhole('walls');
     };
@@ -1773,7 +1772,6 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleLightsReplaced = (data: { mapId: string; lights: LightSource[]; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
-      hearLights(data.lights);
       setLightSources(data.lights);
       mapEdits.tookWhole('lights');
     };
@@ -1804,7 +1802,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       socketInstance.off('light:updated', handleLightUpdated);
       socketInstance.off('lights:replaced', handleLightsReplaced);
     };
-  }, [socket, currentMapId, joinedEpoch, ownEdits, mapEdits, updateMap, carryWallHistory, carryIntoDrags, heldWalls, hearLight, hearLights, revealOpacityRef, tokenTurns]);
+  }, [socket, currentMapId, joinedEpoch, ownEdits, mapEdits, updateMap, carryWallHistory, carryIntoDrags, hearLight, revealOpacityRef, tokenTurns]);
 
   // ============================================
   // Map pings — receive, name, and expire
@@ -2015,7 +2013,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     mapId: currentMap?.id, wallSegments, doorViewer, zoom: mapControls.zoom,
     wallMode, fogMode, lightMode, holdingToken: draggedToken !== null,
     tokenTakesClick: (at) => draggedToken !== null || getMovableTokenAt(at) !== null,
-    carryWallHistory, sendWall, showToast, markDirty,
+    carryWallHistory, canSend: mapEdits.canSend, sendWall, showToast, markDirty,
   });
 
   /**

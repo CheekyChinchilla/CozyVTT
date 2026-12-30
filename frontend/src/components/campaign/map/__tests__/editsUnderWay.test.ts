@@ -56,6 +56,18 @@ it('and where a whole list of somebody else\'s came while one was on its way', (
   expect(ask).toHaveBeenCalledTimes(1);
 });
 
+it('and where somebody else changed the same thing meanwhile, and no other', () => {
+  const edits = new EditsUnderWay(ask, false);
+  const mine = edits.sent(['a wall']);
+  edits.heard('another');
+  mine(true);
+  expect(ask).not.toHaveBeenCalled();
+  const again = edits.sent(['a wall']);
+  edits.heard('a wall');
+  again(true);
+  expect(ask).toHaveBeenCalledTimes(1);
+});
+
 it('but not of what the page is told of its own edits too', () => {
   const fog = new EditsUnderWay(ask, true);
   const [one, two] = [fog.sent(), fog.sent()];

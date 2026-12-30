@@ -514,6 +514,14 @@ function fire(event: string, data: unknown) {
 }
 const REFUSED = { ok: false, error: 'Someone else is changing this' };
 
+/** The page has asked for what is stored, as it did when it came to the map. */
+const asksAgain = (of: 'walls' | 'lights') => expect(sentOf(`${of}:request`)).toHaveLength(2);
+/** What is stored comes, which the page asks for where a change is refused. */
+function comes(of: 'walls' | 'lights', stored: Array<WallSegment | LightSource>) {
+  asksAgain(of);
+  fire(`${of}:replaced`, { mapId: 'map-a', [of === 'walls' ? 'segments' : 'lights']: stored });
+}
+
 describe('a wall the server refuses to split', () => {
   /** The walls the page holds, from the list a triangle is sent in, without the triangle's. */
   function wallsNow(): WallSegment[] {
@@ -525,161 +533,69 @@ describe('a wall the server refuses to split', () => {
     const lists = sentOf('walls:replace');
     return (lists[lists.length - 1].payload as { segments: WallSegment[] }).segments.slice(0, -3);
   }
-  function doorInWall() {
+  const doorInWall = () => {
     wallTool('Wall draw mode');
     fireEvent.click(screen.getByLabelText('Wall type: Door'));
     click(px(100, 100));
     click(px(150, 100));
-  }
-
+  };
+  const split = () => {
+    wallTool('Wall split mode');
+    click(px(150, 103));
+  };
   const partsSent = () => (sentOf('wall:split')[0].payload as { segments: WallSegment[] }).segments;
 
-  it('is whole again where a door was put in it, and the GM is told why once', () => {
+  it.each([['a door was put in it', doorInWall], ['it was split', split]])('is whole again where %s, and the GM is told why once', (_what, make) => {
     render(<MapCanvas />);
-    doorInWall();
+    make();
     expect(partsSent()).toHaveLength(2);
 
     answerLast('wall:split', REFUSED);
+    comes('walls', [WALL_A]);
 
     expect(screen.getAllByText(REFUSED.error)).toHaveLength(1);
     expect(wallsNow()).toEqual([WALL_A]);
   });
 
-  it('is whole again where it was split', () => {
-    render(<MapCanvas />);
-    wallTool('Wall split mode');
-    click(px(150, 103));
-
-    answerLast('wall:split', REFUSED);
-
-    expect(wallsNow()).toEqual([WALL_A]);
-  });
-
-  it('is put back where it was among the others, so it is drawn under the same ones as on every page', () => {
-    const [before, after] = [seg('b1', 100, 100, 100, 300), seg('c1', 200, 100, 200, 300)];
-    h.set({ currentMap: mapWith({ wallSegments: [before, WALL_A, after] }) });
-    render(<MapCanvas />);
-    wallTool('Wall split mode');
-    click(px(150, 103));
-
-    answerLast('wall:split', REFUSED);
-
-    expect(wallsNow()).toEqual([before, WALL_A, after]);
-  });
-
   it('stays split where the server stores it', () => {
     render(<MapCanvas />);
-    wallTool('Wall split mode');
-    click(px(150, 103));
+    split();
 
     answerLast('wall:split', { ok: true });
 
     expect(wallsNow()).toEqual(partsSent());
   });
 
-  it('is gone, and its parts too, where someone else took it away meanwhile', () => {
-    render(<MapCanvas />);
-    wallTool('Wall split mode');
-    click(px(150, 103));
-    fire('wall:removed', { mapId: 'map-a', segmentId: 'a1' });
-
-    answerLast('wall:split', { ok: false, error: 'Wall segment not found' });
-
-    expect(wallsNow()).toEqual([]);
-  });
-
-  it('is gone, and its parts too, where the server had refused the wall itself', () => {
-    render(<MapCanvas />);
-    wallTool('Wall draw mode');
-    click(px(500, 500));
-    click(px(600, 500));
-    fireEvent.keyDown(document.body, { key: 'Escape' });
-    wallTool('Wall split mode');
-    click(px(550, 503));
-    expect(partsSent()).toHaveLength(2);
-
-    answerLast('wall:add', REFUSED);
-    answerLast('wall:split', { ok: false, error: 'Wall segment not found' });
-
-    expect(wallsNow()).toEqual([WALL_A]);
-  });
-
   it('stays gone where a later list without it is stored', () => {
     render(<MapCanvas />);
-    wallTool('Wall split mode');
-    click(px(150, 103));
+    split();
     const parts = wallsNow();
+    const later = (sentOf('walls:replace')[0].payload as { segments: WallSegment[] }).segments;
 
     answerLast('wall:split', REFUSED);
     answerLast('walls:replace', { ok: true });
+    comes('walls', later);
 
+    expect(screen.queryByText(REFUSED.error)).toBeNull();
     expect(wallsNow().slice(0, 2)).toEqual(parts);
-    expect(wallsNow().map((w) => w.id)).not.toContain('a1');
   });
 });
 
 describe('a door the server refuses to open or close', () => {
   const DOOR: WallSegment = { ...seg('d1', 400, 200, 460, 200), type: 'door-closed' };
   const doorway = () => click(px(430, 200));
-  /** What the page would make of the door now, which is what it has it as, turned over. */
-  function doorIs(): string {
-    const before = sentOf('wall:update').length;
-    doorway();
-    const [next] = sentOf('wall:update').slice(before);
-    return (next.payload as { segment: WallSegment }).segment.type === 'door-open' ? 'closed' : 'open';
-  }
-  const segments = [WALL_A, DOOR];
 
   it.each(['GM', 'PLAYER'])('is as it was, and its %s told why', (userRole) => {
-    h.set({ userRole, currentMap: mapWith({ wallSegments: segments }) });
+    h.set({ userRole, currentMap: mapWith({ wallSegments: [WALL_A, DOOR] }) });
     render(<MapCanvas />);
     doorway();
 
     answerLast('wall:update', REFUSED);
+    comes('walls', [WALL_A, DOOR]);
 
     expect(screen.getByText(REFUSED.error)).toBeInTheDocument();
-    expect(doorIs()).toBe('closed');
-  });
-
-  it('is as the server has it after two quick clicks, whichever it refuses', () => {
-    h.set({ currentMap: mapWith({ wallSegments: segments }) });
-    render(<MapCanvas />);
-    for (const [first, second, now] of [[REFUSED, REFUSED, 'closed'], [{ ok: true }, REFUSED, 'open'], [REFUSED, { ok: true }, 'closed']] as const) {
-      fire('wall:updated', { mapId: 'map-a', segment: DOOR });
-      const before = sentOf('wall:update').length;
-      doorway();
-      doorway();
-      const answers = sentOf('wall:update').slice(before).map(({ answer }) => answer);
-      act(() => { answers[0]?.(first); });
-      act(() => { answers[1]?.(second); });
-      expect(doorIs()).toBe(now);
-      answerLast('wall:update', { ok: true });
-    }
-  });
-
-  it('is as someone else left it meanwhile', () => {
-    h.set({ currentMap: mapWith({ wallSegments: segments }) });
-    render(<MapCanvas />);
     doorway();
-    fire('wall:updated', { mapId: 'map-a', segment: { ...DOOR, type: 'door-open' } });
-
-    answerLast('wall:update', REFUSED);
-
-    expect(doorIs()).toBe('open');
-  });
-
-  it('is as it was once the answer is overdue', () => {
-    h.set({ currentMap: mapWith({ wallSegments: segments }) });
-    render(<MapCanvas />);
-    vi.useFakeTimers();
-    try {
-      doorway();
-      act(() => { vi.advanceTimersByTime(WALL_LIGHT_ANSWER_TIMEOUT_MS + 1); });
-    } finally {
-      vi.useRealTimers();
-    }
-    expect(screen.getByText(NO_ANSWER_MESSAGE)).toBeInTheDocument();
-    expect(doorIs()).toBe('closed');
+    expect(sentOf('wall:update').slice(-1)[0].payload).toMatchObject({ segment: { type: 'door-open' } });
   });
 });
 
@@ -704,32 +620,10 @@ describe('a light the server refuses to change', () => {
   it('is back where it was, and the GM told why', () => {
     drag(px(300, 300), px(500, 500));
     answerLast('light:update', REFUSED);
+    comes('lights', [LAMP, OTHER]);
 
     expect(screen.getByText(REFUSED.error)).toBeInTheDocument();
     expect(lightAt(500, 500)).toBeUndefined();
-    expect(lightAt(300, 300)).toEqual(LAMP);
-  });
-
-  it('is on again after it could not be put out', () => {
-    click(px(300, 300));
-    answerLast('light:update', { ok: true });
-    fireEvent.click(screen.getByLabelText('Enabled'));
-    expect(screen.getByLabelText('Disabled (extinguished)')).toBeInTheDocument();
-
-    answerLast('light:update', REFUSED);
-
-    expect(screen.getByLabelText('Enabled')).toBeChecked();
-  });
-
-  it('is there again after it could not be deleted', () => {
-    click(px(300, 300));
-    answerLast('light:update', { ok: true });
-    fireEvent.click(screen.getByText('Delete Light'));
-    expect(lightsShown()).toContain('(1)');
-
-    answerLast('light:remove', REFUSED);
-
-    expect(lightsShown()).toContain('(2)');
     expect(lightAt(300, 300)).toEqual(LAMP);
   });
 
@@ -737,25 +631,21 @@ describe('a light the server refuses to change', () => {
     fireEvent.click(screen.getByText('Clear All (2)'));
     fireEvent.click(screen.getByText('Confirm Clear All'));
     expect(lightsShown()).not.toContain('(');
-    fire('light:updated', { mapId: 'map-a', light: { ...OTHER, color: '#ff0000' } });
 
     answerLast('lights:replace', REFUSED);
+    comes('lights', [LAMP, { ...OTHER, color: '#ff0000' }]);
 
     expect(lightsShown()).toContain('(2)');
-    expect(lightAt(300, 300)).toEqual(LAMP);
     expect(lightAt(600, 300)).toEqual({ ...OTHER, color: '#ff0000' });
   });
 
-  it('stays gone where a Clear All after it was stored', () => {
-    click(px(300, 300));
-    fireEvent.click(screen.getByText('Delete Light'));
-    fireEvent.click(screen.getByText('Clear All (1)'));
-    fireEvent.click(screen.getByText('Confirm Clear All'));
+  it('is asked for where someone else changed it as this page did', () => {
+    drag(px(300, 300), px(500, 500));
+    fire('light:updated', { mapId: 'map-a', light: { ...LAMP, color: '#ff0000' } });
 
-    answerLast('light:remove', REFUSED);
-    answerLast('lights:replace', { ok: true });
+    answerLast('light:update', { ok: true });
 
-    expect(lightsShown()).not.toContain('(');
+    asksAgain('lights');
   });
 });
 

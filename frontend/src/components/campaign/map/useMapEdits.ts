@@ -17,15 +17,14 @@ export type EditedOfMap = keyof typeof STORED;
 
 export interface MapEdits {
   /**
-   * Send an edit the page has drawn. A refusal, or no answer, is told of, and
-   * what is stored is asked for. `answered`, where it is given, is called with
-   * the refusal or null, and says whether the page has seen to a refusal
-   * itself: it has told of it and taken the edit back. One that got no answer
-   * may be made yet, so that is asked about all the same, and so is one the
-   * page has only 'told' of: what it put back is what the server had as far as
-   * the page has heard.
+   * Send an edit the page has drawn; `ids` is each wall or light it changes. A
+   * refusal, or no answer, is told of, and what is stored is asked for.
+   * `answered`, where it is given, is called with the refusal or null, and says
+   * whether the page has seen to a refusal itself: true where it has told of it
+   * and taken the edit back, 'told' where it has only told of it. One that got
+   * no answer may be made yet, so that is asked about all the same.
    */
-  send<T extends { mapId: string }>(of: EditedOfMap, event: string, edit: T, answered?: (refusal: string | null) => boolean | 'told'): void;
+  send<T extends { mapId: string }>(of: EditedOfMap, event: string, edit: T, answered?: (refusal: string | null) => boolean | 'told', ids?: readonly string[]): void;
   /**
    * Whether an edit would reach the table now. Where it would not, whoever
    * makes it is told, so that one that cannot be taken back by itself is not
@@ -34,6 +33,8 @@ export interface MapEdits {
   canSend(): boolean;
   /** The sign-in has ended, and the table with it: every edit with no answer yet was not made. */
   signInEnded(): void;
+  /** The page has taken someone else's change of a wall or a light. */
+  heard(of: EditedOfMap, id: string): void;
   /** The page has taken all the walls, lights or fog there is, from the server and not from its own edit. */
   tookWhole(of: EditedOfMap): void;
 }
@@ -78,7 +79,7 @@ export function useMapEdits({ socket, mapId, fogEnabled, ownEdits, refuse }: Map
       signInEnded() {
         for (const answer of [...unanswered]) answer({ ok: false, error: notSentWords() });
       },
-      send(of, event, edit, answered) {
+      send(of, event, edit, answered, ids) {
         const connection = latest.current.socket?.getSocket();
         if (!connection) return;
         // Never kept by the connection for later: it would be sent ahead of the page's join, and refused.
@@ -89,7 +90,7 @@ export function useMapEdits({ socket, mapId, fogEnabled, ownEdits, refuse }: Map
         }
         // The server's news of the fog is taken whoever changed it, so an edit of it needs no name.
         const tagged = of === 'fog' ? null : ownEdits.tag(edit);
-        const over = each[of].sent();
+        const over = each[of].sent(ids);
         const answer = answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
           unanswered.delete(answer);
           const why = refusalIn(reply);
@@ -102,6 +103,7 @@ export function useMapEdits({ socket, mapId, fogEnabled, ownEdits, refuse }: Map
         unanswered.add(answer);
         connection.emit(event, tagged ?? edit, answer);
       },
+      heard: (of, id) => { each[of].heard(id); },
       tookWhole: (of) => { each[of].tookWhole(); },
     };
     return { edits: made, underWay: Object.values(each) };

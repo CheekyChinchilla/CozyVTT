@@ -282,7 +282,7 @@ describe.each(EDITS)('%s', (_what, of, event, make) => {
     expect({ fog: h.drawn.fog?.revealed, lights: count() }).toEqual(before);
   });
 
-  it('is put back and told of at once where the sign-in is found to have ended as it comes', () => {
+  it('is told of at once where the sign-in is found to have ended as it comes', () => {
     opened();
     make();
     expect(sentOf(event)).not.toEqual([]);

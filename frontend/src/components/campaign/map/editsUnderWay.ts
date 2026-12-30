@@ -15,11 +15,10 @@
 export const ASKED_AGAIN_AFTER_MS = 5_000;
 
 export class EditsUnderWay {
-  private unanswered = 0;
+  /** The edits with no answer yet, with the walls or lights each changes. */
+  private readonly unanswered = new Set<{ ids: readonly string[] }>();
   /** Whether the page may show what is not stored. */
   private isWrong = false;
-  /** Of which map, by number: an answer for one that was left is for nothing. */
-  private map = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   /**
@@ -31,20 +30,25 @@ export class EditsUnderWay {
   constructor(private readonly ask: () => boolean, private readonly isToldOfOwn: boolean) {}
 
   /** An edit is sent. What this returns is called once, with whether the page is right about it: it is made, or taken back. */
-  sent(): (isRight: boolean) => void {
-    this.unanswered += 1;
-    const { map } = this;
+  sent(ids: readonly string[] = []): (isRight: boolean) => void {
+    const edit = { ids };
+    this.unanswered.add(edit);
     return (isRight) => {
-      if (map !== this.map) return;
-      this.unanswered -= 1;
+      // One of a map that was left is for nothing.
+      if (!this.unanswered.delete(edit)) return;
       if (!isRight) this.isWrong = true;
       this.askIfWrong();
     };
   }
 
+  /** Someone else changed `id`, and the page shows that. An edit of it on its way may be made after theirs. */
+  heard(id: string): void {
+    if ([...this.unanswered].some(({ ids }) => ids.includes(id))) this.isWrong = true;
+  }
+
   /** The page has taken all there is, as the server sent it. An edit drawn meanwhile may not be in it yet. */
   tookWhole(): void {
-    if (this.unanswered === 0) {
+    if (this.unanswered.size === 0) {
       this.isWrong = false;
       clearTimeout(this.timer);
     } else if (!this.isToldOfOwn) {
@@ -54,15 +58,14 @@ export class EditsUnderWay {
 
   /** Another map, or none. */
   reset(): void {
-    this.map += 1;
-    this.unanswered = 0;
+    this.unanswered.clear();
     this.isWrong = false;
     clearTimeout(this.timer);
   }
 
   /** Ask for what is stored once no edit is on its way, which the answer might not hold. */
   private askIfWrong(): void {
-    if (!this.isWrong || this.unanswered > 0) return;
+    if (!this.isWrong || this.unanswered.size > 0) return;
     clearTimeout(this.timer);
     if (this.ask()) this.timer = setTimeout(() => this.askIfWrong(), ASKED_AGAIN_AFTER_MS);
   }
