@@ -47,7 +47,7 @@ type Window = (typeof WINDOWS)[number];
 
 let endTable: (revoked: AccessRevoked) => void;
 let hold: (held: boolean) => void;
-let say: (message: string) => string;
+let say: ReturnType<typeof useToast>['showToast'];
 
 function CampaignPage({ compact }: { compact: boolean }) {
   endTable = useAccessRevoked();
@@ -178,6 +178,57 @@ it("keeps messages clear of the buttons at the top of a character's sheet, and s
     expect(top()).toBe('auto');
     expect(screen.getByText('Strength Check: 5')).not.toBeVisible();
     expect(screen.getByText('Dexterity Check: 9')).toBeVisible();
+  } finally {
+    style.remove();
+  }
+});
+
+it("cuts the message of a roll to the two lines a sheet's bar holds, still whole to be read out, and no other message", async () => {
+  const css = await import('@/index.css?raw');
+  const style = document.createElement('style');
+  // Those for a computer alone, then with the phone's, which are indented in their media query.
+  const [computer, all] = [/^body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/gm, /^ *body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/gm]
+    .map((rules) => (css.default.match(rules) ?? []).join(' '));
+  style.textContent = computer;
+  document.head.append(style);
+  try {
+    arrive(false);
+    const long = `${'Longsword of the Seventh Lantern '.repeat(5)}Attack: 17`;
+    act(() => { say(long); say('Not saved', 'error'); say('Save your changes', 'warning'); say('Saved', 'success'); });
+    const cut = () => screen.getAllByRole('alert', { hidden: true }).map((message) => getComputedStyle(message.querySelector('p') ?? message))
+      .map((text) => [text.getPropertyValue('-webkit-line-clamp'), text.overflow]);
+    const whole = ['none', 'visible'];
+    expect(cut()).toEqual([whole, whole, whole, whole]);
+    openIt("a character's sheet", false);
+    expect(cut()).toEqual([['2', 'hidden'], whole, whole, whole]);
+    style.textContent = all;
+    expect(cut()).toEqual([['2', 'hidden'], whole, whole, whole]);
+    expect(screen.getByText(long).closest('[role="alert"]')).toHaveTextContent(long);
+  } finally {
+    style.remove();
+  }
+});
+
+it('keeps an error in sight over a sheet while its time lasts, with the newest message after it', async () => {
+  const css = await import('@/index.css?raw');
+  const style = document.createElement('style');
+  style.textContent = (css.default.match(/^body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/gm) ?? []).join(' ');
+  document.head.append(style);
+  try {
+    arrive(false);
+    openIt("a character's sheet", false);
+    act(() => { say('Strength Check: 5'); say('Roll not made', 'error'); say('Dexterity Check: 9'); say('Wisdom Check: 12'); });
+    const inSight = () => screen.getAllByText(/Check|Roll|[Ss]ave/).filter((message) => getComputedStyle(message.closest('[data-toasts] > *') ?? message).display !== 'none').map((message) => message.textContent);
+    expect(inSight()).toEqual(['Roll not made']);
+    act(() => { say('Save not made', 'error'); });
+    expect(inSight()).toEqual(['Save not made']);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification: Save not made' }));
+    await waitFor(() => expect(inSight()).toEqual(['Roll not made']));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification: Roll not made' }));
+    await waitFor(() => expect(inSight()).toEqual(['Wisdom Check: 12']));
+    // Only a roll waits: any other message takes the place of an error.
+    act(() => { say('Roll not made', 'error'); say('The save went through', 'success'); });
+    expect(inSight()).toEqual(['The save went through']);
   } finally {
     style.remove();
   }

@@ -100,8 +100,8 @@ export default function ToastContainer() {
   return (
     // 16 px inside both edges of a narrow screen, such as a phone's, where a
     // card's own 384 px would reach the left edge.
-    // With a character's sheet or its editor open the newest stands alone at
-    // its foot (data-toasts in index.css), clear of its buttons.
+    // With a character's sheet or its editor open the newest, or an error that
+    // rolls came after, stands alone at its foot (data-toasts in index.css).
     <div
       aria-label="Notifications"
       data-toasts=""
@@ -109,7 +109,7 @@ export default function ToastContainer() {
     >
       <AnimatePresence mode="sync">
         {toasts.map((toast, index) => (
-          <div key={toast.id} className="pointer-events-auto">
+          <div key={toast.id} data-toast={toast.type} className="pointer-events-auto">
             <ToastCard toast={toast} called={messages[index]} onDismiss={dismissToast} />
           </div>
         ))}
