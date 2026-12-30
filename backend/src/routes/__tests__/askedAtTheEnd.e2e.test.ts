@@ -13,9 +13,9 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser, prisma } from '../../__tests__/helpers/db';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
-import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE } from '../../middleware/rbac';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { backgroundWork } from '../../utils/backgroundWork';
+import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE } from '../../utils/refused';
 
 jest.setTimeout(20_000);
 

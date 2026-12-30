@@ -37,6 +37,7 @@ import { isAdminNow } from './permissions';
 import { isHeldAsAdmin } from './platformAdmins';
 import { readSomeUnreadDocuments, readUnreadDocumentsBy, type NamedUnkept } from './sharedDocumentPictures';
 import logger from '../utils/logger';
+import { Refused } from '../utils/refused';
 
 /** A file the person deleting a campaign may have deleted with it. */
 export interface DeletableCampaignFile {
@@ -114,12 +115,7 @@ export async function campaignFilesOnDeletion(
  */
 export const CAMPAIGN_DELETION = { maxWait: 5_000, timeout: 40_000, workMs: 120_000 };
 
-/** Thrown where the caller may not delete the campaign by the time the deletion has its row, or there is none any more. Nothing has changed. */
-export class NotDeleted extends Error {
-  constructor(readonly why: 'gone' | 'not-theirs') {
-    super('The campaign was not deleted');
-  }
-}
+export const NOT_THEIRS_TO_DELETE = { status: 403, error: 'Forbidden', message: 'Only the campaign owner or admin can delete this campaign' } as const;
 
 /** What decides which of the campaign's files the caller may delete, beside the files themselves (mayRemoveAsset). */
 export async function standingOf(db: Prisma.TransactionClient, campaignId: string, viewer: { userId: string; isAdmin: boolean }) {
@@ -135,7 +131,7 @@ export async function standingOf(db: Prisma.TransactionClient, campaignId: strin
  *
  * It takes every row it changes or deletes at once, for that change alone, and
  * waits for them holding nothing (changeThatWaits). It gives up at
- * CAMPAIGN_DELETION's limit with nothing deleted. Throws NotDeleted where the
+ * CAMPAIGN_DELETION's limit with nothing deleted. It is refused where the
  * caller is neither its owner nor an administrator by then. One who still is,
  * but has lost a role that let them delete its files, deletes none.
  * `stillSentBy` is asked then too, and throws where the caller may not send
@@ -172,11 +168,11 @@ export async function deleteCampaignAndFiles(
     // until it commits, so none lands between the reads and the delete.
     const [campaign] = await tx.$queryRaw<{ ownerId: string }[]>`SELECT "ownerId" FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
     await stillSentBy?.(tx);
-    if (!campaign) throw new NotDeleted('gone');
+    if (!campaign) throw new Refused({ status: 404, error: 'Not Found', message: 'Campaign not found' });
     // Their role in it stays what it is from here on.
     await tx.$queryRaw`SELECT id FROM "CampaignMembership" WHERE "campaignId" = ${campaignId} AND "userId" = ${viewer.userId} FOR UPDATE`;
     const now = await standingOf(tx, campaignId, viewer);
-    if (campaign.ownerId !== viewer.userId && !now.isAdmin) throw new NotDeleted('not-theirs');
+    if (campaign.ownerId !== viewer.userId && !now.isAdmin) throw new Refused(NOT_THEIRS_TO_DELETE);
     // Everything of the campaign's that something else changes for long: its
     // files, and what an update of its game system rewrites.
     for (const table of ['Asset', 'Map', 'Character', 'CreatureTemplate', 'TokenTemplate']) {
@@ -199,7 +195,7 @@ export async function deleteCampaignAndFiles(
     const isOwner = campaign.ownerId === viewer.userId;
     // Last, so that the row of their account is held for a moment.
     if ((!isOwner || (now.isAdmin && doomed.length > 0)) && !(await isHeldAsAdmin(tx, viewer.userId))) {
-      throw isOwner ? gaveUp('Its owner is no administrator any more, as whom its files were theirs to delete') : new NotDeleted('not-theirs');
+      throw isOwner ? gaveUp('Its owner is no administrator any more, as whom its files were theirs to delete') : new Refused(NOT_THEIRS_TO_DELETE);
     }
     await stillSentBy?.(tx);
     return doomed;

@@ -30,8 +30,7 @@ import { authenticated } from '../middleware/compose';
 import { heldPackage, heldPackages, type PackageSystemEntry } from '../game-systems/registry';
 import { readsAsDisabled } from '../services/gameSystemAccess';
 import { BUILT_IN_SYSTEM_IDS } from '../utils/rules/systemRules';
-import logger from '../utils/logger';
-import { failedTo } from '../utils/failedTo';
+import { route } from '../middleware/route';
 
 const router = Router();
 
@@ -97,28 +96,23 @@ function namesTag(header: unknown, tag: string): boolean {
  * while the package is the same one, and with the new definition once it
  * has been updated: `no-cache` has a browser ask each time.
  */
-router.get('/:id/definition', authenticated, async (req: Request, res: Response) => {
-  try {
-    // Looked up in a Map: an id named as a member every object has finds only a package of that id.
-    const held = heldPackage(req.params.id);
-    // Any id but an enabled package's is asked the same of the database,
-    // installed or not, so the work done tells a disabled package from none
-    // no more than the answer does (readsAsDisabled).
-    if (held?.enabled !== true) {
-      const mayRead = await readsAsDisabled({ userId: req.session.userId!, platformRole: req.session.platformRole }, String(req.params.id));
-      if (held === undefined || !mayRead) return res.status(404).json(NOT_FOUND);
-    }
-    const { entry } = held;
-    const tag = `"${entry.checksum}"`;
-    res.set('ETag', tag);
-    res.set('Cache-Control', 'private, no-cache');
-    // Answered before the definition, which can be 1 MB, is written out.
-    if (namesTag(req.headers['if-none-match'], tag)) return res.status(304).end();
-    return res.status(200).json({ id: entry.id, checksum: entry.checksum, definition: entry.definition });
-  } catch (error) {
-    logger.error('Error sending a game system definition', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('load the game system') });
+router.get('/:id/definition', authenticated, route('load the game system', async (req, res) => {
+  // Looked up in a Map: an id named as a member every object has finds only a package of that id.
+  const held = heldPackage(req.params.id);
+  // Any id but an enabled package's is asked the same of the database,
+  // installed or not, so the work done tells a disabled package from none
+  // no more than the answer does (readsAsDisabled).
+  if (held?.enabled !== true) {
+    const mayRead = await readsAsDisabled({ userId: req.session.userId!, platformRole: req.session.platformRole }, String(req.params.id));
+    if (held === undefined || !mayRead) return res.status(404).json(NOT_FOUND);
   }
-});
+  const { entry } = held;
+  const tag = `"${entry.checksum}"`;
+  res.set('ETag', tag);
+  res.set('Cache-Control', 'private, no-cache');
+  // Answered before the definition, which can be 1 MB, is written out.
+  if (namesTag(req.headers['if-none-match'], tag)) return res.status(304).end();
+  return res.status(200).json({ id: entry.id, checksum: entry.checksum, definition: entry.definition });
+}));
 
 export default router;

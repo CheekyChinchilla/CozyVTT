@@ -26,6 +26,8 @@ import {
   ruleFor,
   type PermissionSpec,
 } from '../../services/apiKeyPermissions';
+import { requireAdmin, requireAuth } from '../../middleware/auth';
+import { keysOnInstance, signedInSessionOnly } from '../apiKeys';
 import { KEY_ROUTE_REFUSED, apiKeyRouteGateInstalled, apiKeyRouteList } from '../../middleware/apiKeys';
 
 const app = createTestApp();
@@ -249,7 +251,7 @@ function placementOf(method: string, path: string): string {
 }
 
 /** Router-level middleware, which runs before the route gate: guards only. */
-const ROUTER_LEVEL_ALLOWED = new Set(['requireAuth', 'requireAdmin', 'signedInSessionOnly', 'keysOnInstance']);
+const ROUTER_LEVEL_ALLOWED = new Set<unknown>([requireAuth, requireAdmin, signedInSessionOnly, keysOnInstance]);
 
 const created: string[] = [];
 let key = '';
@@ -317,13 +319,14 @@ describe('the route table', () => {
   });
 
   it('runs nothing but guards at router level, ahead of the gate', () => {
-    const names: string[] = [];
+    const found: unknown[] = [];
     for (const layer of app.router.stack) {
-      const stack = (layer.handle as { stack?: Array<{ route?: unknown; name: string }> }).stack;
+      const stack = (layer.handle as { stack?: Array<{ route?: unknown; handle: unknown }> }).stack;
       if (layer.name !== 'router' || !stack) continue;
-      for (const inner of stack) if (!inner.route) names.push(inner.name);
+      for (const inner of stack) if (!inner.route) found.push(inner.handle);
     }
-    expect(names.filter((name) => !ROUTER_LEVEL_ALLOWED.has(name))).toEqual([]);
+    expect(found).not.toEqual([]);
+    expect(found.filter((handler) => !ROUTER_LEVEL_ALLOWED.has(handler))).toEqual([]);
   });
 });
 

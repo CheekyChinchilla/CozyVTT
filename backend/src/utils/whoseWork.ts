@@ -6,7 +6,7 @@
  * The reader of uploads keeps it too, for what is done once one has arrived.
  *
  * What became of the connections it asked for goes with it as well, for the
- * answer of a request that had none in time (middleware/itsSenders.ts).
+ * answer of a request that had none in time (middleware/route.ts).
  */
 
 import { AsyncLocalStorage } from 'async_hooks';

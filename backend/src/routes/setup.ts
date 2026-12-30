@@ -1,7 +1,7 @@
-import type {} from '../types/express';
-import { Router, Request, Response } from 'express';
+import type { } from '../types/express';
+import { Router } from 'express';
 import { setupState } from '../services/systemSettings';
-import { RegistrationError, answeredBusy } from '../services/auth';
+import { RegistrationError } from '../services/auth';
 import { clientUser, passwordMark, signIn, WRONG_PASSWORD } from './auth';
 import { setUpInstance, SetupAlreadyRunError } from '../services/setup';
 import { setupTokenMatches, setupTokenHint } from '../services/setupToken';
@@ -9,7 +9,8 @@ import { systemConfigFromSetupBody } from '../utils/setupConfig';
 import { parseBody, RegisterBodySchema } from '../validators/auth';
 import logger from '../utils/logger';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
-import { failedTo } from '../utils/failedTo';
+import { route } from '../middleware/route';
+import { Refused } from '../utils/refused';
 
 const router = Router();
 
@@ -24,23 +25,15 @@ const router = Router();
  * Check if setup wizard needs to be run
  * Public endpoint - no authentication required
  */
-router.get('/status', async (_req: Request, res: Response) => {
-  try {
-    const state = await setupState();
+router.get('/status', route('check setup status', async (_req, res) => {
+  const state = await setupState();
 
-    res.status(200).json({
-      setupCompleted: state.setupCompleted,
-      hasUsers: state.hasUsers,
-      needsSetup: !state.setupCompleted,
-    });
-  } catch (error) {
-    logger.error('Error checking setup status', { err: error });
-    res.status(500).json({
-      error: 'Internal Server Error',
-      message: failedTo('check setup status'),
-    });
-  }
-});
+  res.status(200).json({
+    setupCompleted: state.setupCompleted,
+    hasUsers: state.hasUsers,
+    needsSetup: !state.setupCompleted,
+  });
+}));
 
 /** Whether setup has run. A setup state that cannot be read counts as not run. */
 const setupHasRun = (): Promise<boolean> => setupState().then((state) => state.setupCompleted, () => false);
@@ -55,10 +48,9 @@ const setupHasRun = (): Promise<boolean> => setupState().then((state) => state.s
  * way to become the instance's administrator, and a fresh instance is often
  * reachable from the internet before its owner opens the wizard.
  */
-router.post('/init', hashingPerAddress, async (req: Request, res: Response) => {
+router.post('/init', hashingPerAddress, route('finish the setup', 'The administrator may have been made all the same, so try to sign in before you start again.', async (req, res) => {
   const raw: unknown = req.body;
-  const given = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).setupToken : undefined;
-  if (!setupTokenMatches(given)) {
+  if (!setupTokenMatches((raw as { setupToken?: unknown } | null | undefined)?.setupToken)) {
     // The start-up line is the only other place the token is printed, and it
     // is missing when the setup state could not be read then or when
     // LOG_LEVEL hid it. Written at the one level every setting shows, to the
@@ -79,42 +71,20 @@ router.post('/init', hashingPerAddress, async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Validation Error', message: body.message });
   }
 
-  try {
-    const state = await setupState();
-    if (state.setupCompleted) {
-      return res.status(400).json({
-        error: 'Setup Already Completed',
-        message: 'System setup has already been completed',
-      });
-    }
+  const state = await setupState();
+  // Asked again as the account is made: another wizard may be submitted at the same moment.
+  if (state.setupCompleted) throw new SetupAlreadyRunError();
 
-    const user = await setUpInstance(body.data, config);
+  const user = await setUpInstance(body.data, config).catch((error: unknown) => {
+    throw error instanceof RegistrationError ? new Refused({ status: 400, error: 'Validation Error', message: error.message }) : error;
+  });
 
-    if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash), pastTwoFactor: false }))) return res.status(401).json(WRONG_PASSWORD);
+  if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash), pastTwoFactor: false }))) return res.status(401).json(WRONG_PASSWORD);
 
-    return res.status(201).json({
-      message: 'Setup completed successfully',
-      user: await clientUser(user),
-    });
-  } catch (error) {
-    if (answeredBusy(res, error)) return;
-    if (error instanceof SetupAlreadyRunError) {
-      // Another wizard submitted at the same moment got there first.
-      return res.status(400).json({
-        error: 'Setup Already Completed',
-        message: 'System setup has already been completed',
-      });
-    }
-    if (error instanceof RegistrationError) {
-      return res.status(400).json({ error: 'Validation Error', message: error.message });
-    }
-    // Anything else is the server's; its text stays in the log.
-    logger.error('Error during setup', { err: error });
-    return res.status(500).json({
-      error: 'Internal Server Error',
-      message: failedTo('finish the setup', 'The administrator may have been made all the same, so try to sign in before you start again.'),
-    });
-  }
-});
+  return res.status(201).json({
+    message: 'Setup completed successfully',
+    user: await clientUser(user),
+  });
+}));
 
 export default router;

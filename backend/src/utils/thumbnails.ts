@@ -15,7 +15,7 @@
 import path from 'path';
 import logger from './logger';
 import { bytesUnpackedWhole } from './pictureUnpacked';
-import { placesFor } from './places';
+import { NoPlaceInTime, placesFor } from './places';
 import { openPicture, NotAPictureError } from './sharpInput';
 import { NotInTime } from './within';
 
@@ -74,7 +74,7 @@ export async function generateThumbnail(imagePath: string, uploadedBy: string, w
   } catch (error) {
     if (error instanceof NotAPictureError) {
       logger.warn('No thumbnail made: the file is not a PNG, JPEG, WebP or GIF picture', { imagePath, reason: error.message });
-    } else if (error instanceof TooLargeUnpacked || error instanceof NotInTime) {
+    } else if (error instanceof TooLargeUnpacked || error instanceof NotInTime || error instanceof NoPlaceInTime) {
       logger.warn('No thumbnail made: the picture is shown in full in its place', { imagePath, reason: error.message });
     } else {
       logger.error('Error generating thumbnail', { err: error });

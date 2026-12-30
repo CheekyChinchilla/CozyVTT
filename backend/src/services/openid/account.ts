@@ -103,7 +103,7 @@ async function accountToLink(tx: Prisma.TransactionClient, identity: ProviderIde
  * (holdToPassword). No email address comes into it, so this works with a
  * provider that verifies none, and the account keeps its password.
  * `req` is the request that asks for it: nothing is connected for a browser
- * that signed out while the provider was asked (SentByNobodyNow).
+ * that signed out while the provider was asked.
  */
 export async function connectAccount(req: Request, account: ConfirmedAccount, { issuer, subject }: ProviderIdentity): Promise<void> {
   const userId = account.id;

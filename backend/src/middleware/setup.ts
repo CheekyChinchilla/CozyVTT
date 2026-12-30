@@ -30,7 +30,7 @@ function isSetupRoute(path: string): boolean {
  * Check if setup is completed
  * If not, return 403 with setup required message
  */
-export const requireSetupComplete = route('verify setup status', async (req, res, next: NextFunction) => {
+export const requireSetupComplete = route('verify setup status', async function requireSetupComplete(req, res, next: NextFunction) {
   if (setupKnownComplete || isSetupRoute(req.path) || req.path === '/health') {
     return next();
   }

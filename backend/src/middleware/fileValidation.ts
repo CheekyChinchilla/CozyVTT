@@ -64,16 +64,18 @@ async function normalizeStoredExtension(
   file.filename = newFilename;
 }
 
-/** Remove an upload that could not be checked; one that cannot be removed is only logged, as the request fails anyway. */
-async function removeUpload(file: UploadRequest['file']): Promise<void> {
-  if (file?.path) await deleteFile(file.path).catch((err: unknown) => logger.error('Error deleting an upload that could not be checked', { err }));
+/** Remove an upload that is not kept, and what was made of it. One that cannot be removed is only logged, as the request fails anyway. */
+export async function removeUpload(...files: Array<string | null | undefined>): Promise<void> {
+  for (const file of files) {
+    if (file) await deleteFile(file).catch((err: unknown) => logger.error('Error deleting an upload that is not kept', { err }));
+  }
 }
 
 /**
  * Validate uploaded file by checking actual MIME type from file content (magic bytes)
  * This prevents users from uploading malicious files with fake extensions
  */
-export const validateFileType = route('validate file type', 'Upload the file again in a moment.', async (req: UploadRequest, res, next: NextFunction) => {
+export const validateFileType = route('validate file type', 'Upload the file again in a moment.', async function validateFileType(req: UploadRequest, res, next: NextFunction) {
   try {
     // Check if file was uploaded
     if (!req.file) {
@@ -173,7 +175,7 @@ export const validateFileType = route('validate file type', 'Upload the file aga
     // File is valid, proceed
     next();
   } catch (error) {
-    await removeUpload(req.file);
+    await removeUpload(req.file?.path);
     throw error;
   }
 });
@@ -191,7 +193,7 @@ function getAllowedExtensionsString(assetType: AssetType): string {
  * Validate file size explicitly (in addition to multer's limit)
  * Useful for custom error messages or additional checks
  */
-export const validateFileSize = route('validate file size', 'Upload the file again in a moment.', async (req: UploadRequest, res, next: NextFunction) => {
+export const validateFileSize = route('validate file size', 'Upload the file again in a moment.', async function validateFileSize(req: UploadRequest, res, next: NextFunction) {
   try {
     if (!req.file) {
       res.status(400).json({
@@ -223,7 +225,7 @@ export const validateFileSize = route('validate file size', 'Upload the file aga
 
     next();
   } catch (error) {
-    await removeUpload(req.file);
+    await removeUpload(req.file?.path);
     throw error;
   }
 });

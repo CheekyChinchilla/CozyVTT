@@ -12,8 +12,7 @@ import { prisma } from '../config/database';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
-import { answeredBusy } from '../services/auth';
-import { answeredReplaced, confirmIdentity, type ConfirmedAccount } from '../services/confirmIdentity';
+import { confirmIdentity, type ConfirmedAccount } from '../services/confirmIdentity';
 import { whoSent } from '../services/gmNow';
 import { discover, endpointsIn, refusedEndpoint } from '../services/openid/provider';
 import {
@@ -30,7 +29,7 @@ import { DiscoverSchema, UpdateSignInSettingsSchema } from '../validators/signIn
 import { firstIssueMessage } from '../validators/issueMessages';
 import { fieldSentence } from '../utils/rules/fieldInWords';
 import logger from '../utils/logger';
-import { failedTo } from '../utils/failedTo';
+import { route } from '../middleware/route';
 
 const router = Router();
 router.use('/sign-in', requireAuth, requireAdmin);
@@ -105,61 +104,45 @@ function lockoutRisk(req: Request, changes: SignInChanges, before: SignInConfig,
 }
 
 /** GET /api/admin/sign-in */
-router.get('/sign-in', async (req: Request, res: Response) => {
-  try {
-    return res.json(forAdmin(req, await getSignInConfig()));
-  } catch (error) {
-    logger.error('Error reading the sign-in settings', { err: error });
-    return refuse(res, 500, 'Internal Server Error', failedTo('read the sign-in settings'));
-  }
-});
+router.get('/sign-in', route('read the sign-in settings', async (req, res) => {
+  return res.json(forAdmin(req, await getSignInConfig()));
+}));
 
 /**
  * PUT /api/admin/sign-in
  * Changes the fields sent and leaves the rest.
  */
-router.put('/sign-in', hashingPerAddressWhen(asksForPassword), passwordCheckLimiter, async (req: Request, res: Response) => {
+router.put('/sign-in', hashingPerAddressWhen(asksForPassword), passwordCheckLimiter, route('update the sign-in settings', async (req, res) => {
   const parsed = UpdateSignInSettingsSchema.safeParse(req.body);
   if (!parsed.success) {
     return refuse(res, 400, 'Validation Error', firstIssueMessage(parsed.error, 'Invalid settings'));
   }
   const { currentPassword, ...sent } = parsed.data;
-  try {
-    const before = await getSignInConfig();
-    const changes = Object.fromEntries(
-      Object.entries(sent).filter(([field, value]) => field === 'clientSecret' || value !== before.settings[field as keyof typeof before.settings]),
-    ) as SignInChanges;
-    const changed = Object.keys(changes);
+  const before = await getSignInConfig();
+  const changes = Object.fromEntries(
+    Object.entries(sent).filter(([field, value]) => field === 'clientSecret' || value !== before.settings[field as keyof typeof before.settings]),
+  ) as SignInChanges;
+  const changed = Object.keys(changes);
 
-    const pinned = pinnedFields().find((field) => changed.includes(field));
-    if (pinned) return refuse(res, 400, 'Validation Error', fieldSentence(pinned, 'is set by an environment variable'));
-    const risk = lockoutRisk(req, changes, before, await previewSignInConfig(changes));
-    if (risk) return refuse(res, 409, 'Conflict', risk);
+  const pinned = pinnedFields().find((field) => changed.includes(field));
+  if (pinned) return refuse(res, 400, 'Validation Error', fieldSentence(pinned, 'is set by an environment variable'));
+  const risk = lockoutRisk(req, changes, before, await previewSignInConfig(changes));
+  if (risk) return refuse(res, 409, 'Conflict', risk);
 
-    let confirmedBy: ConfirmedAccount | undefined;
-    if (changed.length > 0) {
-      const user = await prisma.user.findUniqueOrThrow({ where: { id: req.session.userId! }, select: { id: true, passwordHash: true } });
-      const confirmed = await confirmIdentity(req, user, currentPassword, {
-        missing: 'Enter your current password to change how people sign in',
-        wrong: 'Current password is incorrect',
-      });
-      if (!confirmed.ok) {
-        if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
-        return res.status(confirmed.status).json(confirmed.body);
-      }
-      confirmedBy = user;
-    }
-
-    const saved = await saveSignInSettings(whoSent(req), changes, confirmedBy);
-    if (changed.length > 0) await writeAdminLog(req.session.userId!, `Updated sign-in settings: ${changed.join(', ')}`, 'WARNING');
-    return res.json(forAdmin(req, saved));
-  } catch (error) {
-    if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
-    if (answeredBusy(res, error)) return;
-    logger.error('Error updating the sign-in settings', { err: error });
-    return refuse(res, 500, 'Internal Server Error', failedTo('update the sign-in settings'));
+  let confirmed: ConfirmedAccount | undefined;
+  if (changed.length > 0) {
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: req.session.userId! }, select: { id: true, passwordHash: true } });
+    confirmed = await confirmIdentity(req, user, currentPassword, {
+      missing: 'Enter your current password to change how people sign in',
+      wrong: 'Current password is incorrect',
+      limiter: passwordCheckLimiter,
+    });
   }
-});
+
+  const saved = await saveSignInSettings(whoSent(req), changes, confirmed);
+  if (changed.length > 0) await writeAdminLog(req.session.userId!, `Updated sign-in settings: ${changed.join(', ')}`, 'WARNING');
+  return res.json(forAdmin(req, saved));
+}));
 
 /**
  * POST /api/admin/sign-in/discover

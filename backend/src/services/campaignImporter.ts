@@ -85,7 +85,7 @@ import { changeThatWaits, DatabaseReplaced } from './changeThatWaits';
 import { Refused } from '../utils/refused';
 import { keepsToo } from '../utils/keptMeanwhile';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
-import { GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
+import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
 import { writeSystemLog } from './systemLog';
 import { campaignPackage, namesPackage, packageEntryOf, readArchivePackage, readPackageEntry, type ArchivePackage, type CampaignPackage } from './archiveSystemPackage';
 import { PACKAGE_MAX_BYTES } from '../validators/game-systems/sheetLimits';
@@ -127,33 +127,8 @@ const importLeftBehind = (name: string): string =>
   'Delete it under Danger Zone in its Campaign Settings, then import the archive again. The server log has the details.';
 
 /** What an import answers when its campaign's package was updated or disabled while it was being written. */
-export const IMPORT_SYSTEM_CHANGED_MESSAGE =
+const IMPORT_SYSTEM_CHANGED_MESSAGE =
   "The campaign's game system was updated or disabled while the campaign was being imported, so nothing was imported. Try again.";
-
-/**
- * An administrator updated or disabled the campaign's package while the
- * import was being written, and nothing of it was kept. The route answers
- * it as a save on a package replaced meanwhile is answered (409,
- * GAME_SYSTEM_CHANGED).
- */
-export class CampaignSystemChangedError extends Error {
-  constructor() {
-    super(IMPORT_SYSTEM_CHANGED_MESSAGE);
-    this.name = 'CampaignSystemChangedError';
-  }
-}
-
-/**
- * The import failed for a reason the archive did not cause, such as a
- * database or disk error. Nothing of it was kept, unless the message says
- * that it was.
- */
-export class CampaignImportFailedError extends Error {
-  constructor(message = IMPORT_FAILED_MESSAGE) {
-    super(message);
-    this.name = 'CampaignImportFailedError';
-  }
-}
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -1037,16 +1012,13 @@ export async function importCampaign(
         { maxWait: 10_000, workMs: IMPORT_TRANSACTION_TIMEOUT_MS }
       );
     } catch (error) {
-      // Nothing was written. A problem with the archive is said in words;
-      // anything else is the server's, and its detail is for the log.
-      if (error instanceof GameSystemChanged) throw new CampaignSystemChangedError();
-      if (error instanceof ArchiveRefusedError || error instanceof Refused) throw error;
+      // Nothing was written.
+      if (error instanceof GameSystemChanged) throw new Refused({ ...GAME_SYSTEM_CHANGED, message: IMPORT_SYSTEM_CHANGED_MESSAGE });
       // A system of the archive's whose row went between the check and the write.
       if (namesUnknownGameSystem(error)) {
         throw new ArchiveRefusedError('The archive names a game system that is not installed on this server, so nothing was imported.');
       }
-      logger.error('Campaign import could not be saved', { error: errorMessage(error), importingUserId });
-      throw new CampaignImportFailedError();
+      throw error;
     }
 
     // 6. The rows are saved: put the files where they say they are.
@@ -1054,14 +1026,14 @@ export async function importCampaign(
       await moveIntoPlace(assets);
     } catch (error) {
       logger.error('Campaign import could not move its files into place', { campaignId: newCampaignId, error: errorMessage(error) });
-      if (await undoImport(newCampaignId, importingUserId)) throw new CampaignImportFailedError();
+      if (await undoImport(newCampaignId, importingUserId)) throw error;
       await writeSystemLog({
         level: 'WARNING',
         message: `The import of "${name}" failed and could not be taken back, so the campaign is still there, with pictures or sounds missing`,
         userId: importingUserId,
         context: { campaignId: newCampaignId },
       });
-      throw new CampaignImportFailedError(importLeftBehind(name));
+      throw new Refused({ status: 500, error: 'Import Failed', message: importLeftBehind(name) });
     }
 
     const { warnings, skipped } = report.result();

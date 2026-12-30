@@ -56,6 +56,7 @@ import { hashBackupCodes } from '../../utils/backupCodes';
 import { forgetTotpSteps, newTotpSecret } from '../../utils/totp';
 import { MAX_API_KEYS_PER_ACCOUNT } from '../../validators/apiKeys';
 import { credentialLimiter } from '../auth';
+import { PasswordReplaced } from '../../services/confirmIdentity';
 
 jest.setTimeout(30_000);
 
@@ -576,7 +577,7 @@ describe('a new account', () => {
 describe('a sign-in through a provider', () => {
   const identity = { issuer: 'https://id.example.test', subject: 'ferrier', claims: { sub: 'ferrier' } };
   it.each([
-    ['connecting an account', () => connectAccount({ session: { userId: ids.person } } as unknown as Request, { id: ids.person, passwordHash: String(accounts.find(({ id }) => id === ids.person)?.passwordHash) }, identity)],
+    ['connecting an account', () => connectAccount({ session: { userId: ids.person } } as unknown as Request, { id: ids.person, passwordHash: String(accounts.find(({ id }) => id === ids.person)?.passwordHash), replaced: () => new PasswordReplaced({ status: 401, message: 'Incorrect password' }) }, identity)],
     ['bringing its account in step', async () => {
       const { settings } = await getSignInConfig();
       return accountFor(identity, { ...settings, groupsClaim: '', permissionsClaim: '' });

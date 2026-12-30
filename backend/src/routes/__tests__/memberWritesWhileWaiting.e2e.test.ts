@@ -16,8 +16,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { soon } from '../../__tests__/helpers/soon';
 import { changesWaiting, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
-import { NOT_MADE } from '../../utils/refused';
-import { NOT_A_MEMBER_MESSAGE } from '../../middleware/rbac';
+import { NOT_A_MEMBER_MESSAGE, NOT_MADE } from '../../utils/refused';
 import { MAX_MACROS_PER_CAMPAIGN } from '../../validators/diceMacros';
 import { MAX_NOTES_PER_CAMPAIGN } from '../../validators/personalNotes';
 import { getCharacterTemplate } from '../../utils/character-templates';

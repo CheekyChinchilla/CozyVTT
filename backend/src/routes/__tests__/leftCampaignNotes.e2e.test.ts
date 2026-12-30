@@ -220,7 +220,7 @@ describe('notes and macros from a campaign the person was removed from', () => {
       later.mockImplementationOnce(real as typeof appPrisma.personalNote.findMany);
       later.mockRejectedValueOnce(new Error('database went away'));
       await expect(leaver.agent.get(`/api/campaigns/left/${campaignId}/notes`).buffer(true)).rejects.toThrow();
-      expect(logged).toHaveBeenCalledWith('Error fetching the notes from a campaign left', expect.anything());
+      expect(logged).toHaveBeenCalledWith('Failed to fetch your notes', expect.anything());
     } finally {
       jest.restoreAllMocks();
       await prisma.personalNote.deleteMany({ where: { id: { in: made.map((n) => n.id) } } });
@@ -251,7 +251,7 @@ describe('notes and macros from a campaign the person was removed from', () => {
     try {
       await getLeftCampaignNotes(req as unknown as AuthenticatedRequest, res as unknown as Response);
       expect(errors).not.toHaveBeenCalled();
-      expect(infos).toHaveBeenCalledWith(expect.stringMatching(/notes .* campaign left .*went away/i), expect.anything());
+      expect(infos).toHaveBeenCalledWith(expect.stringMatching(/went away/), { failedTo: 'fetch your notes' });
       expect(res.end).not.toHaveBeenCalled();
       expect(res.destroy).toHaveBeenCalled();
     } finally {

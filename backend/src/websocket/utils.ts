@@ -12,7 +12,7 @@ import type { MapTurn } from '../utils/mapTokens';
 import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
 import { emitNewestState } from './outgoingQueue';
 import { tableOf, toldApart } from './readAgain';
-import { NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
+import { NOT_A_MEMBER_MESSAGE } from '../utils/refused';
 
 /** The events that carry a map's whole list of walls, lights or drawings, or its whole fog. */
 const WHOLE_LIST_EVENTS: ReadonlySet<string> = new Set(['walls:replaced', 'lights:replaced', 'drawings:state', 'fog:updated', 'fog:cells']);

@@ -14,24 +14,15 @@
  * too.
  */
 
-import { readdirSync, readFileSync, existsSync } from 'fs';
+import { readFileSync, existsSync } from 'fs';
 import { join, relative, resolve, dirname } from 'path';
 import ts from 'typescript';
-
-const SRC = resolve(__dirname, '../..');
+import { sourcesIn, SRC } from './sources';
 
 /** What a wait is called where it is asked of something: a place (utils/places.ts), a turn (utils/turnQueue.ts), room for long work (utils/longWork.ts). */
 const WAITS = new Set(['wait', 'turnFor', 'inRoom']);
 /** Where those are made. What a connection waits for is its own (see above). */
 const NOT_FOLLOWED = new Set(['config/sharedPool.ts']);
-
-function sourcesIn(folder: string): string[] {
-  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) return entry.name.startsWith('__') ? [] : sourcesIn(path);
-    return entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts') ? [path] : [];
-  });
-}
 
 /** A function, or a value made of some, by the file it is in and its name there. */
 type Named = string;

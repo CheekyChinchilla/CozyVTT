@@ -18,11 +18,10 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../config/database';
 import { holdForMfa, passwordMark, signIn } from './auth';
-import { requireAuth } from '../middleware/auth';
+import { notSignedIn, requireAuth } from '../middleware/auth';
 import { passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
 import { signInRefusal } from '../middleware/oneAfterAnother';
-import { answeredBusy } from '../services/auth';
 import { DatabaseReplaced } from '../services/changeThatWaits';
 import { confirmIdentity, PasswordReplaced } from '../services/confirmIdentity';
 import { getSignInConfig, type SignInConfig } from '../services/signInSettings';
@@ -33,8 +32,8 @@ import { saveSession } from '../utils/session';
 import { isSameOriginPath } from '../utils/validation';
 import { ConnectProviderSchema } from '../validators/signInSettings';
 import logger from '../utils/logger';
-import { failedTo } from '../utils/failedTo';
 import { Refused } from '../utils/refused';
+import { route } from '../middleware/route';
 
 const router = Router();
 
@@ -125,18 +124,13 @@ async function sendToProvider(req: Request, res: Response, confirming?: string):
  * GET /api/auth/openid
  * What the sign-in page offers. Public.
  */
-router.get('/', async (_req: Request, res: Response) => {
-  try {
-    const config = await getSignInConfig();
-    return res.json({
-      passwordSignIn: config.passwordSignIn,
-      openid: config.openidReady ? { autoLaunch: config.settings.autoLaunch, buttonText: config.settings.buttonText } : null,
-    });
-  } catch (error) {
-    logger.error('Error reading the sign-in settings', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('read the sign-in settings') });
-  }
-});
+router.get('/', route('read the sign-in settings', async (_req, res) => {
+  const config = await getSignInConfig();
+  return res.json({
+    passwordSignIn: config.passwordSignIn,
+    openid: config.openidReady ? { autoLaunch: config.settings.autoLaunch, buttonText: config.settings.buttonText } : null,
+  });
+}));
 
 /**
  * GET /api/auth/openid/login?next=/page
@@ -157,29 +151,26 @@ router.get('/confirm', openidLimiter, requireAuth, (req: Request, res: Response)
  * to this one. Whoever is connected can sign in from then on, so it asks for
  * the current password.
  */
-router.post('/connect', requireAuth, hashingPerAddress, passwordCheckLimiter, async (req: Request, res: Response) => {
+router.post('/connect', requireAuth, hashingPerAddress, passwordCheckLimiter, route('start connecting the account', async (req, res) => {
   const body = ConnectProviderSchema.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'Validation Error', message: 'Enter your current password' });
   try {
     const config = await getSignInConfig();
     if (!config.openidReady) return res.status(409).json({ error: 'Conflict', message: 'Signing in through a provider is not set up on this server' });
     const userId = req.session.userId!;
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
-    const confirmed = await confirmIdentity(req, user, body.data.currentPassword, {
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, passwordHash: true } });
+    await confirmIdentity(req, user, body.data.currentPassword, {
       missing: 'Enter your current password',
       wrong: 'Current password is incorrect',
+      limiter: passwordCheckLimiter,
     });
-    if (!confirmed.ok) {
-      if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
-      return res.status(confirmed.status).json(confirmed.body);
-    }
     return res.json({ url: await startFlow(req, res, config, { next: '/profile', connecting: userId, connectingMark: passwordMark(user.passwordHash) }) });
   } catch (error) {
-    if (answeredBusy(res, error)) return;
+    if (error instanceof Refused) throw error;
     logger.error('Could not start connecting an account to the OpenID Connect provider', { err: error });
-    return res.status(502).json({ error: 'Provider Error', message: 'Your sign-in provider could not be reached. Try again later.' });
+    throw new Refused({ status: 502, error: 'Provider Error', message: 'Your sign-in provider could not be reached. Try again later.' });
   }
-});
+}));
 
 /** Whether `auth_time`, when the provider last took the person's credentials, is before this sign-in was started. */
 const signedInEarlier = (authTime: number, flow: Flow): boolean => authTime * 1000 < flow.startedAt - CLOCK_TOLERANCE_MS;
@@ -256,7 +247,7 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
       // The password they gave, which may have been replaced since.
       const account = await prisma.user.findUnique({ where: { id: flow.connecting }, select: { id: true, passwordHash: true } });
       if (!account || passwordMark(account.passwordHash) !== flow.connectingMark) return failed('expired');
-      await connectAccount(req, account, identity);
+      await connectAccount(req, { ...account, replaced: () => new PasswordReplaced(notSignedIn(req.session)) }, identity);
       return res.redirect(flow.next);
     }
 
@@ -273,13 +264,12 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
     }
     return res.redirect(flow.next);
   } catch (error) {
-    if (error instanceof PasswordReplaced) return failed('expired');
     if (error instanceof DatabaseReplaced) return failed('restoring');
     if (error instanceof SignInRefused) {
       logger.info('Refused a sign-in through the OpenID Connect provider', { reason: error.reason });
       return failed(error.reason);
     }
-    // Signed out while the provider was asked, or while the account's row was waited for: as one who comes back signed out.
+    // Signed out, or the password replaced, while the provider was asked or the account's row waited for: as one who comes back signed out.
     if (error instanceof Refused && error.refusal.status === 401) return failed('expired');
     logger.error('A sign-in through the OpenID Connect provider failed', { err: error });
     return failed('provider');

@@ -19,7 +19,7 @@ import multer from 'multer';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { sendRefusal } from '../middleware/route';
+import { sendFailure, route, sendRefusal } from '../middleware/route';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
@@ -47,7 +47,6 @@ import { GAME_SYSTEM_BUSY } from '../services/gameSystemAccess';
 import { broadcastToCampaign } from '../websocket/utils';
 import type { CampaignSettingsUpdatedBroadcast } from './campaigns';
 import logger from '../utils/logger';
-import { failedTo } from '../utils/failedTo';
 import { Refused } from '../utils/refused';
 
 const router = Router();
@@ -286,15 +285,10 @@ async function timedOut(req: Request, res: Response, id: string, answer: { error
     if (heaviestAccounts === 'notAnAdmin') return sendRefusal(res, NOT_AN_ADMIN);
     return res.status(409).json(heaviestAccounts === null ? answer : { ...answer, heaviestAccounts });
   } catch (error) {
-    return failed(res, 'Error naming who holds the most on a game system', answer.message, error);
+    if (error instanceof Refused) throw error;
+    logger.error('Failed to name who holds the most on a game system', { err: error });
+    return sendFailure(res, error, answer.message);
   }
-}
-
-/** What a route here answers for an error it caught. */
-function failed(res: Response, what: string, message: string, error: unknown): Response {
-  if (error instanceof Refused) return sendRefusal(res, error.refusal);
-  logger.error(what, { err: error });
-  return res.status(500).json({ error: 'Internal Server Error', message });
 }
 
 /**
@@ -303,13 +297,9 @@ function failed(res: Response, what: string, message: string, error: unknown): R
  * many campaigns, characters, character templates and creatures name it.
  * Never a definition.
  */
-router.get('/game-systems', async (_req, res) => {
-  try {
-    return res.status(200).json({ systems: await listGameSystems() });
-  } catch (error) {
-    return failed(res, 'Error listing game systems', failedTo('list the game systems'), error);
-  }
-});
+router.get('/game-systems', route('list the game systems', async (_req, res) => {
+  return res.status(200).json({ systems: await listGameSystems() });
+}));
 
 /**
  * POST /api/admin/game-systems/preview
@@ -317,45 +307,37 @@ router.get('/game-systems', async (_req, res) => {
  * issues of a file it refuses, or what the file holds and, when its id is
  * installed, what it would change.
  */
-router.post('/game-systems/preview', ...takesPackage, async (req, res) => {
-  try {
-    const file = readUpload(req);
-    if (!file.ok) {
-      logRefusal(req, 'preview', file.issues);
-      return res.status(200).json({ ok: false, issues: file.issues });
-    }
-    const installed = await readAsAdmin(whoSent(req), () => compareWithInstalled(file.accepted));
-    // The reader lets no file name a system CozyVTT ships; a row that says otherwise is not offered for update.
-    if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
-    if (installed === 'timedOut') return await timedOut(req, res, file.accepted.definition.id, PREVIEW_TIMED_OUT);
-    return res.status(200).json({ ok: true, summary: { ...summaryOf(file.accepted), installed } });
-  } catch (error) {
-    return failed(res, 'Error previewing a game system package', failedTo('read the package'), error);
+router.post('/game-systems/preview', ...takesPackage, route('read the package', async (req, res) => {
+  const file = readUpload(req);
+  if (!file.ok) {
+    logRefusal(req, 'preview', file.issues);
+    return res.status(200).json({ ok: false, issues: file.issues });
   }
-});
+  const installed = await readAsAdmin(whoSent(req), () => compareWithInstalled(file.accepted));
+  // The reader lets no file name a system CozyVTT ships; a row that says otherwise is not offered for update.
+  if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
+  if (installed === 'timedOut') return await timedOut(req, res, file.accepted.definition.id, PREVIEW_TIMED_OUT);
+  return res.status(200).json({ ok: true, summary: { ...summaryOf(file.accepted), installed } });
+}));
 
 /**
  * POST /api/admin/game-systems
  * Imports a package under its own id.
  */
-router.post('/game-systems', ...takesPackage, async (req, res) => {
-  try {
-    const file = readUpload(req);
-    if (!file.ok) {
-      logRefusal(req, 'import', file.issues);
-      return res.status(400).json(invalidPackage(file.issues, 'Nothing was imported.'));
-    }
-    const outcome = await importGameSystem(file.accepted, whoSent(req));
-    if (outcome.kind === 'builtIn') return res.status(409).json(BUILT_IN);
-    if (outcome.kind === 'installed') return res.status(409).json(ALREADY_INSTALLED);
-
-    const { id, version, checksum } = outcome.row;
-    await writeAdminLog(req.session.userId!, `Imported the game system package ${id}, version ${version}`, 'INFO', logContext(id, { version, checksum }));
-    return res.status(201).json({ message: 'Game system imported', system: outcome.row });
-  } catch (error) {
-    return failed(res, 'Error importing a game system package', failedTo('import the game system'), error);
+router.post('/game-systems', ...takesPackage, route('import the game system', async (req, res) => {
+  const file = readUpload(req);
+  if (!file.ok) {
+    logRefusal(req, 'import', file.issues);
+    return res.status(400).json(invalidPackage(file.issues, 'Nothing was imported.'));
   }
-});
+  const outcome = await importGameSystem(file.accepted, whoSent(req));
+  if (outcome.kind === 'builtIn') return res.status(409).json(BUILT_IN);
+  if (outcome.kind === 'installed') return res.status(409).json(ALREADY_INSTALLED);
+
+  const { id, version, checksum } = outcome.row;
+  await writeAdminLog(req.session.userId!, `Imported the game system package ${id}, version ${version}`, 'INFO', logContext(id, { version, checksum }));
+  return res.status(201).json({ message: 'Game system imported', system: outcome.row });
+}));
 
 /**
  * PUT /api/admin/game-systems/:id
@@ -370,50 +352,42 @@ router.post('/game-systems', ...takesPackage, async (req, res) => {
  * to the record as the GM's. Refused only where a sheet's record would grow
  * past its limit.
  */
-router.put('/game-systems/:id', installedPackage, ...takesPackage, async (req, res) => {
-  try {
-    const id = systemIdOf(req);
-    if (id === null) return res.status(404).json(NOT_FOUND);
+router.put('/game-systems/:id', installedPackage, ...takesPackage, route('update the game system', async (req, res) => {
+  const id = systemIdOf(req);
+  if (id === null) return res.status(404).json(NOT_FOUND);
 
-    const file = readUpload(req);
-    if (!file.ok) {
-      logRefusal(req, 'update', file.issues);
-      return res.status(400).json(invalidPackage(file.issues, 'Nothing was changed.'));
-    }
-    if (file.accepted.definition.id !== id) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: 'This file is a different game system: its id is not the one being updated. Nothing was changed.',
-      });
-    }
-
-    return await answerReplacement(req, res, id, await updateGameSystem(id, file.accepted, whoSent(req)), false);
-  } catch (error) {
-    return failed(res, 'Error updating a game system package', failedTo('update the game system'), error);
+  const file = readUpload(req);
+  if (!file.ok) {
+    logRefusal(req, 'update', file.issues);
+    return res.status(400).json(invalidPackage(file.issues, 'Nothing was changed.'));
   }
-});
+  if (file.accepted.definition.id !== id) {
+    return res.status(400).json({
+      error: 'Validation Error',
+      message: 'This file is a different game system: its id is not the one being updated. Nothing was changed.',
+    });
+  }
+
+  return await answerReplacement(req, res, id, await updateGameSystem(id, file.accepted, whoSent(req)), false);
+}));
 
 /**
  * GET /api/admin/game-systems/:id/restore
  * What restoring the definition the package's last update replaced would
  * install and change, as the preview of a file answers it. Writes nothing.
  */
-router.get('/game-systems/:id/restore', installedPackage, async (req, res) => {
-  try {
-    const id = systemIdOf(req);
-    if (id === null) return res.status(404).json(NOT_FOUND);
-    const previous = await previousOf(id);
-    if (previous === null) return res.status(404).json(NOT_FOUND);
-    if ('kind' in previous) return res.status(409).json(previous.kind === 'builtIn' ? BUILT_IN : RESTORE_REFUSED[previous.kind]);
-    const installed = await readAsAdmin(whoSent(req), () => compareWithInstalled(previous));
-    if (installed === null) return res.status(404).json(NOT_FOUND);
-    if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
-    if (installed === 'timedOut') return await timedOut(req, res, id, PREVIEW_TIMED_OUT);
-    return res.status(200).json({ summary: { ...summaryOf(previous), installed } });
-  } catch (error) {
-    return failed(res, 'Error previewing a game system restore', failedTo('read the earlier version'), error);
-  }
-});
+router.get('/game-systems/:id/restore', installedPackage, route('read the earlier version', async (req, res) => {
+  const id = systemIdOf(req);
+  if (id === null) return res.status(404).json(NOT_FOUND);
+  const previous = await previousOf(id);
+  if (previous === null) return res.status(404).json(NOT_FOUND);
+  if ('kind' in previous) return res.status(409).json(previous.kind === 'builtIn' ? BUILT_IN : RESTORE_REFUSED[previous.kind]);
+  const installed = await readAsAdmin(whoSent(req), () => compareWithInstalled(previous));
+  if (installed === null) return res.status(404).json(NOT_FOUND);
+  if (installed === 'builtIn') return res.status(409).json(BUILT_IN);
+  if (installed === 'timedOut') return await timedOut(req, res, id, PREVIEW_TIMED_OUT);
+  return res.status(200).json({ summary: { ...summaryOf(previous), installed } });
+}));
 
 /**
  * POST /api/admin/game-systems/:id/restore
@@ -421,15 +395,11 @@ router.get('/game-systems/:id/restore', installedPackage, async (req, res) => {
  * to it with the same rules and answers, and keeps the one it replaces as
  * the previous one: a second restore goes forward again.
  */
-router.post('/game-systems/:id/restore', installedPackage, async (req, res) => {
-  try {
-    const id = systemIdOf(req);
-    if (id === null) return res.status(404).json(NOT_FOUND);
-    return await answerReplacement(req, res, id, await restoreGameSystem(id, whoSent(req)), true);
-  } catch (error) {
-    return failed(res, 'Error restoring a game system package', failedTo('restore the game system'), error);
-  }
-});
+router.post('/game-systems/:id/restore', installedPackage, route('restore the game system', async (req, res) => {
+  const id = systemIdOf(req);
+  if (id === null) return res.status(404).json(NOT_FOUND);
+  return await answerReplacement(req, res, id, await restoreGameSystem(id, whoSent(req)), true);
+}));
 
 /**
  * PATCH /api/admin/game-systems/:id
@@ -439,32 +409,28 @@ router.post('/game-systems/:id/restore', installedPackage, async (req, res) => {
  * are offered, and the import of a campaign on it is refused, while
  * everything already on it works as before.
  */
-router.patch('/game-systems/:id', installedPackage, async (req, res) => {
-  try {
-    const id = systemIdOf(req);
-    if (id === null) return res.status(404).json(NOT_FOUND);
-    const parsed = SetGameSystemEnabledSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'Validation Error', message: SET_GAME_SYSTEM_ENABLED_MESSAGE });
+router.patch('/game-systems/:id', installedPackage, route('change the game system', async (req, res) => {
+  const id = systemIdOf(req);
+  if (id === null) return res.status(404).json(NOT_FOUND);
+  const parsed = SetGameSystemEnabledSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Validation Error', message: SET_GAME_SYSTEM_ENABLED_MESSAGE });
 
-    const outcome = await setGameSystemEnabled(id, parsed.data.enabled, whoSent(req));
-    if (outcome.kind === 'notFound') return res.status(404).json(NOT_FOUND);
-    if (outcome.kind === 'builtIn') return res.status(409).json(BUILT_IN);
-    if (outcome.kind === 'busy') return sendRefusal(res, GAME_SYSTEM_BUSY);
+  const outcome = await setGameSystemEnabled(id, parsed.data.enabled, whoSent(req));
+  if (outcome.kind === 'notFound') return res.status(404).json(NOT_FOUND);
+  if (outcome.kind === 'builtIn') return res.status(409).json(BUILT_IN);
+  if (outcome.kind === 'busy') return sendRefusal(res, GAME_SYSTEM_BUSY);
 
-    const done = parsed.data.enabled ? 'enabled' : 'disabled';
-    if (outcome.changed) {
-      await writeAdminLog(
-        req.session.userId!,
-        `${parsed.data.enabled ? 'Enabled' : 'Disabled'} the game system package ${id}, version ${outcome.row.version}`,
-        'INFO',
-        logContext(id, outcome.row)
-      );
-    }
-    return res.status(200).json({ message: `Game system ${done}`, system: outcome.row });
-  } catch (error) {
-    return failed(res, 'Error enabling or disabling a game system', failedTo('change the game system'), error);
+  const done = parsed.data.enabled ? 'enabled' : 'disabled';
+  if (outcome.changed) {
+    await writeAdminLog(
+      req.session.userId!,
+      `${parsed.data.enabled ? 'Enabled' : 'Disabled'} the game system package ${id}, version ${outcome.row.version}`,
+      'INFO',
+      logContext(id, outcome.row)
+    );
   }
-});
+  return res.status(200).json({ message: `Game system ${done}`, system: outcome.row });
+}));
 
 /** What happened to a game system package, as `gameSystem.changed` says. */
 export type GameSystemChange = 'removed' | 'updated' | 'restored';
@@ -547,18 +513,14 @@ function removedFrom(campaigns: readonly ConvertedCampaign[]): TableToTell[] {
  * What is on a package, and what removing it would do: every count the
  * confirmation shows. Writes nothing.
  */
-router.get('/game-systems/:id/removal', installedPackage, async (req, res) => {
-  try {
-    const id = systemIdOf(req);
-    if (id === null) return res.status(404).json(NOT_FOUND);
-    const preview = await readAsAdmin(whoSent(req), () => previewRemoval(id));
-    if (preview === null) return res.status(404).json(NOT_FOUND);
-    if (preview === 'timedOut') return await timedOut(req, res, id, REMOVAL_PREVIEW_TIMED_OUT);
-    return res.status(200).json(preview);
-  } catch (error) {
-    return failed(res, 'Error counting what is on a game system', failedTo('count what is on the game system'), error);
-  }
-});
+router.get('/game-systems/:id/removal', installedPackage, route('count what is on the game system', async (req, res) => {
+  const id = systemIdOf(req);
+  if (id === null) return res.status(404).json(NOT_FOUND);
+  const preview = await readAsAdmin(whoSent(req), () => previewRemoval(id));
+  if (preview === null) return res.status(404).json(NOT_FOUND);
+  if (preview === 'timedOut') return await timedOut(req, res, id, REMOVAL_PREVIEW_TIMED_OUT);
+  return res.status(200).json(preview);
+}));
 
 /**
  * DELETE /api/admin/game-systems/:id
@@ -568,7 +530,7 @@ router.get('/game-systems/:id/removal', installedPackage, async (req, res) => {
  * refused with what is on it, unless confirmId is its id: then everything
  * on it is converted, in one transaction, and it goes.
  */
-router.delete('/game-systems/:id', installedPackage, async (req, res) => {
+router.delete('/game-systems/:id', installedPackage, route('remove the game system', 'Nothing was changed.', async (req, res) => {
   const id = systemIdOf(req);
   if (id === null) return res.status(404).json(NOT_FOUND);
   const body = RemoveGameSystemSchema.safeParse(req.body);
@@ -576,13 +538,8 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
   const { confirmId } = body.data;
   if (confirmId !== undefined && confirmId !== id) return res.status(400).json(WRONG_CONFIRM);
 
-  let outcome: Awaited<ReturnType<typeof removeGameSystem>>;
-  try {
-    outcome = await removeGameSystem(id, confirmId === id, whoSent(req));
-  } catch (error) {
-    // Everything is done in one transaction, which a failure undoes.
-    return failed(res, 'Error removing a game system', 'Failed to remove the game system. Nothing was changed.', error);
-  }
+  // Everything is done in one transaction, which a failure undoes.
+  const outcome = await removeGameSystem(id, confirmId === id, whoSent(req));
   switch (outcome.kind) {
     case 'notFound':
       return res.status(404).json(NOT_FOUND);
@@ -618,6 +575,6 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
       return res.status(200).json({ message: 'Game system removed', counts: outcome.counts });
     }
   }
-});
+}));
 
 export default router;

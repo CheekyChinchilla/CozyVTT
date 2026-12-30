@@ -31,13 +31,11 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { Express } from 'express';
 import { prisma } from '../config/database';
-import logger from '../utils/logger';
 import { roomForOneMore } from '../utils/ownerLimit';
 import { requireAuth } from '../middleware/auth';
 import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
-import { answeredBusy } from '../services/auth';
-import { answeredReplaced, confirmIdentity, holdToPassword, type ConfirmedAccount } from '../services/confirmIdentity';
+import { confirmIdentity, holdToPassword, type ConfirmedAccount } from '../services/confirmIdentity';
 import { apiKeyRouteList } from '../middleware/apiKeys';
 import { whoSent, writeAsSender } from '../services/gmNow';
 import {
@@ -64,7 +62,9 @@ import { changeAsAdmin, NotAnAdminNow } from '../services/platformAdmins';
 import { writeAdminLog, writeSystemLog } from '../services/systemLog';
 import { createApiKeySchema, regenerateApiKeySchema, updateApiKeySchema, MAX_API_KEYS_PER_ACCOUNT } from '../validators/apiKeys';
 import { firstIssueMessage } from '../validators/issueMessages';
-import { failedTo } from '../utils/failedTo';
+import { route } from '../middleware/route';
+import { Refused } from '../utils/refused';
+import { AuthenticatedRequest } from '../middleware/rbac';
 
 const router = Router();
 
@@ -72,7 +72,7 @@ const NOT_FOUND = { error: 'Not Found', message: 'API key not found' } as const;
 const NOT_ENABLED = { error: 'Forbidden', message: 'API keys are not enabled for your account' } as const;
 
 /** The second lock: never a key request, whatever the permission table says. */
-function signedInSessionOnly(req: Request, res: Response, next: NextFunction): void {
+export function signedInSessionOnly(req: Request, res: Response, next: NextFunction): void {
   if (req.apiKey) {
     res.status(403).json({ error: 'Forbidden', message: 'API keys cannot manage API keys' });
     return;
@@ -85,22 +85,13 @@ function signedInSessionOnly(req: Request, res: Response, next: NextFunction): v
  * revoking: a leak is answered by turning keys off, and the leaked key must
  * still be found and revoked before they go on again.
  */
-async function keysOnInstance(req: Request, res: Response, next: NextFunction): Promise<void> {
-  if (req.method === 'DELETE' || (req.method === 'GET' && req.path === '/')) {
-    next();
-    return;
+export const keysOnInstance = route('read the API key setting', async function keysOnInstance(req, _res, next: NextFunction) {
+  const isAllowedAnyway = req.method === 'DELETE' || (req.method === 'GET' && req.path === '/');
+  if (!isAllowedAnyway && !(await apiKeysEnabledOnInstance())) {
+    throw new Refused({ status: 403, error: 'Forbidden', message: 'API keys are turned off on this server' });
   }
-  try {
-    if (!(await apiKeysEnabledOnInstance())) {
-      res.status(403).json({ error: 'Forbidden', message: 'API keys are turned off on this server' });
-      return;
-    }
-    next();
-  } catch (error) {
-    logger.error('Error reading whether API keys are on', { err: error });
-    res.status(500).json({ error: 'Internal Server Error', message: failedTo('read the API key setting') });
-  }
-}
+  next();
+});
 
 router.use(requireAuth, signedInSessionOnly, keysOnInstance);
 
@@ -128,7 +119,7 @@ function offeredLevels(req: Request, account: Account) {
 }
 
 /** The account's own key, or answered 404 and null. */
-async function ownKey(req: Request<{ id: string }>, res: Response, account: Account) {
+async function ownKey(req: AuthenticatedRequest, res: Response, account: Account) {
   const row = await prisma.apiKey.findFirst({ where: { id: req.params.id, userId: account.id } });
   if (!row) res.status(404).json(NOT_FOUND);
   return row;
@@ -167,31 +158,11 @@ function futureExpiry(value: string | null, res: Response): Date | null | false 
 /** Held on each route that may check a password: the per-address hashing cap and the wrong-password allowance. */
 const passwordChecked = [hashingPerAddressWhen(asksForPassword), passwordCheckLimiter] as const;
 
-/**
- * The account as `password` confirmed it, for the change to ask again
- * (holdToPassword); where that is not its current one, answered (400 when
- * missing, 401 when wrong, which counts against passwordCheckLimiter, 503 when
- * the server is too busy to check) and null.
- */
-async function confirmedPassword(req: Request, res: Response, account: Account, password: string | undefined, action: string): Promise<ConfirmedAccount | null> {
+/** The account as `password` confirmed it, for the change to ask again (holdToPassword). */
+async function confirmedPassword(req: Request, account: Account, password: string | undefined, action: string): Promise<ConfirmedAccount> {
   const row = await prisma.user.findUnique({ where: { id: account.id }, select: { id: true, passwordHash: true } });
-  if (!row) {
-    res.status(404).json({ error: 'Not Found', message: 'User not found' });
-    return null;
-  }
-  try {
-    const confirmed = await confirmIdentity(req, row, password, {
-      missing: `Enter your current password to ${action}`,
-      wrong: 'Current password is incorrect',
-    });
-    if (confirmed.ok) return row;
-    if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
-    res.status(confirmed.status).json(confirmed.body);
-    return null;
-  } catch (error) {
-    if (answeredBusy(res, error)) return null;
-    throw error;
-  }
+  if (!row) throw new Refused({ status: 404, error: 'Not Found', message: 'User not found' });
+  return confirmIdentity(req, row, password, { missing: `Enter your current password to ${action}`, wrong: 'Current password is incorrect', limiter: passwordCheckLimiter });
 }
 
 const RANK: Record<Level, number> = { none: 0, read: 1, write: 2 };
@@ -235,28 +206,23 @@ function checkedPermissions(raw: unknown, req: Request, res: Response, account: 
  * Your keys, newest first, never their secrets. `?all=true`: every account's,
  * for administrators.
  */
-router.get('/', async (req: Request, res: Response) => {
-  try {
-    const all = req.query.all === 'true';
-    if (all) {
-      if (req.session.platformRole !== 'ADMIN') {
-        return res.status(403).json({ error: 'Forbidden', message: 'Admin access required' });
-      }
-      const rows = await prisma.apiKey.findMany({
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        include: { user: { select: { displayName: true, email: true } } },
-      });
-      return res.json({ apiKeys: rows.map((row) => serializeApiKey(row, row.user)) });
+router.get('/', route('list API keys', async (req, res) => {
+  const all = req.query.all === 'true';
+  if (all) {
+    if (req.session.platformRole !== 'ADMIN') {
+      return res.status(403).json({ error: 'Forbidden', message: 'Admin access required' });
     }
-    // One's own list needs no API keys: an account that has lost them still
-    // sees the keys it holds, to revoke them.
-    const rows = await prisma.apiKey.findMany({ where: { userId: req.session.userId! }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
-    return res.json({ apiKeys: rows.map((row) => serializeApiKey(row)) });
-  } catch (error) {
-    logger.error('Error listing API keys', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('list API keys') });
+    const rows = await prisma.apiKey.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      include: { user: { select: { displayName: true, email: true } } },
+    });
+    return res.json({ apiKeys: rows.map((row) => serializeApiKey(row, row.user)) });
   }
-});
+  // One's own list needs no API keys: an account that has lost them still
+  // sees the keys it holds, to revoke them.
+  const rows = await prisma.apiKey.findMany({ where: { userId: req.session.userId! }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+  return res.json({ apiKeys: rows.map((row) => serializeApiKey(row)) });
+}));
 
 /**
  * GET /api/api-keys/permissions
@@ -264,60 +230,47 @@ router.get('/', async (req: Request, res: Response) => {
  * is offered (the administration ones to administrators only) and whether
  * "Everything" raises it.
  */
-router.get('/permissions', async (req: Request, res: Response) => {
-  try {
-    const account = await keyHolder(req, res);
-    if (!account) return;
-    const levels = offeredLevels(req, account);
-    const permissions = PERMISSION_IDS.flatMap((id) => {
-      const offered = levels[id];
-      if (!offered) return [];
-      const spec = PERMISSIONS[id];
-      return [{ id, name: spec.name, description: spec.description, group: spec.group, levels: offered, inEverything: floorReaches(id) }];
-    });
-    return res.json({ permissions });
-  } catch (error) {
-    logger.error('Error listing API key permissions', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('list API key permissions') });
-  }
-});
+router.get('/permissions', route('list API key permissions', async (req, res) => {
+  const account = await keyHolder(req, res);
+  if (!account) return;
+  const levels = offeredLevels(req, account);
+  const permissions = PERMISSION_IDS.flatMap((id) => {
+    const offered = levels[id];
+    if (!offered) return [];
+    const spec = PERMISSIONS[id];
+    return [{ id, name: spec.name, description: spec.description, group: spec.group, levels: offered, inEverything: floorReaches(id) }];
+  });
+  return res.json({ permissions });
+}));
 
 /**
  * POST /api/api-keys
  * Make a key that acts as you. Answers the key itself once, in `key`; only its
  * hash is kept.
  */
-router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
-  try {
-    const account = await keyHolder(req, res);
-    if (!account) return;
-    const parsed = createApiKeySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return validationError(res, firstIssueMessage(parsed.error, 'Invalid API key'));
-    const permissions = checkedPermissions(parsed.data.permissions, req, res, account);
-    if (!permissions) return;
-    const expiresAt = futureExpiry(parsed.data.expiresAt, res);
-    if (expiresAt === false) return;
-    const confirmed = await confirmedPassword(req, res, account, parsed.data.currentPassword, 'make an API key');
-    if (!confirmed) return;
-    const { key, keyHash, prefix } = issueApiKey();
-    const row = await writeAsSender(req, async (tx) => {
-      await holdToPassword(tx, confirmed);
-      await roomForOneMore(tx, 'api-keys', account.id, MAX_API_KEYS_PER_ACCOUNT, () => tx.apiKey.count({ where: { userId: account.id } }), {
-        status: 409, error: 'Conflict', message: `An account can hold at most ${MAX_API_KEYS_PER_ACCOUNT} API keys. Revoke one you no longer use first.`,
-      });
-      return tx.apiKey.create({
-        data: { userId: account.id, name: parsed.data.name, permissions, expiresAt, keyHash, prefix },
-      });
+router.post('/', ...passwordChecked, route('create the API key', 'It may have been made all the same, and a key is shown only once: revoke it if it is in the list, then create another.', async (req, res) => {
+  const account = await keyHolder(req, res);
+  if (!account) return;
+  const parsed = createApiKeySchema.safeParse(req.body ?? {});
+  if (!parsed.success) return validationError(res, firstIssueMessage(parsed.error, 'Invalid API key'));
+  const permissions = checkedPermissions(parsed.data.permissions, req, res, account);
+  if (!permissions) return;
+  const expiresAt = futureExpiry(parsed.data.expiresAt, res);
+  if (expiresAt === false) return;
+  const confirmed = await confirmedPassword(req, account, parsed.data.currentPassword, 'make an API key');
+  const { key, keyHash, prefix } = issueApiKey();
+  const row = await writeAsSender(req, async (tx) => {
+    await holdToPassword(tx, confirmed);
+    await roomForOneMore(tx, 'api-keys', account.id, MAX_API_KEYS_PER_ACCOUNT, () => tx.apiKey.count({ where: { userId: account.id } }), {
+      status: 409, error: 'Conflict', message: `An account can hold at most ${MAX_API_KEYS_PER_ACCOUNT} API keys. Revoke one you no longer use first.`,
     });
-    await logKey(req, 'Made', row);
-    return res.status(201).json({ apiKey: serializeApiKey(row), key });
-  } catch (error) {
-    if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
-    if (answeredBusy(res, error)) return;
-    logger.error('Error creating an API key', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('create the API key', 'It may have been made all the same, and a key is shown only once: revoke it if it is in the list, then create another.') });
-  }
-});
+    return tx.apiKey.create({
+      data: { userId: account.id, name: parsed.data.name, permissions, expiresAt, keyHash, prefix },
+    });
+  });
+  await logKey(req, 'Made', row);
+  return res.status(201).json({ apiKey: serializeApiKey(row), key });
+}));
 
 /**
  * PATCH /api/api-keys/:id
@@ -326,84 +279,68 @@ router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
  * key reach more or last longer asks for the current password, decided on the
  * whole change before any of it is stored.
  */
-router.patch('/:id', ...passwordChecked, async (req: Request<{ id: string }>, res: Response) => {
-  try {
-    const account = await keyHolder(req, res);
-    if (!account) return;
-    const parsed = updateApiKeySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return validationError(res, firstIssueMessage(parsed.error, 'Invalid API key'));
-    const row = await ownKey(req, res, account);
-    if (!row) return;
-    const data: { name?: string; permissions?: KeyPermissions; expiresAt?: Date | null } = {};
-    if (parsed.data.name !== undefined) data.name = parsed.data.name;
-    if (parsed.data.permissions !== undefined) {
-      const permissions = checkedPermissions(parsed.data.permissions, req, res, account);
-      if (!permissions) return;
-      data.permissions = permissions;
-    }
-    if (parsed.data.expiresAt !== undefined) {
-      const expiresAt = futureExpiry(parsed.data.expiresAt, res);
-      if (expiresAt === false) return;
-      data.expiresAt = expiresAt;
-    }
-    const stored = { permissions: storedPermissions(row.permissions), expiresAt: row.expiresAt };
-    const wider = widens(stored, data);
-    const confirmed = wider ? await confirmedPassword(req, res, account, parsed.data.currentPassword, 'widen an API key') : null;
-    if (wider && !confirmed) return;
-    const updated = await writeAsSender(req, async (tx) => {
-      if (confirmed) await holdToPassword(tx, confirmed);
-      return tx.apiKey.update({ where: { id: row.id }, data });
-    });
-    await logKey(req, 'Changed', updated);
-    return res.json({ apiKey: serializeApiKey(updated) });
-  } catch (error) {
-    if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
-    if (answeredBusy(res, error)) return;
-    logger.error('Error updating an API key', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('update the API key') });
+router.patch('/:id', ...passwordChecked, route('update the API key', async (req, res) => {
+  const account = await keyHolder(req, res);
+  if (!account) return;
+  const parsed = updateApiKeySchema.safeParse(req.body ?? {});
+  if (!parsed.success) return validationError(res, firstIssueMessage(parsed.error, 'Invalid API key'));
+  const row = await ownKey(req, res, account);
+  if (!row) return;
+  const data: { name?: string; permissions?: KeyPermissions; expiresAt?: Date | null } = {};
+  if (parsed.data.name !== undefined) data.name = parsed.data.name;
+  if (parsed.data.permissions !== undefined) {
+    const permissions = checkedPermissions(parsed.data.permissions, req, res, account);
+    if (!permissions) return;
+    data.permissions = permissions;
   }
-});
+  if (parsed.data.expiresAt !== undefined) {
+    const expiresAt = futureExpiry(parsed.data.expiresAt, res);
+    if (expiresAt === false) return;
+    data.expiresAt = expiresAt;
+  }
+  const stored = { permissions: storedPermissions(row.permissions), expiresAt: row.expiresAt };
+  const wider = widens(stored, data);
+  const confirmed = wider ? await confirmedPassword(req, account, parsed.data.currentPassword, 'widen an API key') : null;
+  const updated = await writeAsSender(req, async (tx) => {
+    if (confirmed) await holdToPassword(tx, confirmed);
+    return tx.apiKey.update({ where: { id: row.id }, data });
+  });
+  await logKey(req, 'Changed', updated);
+  return res.json({ apiKey: serializeApiKey(updated) });
+}));
 
 /**
  * POST /api/api-keys/:id/regenerate
  * A new secret for one of your keys, with the same name and permissions. The
  * old one stops working at once.
  */
-router.post('/:id/regenerate', ...passwordChecked, async (req: Request<{ id: string }>, res: Response) => {
-  try {
-    const account = await keyHolder(req, res);
-    if (!account) return;
-    const parsed = regenerateApiKeySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return validationError(res, firstIssueMessage(parsed.error, 'Invalid request'));
-    const row = await ownKey(req, res, account);
-    if (!row) return;
-    // A new secret for an expired key would not work either.
-    if (isExpired(row.expiresAt)) {
-      return validationError(res, 'This key has expired. Give it a new expiry before regenerating it.');
-    }
-    const confirmed = await confirmedPassword(req, res, account, parsed.data.currentPassword, 'regenerate an API key');
-    if (!confirmed) return;
-    const { key, keyHash, prefix } = issueApiKey();
-    const updated = await writeAsSender(req, async (tx) => {
-      await holdToPassword(tx, confirmed);
-      return tx.apiKey.update({ where: { id: row.id }, data: { keyHash, prefix, lastUsedAt: null } });
-    });
-    await logKey(req, 'Regenerated', updated);
-    return res.json({ apiKey: serializeApiKey(updated), key });
-  } catch (error) {
-    if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
-    if (answeredBusy(res, error)) return;
-    logger.error('Error regenerating an API key', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('regenerate the API key', 'The old key may not work any more, so try again to be shown a new one.') });
+router.post('/:id/regenerate', ...passwordChecked, route('regenerate the API key', 'The old key may not work any more, so try again to be shown a new one.', async (req, res) => {
+  const account = await keyHolder(req, res);
+  if (!account) return;
+  const parsed = regenerateApiKeySchema.safeParse(req.body ?? {});
+  if (!parsed.success) return validationError(res, firstIssueMessage(parsed.error, 'Invalid request'));
+  const row = await ownKey(req, res, account);
+  if (!row) return;
+  // A new secret for an expired key would not work either.
+  if (isExpired(row.expiresAt)) {
+    return validationError(res, 'This key has expired. Give it a new expiry before regenerating it.');
   }
-});
+  const confirmed = await confirmedPassword(req, account, parsed.data.currentPassword, 'regenerate an API key');
+  const { key, keyHash, prefix } = issueApiKey();
+  const updated = await writeAsSender(req, async (tx) => {
+    await holdToPassword(tx, confirmed);
+    return tx.apiKey.update({ where: { id: row.id }, data: { keyHash, prefix, lastUsedAt: null } });
+  });
+  await logKey(req, 'Regenerated', updated);
+  return res.json({ apiKey: serializeApiKey(updated), key });
+}));
 
 /**
  * DELETE /api/api-keys/:id
  * Revoke a key: one's own, whether or not the account still holds API keys,
  * or, for an administrator, anyone's.
  */
-router.delete('/:id', async (req: Request<{ id: string }>, res: Response) => {
+router.delete('/:id', route('revoke the API key', async (req, res) => {
   try {
     const userId = req.session.userId!;
     const row = await prisma.apiKey.findFirst({
@@ -422,11 +359,9 @@ router.delete('/:id', async (req: Request<{ id: string }>, res: Response) => {
     }
     return res.status(204).end();
   } catch (error) {
-    if (error instanceof NotAnAdminNow) return res.status(404).json(NOT_FOUND);
-    if (answeredBusy(res, error)) return;
-    logger.error('Error revoking an API key', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('revoke the API key') });
+    // Somebody else's key is not there for them.
+    throw error instanceof NotAnAdminNow ? new Refused({ status: 404, ...NOT_FOUND }) : error;
   }
-});
+}));
 
 export default router;

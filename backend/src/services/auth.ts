@@ -1,8 +1,6 @@
 import argon2 from 'argon2';
 import crypto from 'crypto';
-import type { Response } from 'express';
 import { prisma } from '../config/database';
-import { sendRefusal } from '../middleware/route';
 import { changeThatWaits, theServerFor } from './changeThatWaits';
 import { User, PlatformRole, type Prisma } from '@prisma/client';
 import { validatePasswordStrength, validateEmail } from '../utils/validation';
@@ -37,11 +35,8 @@ const ARGON2_OPTIONS = {
  * the server's and is answered with a fixed message, so database text never
  * reaches someone who is not signed in.
  */
-export class RegistrationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'RegistrationError';
-  }
+export class RegistrationError extends Refused {
+  constructor(message: string) { super({ status: 400, error: 'Registration Failed', message }); }
 }
 
 /**
@@ -49,11 +44,8 @@ export class RegistrationError extends Error {
  * another wizard submitted at the same moment got there first, or an older
  * version's setup had already created the administrator.
  */
-export class SetupAlreadyRunError extends Error {
-  constructor() {
-    super('Setup has already been run');
-    this.name = 'SetupAlreadyRunError';
-  }
+export class SetupAlreadyRunError extends Refused {
+  constructor() { super({ status: 400, error: 'Setup Already Completed', message: 'System setup has already been completed' }); }
 }
 
 export interface RegisterInput {
@@ -183,12 +175,6 @@ export async function firstMatchingHash(hashes: string[], password: string): Pro
     }
     return -1;
   });
-}
-
-/** Answer a request that is refused (Refused), and say whether `error` was such. */
-export function answeredBusy(res: Response, error: unknown): boolean {
-  if (error instanceof Refused) sendRefusal(res, error.refusal);
-  return error instanceof Refused;
 }
 
 /** A registration checked and hashed, ready to be written. */

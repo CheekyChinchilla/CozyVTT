@@ -178,7 +178,7 @@ async function keySentWith(req: Request, now: Date, db: Prisma.TransactionClient
 }
 
 /** Check the key a request sends, and make the request its owner's. */
-export const authenticateApiKey = route('check the API key', async (req: Request, res, next: NextFunction) => {
+export const authenticateApiKey = route('check the API key', async function authenticateApiKey(req: Request, res, next: NextFunction) {
   if (!presentsApiKey(req)) {
     next();
     return;

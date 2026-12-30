@@ -10,6 +10,7 @@
  */
 
 import { createReadStream, promises as fs } from 'fs';
+import { Refused } from '../utils/refused';
 
 /**
  * The most values a UVTT file may hold, where each point, door, light and
@@ -24,7 +25,9 @@ export const MAX_UVTT_JSON_VALUES = 1_000_000;
 export const MAX_UVTT_TEXT_BYTES = 8 * 1024 * 1024;
 
 /** Why no map can be made of a file, in words for the GM. */
-export class UVTTRefused extends Error {}
+export class UVTTRefused extends Refused {
+  constructor(message: string) { super({ status: 400, error: 'Parse Error', message }); }
+}
 
 /** What a file is refused with that holds more text, or more once it is read, than there is room for. */
 export const TOO_MUCH_BESIDE_THE_PICTURE =

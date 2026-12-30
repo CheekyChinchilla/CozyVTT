@@ -5,6 +5,7 @@ import logger from '../utils/logger';
 import { notSignedIn } from './auth';
 import { route, sendRefusal } from './route';
 import { failedTo } from '../utils/failedTo';
+import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE } from '../utils/refused';
 
 /**
  * Campaign-Level RBAC Middleware
@@ -30,18 +31,6 @@ export interface AuthenticatedRequest<P = Record<string, string>> extends Reques
 }
 
 /**
- * What a signed-in user is told when they are not a member of the campaign a
- * route names: the 403 the membership check answers, the map routes' own
- * checks (routes/maps.ts), the leave route's answer when a removal wins the
- * race with the leave (routes/campaigns.ts), and the live table's refusal to
- * join (websocket/auth.ts).
- */
-export const NOT_A_MEMBER_MESSAGE = 'You are not a member of this campaign';
-
-/** What anyone but the GM is told by a route that is the GM's: requireGM, and a map's change whose sender handed the role over while it waited (routes/maps.ts). */
-export const GM_ROLE_NEEDED_MESSAGE = 'This action requires the GM role';
-
-/**
  * Load campaign membership for authenticated user
  * Attaches membership info to req.campaignMembership
  * Must be used after requireAuth middleware
@@ -49,7 +38,7 @@ export const GM_ROLE_NEEDED_MESSAGE = 'This action requires the GM role';
  * The campaign comes from the route's `:campaignId` only (directly, or through
  * a mount with `mergeParams`). The request body never chooses it.
  */
-export const loadCampaignMembership = route('verify campaign membership', async (req, res, next: NextFunction) => {
+export const loadCampaignMembership = route('verify campaign membership', async function loadCampaignMembership(req, res, next: NextFunction) {
   const userId = req.session.userId;
   const campaignId = req.params.campaignId;
 

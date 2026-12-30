@@ -34,6 +34,7 @@ import {
 } from './campaignArchiveData';
 import { placeToExport } from './exportsAtOnce';
 import { campaignGmId } from './mapDrawings';
+import { Refused } from '../utils/refused';
 
 // ── Exported types ──────────────────────────────────────────────────────────
 
@@ -63,9 +64,9 @@ export interface PreparedExport {
 }
 
 /** The export would make an archive larger than this server takes. */
-export class ExportTooLargeError extends Error {
+export class ExportTooLargeError extends Refused {
   constructor(message: string) {
-    super(message);
+    super({ status: 422, error: 'Export Too Large', message });
     this.name = 'ExportTooLargeError';
   }
 }
@@ -128,7 +129,7 @@ export async function prepareCampaignExport(
     where: { id: campaignId },
     select: { name: true, gameSystem: true, vibeSettings: true },
   });
-  if (!campaign) throw new Error('Campaign not found');
+  if (!campaign) throw new Refused({ status: 404, error: 'Not Found', message: 'Campaign not found' });
   const idsOf = (rows: Array<{ id: string }>): string[] => rows.map((row) => row.id);
 
   // 2. Refuse an archive an import would refuse or cut, before sending any

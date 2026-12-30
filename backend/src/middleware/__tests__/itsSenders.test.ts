@@ -10,10 +10,12 @@ import request from 'supertest';
 import { NoConnectionInTime } from '../../utils/errors';
 import { connectionsAsked, noteDone } from '../../utils/whoseWork';
 import { errorHandler } from '../errorHandler';
-import { answerWhereBusy, answerWhereNoSessionInTime, countAsItsSenders } from '../itsSenders';
-import { NO_TURN } from '../../utils/refused';
+import { countAsItsSenders } from '../itsSenders';
+import { route } from '../route';
+import { failedTo } from '../../utils/failedTo';
+import { NO_TURN, Refused } from '../../utils/refused';
 
-const FAILED = { error: 'Internal Server Error', message: 'Failed to save it' };
+const FAILED = { error: 'Internal Server Error', message: failedTo('save it') };
 const BUSY = { error: NO_TURN.error, message: NO_TURN.message };
 const [forReading, thatMayChange] = [false, true];
 const had = (mayChange: boolean) => connectionsAsked()?.ask(mayChange)('had');
@@ -22,14 +24,13 @@ const hadNone = (mayChange = thatMayChange) => connectionsAsked()?.ask(mayChange
 /** The app's chain, with `work` as what its one route does before it fails; `before` is what is done for it ahead of who sent it being known. */
 function answerOf(method: 'get' | 'post', work: () => unknown, { before, status = 500 }: { before?: () => unknown; status?: number } = {}): request.Test {
   const app = express();
-  app.use(answerWhereBusy);
   app.use((_req, _res, next) => { before?.(); next(); });
   app.use((req, _res, next) => { Object.assign(req, { session: { userId: 'sender' } }); next(); });
   app.use(countAsItsSenders);
-  app[method]('/', async (_req, res) => {
+  app[method]('/', route('save it', async () => {
     await work();
-    res.status(status).json(FAILED);
-  });
+    throw status === 500 ? new Error('It failed') : new Refused({ status, ...FAILED });
+  }));
   app.use(errorHandler);
   return request(app)[method]('/');
 }
@@ -79,8 +80,7 @@ it('answers one that fails before its sender is known, and one an error of which
   expect(await answered(answerOf('post', thrown))).toEqual([503, '5', BUSY]);
 
   const app = express();
-  app.use(answerWhereBusy);
-  app.use((_req, res) => { hadNone(); res.status(500).json(FAILED); });
+  app.use(route('save it', () => Promise.reject(new NoConnectionInTime('timeout exceeded when trying to connect'))));
   expect(await answered(request(app).post('/'))).toEqual([503, '5', BUSY]);
 });
 
@@ -90,7 +90,6 @@ it.each<[string, Error, unknown[]]>([
 ])('answers a request whose session %s before any route', async (_why, error, expected) => {
   const app = express();
   app.use((_req, _res, next) => { next(error); });
-  app.use(answerWhereNoSessionInTime);
   app.use(errorHandler);
   expect(await answered(request(app).post('/'))).toEqual(expected);
 });

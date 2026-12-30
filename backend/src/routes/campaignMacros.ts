@@ -5,17 +5,15 @@
 // under /api/campaigns beside it; the paths are exactly what they were.
 // ============================================
 
-import { Router, Response } from 'express';
-import { AuthenticatedRequest } from '../middleware/rbac';
+import { Router } from 'express';
 import { campaignMember } from '../middleware/compose';
-import { sendRefusal } from '../middleware/route';
+import { route } from '../middleware/route';
 import { prisma } from '../config/database';
-import { refusalOf, senderOf, writeAsMember } from '../services/gmNow';
+import { senderOf, writeAsMember } from '../services/gmNow';
 import { CreateDiceMacroSchema, UpdateDiceMacroSchema, MAX_MACROS_PER_CAMPAIGN } from '../validators/diceMacros';
-import logger from '../utils/logger';
 import { roomForOneMore } from '../utils/ownerLimit';
 import { firstIssueMessage } from '../validators/issueMessages';
-import { failedTo, MAY_BE_MADE } from '../utils/failedTo';
+import { MAY_BE_MADE } from '../utils/failedTo';
 
 const router = Router();
 
@@ -28,162 +26,131 @@ const router = Router();
  * things people build muscle memory for; ordering by `updatedAt` the way notes
  * do would move one to the front every time it was edited.
  */
-router.get('/:campaignId/macros', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const macros = await prisma.diceMacro.findMany({
-      where: { campaignId: req.params.campaignId, userId: req.session.userId! },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    });
-    return res.status(200).json({ macros });
-  } catch (error) {
-    logger.error('Error fetching dice macros', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch macros') });
-  }
-});
+router.get('/:campaignId/macros', campaignMember, route('fetch macros', async (req, res) => {
+  const macros = await prisma.diceMacro.findMany({
+    where: { campaignId: req.params.campaignId, userId: req.session.userId! },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  return res.status(200).json({ macros });
+}));
 
 /**
  * POST /api/campaigns/:campaignId/macros
  * Save a new macro. Requires: Campaign membership (any role)
  */
-router.post('/:campaignId/macros', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const parsed = CreateDiceMacroSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: firstIssueMessage(parsed.error, 'Invalid macro'),
-      });
-    }
-
-    const { campaignId } = req.params;
-    const userId = req.session.userId!;
-
-    const macro = await writeAsMember(senderOf(req), async (tx) => {
-      await roomForOneMore(tx, 'macros', `${userId}:${campaignId}`, MAX_MACROS_PER_CAMPAIGN, () => tx.diceMacro.count({ where: { campaignId, userId } }), {
-        status: 400, error: 'Validation Error', message: `You already have ${MAX_MACROS_PER_CAMPAIGN} macros in this campaign. Delete one to make room.`,
-      });
-      return tx.diceMacro.create({
-        data: {
-          campaignId,
-          userId,
-          name: parsed.data.name,
-          expression: parsed.data.expression,
-          characterName: parsed.data.characterName ?? null,
-          purpose: parsed.data.purpose ?? null,
-        },
-      });
+router.post('/:campaignId/macros', campaignMember, route('create macro', MAY_BE_MADE, async (req, res) => {
+  const parsed = CreateDiceMacroSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: 'Validation Error',
+      message: firstIssueMessage(parsed.error, 'Invalid macro'),
     });
-
-    return res.status(201).json({ macro });
-  } catch (error) {
-    const refused = refusalOf(error);
-    if (refused) return sendRefusal(res, refused);
-    logger.error('Error creating dice macro', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('create macro', MAY_BE_MADE) });
   }
-});
+
+  const { campaignId } = req.params;
+  const userId = req.session.userId!;
+
+  const macro = await writeAsMember(senderOf(req), async (tx) => {
+    await roomForOneMore(tx, 'macros', `${userId}:${campaignId}`, MAX_MACROS_PER_CAMPAIGN, () => tx.diceMacro.count({ where: { campaignId, userId } }), {
+      status: 400, error: 'Validation Error', message: `You already have ${MAX_MACROS_PER_CAMPAIGN} macros in this campaign. Delete one to make room.`,
+    });
+    return tx.diceMacro.create({
+      data: {
+        campaignId,
+        userId,
+        name: parsed.data.name,
+        expression: parsed.data.expression,
+        characterName: parsed.data.characterName ?? null,
+        purpose: parsed.data.purpose ?? null,
+      },
+    });
+  });
+
+  return res.status(201).json({ macro });
+}));
 
 /**
  * GET /api/campaigns/:campaignId/macros/:macroId
  * One of the caller's own macros. Requires: Campaign membership, and authorship.
  */
-router.get('/:campaignId/macros/:macroId', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const macro = await prisma.diceMacro.findFirst({
-      where: {
-        id: req.params.macroId,
-        campaignId: req.params.campaignId,
-        userId: req.session.userId!,
-      },
-    });
+router.get('/:campaignId/macros/:macroId', campaignMember, route('fetch macro', async (req, res) => {
+  const macro = await prisma.diceMacro.findFirst({
+    where: {
+      id: req.params.macroId,
+      campaignId: req.params.campaignId,
+      userId: req.session.userId!,
+    },
+  });
 
-    if (!macro) {
-      return res.status(404).json({ error: 'Not Found', message: 'Macro not found' });
-    }
-
-    return res.status(200).json({ macro });
-  } catch (error) {
-    logger.error('Error fetching dice macro', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('fetch macro') });
+  if (!macro) {
+    return res.status(404).json({ error: 'Not Found', message: 'Macro not found' });
   }
-});
+
+  return res.status(200).json({ macro });
+}));
 
 /**
  * PUT /api/campaigns/:campaignId/macros/:macroId
  * Rename a macro, correct its expression, or set or clear its character name
  * and purpose. Requires: Campaign membership, and authorship.
  */
-router.put('/:campaignId/macros/:macroId', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const parsed = UpdateDiceMacroSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: firstIssueMessage(parsed.error, 'Invalid macro'),
-      });
-    }
-
-    // Scoped lookup first: the id used in the update below is one this caller
-    // has already been proven to own, rather than one taken from the request.
-    const owned = await prisma.diceMacro.findFirst({
-      where: {
-        id: req.params.macroId,
-        campaignId: req.params.campaignId,
-        userId: req.session.userId!,
-      },
-      select: { id: true },
+router.put('/:campaignId/macros/:macroId', campaignMember, route('update macro', async (req, res) => {
+  const parsed = UpdateDiceMacroSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: 'Validation Error',
+      message: firstIssueMessage(parsed.error, 'Invalid macro'),
     });
-
-    if (!owned) {
-      return res.status(404).json({ error: 'Not Found', message: 'Macro not found' });
-    }
-
-    const macro = await writeAsMember(senderOf(req), (tx) => tx.diceMacro.update({
-      where: { id: owned.id },
-      data: {
-        ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
-        ...(parsed.data.expression !== undefined ? { expression: parsed.data.expression } : {}),
-        ...(parsed.data.characterName !== undefined ? { characterName: parsed.data.characterName } : {}),
-        ...(parsed.data.purpose !== undefined ? { purpose: parsed.data.purpose } : {}),
-      },
-    }));
-
-    return res.status(200).json({ macro });
-  } catch (error) {
-    const refused = refusalOf(error);
-    if (refused) return sendRefusal(res, refused);
-    logger.error('Error updating dice macro', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('update macro') });
   }
-});
+
+  // Scoped lookup first: the id used in the update below is one this caller
+  // has already been proven to own, rather than one taken from the request.
+  const owned = await prisma.diceMacro.findFirst({
+    where: {
+      id: req.params.macroId,
+      campaignId: req.params.campaignId,
+      userId: req.session.userId!,
+    },
+    select: { id: true },
+  });
+
+  if (!owned) {
+    return res.status(404).json({ error: 'Not Found', message: 'Macro not found' });
+  }
+
+  const macro = await writeAsMember(senderOf(req), (tx) => tx.diceMacro.update({
+    where: { id: owned.id },
+    data: {
+      ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+      ...(parsed.data.expression !== undefined ? { expression: parsed.data.expression } : {}),
+      ...(parsed.data.characterName !== undefined ? { characterName: parsed.data.characterName } : {}),
+      ...(parsed.data.purpose !== undefined ? { purpose: parsed.data.purpose } : {}),
+    },
+  }));
+
+  return res.status(200).json({ macro });
+}));
 
 /**
  * DELETE /api/campaigns/:campaignId/macros/:macroId
  * Requires: Campaign membership, and authorship.
  */
-router.delete('/:campaignId/macros/:macroId', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    // deleteMany rather than delete: the whole ownership scope goes into the
-    // one statement, so there is no window between checking and deleting.
-    const { count } = await writeAsMember(senderOf(req), (tx) => tx.diceMacro.deleteMany({
-      where: {
-        id: req.params.macroId,
-        campaignId: req.params.campaignId,
-        userId: req.session.userId!,
-      },
-    }));
+router.delete('/:campaignId/macros/:macroId', campaignMember, route('delete macro', async (req, res) => {
+  // deleteMany rather than delete: the whole ownership scope goes into the
+  // one statement, so there is no window between checking and deleting.
+  const { count } = await writeAsMember(senderOf(req), (tx) => tx.diceMacro.deleteMany({
+    where: {
+      id: req.params.macroId,
+      campaignId: req.params.campaignId,
+      userId: req.session.userId!,
+    },
+  }));
 
-    if (count === 0) {
-      return res.status(404).json({ error: 'Not Found', message: 'Macro not found' });
-    }
-
-    return res.status(200).json({ message: 'Macro deleted' });
-  } catch (error) {
-    const refused = refusalOf(error);
-    if (refused) return sendRefusal(res, refused);
-    logger.error('Error deleting dice macro', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('delete macro') });
+  if (count === 0) {
+    return res.status(404).json({ error: 'Not Found', message: 'Macro not found' });
   }
-});
+
+  return res.status(200).json({ message: 'Macro deleted' });
+}));
 
 export default router;

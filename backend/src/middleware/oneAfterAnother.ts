@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { NOT_MADE, Refused, type Refusal } from '../utils/refused';
+import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, NO_TURN, NOT_MADE, Refused, type Refusal } from '../utils/refused';
 import { isAdminNow } from '../services/permissions';
 import { NOT_AN_ADMIN } from '../services/platformAdmins';
 import { sessionHasAgedOut, sessionIsSignedIn, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
@@ -10,7 +10,7 @@ import { within } from '../utils/within';
 import { keyMayStillUseRoute, keyRefusalNow, noticeKeyChanges, type KeyRefusal } from './apiKeys';
 import { notSignedIn, signInTooOld, withinSignInLimitOr401 } from './auth';
 import { sendRefusal } from './route';
-import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from './rbac';
+import { type AuthenticatedRequest } from './rbac';
 
 /** A member's requests in line, by their id and whether they read or change, so that a change of theirs is not kept waiting by a map they are loading. */
 const requests = createTurnQueue();
@@ -20,13 +20,6 @@ export const TOO_MANY = {
   read: 'You have too many requests waiting already. Try again in a moment.',
   change: NOT_MADE.yours,
 };
-
-/** What a request is answered whose turn did not come in the time it could wait: a change was not made. */
-export const NO_TURN = {
-  status: 503,
-  error: 'Service Unavailable',
-  message: 'The server is busy with other requests, so nothing was done. Try again in a moment.',
-} as const;
 
 /** Answer a request whose turn did not come, or its place, with nothing done. */
 export function answerNoTurn(res: Response): void {

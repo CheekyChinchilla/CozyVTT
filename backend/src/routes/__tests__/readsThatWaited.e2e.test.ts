@@ -22,7 +22,6 @@ import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
 import { soon } from '../../__tests__/helpers/soon';
 import { waitingReads } from '../../__tests__/helpers/waitingReads';
 import { prisma as appPrisma } from '../../config/database';
-import { GM_ROLE_NEEDED_MESSAGE } from '../../middleware/rbac';
 import * as assetUsage from '../../services/assetUsage';
 import * as campaignDeletion from '../../services/campaignDeletion';
 import * as exportsAtOnce from '../../services/exportsAtOnce';
@@ -32,6 +31,7 @@ import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { getUploadsDirectory } from '../../utils/fileUtils';
 import { inPlaceToRead, piecesWaiting, READING } from '../../utils/longWork';
+import { GM_ROLE_NEEDED_MESSAGE } from '../../utils/refused';
 import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(30_000);

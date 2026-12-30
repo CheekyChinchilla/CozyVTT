@@ -46,7 +46,7 @@
  * again from outside its transaction while a change holds it
  * (untilPackageFree), so it holds no connection or map's turn while it
  * waits; a wait that runs out, or that the database ends as a deadlock, is
- * answered as the package being busy (statBlockConflict). Its transaction
+ * answered as the package being busy (PackageRowBusy). Its transaction
  * is given GUARDED_TRANSACTION_MS.
  */
 
@@ -434,16 +434,16 @@ export function statBlockWrite<T>(
   on: { campaignSystem: string | null; hold: PackageHold | null; stored?: unknown },
   check: (body: unknown) => Checked<T>,
   refuseEarlier: typeof refuseDrawnEarlier = refuseDrawnEarlier,
-): { refused: { error: string; message: string } } | { write: StatBlockWrite<T> } {
+): StatBlockWrite<T> {
   const sent = statBlockRequest(body, on.campaignSystem, on.stored);
   const refused = drawnOnRefused(sent, on.hold);
-  if (refused !== null) return { refused };
+  if (refused !== null) throw new Refused({ status: 400, ...refused });
   const statBlock = isRecord(sent.body) ? sent.body.statBlock : undefined;
   refuseEarlier(on.hold, statBlock, sent.drawn);
   const checked = check(sent.body);
-  if (!checked.ok) return { refused: { error: 'Validation Error', message: checked.message } };
+  if (!checked.ok) throw new Refused({ status: 400, error: 'Validation Error', message: checked.message });
   const { stored, drawn } = sent;
-  return { write: { data: checked.value, stored, drawn, carried: carriedBySave(on.hold, statBlock) } };
+  return { data: checked.value, stored, drawn, carried: carriedBySave(on.hold, statBlock) };
 }
 
 /** A stat block's label as it is read: an older version's value as its new one; undefined for none. */

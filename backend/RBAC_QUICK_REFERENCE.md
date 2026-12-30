@@ -1468,27 +1468,25 @@ so the row of the administrator's account is held for a moment only. What no
 transaction can undo begins with `beginAsAdmin`: the restore of a backup,
 which asks after the upload, the unpacking and the safety backup, just before
 the database is replaced, and the deletion of leftover files, which asks once
-the folders are read. `answeredBusy` (`services/auth.ts`) answers one who is no
-administrator any more as `requireAdmin` does. A character template's change
+the folders are read. One who is no administrator any more is answered as
+`requireAdmin` answers them. A character template's change
 asks `canModifyTemplate` again (`holdToEditor` in `routes/characterTemplates.ts`).
 
 ```typescript
-// ✅ CORRECT - the role is asked once the campaign's row is held
-try {
-  await changeCampaignAsGm(senderOf(req), (tx) => tx.campaign.update({ where: { id }, data }));
-} catch (error) {
-  const refused = refusalOf(error);
-  if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
-  throw error;
-}
+// ✅ CORRECT - the role is asked once the campaign's row is held. One who is
+// not the GM any more is refused with a Refused, which `route` answers.
+router.put('/:campaignId', campaignGM, route('update campaign', async (req, res) => {
+  const campaign = await changeCampaignAsGm(senderOf(req), (tx) => tx.campaign.update({ where: { id }, data }));
+  return res.json({ campaign });
+}));
 ```
 
 ### 5. TypeScript Types
 ```typescript
-// ✅ CORRECT - Use AuthenticatedRequest
-router.get('/', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+// ✅ CORRECT - `route` gives the handler an AuthenticatedRequest
+router.get('/', campaignMember, route('fetch the maps', async (req, res) => {
   const role = req.campaignMembership!.role;  // TypeScript knows this exists
-});
+}));
 
 // ❌ WRONG - Using generic Request
 router.get('/', campaignMember, async (req: Request, res: Response) => {

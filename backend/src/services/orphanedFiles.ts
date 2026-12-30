@@ -31,6 +31,7 @@ import { restoreRunning } from './restoreState';
 import logger from '../utils/logger';
 import { errorCode } from '../utils/errors';
 import { noteDone } from '../utils/whoseWork';
+import { Refused } from '../utils/refused';
 
 /** The folders under the uploads folder that asset files are written to. */
 export const ASSET_FOLDERS = ['maps', 'tokens', 'audio', 'avatars', 'documents'] as const;
@@ -122,9 +123,6 @@ async function namedFileNames(): Promise<Set<string>> {
   return names;
 }
 
-/** A backup is being restored, so which files are left over is not known until it has finished. Nothing was deleted. */
-export class RestoreUnderWay extends Error {}
-
 /** Files no row names, split into those old enough to judge and the count of those that are not. */
 async function scan(now: number): Promise<{ orphans: FoundFile[]; recent: number }> {
   // Files first: a row written after this read is then seen by the read below.
@@ -168,7 +166,7 @@ export async function deleteOrphanedFiles(paths: string[], admin: Asker, now: nu
   const { orphans } = await scan(now);
   await beginAsAdmin(admin.id, (tx) => admin.stillSentBy(tx));
   const named = await namedFileNames();
-  if (restoreRunning()) throw new RestoreUnderWay('A backup is being restored');
+  if (restoreRunning()) throw new Refused({ status: 409, error: 'Conflict', message: 'A restore is running, so nothing was deleted. Check again once it has finished.' });
   const byPath = new Map(orphans.filter((f) => !named.has(path.basename(f.absolute))).map((f) => [f.relative, f]));
   const result: OrphanDeletion = { deleted: [], skipped: [], failed: [], leftForRestore: [] };
   for (const requested of new Set(paths)) {

@@ -26,6 +26,7 @@ import { writeZip, renameEntry, claimZip64Field } from '../../__tests__/helpers/
 import * as importContent from '../../services/campaignImportContent';
 import * as importer from '../../services/campaignImporter';
 import { IMPORTS, inTurnToRead } from '../../services/importsAtOnce';
+import { Refused } from '../../utils/refused';
 
 const app = createTestApp();
 const PNG = Buffer.from(
@@ -342,7 +343,7 @@ describe('POST /api/campaigns/import', () => {
   it('passes on what a failed import left behind', async () => {
     const file = path.join(SCRATCH, 'left-behind.cozyvtt');
     await writeZip(file, [{ name: 'manifest.json', data: manifest }, { name: 'campaign.json', data: '{"name":"Crafted"}' }]);
-    const left = jest.spyOn(importer, 'importCampaign').mockRejectedValue(new importer.CampaignImportFailedError('It is among your campaigns as "Crafted".'));
+    const left = jest.spyOn(importer, 'importCampaign').mockRejectedValue(new Refused({ status: 500, error: 'Import Failed', message: 'It is among your campaigns as "Crafted".' }));
     try {
       const { status, body } = await player.post('/api/campaigns/import').attach('file', file);
       expect({ status, body: body as unknown }).toEqual({ status: 500, body: { error: 'Import Failed', message: 'It is among your campaigns as "Crafted".' } });

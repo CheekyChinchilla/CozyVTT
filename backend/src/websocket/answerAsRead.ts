@@ -8,7 +8,7 @@
 
 import { LEFT_OFF, unlessGone, type InSteps } from '../utils/inSteps';
 import logger from '../utils/logger';
-import { inRoom, type WorkOut } from '../utils/longWork';
+import { inRoom, isForWantOfPlace, type WorkOut } from '../utils/longWork';
 import { inMapTurn } from '../utils/mapTokens';
 import { NotInTime } from '../utils/within';
 import { readOf, tableOf, turnOf, type ToldApart } from './readAgain';
@@ -73,7 +73,7 @@ export async function answerAsRead<R, T>(
     }
     return await inMapTurn(campaignId, mapId, (turn) => isDoneWith([tableOf(campaignId)], turn.workOut, () => turn.over), waitLeft());
   } catch (err) {
-    if (reads < READS_FOR_AN_ANSWER && !(err instanceof NotInTime)) throw err;
+    if (reads < READS_FOR_AN_ANSWER && !(err instanceof NotInTime || isForWantOfPlace(err))) throw err;
     logger.warn('A map that was asked for could not be read', { err, mapId });
     return false;
   }

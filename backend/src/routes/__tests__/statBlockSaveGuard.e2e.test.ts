@@ -49,9 +49,9 @@ import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
 import { changesWaiting } from '../../services/changeThatWaits';
 import { RESTORING_MESSAGE } from '../../services/restoreState';
-import { GM_ROLE_NEEDED_MESSAGE } from '../../middleware/rbac';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { prisma as appPrisma } from '../../config/database';
+import { GM_ROLE_NEEDED_MESSAGE } from '../../utils/refused';
 
 jest.setTimeout(60000);
 

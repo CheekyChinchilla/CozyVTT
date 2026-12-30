@@ -14,7 +14,7 @@
  * that only reading uses. Whoever has theirs in use waits, by turns with the
  * others who wait, as long as a query waits for the pool. What had none by then
  * fails with NoConnectionInTime, and that is kept with the work it is of, which
- * the answer of a request is judged by (middleware/itsSenders.ts).
+ * the answer of a request is judged by (middleware/route.ts).
  */
 
 import { Pool, type PoolClient, type PoolConfig } from 'pg';

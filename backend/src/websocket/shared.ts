@@ -11,7 +11,7 @@ import type { Map as MapRow, Prisma } from '@prisma/client';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import { refuseRequest, type SocketAck } from './ack';
-import { notMade } from '../utils/refused';
+import { notMade, Refused } from '../utils/refused';
 import { TooManyWaiting } from '../utils/waitingRoom';
 import { filterMapChange, filterMapData, lightListChangeReachesPlayers, planesOn, PLANES_SELECT, wallsReplacedSentTo, wallsSentTo, type TokenChanged } from '../utils/spirit-layer';
 import { bytesHeld } from '../utils/bytesHeld';
@@ -441,14 +441,16 @@ setInterval(() => {
  * stored before the size limits existed can be this large; it still loads,
  * and every fog and explored-area path answers with this message instead.
  */
-export class FogTooLargeError extends Error {
+export class FogTooLargeError extends Refused {
   constructor(width: number, height: number) {
-    super(
-      `This map is too big for fog of war and explored areas: it is ${width} by ${height} squares, ` +
-      `and they work on maps of up to ${MAX_FOG_CELLS.toLocaleString('en-US')} squares ` +
-      `(${MAP_LIMITS.maxSide} by ${MAP_LIMITS.maxSide}). ` +
-      `Make the map smaller in Edit Map to use them.`
-    );
+    super({
+      status: 409,
+      error: 'Conflict',
+      message: `This map is too big for fog of war and explored areas: it is ${width} by ${height} squares, ` +
+        `and they work on maps of up to ${MAX_FOG_CELLS.toLocaleString('en-US')} squares ` +
+        `(${MAP_LIMITS.maxSide} by ${MAP_LIMITS.maxSide}). ` +
+        `Make the map smaller in Edit Map to use them.`,
+    });
     this.name = 'FogTooLargeError';
   }
 }

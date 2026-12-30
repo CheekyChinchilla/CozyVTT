@@ -12,11 +12,10 @@
  * thing each does is to ask. One that asks nobody says why.
  */
 
-import { readdirSync, readFileSync } from 'fs';
-import { join, relative, resolve } from 'path';
+import { readFileSync } from 'fs';
+import { relative } from 'path';
 import ts from 'typescript';
-
-const SRC = resolve(__dirname, '..');
+import { sourcesIn, SRC } from './helpers/sources';
 
 /** What asks whether the sender of a change may make it still. Each throws where they may not, which undoes the change. */
 const ASKS = new Set(['stillSentBy', 'holdToSignIn', 'holdToAdmin', 'holdToGm', 'holdToWhoAsked', 'mayStill']);
@@ -46,14 +45,6 @@ const MAPS_FOR_NOBODY: Record<string, string> = {
   'services/characterPictures.ts repaintMap': 'asks under the map\'s lock, and writes nothing but the map\'s own row, which it has by then',
   'scripts/migrate-asset-urls.ts migrateTokenAssetUrls': 'run by hand on the server',
 };
-
-function sourcesIn(folder: string): string[] {
-  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) return entry.name.startsWith('__') ? [] : sourcesIn(path);
-    return entry.name.endsWith('.ts') && !/\.(test|d)\.ts$/.test(entry.name) ? [path] : [];
-  });
-}
 
 type Func = ts.ArrowFunction | ts.FunctionExpression;
 const isFunc = (node: ts.Node | undefined): node is Func => node !== undefined && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));

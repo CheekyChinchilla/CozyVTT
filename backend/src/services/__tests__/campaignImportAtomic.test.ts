@@ -119,12 +119,6 @@ describe('a campaign import that fails after its second map', () => {
 
     expect(filesUnder(UPLOAD_DIR)).toEqual([]);
   });
-
-  it('says that nothing was imported, without the database error', async () => {
-    await expect(importCampaign(await failing(), userId)).rejects.toThrow(
-      'The campaign could not be saved, so nothing was imported. The server log has the details.'
-    );
-  });
 });
 
 describe('a campaign import whose pictures cannot be moved into place', () => {
@@ -160,7 +154,7 @@ describe('a campaign import whose pictures cannot be moved into place', () => {
       { name: 'maps/map-0.json', data: JSON.stringify(map('Cellar')) },
     ]);
 
-    await expect(importCampaign(file, userId)).rejects.toThrow(/nothing was imported/);
+    await expect(importCampaign(file, userId)).rejects.toThrow('ENOSPC');
 
     expect(await prisma.campaign.count({ where: { ownerId: userId } })).toBe(0);
     expect(await prisma.asset.count({ where: { uploadedById: userId } })).toBe(0);

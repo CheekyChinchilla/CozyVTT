@@ -20,6 +20,7 @@ import { Readable, Transform, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { fromFdPromise, type Entry as DirectoryRecord, type ZipFile } from 'yauzl';
 import { errorCode } from './errors';
+import { Refused } from './refused';
 
 /**
  * The longest entry name, in bytes, an archive may have. The reader keeps
@@ -215,9 +216,9 @@ export interface ArchiveDirectory {
  * sent it. Any other error while reading one is the server's own failure,
  * and its message is not for them.
  */
-export class ArchiveRefusedError extends Error {
+export class ArchiveRefusedError extends Refused {
   constructor(message: string) {
-    super(message);
+    super({ status: 400, error: 'Invalid Archive', message });
     this.name = 'ArchiveRefusedError';
   }
 }

@@ -5,7 +5,7 @@
  */
 
 import { waitingByTurns } from './waitingByTurns';
-import { NotInTime } from './within';
+import { NO_TURN, Refused } from './refused';
 
 /** How many places there are: for the work of the campaigns one person owns, and in all. */
 export interface HowMany {
@@ -16,8 +16,8 @@ export interface HowMany {
 }
 
 /** What work fails with that there was no place for in the time it could wait. Nothing was done of it. */
-export class NoPlaceInTime extends NotInTime {
-  constructor() { super('There was no place for the work in the time it could wait'); }
+export class NoPlaceInTime extends Refused {
+  constructor() { super(NO_TURN); }
 }
 
 export interface Places {

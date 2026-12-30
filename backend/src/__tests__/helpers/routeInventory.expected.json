@@ -1881,17 +1881,7 @@
       "route": false
     },
     {
-      "name": "answerWhereNoSessionInTime",
-      "path": "",
-      "route": false
-    },
-    {
       "name": "bodyKeptUntilAChange",
-      "path": "",
-      "route": false
-    },
-    {
-      "name": "answerWhereBusy",
       "path": "",
       "route": false
     },

@@ -12,12 +12,12 @@
 
 import { TOO_MUCH_WITHOUT_PLACE, sheetToCreate } from '../game-systems/createdSheet';
 import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
-import { Router, Response } from 'express';
+import { Router } from 'express';
 import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
-import { sendRefusal } from '../middleware/route';
+import { route, sendRefusal } from '../middleware/route';
 import { withSheetInHand } from '../middleware/withSheetInHand';
 import { prisma } from '../config/database';
 import {
@@ -36,7 +36,7 @@ import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
 import { convertedFrom, flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
 import { DRAWN_ON_AN_EARLIER_SYSTEM, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
-import { refusalOf, writeAsSender } from '../services/gmNow';
+import { writeAsSender } from '../services/gmNow';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 import { RETIRED_NOT_KEPT, RETIRED_PART_REFUSED } from './characters';
@@ -49,12 +49,12 @@ import { extractAssetId, isExactAssetAddress, normalizeAssetUrl } from '../utils
 import { takeSheet } from '../utils/keptMeanwhile';
 import { toJson } from '../utils/prisma-json';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
-import { holdOwnerCreates } from '../utils/ownerLimit';
-import logger from '../utils/logger';
-import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
+import { roomForOneMore } from '../utils/ownerLimit';
+import { refuseUnknownSystem } from '../game-systems/unknownSystem';
 import { escapeLikePattern } from '../utils/likePattern';
 import { firstIssueMessage } from '../validators/issueMessages';
-import { failedTo, MAY_BE_MADE } from '../utils/failedTo';
+import { MAY_BE_MADE } from '../utils/failedTo';
+import { Refusal, Refused } from '../utils/refused';
 
 const router = Router();
 
@@ -89,9 +89,6 @@ const TEMPLATE_LIMIT_REACHED =
   `You have already published ${MAX_TEMPLATES_PER_USER} character templates, the most one account can. ` +
   'Delete one you no longer need to make room.';
 
-/** Refused inside the create's transaction when the author is at the ceiling. */
-class TemplateLimitReached extends Error {}
-
 /** What a save of a version of a template that has changed since it was loaded answers. */
 const TEMPLATE_CHANGED = {
   error: 'Conflict',
@@ -124,16 +121,13 @@ async function canModifyTemplate(
   return user !== null && (user.templateEditor || (req.session.platformRole === 'ADMIN' && user.platformRole === 'ADMIN'));
 }
 
-/** Thrown where one who may not modify a template any more has a change of it waiting. */
-class NotItsEditorNow extends Error {}
-
-/** Ask, in a change that has written the template, that its sender still may. Throws NotItsEditorNow otherwise. */
-async function holdToEditor(tx: Prisma.TransactionClient, req: AuthenticatedRequest, createdById: string | null): Promise<void> {
-  if (!(await canModifyTemplate(req, createdById, tx))) throw new NotItsEditorNow();
+/** Ask, in a change that has written the template, that its sender still may, and refuse with `refusal` otherwise. */
+async function holdToEditor(tx: Prisma.TransactionClient, req: AuthenticatedRequest, createdById: string | null, refusal: Refusal): Promise<void> {
+  if (!(await canModifyTemplate(req, createdById, tx))) throw new Refused(refusal);
 }
 
-const MAY_NOT_EDIT = { error: 'Forbidden', message: 'You do not have permission to edit this template' } as const;
-const MAY_NOT_DELETE = { error: 'Forbidden', message: 'You do not have permission to delete this template' } as const;
+const MAY_NOT_EDIT = { status: 403, error: 'Forbidden', message: 'You do not have permission to edit this template' } as const;
+const MAY_NOT_DELETE = { status: 403, error: 'Forbidden', message: 'You do not have permission to delete this template' } as const;
 
 /**
  * Resolve a template's token image, rejecting anything not globally readable.
@@ -284,164 +278,133 @@ function sheetOfNew(
 // Any authenticated user. Every template is visible to everyone.
 // ============================================
 
-router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.session.userId!;
-    const { search, mine, limit = '50', offset = '0' } = req.query;
-    // 'flexible' selects the system-agnostic templates, which store null. A
-    // system's value from an older version is read as its new one.
-    const asked = normaliseGameSystem(req.query.gameSystem) ?? req.query.gameSystem;
-    // Any system the registry holds. A disabled package is asked after below, as an id that is not installed.
-    const system = readEnumQuery(asked, 'gameSystem', [...SUPPORTED_GAME_SYSTEMS, 'flexible', ...heldPackages().map(({ entry }) => entry.id)]);
-    if (!system.ok) {
-      return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
-    }
-    const gameSystem = system.value;
-    const held = gameSystem === undefined ? undefined : heldPackage(gameSystem);
-    if (held !== undefined && !(await mayReadPackage({ userId, platformRole: req.session.platformRole }, held))) {
-      return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
-    }
-
-    const take = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 50));
-    const skip = Math.max(0, parseInt(offset as string, 10) || 0);
-
-    const where: Record<string, unknown> = {};
-
-    if (search && typeof search === 'string') {
-      // Matched as typed: a % or _ in it is not a wildcard.
-      where.name = { contains: escapeLikePattern(search), mode: 'insensitive' };
-    }
-    if (gameSystem !== undefined) {
-      where.gameSystem = gameSystem === 'flexible' ? null : gameSystem;
-    }
-    if (mine === 'true') {
-      where.createdById = userId;
-    }
-
-    const [templates, total] = await Promise.all([
-      prisma.characterTemplate.findMany({
-        where: where as never,
-        orderBy: [{ name: 'asc' }, { id: 'asc' }],
-        take,
-        skip,
-        select: TEMPLATE_SUMMARY_SELECT,
-      }),
-      prisma.characterTemplate.count({ where: where as never }),
-    ]);
-
-    return res.json({ templates, total, limit: take, offset: skip });
-  } catch (error) {
-    logger.error('Error listing character templates', { err: error });
-    return res
-      .status(500)
-      .json({ error: 'Internal Server Error', message: failedTo('list character templates') });
+router.get('/', authenticated, route('list character templates', async (req, res) => {
+  const userId = req.session.userId!;
+  const { search, mine, limit = '50', offset = '0' } = req.query;
+  // 'flexible' selects the system-agnostic templates, which store null. A
+  // system's value from an older version is read as its new one.
+  const asked = normaliseGameSystem(req.query.gameSystem) ?? req.query.gameSystem;
+  // Any system the registry holds. A disabled package is asked after below, as an id that is not installed.
+  const system = readEnumQuery(asked, 'gameSystem', [...SUPPORTED_GAME_SYSTEMS, 'flexible', ...heldPackages().map(({ entry }) => entry.id)]);
+  if (!system.ok) {
+    return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
   }
-});
+  const gameSystem = system.value;
+  const held = gameSystem === undefined ? undefined : heldPackage(gameSystem);
+  if (held !== undefined && !(await mayReadPackage({ userId, platformRole: req.session.platformRole }, held))) {
+    return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+  }
+
+  const take = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 50));
+  const skip = Math.max(0, parseInt(offset as string, 10) || 0);
+
+  const where: Record<string, unknown> = {};
+
+  if (search && typeof search === 'string') {
+    // Matched as typed: a % or _ in it is not a wildcard.
+    where.name = { contains: escapeLikePattern(search), mode: 'insensitive' };
+  }
+  if (gameSystem !== undefined) {
+    where.gameSystem = gameSystem === 'flexible' ? null : gameSystem;
+  }
+  if (mine === 'true') {
+    where.createdById = userId;
+  }
+
+  const [templates, total] = await Promise.all([
+    prisma.characterTemplate.findMany({
+      where: where as never,
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      take,
+      skip,
+      select: TEMPLATE_SUMMARY_SELECT,
+    }),
+    prisma.characterTemplate.count({ where: where as never }),
+  ]);
+
+  return res.json({ templates, total, limit: take, offset: skip });
+}));
 
 // ============================================
 // GET ONE — GET /:id
 // ============================================
 
-router.get('/:id', authenticated, withSheetInHand('signedIn', async (req, res) => {
-  try {
-    const template = await prisma.characterTemplate.findUnique({
-      where: { id: req.params.id },
-      include: { createdBy: { select: AUTHOR_SELECT } },
-    });
+router.get('/:id', authenticated, withSheetInHand('signedIn', route('get character template', async (req, res) => {
+  const template = await prisma.characterTemplate.findUnique({
+    where: { id: req.params.id },
+    include: { createdBy: { select: AUTHOR_SELECT } },
+  });
 
-    if (!template) {
-      return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
-    }
-
-    return res.json(servedTemplate(template));
-  } catch (error) {
-    logger.error('Error getting character template', { err: error });
-    return res
-      .status(500)
-      .json({ error: 'Internal Server Error', message: failedTo('get character template') });
+  if (!template) {
+    return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
   }
-}));
+
+  return res.json(servedTemplate(template));
+})));
 
 // ============================================
 // CREATE — POST /
 // Any authenticated user may publish a template.
 // ============================================
 
-router.post('/', authenticated, withSheetInHand('signedIn', async (req, res) => {
-  try {
-    const userId = req.session.userId!;
+router.post('/', authenticated, withSheetInHand('signedIn', route('create character template', MAY_BE_MADE, async (req, res) => {
+  const userId = req.session.userId!;
 
-    const parsed = CreateCharacterTemplateSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: firstIssueMessage(parsed.error, 'Invalid template data'),
-      });
-    }
-    const { name, description, tokenImageUrl, gameSystem, packageVersion } = parsed.data;
-
-    // A template is everyone's starting point, so it takes only a system
-    // that is offered: one CozyVTT ships, or an enabled package.
-    if (gameSystem && !systemIsOffered(gameSystem)) {
-      return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
-    }
-
-    if (sheetUnavailable(gameSystem)) {
-      return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
-    }
-
-    const entry = systemEntry(gameSystem);
-    const fromFile = entry.kind === 'package' && parsed.data.data !== undefined && packageVersion !== undefined;
-    const sheet = sheetOfNew(takeSheet(parsed.data), gameSystem, entry, packageVersion);
-    if (!sheet.ok) {
-      return res
-        .status(400)
-        .json({ error: 'Validation Error', message: sheet.message, validationErrors: sheet.issues });
-    }
-    const { retired } = sheet;
-
-    const image = await resolveTemplateImage(tokenImageUrl);
-    if ('error' in image) {
-      return res.status(400).json({ error: 'Validation Error', message: image.error });
-    }
-
-    const template = await writeAsSender(req, async (tx) => {
-      await holdOwnerCreates(tx, 'character-templates', userId);
-      if ((await tx.characterTemplate.count({ where: { createdById: userId } })) >= MAX_TEMPLATES_PER_USER) {
-        throw new TemplateLimitReached();
-      }
-      const created = await tx.characterTemplate.create({
-        data: {
-          id: randomUUID(),
-          name,
-          description: description ?? null,
-          gameSystem: gameSystem ?? null,
-          tokenImageUrl: image.url,
-          data: toJson(retired !== null && typeof sheet.data === 'object' && sheet.data !== null ? { ...sheet.data, [PACKAGE_RETIRED_KEY]: retired } : sheet.data),
-          createdById: userId,
-        },
-        include: { createdBy: { select: AUTHOR_SELECT } },
-      });
-      // A package replaced while this was checked against it: nothing is created.
-      await holdToLoadedPackage(tx, entry);
-      return created;
+  const parsed = CreateCharacterTemplateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: 'Validation Error',
+      message: firstIssueMessage(parsed.error, 'Invalid template data'),
     });
-
-    return res.status(201).json(fromFile ? { ...template, valuesMoved: retired === null ? 0 : Object.keys(retired).length } : template);
-  } catch (error) {
-    if (error instanceof TemplateLimitReached) {
-      return res.status(400).json({ error: 'Validation Error', message: TEMPLATE_LIMIT_REACHED });
-    }
-    const unknownSystem = unknownGameSystemRefusal(error);
-    if (unknownSystem) return res.status(400).json(unknownSystem);
-    const refused = refusalOf(error);
-    if (refused) return sendRefusal(res, refused);
-    logger.error('Error creating character template', { err: error });
-    return res
-      .status(500)
-      .json({ error: 'Internal Server Error', message: failedTo('create character template', MAY_BE_MADE) });
   }
-}));
+  const { name, description, tokenImageUrl, gameSystem, packageVersion } = parsed.data;
+
+  // A template is everyone's starting point, so it takes only a system
+  // that is offered: one CozyVTT ships, or an enabled package.
+  if (gameSystem && !systemIsOffered(gameSystem)) {
+    return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
+  }
+
+  if (sheetUnavailable(gameSystem)) {
+    return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
+  }
+
+  const entry = systemEntry(gameSystem);
+  const fromFile = entry.kind === 'package' && parsed.data.data !== undefined && packageVersion !== undefined;
+  const sheet = sheetOfNew(takeSheet(parsed.data), gameSystem, entry, packageVersion);
+  if (!sheet.ok) {
+    return res
+      .status(400)
+      .json({ error: 'Validation Error', message: sheet.message, validationErrors: sheet.issues });
+  }
+  const { retired } = sheet;
+
+  const image = await resolveTemplateImage(tokenImageUrl);
+  if ('error' in image) {
+    return res.status(400).json({ error: 'Validation Error', message: image.error });
+  }
+
+  const template = await writeAsSender(req, async (tx) => {
+    await roomForOneMore(tx, 'character-templates', userId, MAX_TEMPLATES_PER_USER, () => tx.characterTemplate.count({ where: { createdById: userId } }), { status: 400, error: 'Validation Error', message: TEMPLATE_LIMIT_REACHED });
+    const created = await tx.characterTemplate.create({
+      data: {
+        id: randomUUID(),
+        name,
+        description: description ?? null,
+        gameSystem: gameSystem ?? null,
+        tokenImageUrl: image.url,
+        data: toJson(retired !== null && typeof sheet.data === 'object' && sheet.data !== null ? { ...sheet.data, [PACKAGE_RETIRED_KEY]: retired } : sheet.data),
+        createdById: userId,
+      },
+      include: { createdBy: { select: AUTHOR_SELECT } },
+    });
+    // A package replaced while this was checked against it: nothing is created.
+    await holdToLoadedPackage(tx, entry);
+    return created;
+  }).catch(refuseUnknownSystem);
+
+  return res.status(201).json(fromFile ? { ...template, valuesMoved: retired === null ? 0 : Object.keys(retired).length } : template);
+})));
 
 /**
  * What a change of a template writes, judged against the template as it is, or
@@ -451,33 +414,34 @@ router.post('/', authenticated, withSheetInHand('signedIn', async (req, res) => 
 async function templateEdit(req: AuthenticatedRequest) {
   const parsed = UpdateCharacterTemplateSchema.safeParse(req.body);
   if (!parsed.success) {
-    return { refused: { status: 400, body: {
+    throw new Refused({
+      status: 400,
       error: 'Validation Error',
       message: firstIssueMessage(parsed.error, 'Invalid template data'),
-    } } };
+    });
   }
   const data = parsed.data;
 
   const existing = await prisma.characterTemplate.findUnique({ where: { id: req.params.id } });
   if (!existing) {
-    return { refused: { status: 404, body: { error: 'Not Found', message: 'Character template not found' } } };
+    throw new Refused({ status: 404, error: 'Not Found', message: 'Character template not found' });
   }
 
-  if (!(await canModifyTemplate(req, existing.createdById))) return { refused: { status: 403, body: MAY_NOT_EDIT } };
+  if (!(await canModifyTemplate(req, existing.createdById))) throw new Refused(MAY_NOT_EDIT);
 
   // A save drawn on a game system or a version the template is no longer
   // on, or naming one it was never on, is answered as a character's is.
   const drawn = drawnOn({ gameSystem: existing.gameSystem, cameFrom: convertedFrom(existing.data) }, data.gameSystem, data.data === undefined ? undefined : data.systemChecksum);
   if (drawn === 'anotherSystem') {
-    return { refused: { status: 400, body: { error: 'Bad Request', message: 'Cannot change the game system of a template. Create a new template instead.' } } };
+    throw new Refused({ status: 400, error: 'Bad Request', message: 'Cannot change the game system of a template. Create a new template instead.' });
   }
-  if (drawn === 'earlier') return { refused: { status: 409, body: DRAWN_ON_AN_EARLIER_SYSTEM } };
+  if (drawn === 'earlier') throw new Refused({ status: 409, ...DRAWN_ON_AN_EARLIER_SYSTEM });
 
   // A save of a version that has changed since it was loaded is answered
   // as one before its sheet is checked, as a character's is. The write
   // checks the version again.
   if (data.updatedAt !== undefined && existing.updatedAt.getTime() !== new Date(data.updatedAt).getTime()) {
-    return { refused: { status: 409, body: TEMPLATE_CHANGED } };
+    throw new Refused({ status: 409, ...TEMPLATE_CHANGED });
   }
 
   // The game system is fixed at creation, exactly as it is for a character —
@@ -492,15 +456,11 @@ async function templateEdit(req: AuthenticatedRequest) {
   if (sendsSheet) {
     // A sheet the server cannot read is not replaced.
     if (sheetUnavailable(existing.gameSystem)) {
-      return { refused: { status: 503, body: { error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE } } };
+      throw new Refused({ status: 503, error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
     }
     const sheet = validateSheet(existing.gameSystem, takeSheet(data));
     if (!sheet.ok) {
-      return { refused: { status: 400, body: {
-        error: 'Validation Error',
-        message: sheet.message,
-        validationErrors: sheet.issues,
-      } } };
+      throw new Refused({ status: 400, error: 'Validation Error', message: sheet.message, details: { validationErrors: sheet.issues } });
     }
     sheetData = entry.sheetConversion?.keepingRecord(sheet.data, existing.data)
       ?? (existing.gameSystem === null ? flexibleKeepingRecord(sheet.data, existing.data) : sheet.data);
@@ -512,7 +472,7 @@ async function templateEdit(req: AuthenticatedRequest) {
   if (data.tokenImageUrl !== undefined) {
     const image = await resolveTemplateImage(data.tokenImageUrl, existing.tokenImageUrl);
     if ('error' in image) {
-      return { refused: { status: 400, body: { error: 'Validation Error', message: image.error } } };
+      throw new Refused({ status: 400, error: 'Validation Error', message: image.error });
     }
     imageUrl = image.url;
   }
@@ -532,59 +492,47 @@ async function templateEdit(req: AuthenticatedRequest) {
 // Author, admin, or template editor.
 // ============================================
 
-router.put('/:id', authenticated, withSheetInHand('signedIn', async (req, res) => {
-  try {
-    const asked = await templateEdit(req);
-    if (asked.refused) return res.status(asked.refused.status).json(asked.refused.body);
-    const { changes, sheetToStore, isPackageSheet, entry, gameSystem, createdById, loadedAt } = asked;
-    const include = { createdBy: { select: AUTHOR_SELECT } } as const;
-    // Written only while the template is on the game system its sheet was
-    // checked against: one an administrator converted meanwhile, removing
-    // its game system, is not overwritten with the old sheet.
-    const stillOnSystem = { id: req.params.id, gameSystem };
+router.put('/:id', authenticated, withSheetInHand('signedIn', route('update character template', async (req, res) => {
+  const { changes, sheetToStore, isPackageSheet, entry, gameSystem, createdById, loadedAt } = await templateEdit(req);
+  const include = { createdBy: { select: AUTHOR_SELECT } } as const;
+  // Written only while the template is on the game system its sheet was
+  // checked against: one an administrator converted meanwhile, removing
+  // its game system, is not overwritten with the old sheet.
+  const stillOnSystem = { id: req.params.id, gameSystem };
 
-    /** Writes the changes, and says whether the template was still one they could go to. */
-    const write = async (tx: Prisma.TransactionClient): Promise<boolean> => {
-      if (loadedAt !== undefined || !isPackageSheet) {
-        // Saved only if the template is still the version the caller loaded,
-        // where they name one, checked in the write itself so that of two
-        // saves made from one version only the first goes through. Without
-        // it, the later of two people editing a template put back everything
-        // the earlier one saved.
-        const { count } = await tx.characterTemplate.updateMany({
-          where: { ...stillOnSystem, ...(loadedAt !== undefined && { updatedAt: new Date(loadedAt) }) },
-          data: changes,
-        });
-        return count > 0;
-      }
-      // The record as the row holds it at the write, under the row's lock:
-      // an update of the package landing after the read above is not put
-      // back, and a template converted meanwhile is not written over.
-      await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${stillOnSystem.id} FOR UPDATE`;
-      const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id: stillOnSystem.id }, select: { data: true, gameSystem: true } });
-      if (fresh.gameSystem !== stillOnSystem.gameSystem) return false;
-      await tx.characterTemplate.update({ where: { id: stillOnSystem.id }, data: { ...changes, data: toJson(sheetToStore(fresh.data)) } });
-      return true;
-    };
-    const written = await writeAsSender(req, async (tx) => {
-      if (!(await write(tx))) return null;
-      if (isPackageSheet) await holdToLoadedPackage(tx, entry);
-      const saved = await tx.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, include });
-      await holdToEditor(tx, req, createdById);
-      return saved;
-    });
-    if (!written) return res.status(409).json(TEMPLATE_CHANGED);
-    return res.json(servedTemplate(written));
-  } catch (error) {
-    if (error instanceof NotItsEditorNow) return res.status(403).json(MAY_NOT_EDIT);
-    const refused = refusalOf(error);
-    if (refused) return sendRefusal(res, refused);
-    logger.error('Error updating character template', { err: error });
-    return res
-      .status(500)
-      .json({ error: 'Internal Server Error', message: failedTo('update character template') });
-  }
-}));
+  /** Writes the changes, and says whether the template was still one they could go to. */
+  const write = async (tx: Prisma.TransactionClient): Promise<boolean> => {
+    if (loadedAt !== undefined || !isPackageSheet) {
+      // Saved only if the template is still the version the caller loaded,
+      // where they name one, checked in the write itself so that of two
+      // saves made from one version only the first goes through. Without
+      // it, the later of two people editing a template put back everything
+      // the earlier one saved.
+      const { count } = await tx.characterTemplate.updateMany({
+        where: { ...stillOnSystem, ...(loadedAt !== undefined && { updatedAt: new Date(loadedAt) }) },
+        data: changes,
+      });
+      return count > 0;
+    }
+    // The record as the row holds it at the write, under the row's lock:
+    // an update of the package landing after the read above is not put
+    // back, and a template converted meanwhile is not written over.
+    await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${stillOnSystem.id} FOR UPDATE`;
+    const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id: stillOnSystem.id }, select: { data: true, gameSystem: true } });
+    if (fresh.gameSystem !== stillOnSystem.gameSystem) return false;
+    await tx.characterTemplate.update({ where: { id: stillOnSystem.id }, data: { ...changes, data: toJson(sheetToStore(fresh.data)) } });
+    return true;
+  };
+  const written = await writeAsSender(req, async (tx) => {
+    if (!(await write(tx))) return null;
+    if (isPackageSheet) await holdToLoadedPackage(tx, entry);
+    const saved = await tx.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, include });
+    await holdToEditor(tx, req, createdById, MAY_NOT_EDIT);
+    return saved;
+  });
+  if (!written) return res.status(409).json(TEMPLATE_CHANGED);
+  return res.json(servedTemplate(written));
+})));
 
 // ============================================
 // DISCARD — DELETE /:id/retired/:partId
@@ -595,68 +543,50 @@ router.put('/:id', authenticated, withSheetInHand('signedIn', async (req, res) =
 // as one that is not there.
 // ============================================
 
-router.delete('/:id/retired/:partId', authenticated, withSheetInHand('signedIn', async (req, res) => {
-  try {
-    const { id, partId } = req.params;
-    if (typeof partId !== 'string' || !PACKAGE_FIELD_ID_PATTERN.test(partId)) return res.status(400).json(RETIRED_PART_REFUSED);
-    const existing = await prisma.characterTemplate.findUnique({ where: { id }, select: { createdById: true, gameSystem: true } });
-    if (!existing) return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
-    if (!(await canModifyTemplate(req, existing.createdById))) return res.status(404).json(RETIRED_NOT_KEPT);
-    if (sheetUnavailable(existing.gameSystem)) {
-      return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
-    }
-    // Only a package's sheet keeps values no longer on it, as for a character.
-    if (systemEntry(existing.gameSystem).kind !== 'package') return res.status(404).json(RETIRED_NOT_KEPT);
-    const include = { createdBy: { select: AUTHOR_SELECT } } as const;
-    const updated = await writeAsSender(req, async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${id} FOR UPDATE`;
-      const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
-      if (fresh.gameSystem !== existing.gameSystem) return null;
-      const discarded = sheetWithoutRetiredEntry(fresh.data, partId, true);
-      if (!discarded.found) return null;
-      await holdToEditor(tx, req, existing.createdById);
-      return tx.characterTemplate.update({ where: { id }, data: { data: toJson(discarded.sheet) }, include });
-    });
-    if (updated === null) return res.status(404).json(RETIRED_NOT_KEPT);
-    return res.json(servedTemplate(updated));
-  } catch (error) {
-    if (error instanceof NotItsEditorNow) return res.status(404).json(RETIRED_NOT_KEPT);
-    const refused = refusalOf(error);
-    if (refused) return sendRefusal(res, refused);
-    logger.error('Error discarding a value no longer on a template', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: failedTo('discard the value') });
+router.delete('/:id/retired/:partId', authenticated, withSheetInHand('signedIn', route('discard the value', async (req, res) => {
+  const { id, partId } = req.params;
+  if (typeof partId !== 'string' || !PACKAGE_FIELD_ID_PATTERN.test(partId)) return res.status(400).json(RETIRED_PART_REFUSED);
+  const existing = await prisma.characterTemplate.findUnique({ where: { id }, select: { createdById: true, gameSystem: true } });
+  if (!existing) return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
+  if (!(await canModifyTemplate(req, existing.createdById))) return sendRefusal(res, RETIRED_NOT_KEPT);
+  if (sheetUnavailable(existing.gameSystem)) {
+    return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
   }
-}));
+  // Only a package's sheet keeps values no longer on it, as for a character.
+  if (systemEntry(existing.gameSystem).kind !== 'package') return sendRefusal(res, RETIRED_NOT_KEPT);
+  const include = { createdBy: { select: AUTHOR_SELECT } } as const;
+  const updated = await writeAsSender(req, async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${id} FOR UPDATE`;
+    const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
+    if (fresh.gameSystem !== existing.gameSystem) return null;
+    const discarded = sheetWithoutRetiredEntry(fresh.data, partId, true);
+    if (!discarded.found) return null;
+    await holdToEditor(tx, req, existing.createdById, RETIRED_NOT_KEPT);
+    return tx.characterTemplate.update({ where: { id }, data: { data: toJson(discarded.sheet) }, include });
+  });
+  if (updated === null) return sendRefusal(res, RETIRED_NOT_KEPT);
+  return res.json(servedTemplate(updated));
+})));
 
 // ============================================
 // DELETE — DELETE /:id
 // Author, admin, or template editor.
 // ============================================
 
-router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const existing = await prisma.characterTemplate.findUnique({ where: { id: req.params.id }, select: { createdById: true } });
-    if (!existing) {
-      return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
-    }
-
-    const { createdById } = existing;
-    if (!(await canModifyTemplate(req, createdById))) return res.status(403).json(MAY_NOT_DELETE);
-
-    await writeAsSender(req, async (tx) => {
-      await tx.characterTemplate.delete({ where: { id: req.params.id }, select: { id: true } });
-      await holdToEditor(tx, req, createdById);
-    });
-    return res.json({ message: 'Character template deleted' });
-  } catch (error) {
-    if (error instanceof NotItsEditorNow) return res.status(403).json(MAY_NOT_DELETE);
-    const refused = refusalOf(error);
-    if (refused) return sendRefusal(res, refused);
-    logger.error('Error deleting character template', { err: error });
-    return res
-      .status(500)
-      .json({ error: 'Internal Server Error', message: failedTo('delete character template') });
+router.delete('/:id', authenticated, route('delete character template', async (req, res) => {
+  const existing = await prisma.characterTemplate.findUnique({ where: { id: req.params.id }, select: { createdById: true } });
+  if (!existing) {
+    return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
   }
-});
+
+  const { createdById } = existing;
+  if (!(await canModifyTemplate(req, createdById))) return sendRefusal(res, MAY_NOT_DELETE);
+
+  await writeAsSender(req, async (tx) => {
+    await tx.characterTemplate.delete({ where: { id: req.params.id }, select: { id: true } });
+    await holdToEditor(tx, req, createdById, MAY_NOT_DELETE);
+  });
+  return res.json({ message: 'Character template deleted' });
+}));
 
 export default router;

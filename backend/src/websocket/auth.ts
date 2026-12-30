@@ -7,7 +7,7 @@ import logger from '../utils/logger';
 import { within } from '../utils/within';
 import { sessionIsSignedIn, sessionHasAgedOut, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
 import { pastAdminMfaDeadline } from '../services/adminMfaPolicy';
-import { NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
+import { NOT_A_MEMBER_MESSAGE } from '../utils/refused';
 import { failedTo } from '../utils/failedTo';
 
 /**

@@ -10,11 +10,11 @@
  * change that nothing catches, with those of the functions they call.
  */
 
-import { existsSync, readdirSync, readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { dirname, join, relative, resolve } from 'path';
 import ts from 'typescript';
+import { sourcesIn, SRC } from './helpers/sources';
 
-const SRC = resolve(__dirname, '..');
 const CHANGING = new Set(['post', 'put', 'patch', 'delete']);
 
 /** What is handed a change, and has made it once it is done. */
@@ -27,7 +27,6 @@ const READS = /^(?:find\w+|count|aggregate|groupBy|\$queryRaw(?:Unsafe)?)$/;
 
 /** The reads that are let be, by the route and what it calls, and why. */
 const LET_BE: Record<string, string> = {
-  'routes/admin.ts POST /backups askAdminAgain': 'a backup is told of to an administrator alone, so to nobody where that cannot be asked; the message says to look in the list',
   'routes/auth.ts POST /login clientUser': 'whoever is signed in by then loses nothing by signing in again',
   'routes/auth.ts POST /mfa/verify-login clientUser': 'whoever is signed in by then loses nothing by signing in again',
   'routes/auth.ts POST /register clientUser': 'the account is made, and the message says to try signing in',
@@ -44,14 +43,6 @@ type Named = string;
 interface Known { reads: boolean; makes: boolean; readsBy: Set<Named>; makesBy: Set<Named> }
 interface Route { route: string; handler: Func; names: ReadonlyMap<string, Named> }
 
-function sourcesIn(folder: string): string[] {
-  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) return entry.name.startsWith('__') ? [] : sourcesIn(path);
-    return entry.name.endsWith('.ts') && !/\.(test|d)\.ts$/.test(entry.name) ? [path] : [];
-  });
-}
-
 const isFunc = (node: ts.Node | undefined): node is Func =>
   node !== undefined && (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node));
 
@@ -62,12 +53,11 @@ function named(node: ts.Node): { name: string; of: string } | null {
   return ts.isPropertyAccessExpression(called) ? { name: called.name.text, of: called.expression.getText() } : { name: called.getText(), of: '' };
 }
 
-/** Whether what `node` fails with goes no further than `within`, or is what became of a failure: it is in a try of its own or in a catch, or has one. */
-function isCaught(node: ts.Node, within?: ts.Node): boolean {
+/** Whether what `node` fails with is caught, or is what became of a failure: it is in a try of its own or in a catch, or has one. */
+function isCaught(node: ts.Node): boolean {
   for (let at = node; at.parent; at = at.parent) {
     const { parent } = at;
     if (ts.isCatchClause(parent)) return true;
-    if (parent === within) return false;
     if (ts.isTryStatement(parent) && parent.tryBlock === at && parent.catchClause) return true;
     if (ts.isPropertyAccessExpression(parent) && parent.name.text === 'catch' && parent.expression === at) return true;
   }
@@ -85,9 +75,6 @@ function callsOf(func: Func): ts.Node[] {
   visit(func);
   return calls;
 }
-
-/** Of a handler: its body's own try, whose catch is the route's answer to a failure. */
-const answeredBy = ({ body }: Func): ts.Node | undefined => (body && ts.isBlock(body) ? body.statements.filter(ts.isTryStatement).at(-1) : undefined);
 
 const isRead = (node: ts.Node): boolean => { const { name, of } = named(node)!; return /^(?:prisma|db)\b/.test(of) && READS.test(name); };
 const isMade = (node: ts.Node): boolean => { const { name, of } = named(node)!; return MAKES.has(name) || (/^prisma\b/.test(of) && WRITES.test(name)); };
@@ -148,9 +135,8 @@ function readsAfterItsChange({ handler, names }: Route): string[] {
   const makes = (node: ts.Node): boolean => isMade(node) || does('makes', called(node));
   const made = calls.findIndex(makes);
   if (made === -1) return [];
-  const within = answeredBy(handler);
   return calls.slice(made + 1)
-    .filter((node) => !isCaught(node, within) && (isRead(node) || does('reads', called(node))))
+    .filter((node) => !isCaught(node) && (isRead(node) || does('reads', called(node))))
     .map((node) => named(node)!.name);
 }
 

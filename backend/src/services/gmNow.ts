@@ -12,12 +12,12 @@
 import type { Request } from 'express';
 import type { Prisma } from '@prisma/client';
 import { holdToSignIn, waitsUntil, type AskedIn } from '../middleware/oneAfterAnother';
-import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
+import { type AuthenticatedRequest } from '../middleware/rbac';
 import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
 import { changeInTurn, changeThatWaits, WAITING_TRANSACTION, type TimeToWait } from './changeThatWaits';
 import type { Asker } from './platformAdmins';
-import { Refusal, Refused } from '../utils/refused';
+import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, Refused } from '../utils/refused';
 
 /**
  * Who sent a request, by the role it came in with (middleware/rbac.ts), for a
@@ -43,9 +43,6 @@ export class NotTheGmNow extends Refused {
 }
 
 export const NOT_A_MEMBER = { status: 403, error: 'Forbidden', message: NOT_A_MEMBER_MESSAGE } as const;
-
-/** What a route answers for an error it caught, where that is a refusal; null for any other. */
-export const refusalOf = (error: unknown): Refusal | null => (error instanceof Refused ? error.refusal : null);
 
 /** What an event answers for an error its handler caught, where its sender is not the GM any more: `gmOnly`, or that they are in no campaign. Null for any other error. */
 export const gmEventRefusal = (error: unknown, gmOnly: string): string | null => (error instanceof NotTheGmNow ? refusalFor(error.role, gmOnly) : null);

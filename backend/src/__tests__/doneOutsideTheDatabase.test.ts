@@ -1,17 +1,16 @@
 /**
  * A request that had no connection to the database in time is told that
  * nothing was done, where it had none that may have changed something
- * (middleware/itsSenders.ts). What is done outside the database counts for
+ * (middleware/route.ts). What is done outside the database counts for
  * nothing there unless it is said (`noteDone`): a stored file deleted, an email
  * sent, a sign-in ended. So whatever changes a file, starts a program, sends an
  * email or stores a session is found in the source here, and each says it, or
  * says here why nothing of it is left where the request fails.
  */
 
-import { readdirSync, readFileSync } from 'fs';
-import { join, relative, resolve } from 'path';
-
-const SRC = resolve(__dirname, '..');
+import { readFileSync } from 'fs';
+import { relative } from 'path';
+import { sourcesIn, SRC } from './helpers/sources';
 
 /** What does something no transaction undoes, those of utils/fileUtils.ts included. */
 const DOES = /\b(?:fs|fsp|promises)\.(?:unlink|rename|writeFile|appendFile|rm|cp|copyFile|truncate|symlink|link)\(|\bcreateWriteStream\(|\b(?:spawn|execFile|execFileAsync)\(|\.sendMail\(|\bsession\.(?:regenerate|save|destroy)\(|\b(?:deleteFile|moveFile|relocateUpload)\(/g;
@@ -20,11 +19,11 @@ const DOES = /\b(?:fs|fsp|promises)\.(?:unlink|rename|writeFile|appendFile|rm|cp
 const FILES: Record<string, { does: number; says: number; others?: string }> = {
   'middleware/adminMfa.ts': { does: 1, says: 0, others: 'ends the sign-in, and says that it did' },
   'middleware/auth.ts': { does: 1, says: 0, others: 'ends the sign-in, and says that it did' },
-  'middleware/fileValidation.ts': { does: 7, says: 0, others: 'names or removes the file the request sent, before anything is made of it' },
+  'middleware/fileValidation.ts': { does: 6, says: 0, others: 'names or removes the file the request sent, before anything is made of it' },
   'middleware/nulCharacter.ts': { does: 1, says: 0, others: 'removes the file the request sent' },
   'middleware/restoreGate.ts': { does: 1, says: 0, others: 'removes the file the request sent' },
   'routes/admin.ts': { does: 13, says: 3, others: 'a backup that is not finished, which is removed, and temporary files; a restore says so before it begins' },
-  'routes/assets.ts': { does: 14, says: 0, others: 'files the request sent, or made for a row it could not make, which are removed; one put in another\'s place says so (WrittenBeside)' },
+  'routes/assets.ts': { does: 6, says: 0, others: 'files the request sent, or made for a row it could not make, which are removed; one put in another\'s place says so (WrittenBeside)' },
   'routes/auth.ts': { does: 3, says: 0, others: 'a sign-out says itself that it failed, and the others follow the end of the account' },
   'routes/campaigns.ts': { does: 2, says: 0, others: 'the archive the request sent' },
   'routes/maps.ts': { does: 6, says: 0, others: 'the file the request sent, and a picture made for a map it could not make, which is removed' },
@@ -39,13 +38,6 @@ const FILES: Record<string, { does: number; says: number; others?: string }> = {
   'utils/session.ts': { does: 3, says: 3 },
 };
 
-function sourcesIn(folder: string): string[] {
-  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) return entry.name.startsWith('__') ? [] : sourcesIn(path);
-    return entry.name.endsWith('.ts') && !/\.(test|d)\.ts$/.test(entry.name) ? [path] : [];
-  });
-}
 const sources = sourcesIn(SRC).map((path) => ({ file: relative(SRC, path), text: readFileSync(path, 'utf8') }));
 
 it('says of everything done outside the database that it is done, or why nothing of it is left', () => {
