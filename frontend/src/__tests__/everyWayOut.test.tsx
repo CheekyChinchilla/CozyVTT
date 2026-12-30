@@ -25,7 +25,7 @@ const server = vi.hoisted(() => {
   const kim = { ...root, id: 'u-2', email: 'kim@example.test', displayName: 'Kim', platformRole: 'USER', adminMfaDeadline: null };
   const campaign = {
     id: 'c-1', name: 'The Long Road', description: null, status: 'ACTIVE', ownerId: 'me', gmId: 'me', gameSystem: null, currentSession: null,
-    memberships: [{ userId: 'me', role: 'DM', user: root }], lastSessionAt: null, createdAt: '2026-01-01T00:00:00.000Z',
+    memberships: [{ userId: 'me', role: 'GM', user: root }], lastSessionAt: null, createdAt: '2026-01-01T00:00:00.000Z',
   };
   const character = { id: 'ch-1', name: 'Maren', userId: 'me', campaignId: null, gameSystem: null, imageUrl: null, updatedAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' };
   const none = { page: 1, limit: 50, total: 0, totalPages: 1 };

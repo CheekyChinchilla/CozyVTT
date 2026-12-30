@@ -38,7 +38,7 @@ interface EditorProps {
 }
 
 /** The parts of a sheet its schema requires, and the lists and groups the editor draws from. */
-const REQUIRED = new Set(['characterName', 'name', 'class', 'level', 'race', 'ancestry', 'heritage', 'occupation']);
+const REQUIRED = new Set(['characterName', 'name', 'class', 'level', 'race', 'ancestry', 'heritage', 'profession']);
 /** The sheet with no number, tick or text of its own beside those. */
 const bare = (sheet: Sheet): Sheet =>
   Object.fromEntries(Object.entries(sheet).filter(([key, value]) => REQUIRED.has(key) || (typeof value === 'object' && value !== null)));
