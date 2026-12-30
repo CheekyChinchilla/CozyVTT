@@ -4,6 +4,7 @@
 
 import { useCallback } from 'react';
 import { useToast } from '@/contexts/ToastContext';
+import { useRollMessage } from '@/hooks/useRollMessage';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { diceLogOnScreen } from '@/utils/diceLogOnScreen';
 import { isNotSent } from '@/utils/offTable';
@@ -11,8 +12,6 @@ import { onlyCounts, successesWord } from '@/utils/storedRoll';
 import type { DiceRolledEvent, DiceRollEvent } from '@/types';
 import type socketClient from '@/services/socket';
 
-/** How long the message with a roll's result stays. */
-export const ROLL_MESSAGE_MS = 4000;
 /** How long a stored roll's result is waited for once the server has answered. */
 const RESULT_WAIT_MS = 10_000;
 
@@ -70,6 +69,7 @@ export function useTableRoll(
   socket: typeof socketClient | null | undefined
 ): (roll: DiceRollEvent) => Promise<boolean> {
   const { showToast } = useToast();
+  const giveResult = useRollMessage();
   // TODO(play): this sends a roll while the table is paused, and the server stores and broadcasts it, though the Dice tab keeps a paused player's roll on their screen; a paused table should treat every roll the same way.
   return useCallback(async (roll: DiceRollEvent) => {
     const refused = (error: string) => {
@@ -83,7 +83,7 @@ export function useTableRoll(
     const result = hearResult(socket, (rolled) => {
       if (diceLogOnScreen()) return;
       const total = onlyCounts(rolled.breakdown) ? successesWord(rolled.result) : String(rolled.result);
-      showToast(`${roll.purpose || roll.expression}: ${total}${rolled.secret ? ' (secret)' : ''}`, 'info', ROLL_MESSAGE_MS);
+      giveResult(roll.purpose || roll.expression, total, rolled.secret);
     });
     const answer = await socket.rollDice(roll);
     if (!answer.ok) {
@@ -92,5 +92,5 @@ export function useTableRoll(
     }
     result.made(answer.id);
     return true;
-  }, [socket, showToast]);
+  }, [socket, showToast, giveResult]);
 }

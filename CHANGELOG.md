@@ -365,7 +365,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Skip to main content works on every page.** The link that comes first with **Tab** led nowhere at the table, in **Documents** and on a character's page, and after it the browser's Back had to be pressed once more on any page. Every page now has a main part a screen reader can go to.
 
-- **A roll from a menu, a stat block or a character sheet shows its result when you cannot see the Dice panel.** With the panel closed, only a roll from a sheet gave a message, and none came while a sheet covered the open panel. Your own rolls alone give one. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
+- **A roll from a menu, a stat block or a character sheet shows its result when you cannot see the Dice panel.** With the panel closed, only a roll from a sheet gave a message, and none came while a sheet covered the open panel. Your own rolls alone give one, and only the newest shows. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
 
 - **A message no longer covers a side panel.** It came up over the **Close** button and the controls at the top of **Edit Token**, **Token Manager** and the other panels. It now stands beside the panel, or below it on a phone or a tablet, where the panel is a little shorter meanwhile.
 
