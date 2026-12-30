@@ -296,7 +296,7 @@ it('leaves room for a message at the end of what every side panel scrolls, on a 
   const sources = import.meta.glob<string>(['/src/**/*.tsx', '!/src/**/__tests__/**'], { query: '?raw', import: 'default', eager: true });
   const ends = Object.entries(sources)
     .filter(([, source]) => /<SlideOver\s/.test(source))
-    .map(([file, source]) => [file.split('/').pop(), source.match(/ data-panel-end=""/g)?.length ?? 0]);
+    .map(([file, source]) => [file.split('/').pop(), source.match(/ data-panel-end=/g)?.length ?? 0]);
   // The two libraries have a list and a form, each with a scroll of its own.
   expect(Object.fromEntries(ends)).toEqual({
     'AssetDetailPanel.tsx': 1, 'AtmospherePanel.tsx': 1, 'CampaignSettingsModal.tsx': 1, 'CreatureLibrary.tsx': 2, 'MapManager.tsx': 1,

@@ -704,7 +704,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         )}
       </div>
 
-      <div ref={listRef} data-panel-end="" style={listStyle} className="focus-inside flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
+      <div ref={listRef} data-panel-end={mayListSrdCreature ? undefined : ''} style={listStyle} className="focus-inside flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
       {/* ── Favorites Section ── */}
       {extrasFailed && (
         <LoadFailed onRetry={loadExtras} className="px-4 py-2 border-b border-moss-green/20">

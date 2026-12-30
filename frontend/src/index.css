@@ -775,10 +775,10 @@ body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] > [data-toast=
   edge is clear of their usual place. Below 1024 px there may be no room beside
   it. One message at a time then stands at the foot of the screen, chosen as over
   a sheet, whose rules these are otherwise, and may lie over the foot of the
-  panel. So what a panel scrolls ([data-panel-end]) always ends in 4.5rem of
-  room, a message of two lines, and its last controls can be scrolled clear of
-  one. Under a question or another window over the panel, messages are at the top
-  again.
+  panel. So what a panel scrolls at the foot of the screen ([data-panel-end])
+  always ends in 4.5rem of room, a message of two lines, and its last controls
+  can be scrolled clear of one. Under a question or another window over the panel,
+  messages are at the top again.
 */
 @media (width >= 64rem) {
   body:has([data-slide-over='right']):not(:has([data-modal])) [data-toasts] {
