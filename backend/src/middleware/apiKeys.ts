@@ -51,7 +51,8 @@ import {
   storedPermissions,
 } from '../services/apiKeys';
 import { PERMISSIONS, grantedLevel, hasLevel, routeAccess, type KeyPermissions, type PermissionSpec } from '../services/apiKeyPermissions';
-import { route } from './route';
+import type { Refusal } from '../utils/refused';
+import { route, sendRefusal } from './route';
 
 /** The 403 for a route keys may not use. */
 export const KEY_ROUTE_REFUSED = 'API keys cannot be used for this endpoint';
@@ -95,13 +96,13 @@ export const apiKeyFailureLimiter = failureLimiter({
   },
 });
 
-function refuseKey(req: Request, res: Response, message: string): void {
+/** Count a wrong key against the address it came from: what it is answered. */
+export function countWrongKey(req: Request, message: string): Refusal<401 | 429> {
   if (apiKeyFailureLimiter.peek(addressKey(req)).lockedUntil !== null) {
-    res.status(429).json({ error: 'Rate Limited', message: 'Too many invalid API key attempts. Please try again later.' });
-    return;
+    return { status: 429, error: 'Rate Limited', message: 'Too many invalid API key attempts. Please try again later.' };
   }
   apiKeyFailureLimiter.recordFailure(req);
-  res.status(401).json({ error: 'Unauthorized', message });
+  return wrongKey(message);
 }
 
 /**
@@ -150,10 +151,8 @@ function sameHash(a: string, b: string): boolean {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
-/** Why a request may not go on with the key it sends. */
-export interface KeyRefusal { status: 401 | 403; error: string; message: string }
-const wrongKey = (message: string): KeyRefusal => ({ status: 401, error: 'Unauthorized', message });
-const forbidden = (message: string): KeyRefusal => ({ status: 403, error: 'Forbidden', message });
+const wrongKey = (message: string): Refusal<401> => ({ status: 401, error: 'Unauthorized', message });
+const forbidden = (message: string): Refusal<403> => ({ status: 403, error: 'Forbidden', message });
 
 /** The key a request sends, as it is stored now with its owner, or why it is no good. */
 async function keySentWith(req: Request, now: Date, db: Prisma.TransactionClient = prisma) {
@@ -186,8 +185,7 @@ export const authenticateApiKey = route('check the API key', async function auth
   const now = new Date();
   const { row, refused } = await keySentWith(req, now);
   if (refused) {
-    if (refused.status === 401) refuseKey(req, res, refused.message);
-    else res.status(refused.status).json({ error: refused.error, message: refused.message });
+    sendRefusal(res, refused.status === 401 ? countWrongKey(req, refused.message) : refused);
     return;
   }
 
@@ -338,18 +336,6 @@ function keyMayUseRoute(route: ExpressRoute, req: Request, res: Response): boole
 }
 
 /**
- * Whether a request made with a key may still be answered once it has waited
- * on its route: the key is checked again, and the gate again by what the key
- * may do now, which also holds the request as an ordinary user's again, since
- * the check gives it its owner's own role. Answers it otherwise.
- */
-export async function keyMayStillUseRoute(req: Request, res: Response): Promise<boolean> {
-  let isGood = false;
-  await authenticateApiKey(req, res, () => { isGood = true; });
-  return isGood && keyMayUseRoute(req.route as ExpressRoute, req, res);
-}
-
-/**
  * Have a transaction that reads the database as it was when it began
  * (utils/serializable.ts) notice what was changed since of the key a request
  * sends, of its owner and of whether the server takes keys. A row that is
@@ -364,8 +350,8 @@ export async function noticeKeyChanges({ apiKey }: Request, tx: Prisma.Transacti
   await tx.$queryRaw`SELECT id FROM "SystemSettings" FOR SHARE SKIP LOCKED`;
 }
 
-/** The same question, asked on the connection of `db` without answering the request or changing it: why it may not go on, or null where it may. */
-export async function keyRefusalNow(req: Request, db: Prisma.TransactionClient): Promise<KeyRefusal | null> {
+/** Why the key a request sends would not let it onto its route now, asked on the connection of `db`, or null where it would. */
+export async function keyRefusalNow(req: Request, db: Prisma.TransactionClient): Promise<Refusal | null> {
   const { row, refused } = await keySentWith(req, new Date(), db);
   if (refused) return refused;
   const access = routeFor(storedPermissions(row.permissions), req.route as ExpressRoute, req);

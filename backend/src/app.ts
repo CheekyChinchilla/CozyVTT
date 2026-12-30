@@ -25,7 +25,7 @@ import { errorHandler } from './middleware/errorHandler';
 import { refuseWhileDatabaseIsReplaced } from './middleware/restoreGate';
 import { countBodyRead, countChangesUnderWay } from './middleware/changesUnderWay';
 import { countAsItsSenders } from './middleware/itsSenders';
-import { noteSignInRead } from './middleware/oneAfterAnother';
+import { noteSignInRead } from './middleware/stillAllowed';
 import { authenticateApiKey, installApiKeyRouteGate, recordRouterMounts, registerApiKeyRoutes, skipSessionForApiKeys } from './middleware/apiKeys';
 import setupRoutes from './routes/setup';
 import authRoutes from './routes/auth';

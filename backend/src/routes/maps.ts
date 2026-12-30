@@ -8,9 +8,10 @@ import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { holdToSignIn, mayStillOf, NotTheirsNow, oneAfterAnother, orStop, waitLeft, type MayStill } from '../middleware/oneAfterAnother';
+import { oneAfterAnother, waitLeft } from '../middleware/oneAfterAnother';
+import { holdToSignIn, mayStillOf, type MayStill } from '../middleware/stillAllowed';
 import { route, sendRefusal } from '../middleware/route';
-import { NOT_A_MEMBER_MESSAGE, NO_TURN, Refused, type Refusal } from '../utils/refused';
+import { NOT_A_MEMBER, NO_TURN, Refused, type Refusal } from '../utils/refused';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
@@ -62,7 +63,7 @@ import { uploadFailure } from '../middleware/upload';
 import { roleNow } from '../websocket/mapAccess';
 import { changeThatWaits, DatabaseReplaced } from '../services/changeThatWaits';
 import { writeSystemLog } from '../services/systemLog';
-import { changeCampaignAsGm, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
+import { changeCampaignAsGm, holdToGm, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants, type CombatantEntry } from '../websocket/initiativeState';
 import { orderFollows, resendInitiativeSoon } from '../websocket/handlers/initiative';
@@ -867,9 +868,9 @@ async function importUvttFile(req: AuthenticatedRequest, signal: AbortSignal) {
 /** What an export of a map sends, its picture open and for the route to close. */
 interface UvttExport { name: string; text: UVTTText; picture: OpenPicture }
 
-async function uvttExportOf(req: AuthenticatedRequest, mayStill: MayStill): Promise<UvttExport> {
+async function uvttExportOf(req: AuthenticatedRequest, { orStop }: MayStill): Promise<UvttExport> {
   const { campaignId, id } = req.params;
-  await orStop(mayStill);
+  await orStop();
   const cannot = (message: string): Refused => new Refused({ status: 422, error: 'Unprocessable Entity', message });
   const map = await prisma.map.findFirst({
     where: { id, campaignId },
@@ -953,11 +954,9 @@ router.get(
       res.setHeader('Content-Length', uvttBytes(text, picture.bytes));
       await writeChunk(res, text.before);
       // However slowly the walls and lights were taken.
-      await orStop(mayStill);
+      await mayStill.orStop();
       for await (const piece of pictureAsText(file, picture.bytes)) await writeChunk(res, piece);
       res.end(text.after);
-    } catch (error) {
-      if (!(error instanceof NotTheirsNow)) throw error;
     } finally {
       await file?.close().catch((err: unknown) => logger.warn('A picture could not be closed after an export', { err }));
     }
@@ -1010,10 +1009,7 @@ router.get('/:id', campaignMember, oneAfterAnother('member', route('fetch map', 
     });
 
     if (!membership) {
-      res.status(403).json({
-        error: 'Forbidden',
-        message: NOT_A_MEMBER_MESSAGE,
-      });
+      sendRefusal(res, NOT_A_MEMBER);
       return null;
     }
 
@@ -1898,14 +1894,14 @@ interface TokenEdit {
  * waits for the map, and the token's stat block may be large, so the route has
  * only what this answers.
  */
-async function tokenEdit(req: AuthenticatedRequest, mayStill: MayStill): Promise<TokenEdit | null> {
+async function tokenEdit(req: AuthenticatedRequest, { orStop }: MayStill): Promise<TokenEdit> {
   const { campaignId } = req.params;
   const userId = req.session.userId!;
   const updates = req.body;
   const sends = tokenFieldsIn(updates);
 
   const asked = await tokenToEdit(req);
-  if (!(await mayStill())) return null;
+  await orStop();
   const { token: existingToken, sender: { role: sentAs }, campaign } = asked;
   const isGM = sentAs === 'GM';
   const refused = tokenEditRefusal(sentAs, userId, existingToken, sends, campaign.status, await canActOnTokenPlane(sentAs, existingToken, campaignId, userId));
@@ -2007,9 +2003,7 @@ async function tokenEdit(req: AuthenticatedRequest, mayStill: MayStill): Promise
 router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother('member', route('update token', async (req, res, mayStill) => {
   const { campaignId, id: mapId, tokenId } = req.params;
   const userId = req.session.userId!;
-  const asked = await tokenEdit(req, mayStill);
-  if (asked === null) return;
-  const { sentAs, sends, shapes, changes, hold, holdsToPackage, drawn, carried } = asked;
+  const { sentAs, sends, shapes, changes, hold, holdsToPackage, drawn, carried } = await tokenEdit(req, mayStill);
 
   // Merged into the token as it is under the map's lock, so a move that
   // landed since this route read it is kept, and written back to the list
@@ -2664,7 +2658,7 @@ router.get('/:id/lights', campaignMember, oneAfterAnother('member', route('fetch
     readAt = sightChangesOf(id);
     const role = await roleNow(prisma, { ...senderOf(req), isSignedIn: null });
     if (role === undefined) {
-      res.status(NOT_A_MEMBER.status).json({ error: NOT_A_MEMBER.error, message: NOT_A_MEMBER.message });
+      sendRefusal(res, NOT_A_MEMBER);
       return null;
     }
     const map = await findMapInCampaign(campaignId, id, res, role);

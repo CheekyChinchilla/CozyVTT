@@ -11,7 +11,7 @@ import { UploadRequest, uploadGeneric, handleUploadError } from '../middleware/u
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange } from '../utils/keptMeanwhile';
-import { holdToSignIn } from '../middleware/oneAfterAnother';
+import { holdToSignIn } from '../middleware/stillAllowed';
 import { route, sendRefusal } from '../middleware/route';
 import { Refused, type Refusal } from '../utils/refused';
 import { validateFileType, validateFileSize, removeUpload } from '../middleware/fileValidation';

@@ -5,7 +5,6 @@
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import type { AskedIn } from '../middleware/oneAfterAnother';
 import { canReadMap } from '../services/permissions';
 import { gaveUp, turnThatIsWaitedFor } from '../services/changeThatWaits';
 import { MAP_TURN_LIMITS, mapChangesWaiting, withMapsLocked, type MapChange } from '../utils/mapTokens';
@@ -21,7 +20,7 @@ export type MapMember = { campaignId: string } & Pick<AuthenticatedFields, 'user
    * transaction. A request's throws what it is answered instead (senderOf in
    * services/gmNow.ts). Null where it is asked elsewhere.
    */
-  isSignedIn: ((db: Prisma.TransactionClient, asked?: AskedIn) => Promise<boolean>) | null;
+  isSignedIn: ((db: Prisma.TransactionClient) => Promise<boolean>) | null;
 };
 
 /**

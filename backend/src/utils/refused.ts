@@ -55,6 +55,8 @@ export const NO_TURN = {
  * join (websocket/auth.ts).
  */
 export const NOT_A_MEMBER_MESSAGE = 'You are not a member of this campaign';
+export const NOT_A_MEMBER = { status: 403, error: 'Forbidden', message: NOT_A_MEMBER_MESSAGE } as const;
 
 /** What anyone but the GM is told by a route that is the GM's: requireGM, and a map's change whose sender handed the role over while it waited (routes/maps.ts). */
 export const GM_ROLE_NEEDED_MESSAGE = 'This action requires the GM role';
+export const GM_ROLE_NEEDED = { status: 403, error: 'Forbidden', message: GM_ROLE_NEEDED_MESSAGE } as const;

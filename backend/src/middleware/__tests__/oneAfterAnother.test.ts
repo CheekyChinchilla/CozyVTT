@@ -13,7 +13,8 @@ import type { AddressInfo } from 'net';
 import { rememberMeMaxAge } from '../../config/sessionDurations';
 import { TURN_KEPT, WAITING_AT_MOST } from '../../utils/turnQueue';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
-import { noteSignInRead, oneAfterAnother, type MayStill } from '../oneAfterAnother';
+import { oneAfterAnother } from '../oneAfterAnother';
+import { noteSignInRead, type MayStill } from '../stillAllowed';
 
 /** The sign-ins the server has stored, by the session's id, which here is the member's. */
 const stored = new Map<string, Partial<SessionData>>();
@@ -31,7 +32,7 @@ beforeAll(async () => {
   app.use((req, _res, next) => {
     const sessionID = req.get('x-member') ?? '';
     const sessionStore = { get: (id: string, answer: (err: unknown, session: Partial<SessionData> | null) => void) => { setImmediate(() => answer(null, stored.get(id) ?? null)); reads += 1; } };
-    const session = { userId: sessionID, signedInAt: Number(req.get('x-since') ?? Date.now()), destroy: (done: () => void) => { done(); } };
+    const session = { userId: sessionID, signedInAt: Date.now(), destroy: (done: () => void) => { done(); } };
     Object.assign(req, { sessionID, sessionStore, session });
     next();
   });
@@ -218,18 +219,11 @@ describe('a request whose sender', () => {
     ['signed out while it waited', () => stored.delete('ada')],
     ['has a two-factor step to finish by then', () => stored.set('ada', { userId: 'ada', mfaPending: true })],
     ['is somebody else by then', () => stored.set('ada', { userId: 'ben' })],
+    ['has been signed in for too long by then', () => stored.set('ada', { userId: 'ada', signedInAt: Date.now() - rememberMeMaxAge - 1 })],
   ])('%s is refused', async (_what, change) => {
     await send('PUT', 'first');
     const second = await send('PUT', 'second');
     change();
-    await end();
-    expect((await second.answer).status).toBe(401);
-    expect(names()).toEqual(['first']);
-  });
-
-  it('has been signed in for too long by then is refused', async () => {
-    await send('PUT', 'first');
-    const second = await send('PUT', 'second', 'ada', { 'x-since': String(Date.now() - rememberMeMaxAge - 1) });
     await end();
     expect((await second.answer).status).toBe(401);
     expect(names()).toEqual(['first']);

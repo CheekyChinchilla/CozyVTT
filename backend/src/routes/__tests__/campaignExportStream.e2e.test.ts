@@ -173,7 +173,7 @@ describe('a campaign export', () => {
       });
 
       expect(ended).toBe('cut off');
-      expect(failed.mock.calls.some((call) => (call as unknown[])[0] === 'Campaign export stopped part-way')).toBe(true);
+      expect(failed.mock.calls.some((call) => (call as unknown[])[0] === 'Failed to export campaign')).toBe(true);
       expect((await agent.get('/api/auth/me')).status).toBe(200);
     } finally {
       fs.chmodSync(path.join(UPLOAD_DIR, 'Locked Keep.png'), 0o600);
@@ -193,7 +193,7 @@ describe('a campaign export', () => {
           return false;
         }
       }).length;
-    const failed = jest.spyOn(logger, 'error');
+    const said = jest.spyOn(logger, 'info');
 
     await new Promise<void>((resolve, reject) => {
       const req = http.get({ host: '127.0.0.1', port, path: `/api/campaigns/${campaignId}/export`, headers: { Cookie: cookie } }, (res) => {
@@ -210,7 +210,7 @@ describe('a campaign export', () => {
       req.on('error', () => {});
       req.setTimeout(30_000, () => reject(new Error('the export never got going')));
     });
-    const stopped = () => failed.mock.calls.some((call) => (call as unknown[])[0] === 'Campaign export stopped part-way');
+    const stopped = () => said.mock.calls.some((call) => (call as unknown[])[0] === 'An answer ended part-way: the client went away');
     for (let tries = 0; tries < 100 && (!stopped() || handles() > 0); tries++) await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(stopped()).toBe(true);

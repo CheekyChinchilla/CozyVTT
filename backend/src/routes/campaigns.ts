@@ -7,7 +7,7 @@ import { canDeleteCampaign, canTransferGM, canReadMap, isAdminNow } from '../ser
 import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
 import { changeThatWaits } from '../services/changeThatWaits';
-import { changeCampaignAsGm, holdToGm, holdToSender, senderOf, writeAsGm, writeAsMember, writeAsSender } from '../services/gmNow';
+import { changeCampaignAsGm, holdToGm, senderOf, writeAsGm, writeAsMember, writeAsSender } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiativeSoon } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
@@ -57,7 +57,8 @@ import { standingInvitation, isStanding } from '../utils/invitationState';
 import { CAMPAIGN_LIMITS } from '../validators/campaignLimits';
 import { MAX_CHAT_HISTORY_PAGE } from '../validators/chatLimits';
 import { downloadOnly } from '../middleware/downloadOnly';
-import { holdToSignIn, mayStillOf, NotTheirsNow, oneAfterAnother } from '../middleware/oneAfterAnother';
+import { oneAfterAnother } from '../middleware/oneAfterAnother';
+import { holdToSignIn, mayStillOf } from '../middleware/stillAllowed';
 import { route, sendRefusal } from '../middleware/route';
 import { withSheetInHand } from '../middleware/withSheetInHand';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
@@ -75,7 +76,7 @@ import { randomUUID } from 'crypto';
 import path from 'path';
 import fsp from 'fs/promises';
 import { MAY_BE_MADE } from '../utils/failedTo';
-import { NOT_A_MEMBER_MESSAGE, Refused, Refusal, NO_TURN } from '../utils/refused';
+import { NOT_A_MEMBER, Refused, Refusal, NO_TURN } from '../utils/refused';
 const router = Router();
 
 /** The account fields a chat message carries for its author. */
@@ -338,7 +339,7 @@ router.get('/:campaignId/characters', campaignMember, withSheetInHand('member', 
     },
   });
   // They may have been taken out since this was asked for.
-  if (!memberships.some(({ userId }) => userId === req.session.userId)) return res.status(403).json({ error: 'Forbidden', message: NOT_A_MEMBER_MESSAGE });
+  if (!memberships.some(({ userId }) => userId === req.session.userId)) return sendRefusal(res, NOT_A_MEMBER);
 
   // Get all character IDs from all memberships
   const allCharacterIds = memberships.flatMap((m) => m.characterIds);
@@ -921,7 +922,7 @@ const REMOVAL_REFUSED: Record<TakeOutRefusal, Refusal> = {
 router.delete('/:campaignId/members/:userId', campaignGM, route('remove member', async (req, res) => {
   const { campaignId, userId } = req.params;
 
-  const refusal = await takeMemberOut(campaignId, userId, 'removed', senderOf(req));
+  const refusal = await takeMemberOut(campaignId, userId, 'removed', req);
   if (refusal) return sendRefusal(res, REMOVAL_REFUSED[refusal]);
   await tellTableMemberLeft(userId, campaignId, 'removed');
 
@@ -937,7 +938,7 @@ router.delete('/:campaignId/members/:userId', campaignGM, route('remove member',
  * account deletion's (services/accountDeletion.ts).
  */
 const LEAVE_REFUSED: Record<TakeOutRefusal, Refusal> = {
-  'not-member': { status: 403, error: 'Forbidden', message: NOT_A_MEMBER_MESSAGE },
+  'not-member': NOT_A_MEMBER,
   owner: {
     status: 409,
     error: 'Conflict',
@@ -962,7 +963,7 @@ router.post('/:campaignId/leave', campaignMember, route('leave the campaign', as
   const { campaignId } = req.params;
   const userId = req.session.userId!;
 
-  const refusal = await takeMemberOut(campaignId, userId, 'left', senderOf(req));
+  const refusal = await takeMemberOut(campaignId, userId, 'left', req);
   if (refusal) return sendRefusal(res, LEAVE_REFUSED[refusal]);
   await tellTableMemberLeft(userId, campaignId, 'left');
 
@@ -1041,7 +1042,7 @@ router.put('/:campaignId/members/:userId/role', campaignGM, route('update member
       },
     });
     // The update waits for whoever holds the membership.
-    await holdToSender(tx, senderOf(req), { bySnapshot: true });
+    await holdToSignIn(req, tx, { bySnapshot: true });
     return updated;
   }, { serializable: true });
 
@@ -1957,26 +1958,20 @@ router.get('/:campaignId/export', campaignGM, downloadOnly, oneCampaignArchiveAt
 
     logger.info('Campaign export started', { campaignId, includeAudio, includeTokens, userId: req.session.userId });
 
-    let isBegun = false;
     try {
       const prepared = await prepareCampaignExport(
         campaignId,
         { userId: req.session.userId!, isAdmin: req.session.platformRole === 'ADMIN' },
-        { includeAudio, includeTokens, isGone: () => res.destroyed, mayStill: mayStillOf(req, res, 'gm') }
+        { includeAudio, includeTokens, isGone: () => res.destroyed, orStop: mayStillOf(req, res, 'gm').orStop }
       );
       // No Content-Length: the archive's size is known only once it is written.
       // What fails from here on cuts the answer off, which the browser reports
       // as a failed download, never as a finished but short one.
       await prepared.writeTo(res, () => {
-        isBegun = true;
         res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${prepared.filename}"` });
       });
     } catch (error) {
-      const isTheirs = !(error instanceof NotTheirsNow);
-      if (isTheirs && !isBegun) throw isForWantOfPlace(error) ? new Refused(NO_EXPORT_PLACE) : error;
-      if (isTheirs) logger.error('Campaign export stopped part-way', { campaignId, error: errorMessage(error) });
-      else logger.info('A campaign export was not sent, or no more of it: whoever asked may not have it any more', { campaignId });
-      if (isBegun) res.destroy();
+      throw isForWantOfPlace(error) ? new Refused(NO_EXPORT_PLACE) : error;
     }
   });
 }));

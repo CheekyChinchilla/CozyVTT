@@ -530,7 +530,7 @@ describe('a refusal for want of a sign-in', () => {
     const known = /export function signInHasEnded[\s\S]*?\[([^\]]*)\]/.exec(read('frontend/src/utils/errors.ts'))?.[1].split(',').map((code) => code.trim().slice(1, -1));
     expect(known).toEqual([notSignedIn(null).code, signInTooOld().code]);
     // The guards have it from there alone.
-    for (const file of ['oneAfterAnother.ts', 'rbac.ts', 'adminMfa.ts', 'auth.ts']) {
+    for (const file of ['stillAllowed.ts', 'rbac.ts', 'adminMfa.ts', 'auth.ts']) {
       expect([file, read(`backend/src/middleware/${file}`).match(/status\(401\)/g)]).toEqual([file, null]);
     }
     const wrong = read('backend/src/services/confirmIdentity.ts');

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import type { AskedIn } from '../middleware/oneAfterAnother';
+import type { AskedIn } from '../middleware/stillAllowed';
 import { Refused } from '../utils/refused';
 import { changeThatWaits, type TimeToWait } from './changeThatWaits';
 import { isAdminNow } from './permissions';
@@ -31,7 +31,7 @@ export class NotAnAdminNow extends Refused {
 /** Who asked for a change (whoSent in services/gmNow.ts). */
 export interface Asker {
   readonly id: string;
-  /** Throws where they may not send the request any more: their sign-in has ended since, or their key was taken away (holdToSignIn in middleware/oneAfterAnother.ts). */
+  /** Throws where they may not send the request any more: their sign-in has ended since, or their key was taken away (holdToSignIn in middleware/stillAllowed.ts). */
   stillSentBy(db: Prisma.TransactionClient, asked?: AskedIn): Promise<void>;
 }
 

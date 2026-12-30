@@ -13,7 +13,7 @@ import fs from 'fs/promises';
 import type { FileHandle } from 'fs/promises';
 import path from 'path';
 import multer from 'multer';
-import { Router, type RequestHandler } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import { Prisma } from '@prisma/client';
 import { NOT_SIGNED_IN, requireAuth, requireAdmin } from '../middleware/auth';
 import { assertSignedInSession } from '../middleware/apiKeys';
@@ -34,7 +34,7 @@ import { voidOutstandingResetLinks, issueResetToken } from '../services/password
 import { writeAdminLog } from '../services/systemLog';
 import { clearSignInLock } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
-import { holdToSignIn } from '../middleware/oneAfterAnother';
+import { holdToSignIn, refusalNow } from '../middleware/stillAllowed';
 import { whoSent } from '../services/gmNow';
 import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
@@ -43,7 +43,7 @@ import { resetAdminMfaPolicyCache, restartAdminMfaGrace } from '../services/admi
 import { DatabaseReplaced, LIVE_CHANGE, changeThatWaits } from '../services/changeThatWaits';
 import { NOT_AN_ADMIN, NotAnAdminNow, askAdminAgain, beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
 import { isAdminNow } from '../services/permissions';
-import { SignInEnded, SignInUnread, askForSignIn, keepSignInFromRunningOut } from '../services/signInOfRequest';
+import { keepSignInFromRunningOut } from '../services/signInOfRequest';
 import { buildDumpArgs, buildRestoreArgs, loadCertainlyFailed, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
 import { sessionMaxAge, rememberMeMaxAge } from '../config/sessionDurations';
@@ -1321,10 +1321,17 @@ const RESTORE_AGAIN_SECONDS = 5;
 /** What stops a restore because of who asked for it, said as in `why`; any other error as it is. */
 function notRestored(error: unknown, why: typeof NOT_RESTORED): unknown {
   if (error instanceof NotAnAdminNow) return new Refused({ ...NOT_AN_ADMIN, message: why.role });
-  if (error instanceof SignInEnded) return new Refused({ status: 401, error: 'Unauthorized', code: NOT_SIGNED_IN, message: why.signIn });
-  if (error instanceof SignInUnread) return new Refused({ ...NO_TURN, message: why.signInUnread, retryAfter: RESTORE_AGAIN_SECONDS });
   if (error instanceof NotMade) return new Refused({ ...error.refusal, message: error.refusal.status === 429 ? why.tooManyWaiting : why.roleUnread, retryAfter: RESTORE_AGAIN_SECONDS });
   return error;
+}
+
+/** Ask that the sign-in a restore was asked with has not ended since. Throws what is answered otherwise, said as in `why`. */
+async function holdRestoreToSignIn(req: Request, why: typeof NOT_RESTORED): Promise<void> {
+  const ended = await refusalNow(req, 'signedIn', { isAfterAWait: true }).catch((err: unknown) => {
+    logger.error('Could not read the session store to ask for a sign-in again', { err });
+    throw new Refused({ ...NO_TURN, message: why.signInUnread, retryAfter: RESTORE_AGAIN_SECONDS });
+  });
+  if (ended) throw new Refused({ ...ended, code: NOT_SIGNED_IN, message: why.signIn });
 }
 
 router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req, res) => {
@@ -1435,7 +1442,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // Asked again before the database is replaced (step 5).
     try {
       if (!(await isAdminNow(prisma, req.session.userId!, true))) throw new NotAnAdminNow();
-      await askForSignIn(req);
+      await holdRestoreToSignIn(req, NOTHING_RESTORED);
     } catch (error) {
       throw notRestored(error, NOTHING_RESTORED);
     }
@@ -1488,7 +1495,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // new password. (No API key reaches this route.)
     try {
       await beginAsAdmin(req.session.userId!, async () => {
-        await askForSignIn(req);
+        await holdRestoreToSignIn(req, NOT_RESTORED);
         startReplacingDatabase();
       });
     } catch (error) {

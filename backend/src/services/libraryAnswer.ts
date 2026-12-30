@@ -1,10 +1,11 @@
 import type { Response } from 'express';
 import type { Prisma } from '@prisma/client';
-import { answerNoTurn, NotTheirsNow, orStop, waitLeft, type MayStill } from '../middleware/oneAfterAnother';
+import { waitLeft } from '../middleware/oneAfterAnother';
 import type { AuthenticatedRequest } from '../middleware/rbac';
+import type { MayStill } from '../middleware/stillAllowed';
 import { answerWithList } from '../utils/answerInPieces';
-import logger from '../utils/logger';
 import { isForWantOfPlace } from '../utils/longWork';
+import { NO_TURN, Refused } from '../utils/refused';
 import { asTextAsSizesAllow, wholeRowsSized, type SizedRow } from '../utils/rowsAtOnce';
 import { WAITED_AT_MOST_MS } from '../utils/turnQueue';
 
@@ -20,15 +21,15 @@ interface RowsInBatches<Row> {
 
 /**
  * Answer with a list that may come to many megabytes, whose rows are read and
- * written some at a time (asTextAsSizesAllow). What fails before anything has
- * been written is thrown; what fails after it cuts the connection off, which
- * the page reports as a failed request. Whether its reader may have it still
- * is asked before each batch, once there is a place to read it in.
+ * written some at a time (asTextAsSizesAllow). What fails is thrown, and once
+ * some of it is written the route's wrapper cuts the connection off, which the
+ * page reports as a failed request. Whether its reader may have it still is
+ * asked before each batch, once there is a place to read it in.
  */
 export async function answerWithRows<Row extends { id: string }>(req: AuthenticatedRequest, res: Response, mayStill: MayStill, { sized, read, name, before, after }: RowsInBatches<Row>): Promise<void> {
   const waitMs = () => (res.headersSent ? WAITED_AT_MOST_MS : waitLeft(req));
   const readIfTheirs = async (batch: string[]) => {
-    await orStop(mayStill);
+    await mayStill.orStop();
     return read(batch);
   };
   const pieces = async function* () {
@@ -37,18 +38,7 @@ export async function answerWithRows<Row extends { id: string }>(req: Authentica
   try {
     await answerWithList(res, name, pieces(), { before, after });
   } catch (error) {
-    if (error instanceof NotTheirsNow) {
-      logger.info('A list was not sent, or no more of it: its reader may not have it any more', { list: name });
-      return;
-    }
-    if (!res.headersSent) {
-      if (!isForWantOfPlace(error)) throw error;
-      answerNoTurn(res);
-      return;
-    }
-    if (res.destroyed) logger.info('A list ended part-way: the client went away', { list: name });
-    else logger.error('A list ended part-way', { list: name, err: error });
-    res.destroy();
+    throw isForWantOfPlace(error) ? new Refused(NO_TURN) : error;
   }
 }
 

@@ -33,7 +33,7 @@ export interface AssetChange {
   into?: string;
   /** Whether it goes from where it is, which a use of it can stop (mayRemoveAsset). */
   removes: boolean;
-  /** Throws where whoever asked may not send the request any more (holdToSignIn in middleware/oneAfterAnother.ts). */
+  /** Throws where whoever asked may not send the request any more (holdToSignIn in middleware/stillAllowed.ts). */
   stillSentBy: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 

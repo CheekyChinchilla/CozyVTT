@@ -4,9 +4,8 @@
  * or an administrator meanwhile is not sent what they could read as they asked.
  * A list or an export already on its way is cut off there.
  *
- * The routes are found in the source (helpers/waitingReads.ts), so one that
- * begins to wait fails this file until it is asked for here, and then until it
- * asks again after the wait.
+ * That every read that waits asks again is found in the source
+ * (askedAfterTheWait.test.ts).
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -20,7 +19,6 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser, prisma } from '../../__tests__/helpers/db';
 import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
 import { soon } from '../../__tests__/helpers/soon';
-import { waitingReads } from '../../__tests__/helpers/waitingReads';
 import { prisma as appPrisma } from '../../config/database';
 import * as assetUsage from '../../services/assetUsage';
 import * as exportsAtOnce from '../../services/exportsAtOnce';
@@ -150,10 +148,6 @@ const READS: Record<string, Read> = {
   'routes/maps.ts /:id/lights': { ...gmsAlone(''), at: () => `/api/campaigns/${campaignId}/maps/${mapId}/lights` },
   'routes/tokenTemplates.ts /': gmsAlone('/token-templates'),
 };
-
-it('asks every read that waits, as they are found in the source', () => {
-  expect(Object.keys(READS).sort()).toEqual(waitingReads().map(({ file, path: at }) => `${file} ${at}`).sort());
-});
 
 type Agent = ReturnType<typeof request.agent>;
 interface Answer { status: number; body: unknown }

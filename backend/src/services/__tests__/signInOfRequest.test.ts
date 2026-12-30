@@ -9,10 +9,12 @@ import session, { MemoryStore } from 'express-session';
 import request from 'supertest';
 import { rememberMeMaxAge } from '../../config/sessionDurations';
 import { sessionOptions } from '../../config/sessionOptions';
-import { SignInEnded, askForSignIn, keepSignInFromRunningOut } from '../signInOfRequest';
+import { refusalNow } from '../../middleware/stillAllowed';
+import { keepSignInFromRunningOut } from '../signInOfRequest';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
+const refusal = (req: Request) => refusalNow(req, 'signedIn', { isAfterAWait: true });
 
 /** A request of someone signed in for `lasts` milliseconds, kept once it was answered, and the store its sign-in is in. */
 async function signedInRequest(lasts = HOUR): Promise<{ req: Request; store: MemoryStore }> {
@@ -36,34 +38,34 @@ afterEach(() => { jest.useRealTimers(); });
 it('is found while it lasts, and not once it has run out', async () => {
   const { req } = await signedInRequest();
   jest.advanceTimersByTime(59 * MINUTE);
-  await expect(askForSignIn(req)).resolves.toBeUndefined();
+  expect(await refusal(req)).toBeNull();
   jest.advanceTimersByTime(2 * MINUTE);
-  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+  expect(await refusal(req)).toMatchObject({ status: 401 });
 });
 
 it('is not found where the session has become someone else\'s', async () => {
   const { req, store } = await signedInRequest();
   store.set(req.sessionID, { ...req.session, userId: 'another' });
-  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+  expect(await refusal(req)).toMatchObject({ status: 401 });
 });
 
 it('is not found once it is older than the longest a sign-in lasts, however lately it was used', async () => {
   const { req, store } = await signedInRequest();
   store.set(req.sessionID, { ...req.session, signedInAt: Date.now() - rememberMeMaxAge });
-  await expect(askForSignIn(req)).resolves.toBeUndefined();
+  expect(await refusal(req)).toBeNull();
   store.set(req.sessionID, { ...req.session, signedInAt: Date.now() - rememberMeMaxAge - 1 });
-  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+  expect(await refusal(req)).toMatchObject({ status: 401 });
 });
 
 it.each([['an hour', HOUR], ['five minutes', 5 * MINUTE]])('is kept while the request takes longer than the %s it lasts, and runs out after', async (_lasts, lasts) => {
   const { req } = await signedInRequest(lasts);
   const stop = keepSignInFromRunningOut(req);
   jest.advanceTimersByTime(5 * HOUR);
-  await expect(askForSignIn(req)).resolves.toBeUndefined();
+  expect(await refusal(req)).toBeNull();
 
   stop();
   jest.advanceTimersByTime(lasts + MINUTE);
-  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+  expect(await refusal(req)).toMatchObject({ status: 401 });
 });
 
 it('ends at the longest a sign-in lasts from when it was made, though it is kept', async () => {
@@ -71,9 +73,9 @@ it('ends at the longest a sign-in lasts from when it was made, though it is kept
   store.set(req.sessionID, { ...req.session, signedInAt: Date.now() - rememberMeMaxAge + 2 * HOUR });
   const stop = keepSignInFromRunningOut(req);
   jest.advanceTimersByTime(2 * HOUR);
-  await expect(askForSignIn(req)).resolves.toBeUndefined();
+  expect(await refusal(req)).toBeNull();
   jest.advanceTimersByTime(1);
-  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+  expect(await refusal(req)).toMatchObject({ status: 401 });
   stop();
 });
 
@@ -82,6 +84,6 @@ it('stays ended where it was ended while it was kept', async () => {
   const stop = keepSignInFromRunningOut(req);
   store.destroy(req.sessionID);
   jest.advanceTimersByTime(HOUR);
-  await expect(askForSignIn(req)).rejects.toThrow(SignInEnded);
+  expect(await refusal(req)).toMatchObject({ status: 401 });
   stop();
 });

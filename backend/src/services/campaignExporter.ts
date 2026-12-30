@@ -19,7 +19,6 @@
 
 import type { Writable } from 'stream';
 import { prisma } from '../config/database';
-import { orStop, type MayStill } from '../middleware/oneAfterAnother';
 import logger from '../utils/logger';
 import { writeZipTo, type ZipEntrySource } from '../utils/zipWriter';
 import { countOnceRead } from '../utils/bytesOnceRead';
@@ -44,11 +43,11 @@ export interface ExportOptions {
   /** Whether whoever asked is gone, so that no more of the campaign is read for them. */
   isGone?: () => boolean;
   /**
-   * Whether whoever asked may have the campaign still, which this can take many
-   * minutes to send: asked before each data file and each picture is read. What
-   * is not theirs any more is not read, and fails with NotTheirsNow.
+   * Throws where whoever asked may not have the campaign any more (MayStill's
+   * `orStop`), which this can take many minutes to send: asked before each data
+   * file and each picture is read.
    */
-  mayStill?: MayStill;
+  orStop?: () => Promise<void>;
 }
 
 /** An export checked and ready to write. */
@@ -57,7 +56,7 @@ export interface PreparedExport {
   /**
    * Write the archive to `out`, resolving once all of it has been written.
    * It fails with nothing written where the server is at as many exports as it
-   * takes and stays so (isForWantOfPlace), or `mayStill` said no. `begins` is
+   * takes and stays so (isForWantOfPlace), or `orStop` threw. `begins` is
    * called once neither can be, before anything is written.
    */
   writeTo(out: Writable, begins?: () => void): Promise<void>;
@@ -122,7 +121,7 @@ export async function prepareCampaignExport(
   viewer: ExportViewer,
   options: ExportOptions = {}
 ): Promise<PreparedExport> {
-  const { includeAudio = false, includeTokens = true, isGone = () => false, mayStill } = options;
+  const { includeAudio = false, includeTokens = true, isGone = () => false, orStop = async () => undefined } = options;
 
   // 1. What the campaign has, by id
   const campaign = await prisma.campaign.findUnique({
@@ -182,7 +181,7 @@ export async function prepareCampaignExport(
   let dataBytes = 0;
   const addUp = async (file: DataFile) => {
     dataBytes += await adding.inRoom(campaignId, async () => {
-      if (mayStill) await orStop(mayStill);
+      await orStop();
       return bytesOf(file);
     });
     refuseTooMany(dataFiles.length + 2 + assets.all().size);
@@ -238,19 +237,17 @@ export async function prepareCampaignExport(
   return {
     filename,
     async writeTo(out: Writable, begins?: () => void): Promise<void> {
-      /** Once the archive is on its way there is no answer left to give: what this throws cuts it off. */
-      const mayRead = async () => { if (mayStill) await orStop(mayStill.unanswered); };
       const place = await placeToExport(viewer.userId, out);
       // Asked for one after another, as the one before has been taken.
       const entries = function* (): Generator<ZipEntrySource> {
         yield { name: 'manifest.json', content: manifest };
-        for (const file of dataFiles) yield { name: file.name, make: () => whenThereIsRoom(async () => { await mayRead(); return contentOf(file); }) };
+        for (const file of dataFiles) yield { name: file.name, make: () => whenThereIsRoom(async () => { await orStop(); return contentOf(file); }) };
         place.isAtPictures();
         // Pictures and sound are compressed already; packing them again costs
         // the server time and saves nothing, and stored they take exactly the
         // space the size check above counted. One deleted since it was
         // listed is left out, and an import says its file is missing.
-        for (const { entryName, filePath } of pictures) yield { name: entryName, file: filePath, store: true, skipIfGone: true, mayRead };
+        for (const { entryName, filePath } of pictures) yield { name: entryName, file: filePath, store: true, skipIfGone: true, mayRead: orStop };
       };
       /** A map is read in a place among everybody's (longWork): waited for as long as the export goes on, as part of it is on its way. */
       const whenThereIsRoom = async <T>(read: () => Promise<T>): Promise<T> => {
@@ -263,7 +260,7 @@ export async function prepareCampaignExport(
         }
       };
       try {
-        if (mayStill) await orStop(mayStill);
+        await orStop();
         begins?.();
         // The caller hanging up, or a file that cannot be read, stops it.
         const archiveSize = await writeZipTo(out, entries());

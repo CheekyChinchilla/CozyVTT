@@ -10,9 +10,10 @@
 
 import { clearCampaignFromLiveSockets, announceRosterChange, broadcastPresence, type MemberLeftReason } from '../websocket/utils';
 import { rememberDeparture } from '../websocket/memberDepartures';
-import type { MapMember } from '../websocket/mapAccess';
+import type { AuthenticatedRequest } from '../middleware/rbac';
+import { holdToSignIn } from '../middleware/stillAllowed';
 import { changeThatWaits } from './changeThatWaits';
-import { holdToGm, holdToSender } from './gmNow';
+import { holdToGm, senderOf } from './gmNow';
 import logger from '../utils/logger';
 
 /** Why a member was not taken out: not a member, the GM, or the campaign's owner. */
@@ -36,7 +37,7 @@ export type TakeOutRefusal = 'not-member' | 'gm' | 'owner';
  * Who the member is, and the change, are one serializable transaction
  * (utils/serializable.ts): a GM hand-over landing in between could otherwise
  * give this member the seat just before they were taken out, leaving the
- * campaign with no GM. Whoever asked for it (`sender`) is asked there to be
+ * campaign with no GM. Whoever asked for it with `req` is asked there to be
  * signed in still, and the GM who removes someone to be the GM
  * (services/gmNow.ts). It waits for whoever has the membership or a character
  * holding nothing (services/changeThatWaits.ts).
@@ -45,11 +46,11 @@ export async function takeMemberOut(
   campaignId: string,
   userId: string,
   reason: MemberLeftReason,
-  sender?: MapMember,
+  req?: AuthenticatedRequest,
 ): Promise<TakeOutRefusal | null> {
   const checkFirst = reason === 'left' ? 'owner' : 'gm';
-  return changeThatWaits(sender ? sender.userId : userId, async (tx): Promise<TakeOutRefusal | null> => {
-    if (sender && reason === 'removed') await holdToGm(tx, sender);
+  return changeThatWaits(req ? req.session.userId : userId, async (tx): Promise<TakeOutRefusal | null> => {
+    if (req && reason === 'removed') await holdToGm(tx, senderOf(req));
     const membership = await tx.campaignMembership.findUnique({
       where: { userId_campaignId: { userId, campaignId } },
       select: { role: true },
@@ -78,7 +79,7 @@ export async function takeMemberOut(
     rememberDeparture(userId, campaignId, reason);
     await tx.campaignMembership.delete({ where: { userId_campaignId: { userId, campaignId } } });
     // Their characters may have been held by a save of one for a while.
-    if (sender) await holdToSender(tx, sender, { bySnapshot: true });
+    if (req) await holdToSignIn(req, tx, { bySnapshot: true });
     return null;
   }, { serializable: true });
 }

@@ -52,8 +52,10 @@ export function route<Req extends Request, More extends unknown[]>(what: string,
       await handler(req, res, ...more);
     } catch (error) {
       const isRefused = error instanceof Refused;
-      if (res.headersSent && res.destroyed) logger.info('An answer ended part-way: the client went away', { failedTo: what });
+      // Where what was being sent failed, the answer was ended with that error.
+      if (res.headersSent && res.destroyed && !res.errored) logger.info('An answer ended part-way: the client went away', { failedTo: what });
       else if (!isRefused) logger.error(`Failed to ${what}`, { err: error });
+      else if (res.headersSent) logger.info('An answer was cut off: whoever asked may not have it any more', { failedTo: what });
       if (res.writableEnded) return;
       if (res.headersSent) res.destroy();
       else if (isRefused) sendRefusal(res, error.refusal);

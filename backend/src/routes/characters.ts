@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { authenticated } from '../middleware/compose';
-import { holdToSignIn } from '../middleware/oneAfterAnother';
+import { holdToSignIn } from '../middleware/stillAllowed';
 import { route, sendRefusal } from '../middleware/route';
 import { withSheetInHand } from '../middleware/withSheetInHand';
 import { prisma } from '../config/database';

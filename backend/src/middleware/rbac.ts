@@ -5,7 +5,7 @@ import logger from '../utils/logger';
 import { notSignedIn } from './auth';
 import { route, sendRefusal } from './route';
 import { failedTo } from '../utils/failedTo';
-import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE } from '../utils/refused';
+import { GM_ROLE_NEEDED, NOT_A_MEMBER } from '../utils/refused';
 
 /**
  * Campaign-Level RBAC Middleware
@@ -64,10 +64,7 @@ export const loadCampaignMembership = route('verify campaign membership', async 
   });
 
   if (!membership) {
-    return res.status(403).json({
-      error: 'Forbidden',
-      message: NOT_A_MEMBER_MESSAGE,
-    });
+    return sendRefusal(res, NOT_A_MEMBER);
   }
 
   // Attach membership to request
@@ -96,10 +93,7 @@ export function requireGM(req: AuthenticatedRequest, res: Response, next: NextFu
   }
 
   if (req.campaignMembership.role !== 'GM') {
-    return res.status(403).json({
-      error: 'Forbidden',
-      message: GM_ROLE_NEEDED_MESSAGE,
-    });
+    return sendRefusal(res, GM_ROLE_NEEDED);
   }
 
   return next();

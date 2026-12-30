@@ -135,7 +135,7 @@ export async function standingOf(db: Prisma.TransactionClient, campaignId: strin
  * caller is neither its owner nor an administrator by then. One who still is,
  * but has lost a role that let them delete its files, deletes none.
  * `stillSentBy` is asked then too, and throws where the caller may not send
- * the request any more (holdToSignIn in middleware/oneAfterAnother.ts). Both
+ * the request any more (holdToSignIn in middleware/stillAllowed.ts). Both
  * are asked again once all of it is deleted: what goes with the campaign, its
  * messages and rolls among it, can be somebody's for a long while.
  */

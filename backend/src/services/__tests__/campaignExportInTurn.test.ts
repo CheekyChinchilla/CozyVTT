@@ -21,7 +21,7 @@ const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-export-in-turn-')
 process.env.UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 
 import { importCampaign } from '../campaignImporter';
-import { NotTheirsNow, type MayStill } from '../../middleware/oneAfterAnother';
+import { NOT_A_MEMBER, Refused } from '../../utils/refused';
 import { ExportTooLargeError, prepareCampaignExport } from '../campaignExporter';
 import { EndedForOthers, EXPORTS } from '../exportsAtOnce';
 import { isForWantOfPlace } from '../../utils/longWork';
@@ -150,30 +150,32 @@ it('asks before each file whether whoever downloads it may have it still, and re
   const whose = await campaignOf(3);
   await pictureOn(whose, 'cellar.png', 1_000);
   const asked = { before: 0, meanwhile: 0 };
-  /** Says no the `last` time it is asked with part of the archive on its way. */
-  const allowedUntil = (last: number): MayStill => {
+  /** What came of an export whose sender is refused the `last` time they are asked for with part of the archive on its way. */
+  const exportedUntil = async (last: number): Promise<{ names: string[]; error?: unknown }> => {
     Object.assign(asked, { before: 0, meanwhile: 0 });
-    return Object.assign(async () => { asked.before += 1; return true; }, { unanswered: async () => (asked.meanwhile += 1) < last });
-  };
-  const exported = async (mayStill: MayStill): Promise<{ names: string[]; error?: unknown }> => {
+    let isOnItsWay = false;
+    const orStop = async () => {
+      asked[isOnItsWay ? 'meanwhile' : 'before'] += 1;
+      if (asked.meanwhile >= last) throw new Refused(NOT_A_MEMBER);
+    };
     const out = new Downloader(Infinity);
-    const prepared = await prepareCampaignExport(whose.campaignId, { userId: whose.userId, isAdmin: false }, { mayStill });
-    const error: unknown = await prepared.writeTo(out).then(() => undefined, (reason: unknown) => reason);
+    const prepared = await prepareCampaignExport(whose.campaignId, { userId: whose.userId, isAdmin: false }, { orStop });
+    const error: unknown = await prepared.writeTo(out, () => { isOnItsWay = true; }).then(() => undefined, (reason: unknown) => reason);
     const text = Buffer.concat(out.chunks).toString('latin1');
     return { error, names: FILES.filter((name) => text.includes(name)) };
   };
 
   // The settings, three maps, the list of files and the picture: each asked for once as it is added up or begun, and once as it is read.
-  const whole = await exported(allowedUntil(Infinity));
+  const whole = await exportedUntil(Infinity);
   expect(whole.error).toBeUndefined();
   expect(whole.names).toEqual(FILES);
   expect(asked).toEqual({ before: 6, meanwhile: 6 });
 
-  const atSecondMap = await exported(allowedUntil(3));
-  expect(atSecondMap.error).toBeInstanceOf(NotTheirsNow);
+  const atSecondMap = await exportedUntil(3);
+  expect(atSecondMap.error).toBeInstanceOf(Refused);
   expect(atSecondMap.names).not.toContain('maps/map-2.json');
-  const atPicture = await exported(allowedUntil(6));
-  expect(atPicture.error).toBeInstanceOf(NotTheirsNow);
+  const atPicture = await exportedUntil(6);
+  expect(atPicture.error).toBeInstanceOf(Refused);
   expect(atPicture.names).toEqual(FILES.slice(0, -1));
 });
 

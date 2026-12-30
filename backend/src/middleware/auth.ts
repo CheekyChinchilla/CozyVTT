@@ -29,6 +29,13 @@ export const notSignedIn = (session: Partial<SessionData> | null | undefined, me
 /** What a request is answered whose sign-in is older than the remember-me window. */
 export const signInTooOld = (): Refusal<401> => ({ status: 401, error: 'Unauthorized', code: SIGN_IN_EXPIRED, message: agedOutMessage() });
 
+/** End a sign-in that is older than the remember-me window, and then `answer`. Its live connections end with it, before the sweep would reach them. */
+export function endAgedOut(req: Request, answer: () => void): void {
+  if (req.session.userId) void endLiveSockets(req.session.userId, agedOutMessage(), { onlySessionId: req.sessionID });
+  // No noteDone: the answer says that the sign-in is ended.
+  req.session.destroy(answer);
+}
+
 /**
  * For a session that is signed in: 401, ending the session, once the sign-in
  * is older than the remember-me window; true when the request may go on. The
@@ -42,13 +49,8 @@ export function withinSignInLimitOr401(req: Request, res: Response): boolean {
   if (req.session.signedInAt === undefined) {
     req.session.signedInAt = Date.now();
   } else if (sessionHasAgedOut(req.session)) {
-    // Its live connections end with it, before the sweep would reach them.
-    if (req.session.userId) void endLiveSockets(req.session.userId, agedOutMessage(), { onlySessionId: req.sessionID });
     // The code lets the pages carry the sentence to the sign-in page.
-    // No noteDone: the answer says that the sign-in is ended.
-    req.session.destroy(() => {
-      sendRefusal(res, signInTooOld());
-    });
+    endAgedOut(req, () => { sendRefusal(res, signInTooOld()); });
     return false;
   }
   return true;

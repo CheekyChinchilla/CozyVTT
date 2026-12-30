@@ -21,7 +21,7 @@ import { holdForMfa, passwordMark, signIn } from './auth';
 import { notSignedIn, requireAuth } from '../middleware/auth';
 import { passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
-import { signInRefusal } from '../middleware/oneAfterAnother';
+import { refusalNow } from '../middleware/stillAllowed';
 import { DatabaseReplaced } from '../services/changeThatWaits';
 import { confirmIdentity, PasswordReplaced } from '../services/confirmIdentity';
 import { getSignInConfig, type SignInConfig } from '../services/signInSettings';
@@ -192,7 +192,7 @@ function logNotConfirmed(userId: string, path: 'confirming' | 'connecting', reas
  */
 async function notConfirmed(req: Request, confirming: string, flow: Flow, identity: ProviderIdentity): Promise<NotConfirmed | null> {
   // The provider was asked meanwhile, and a sign-out ends what this would confirm.
-  if (req.session.userId !== confirming || (await signInRefusal(req)) !== null) return 'other_session';
+  if (req.session.userId !== confirming || (await refusalNow(req)) !== null) return 'other_session';
   const authTime = identity.claims.auth_time;
   if (typeof authTime !== 'number') return 'no_auth_time';
   if (signedInEarlier(authTime, flow)) return 'signed_in_earlier';

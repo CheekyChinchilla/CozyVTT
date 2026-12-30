@@ -5,8 +5,8 @@
  * asked is asked again before they are told, so nobody hears of it who signed
  * out, lost the role, or left the campaign in the meantime.
  *
- * The routes that look so are found in the source (helpers/waitingReads.ts),
- * so a new one fails this file until it is asked for here, or says why not.
+ * That every route that looks so asks again is found in the source
+ * (askedAfterTheWait.test.ts).
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -18,7 +18,6 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser, prisma } from '../../__tests__/helpers/db';
 import { installPackage, packageOf, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
-import { routesCalling } from '../../__tests__/helpers/waitingReads';
 import * as assetUsage from '../../services/assetUsage';
 import * as gameSystems from '../../services/installedGameSystems';
 import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
@@ -134,41 +133,25 @@ const outOfSight = async (): Promise<string> => {
 };
 const remove = (agent: Agent, id: string) => agent.delete(`/api/assets/${id}`);
 
-const LOOKS: Record<string, Record<string, Look> | string> = {
-  'POST routes/assets.ts /upload': 'the look is for the avatars before the new one, which are the sender’s own, and the answer names none',
+const LOOKS: Record<string, Record<string, Look>> = {
   'DELETE routes/assets.ts /:id': {
     'the list of what uses it': { by: 'gm', look: usesListed, set: ownOnTwoMaps, ask: remove, status: 409 },
     'that something out of sight uses it': { by: 'player', look: usedAnywhere, set: outOfSight, ask: remove, status: 409 },
     'that others in the campaign use it': { by: 'player', look: usedByOthers, set: playersOnAMap, ask: remove, status: 403 },
   },
-  'PUT routes/assets.ts /documents/:id/content': 'the look is of who may change the file, as it is saved, and the answer names nothing that uses it',
-  'PUT routes/assets.ts /:id/picture': 'the look is of who may change the file, as it is saved, and the answer names nothing that uses it',
   'PATCH routes/assets.ts /:id/scope': {
     'that others in the campaign use it': { by: 'player', look: usedByOthers, set: playersOnAMap, ask: (agent, id) => agent.patch(`/api/assets/${id}/scope`).send({ scope: 'USER' }), status: 403 },
   },
-  'DELETE routes/auth.ts /account': 'the look is for what becomes of the files, and the answer names none',
-  'GET routes/campaigns.ts /:campaignId/deletion-files': 'asked for in readsThatWaited.e2e.test.ts, as a read that waits',
-  'DELETE routes/campaigns.ts /:campaignId': 'the look is for which files may go, and the answer counts the ones deleted, which its change asked for',
-  'PUT routes/users.ts /:id': 'the look is for the avatars before the new one, which are the sender’s own, and the answer names none',
-  'DELETE routes/users.ts /:id': 'the look is for what becomes of the files, and the answer names none',
   'POST routes/adminGameSystems.ts /game-systems/preview': {
     'what a file would change': { by: 'admin', look: compared, ask: (agent) => agent.post(`${ROOT}/preview`).attach('file', FILE, 'package.json'), status: 200 },
   },
-  'PUT routes/adminGameSystems.ts /game-systems/:id': 'a change, which asks last (askedLast.test.ts), its refusal by what is on the system too (gameSystemChangesAskAgain.e2e.test.ts)',
   'GET routes/adminGameSystems.ts /game-systems/:id/restore': {
     'what the version before would change': { by: 'admin', look: compared, ask: (agent) => agent.get(`${ROOT}/${SYSTEM}/restore`), status: 200 },
   },
-  'POST routes/adminGameSystems.ts /game-systems/:id/restore': 'a change, which asks last (askedLast.test.ts), its refusal by what is on the system too (gameSystemChangesAskAgain.e2e.test.ts)',
   'GET routes/adminGameSystems.ts /game-systems/:id/removal': {
     'what a removal would convert': { by: 'admin', look: counted, ask: (agent) => agent.get(`${ROOT}/${SYSTEM}/removal`), status: 200 },
   },
-  'DELETE routes/adminGameSystems.ts /game-systems/:id': 'a change, which asks last (askedLast.test.ts), its refusal with what is on the system too',
 };
-
-it('knows every route that goes through what the whole server has, as they are found in the source', () => {
-  const found = routesCalling(['services/assetUsage.ts findUsesOfEach', 'utils/rowsAtOnce.ts sheetsOnSystem']);
-  expect(Object.keys(LOOKS).sort()).toEqual(found.map(({ method, file, path }) => `${method} ${file} ${path}`).sort());
-});
 
 async function answeredAfter({ look, set, ask }: Look, agent: Agent, meanwhile: () => Promise<unknown>): Promise<Answer> {
   const id = set ? await set() : '';
@@ -178,7 +161,7 @@ async function answeredAfter({ look, set, ask }: Look, agent: Agent, meanwhile: 
   return { status, body };
 }
 
-const looks = Object.entries(LOOKS).flatMap(([route, says]) => (typeof says === 'string' ? [] : Object.entries(says).map(([what, look]): [string, string, Look] => [route, what, look])));
+const looks = Object.entries(LOOKS).flatMap(([route, says]) => Object.entries(says).map(([what, look]): [string, string, Look] => [route, what, look]));
 
 it.each(looks)('%s says %s to one who may still hear it', async (_route, _what, look) => {
   const { agent } = await signedIn(app, person(look.by).email);

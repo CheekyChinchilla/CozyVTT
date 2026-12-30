@@ -83,7 +83,7 @@ import * as signInOfRequest from '../../services/signInOfRequest';
 import { rememberMeMaxAge } from '../../config/sessionDurations';
 import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
-import { SIGN_IN_ASKED } from '../../services/signedIn';
+import * as sessions from '../../services/signedIn';
 import { takeRows, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 
 /**
@@ -1318,7 +1318,7 @@ describe('while a restore runs', () => {
     ['the archive is refused', 400, () => restore(admin, Buffer.from('not a zip')).then((res) => res)],
     ['the safety copy cannot be made', 500, async () => { stubTools({ cmd: 'pg_dump', stderr: 'no connection' }); return restore(admin, await goodZip()); }],
     ['whoever asked is refused before anything is replaced', 503, async () => {
-      const asked = jest.spyOn(signInOfRequest, 'askForSignIn').mockRejectedValueOnce(new signInOfRequest.SignInUnread());
+      const asked = jest.spyOn(sessions, 'storedSession').mockRejectedValueOnce(new Error('The store is away'));
       try { return await restore(admin, await goodZip()); } finally { asked.mockRestore(); }
     }],
     ['the load fails', 500, async () => { stubTools({ cmd: 'psql', stderr: 'ERROR: syntax error' }); return restore(admin, await goodZip()); }],
@@ -1582,7 +1582,7 @@ describe('POST /api/admin/backups', () => {
   ])('names no backup to one who %s once it is made', async (_what, answer, meanwhile) => {
     // An account made in the past would have had to set up two-factor sign-in by now.
     clock.mockRestore();
-    const again = jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    const again = jest.replaceProperty(sessions.SIGN_IN_ASKED, 'againAfterMs', 0);
     const { id, email } = await createTestUser({ role: 'ADMIN' });
     const asker = await signedIn(app, email);
     stubTools();

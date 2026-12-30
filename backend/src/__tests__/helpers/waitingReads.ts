@@ -6,8 +6,7 @@
  * Who may be answered is asked as a request comes, and may not be so any more
  * after such a wait. A route is found by what its handler calls, through the
  * functions of its own file and those it imports, so one that begins to wait
- * is found without anyone listing it (askedAfterTheWait.test.ts,
- * readsThatWaited.e2e.test.ts).
+ * is found without anyone listing it (askedAfterTheWait.test.ts).
  *
  * The wait for a database connection is not among them: every read has it, for
  * a few seconds at most (config/sharedPool.ts), and asking again waits for one
@@ -99,8 +98,7 @@ function readFile(file: string, units: Map<Named, Unit>, routes: Map<string, Han
   visit(source);
 }
 
-export interface WaitingRead { file: string; path: string }
-export interface FoundRoute extends WaitingRead { method: string }
+export interface FoundRoute { method: string; file: string; path: string }
 
 /** Every route whose handler does what `does` says of a function, itself or in anything it calls. */
 function routesThat(does: (unit: Unit, name?: Named) => boolean): FoundRoute[] {
@@ -117,8 +115,8 @@ function routesThat(does: (unit: Unit, name?: Named) => boolean): FoundRoute[] {
   return [...routes].flatMap(([file, handled]) => handled.filter(({ unit }) => does(unit) || reaches(unit)).map(({ method, path }) => ({ method, file, path })));
 }
 
-/** Every GET route whose handler waits, by the file it is written in and its path there. */
-export const waitingReads = (): WaitingRead[] => routesThat(({ waits }) => waits).filter(({ method }) => method === 'GET').map(({ file, path }) => ({ file, path }));
+/** Every GET route whose handler waits. */
+export const waitingReads = (): FoundRoute[] => routesThat(({ waits }) => waits).filter(({ method }) => method === 'GET');
 
 /** Every route whose handler calls one of `functions`, each named by its file and its name there. */
 export const routesCalling = (functions: readonly Named[]): FoundRoute[] => routesThat((_unit, name) => name !== undefined && functions.includes(name));

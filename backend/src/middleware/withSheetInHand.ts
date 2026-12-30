@@ -1,7 +1,8 @@
 import type { Response } from 'express';
 import { inPlaceToRead, isForWantOfPlace } from '../utils/longWork';
-import { answerNoTurn, noteWaited, oneAfterAnother, waitLeft, type InTurn, type Standing } from './oneAfterAnother';
+import { answerNoTurn, noteWaited, oneAfterAnother, waitLeft, type InTurn } from './oneAfterAnother';
 import type { AuthenticatedRequest } from './rbac';
+import type { Standing } from './stillAllowed';
 
 /**
  * A route's handler that has a whole character sheet in hand, or reads those of
