@@ -100,8 +100,8 @@ export default function ToastContainer() {
   return (
     // 16 px inside both edges of a narrow screen, such as a phone's, where a
     // card's own 384 px would reach the left edge.
-    // With a character's sheet or its editor open they stand at the foot of
-    // the screen (data-toasts in index.css), clear of the buttons at its top.
+    // With a character's sheet or its editor open the newest stands alone at
+    // its foot (data-toasts in index.css), clear of its buttons.
     <div
       aria-label="Notifications"
       data-toasts=""

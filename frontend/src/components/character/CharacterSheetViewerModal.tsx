@@ -384,8 +384,9 @@ export default function CharacterSheetViewerModal({
           </CharacterSheetErrorBoundary>
         </div>
 
-        {/* Footer */}
-        <div data-sheet-shell="footer" className="flex items-center justify-end gap-3 p-2 sm:p-4 short:p-2 border-t border-moss-green/20 bg-parchment/30">
+        {/* Footer: Close at its right, and at its left the message of a roll,
+            two lines of which fit in it (data-toasts, index.css). */}
+        <div data-sheet-shell="footer" className="flex items-center justify-end gap-3 min-h-18 p-2 sm:p-4 short:p-2 border-t border-moss-green/20 bg-parchment/30">
           <button
             onClick={onClose}
             className="touch-target px-6 py-2 rounded-lg bg-stone-gray/10 text-stone-gray hover:bg-stone-gray/20 hover:text-ink transition-colors"

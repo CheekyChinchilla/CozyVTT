@@ -18,7 +18,7 @@ import { TableHosts } from '@/components/campaign/tableHosts';
 import CharacterSheetViewerModal from '@/components/character/CharacterSheetViewerModal';
 import { fantasyD20Character } from '@/components/character-sheets/fantasy-d20/__tests__/fantasyD20Fixture';
 import { LayoutProvider } from '@/contexts/LayoutContext';
-import { ToastProvider } from '@/contexts/ToastContext';
+import { ToastProvider, useToast } from '@/contexts/ToastContext';
 import { useAccessRevoked } from '@/hooks/useAccessRevoked';
 import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
@@ -47,9 +47,11 @@ type Window = (typeof WINDOWS)[number];
 
 let endTable: (revoked: AccessRevoked) => void;
 let hold: (held: boolean) => void;
+let say: (message: string) => string;
 
 function CampaignPage({ compact }: { compact: boolean }) {
   endTable = useAccessRevoked();
+  say = useToast().showToast;
   const [open, setOpen] = useState<Window | null>(null);
   const [held, setHeld] = useState(false);
   hold = setHeld;
@@ -159,18 +161,23 @@ it('comes back from another page with one Back, though a sheet was open', async 
   expect(window.location.pathname).toBe('/campaigns/c1');
 });
 
-it("keeps messages clear of the buttons at the top of a character's sheet", async () => {
+it("keeps messages clear of the buttons at the top of a character's sheet, and shows the newest alone at its foot", async () => {
   const css = await import('@/index.css?raw');
-  const rule = /body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/.exec(css.default)?.[0] ?? '';
+  // Those for a computer. The phone's, indented in its media query, are left out: jsdom would take them for any width.
+  const rules = css.default.match(/^body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/gm) ?? [];
   const style = document.createElement('style');
-  style.textContent = `[data-toasts] { top: 1rem; } ${rule}`;
+  style.textContent = `[data-toasts] { top: 1rem; } ${rules.join(' ')}`;
   document.head.append(style);
   try {
     arrive(false);
+    act(() => { say('Strength Check: 5'); say('Dexterity Check: 9'); });
     const top = () => getComputedStyle(screen.getByLabelText('Notifications')).top;
     expect(top()).toBe('16px');
+    expect(screen.getByText('Strength Check: 5')).toBeVisible();
     openIt("a character's sheet", false);
     expect(top()).toBe('auto');
+    expect(screen.getByText('Strength Check: 5')).not.toBeVisible();
+    expect(screen.getByText('Dexterity Check: 9')).toBeVisible();
   } finally {
     style.remove();
   }
