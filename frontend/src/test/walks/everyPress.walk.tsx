@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/react';
-import { registerLeaveGuard } from '@/services/pageLeave';
+import { registerLeaveGuard } from '@/services/unsavedWork';
 import { sharesOf, wrongAfterEveryPress, type Refused } from './everyPress';
 import { closeApp, moment, openApp, pressWithKey, reachable, standIns, topWindow } from './pressing';
 import { server } from './wholeAppServer';

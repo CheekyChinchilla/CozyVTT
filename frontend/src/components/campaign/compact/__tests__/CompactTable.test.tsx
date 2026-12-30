@@ -15,7 +15,7 @@ import { SHORT_SCREEN_QUERY, SIDEWAYS_QUERY } from '@/constants/layout';
 import { CampaignStatus } from '@/types';
 import type { Campaign } from '@/types';
 import type { SessionToolKey } from '@/components/campaign/SessionToolbar';
-import { registerLeaveGuard } from '@/services/pageLeave';
+import { registerLeaveGuard } from '@/services/unsavedWork';
 
 const page = vi.hoisted(() => ({ role: 'PLAYER' as string | null, navigate: vi.fn(), status: 'connected' }));
 

@@ -249,7 +249,7 @@ describe('the desktop arrangement, from 1,024 px wide', () => {
 
   it("asks whatever holds work on the page before the header's way to the dashboard, and stays on a no", async () => {
     const navigate = vi.spyOn(page, 'navigate');
-    const { registerLeaveGuard } = await import('@/services/pageLeave');
+    const { registerLeaveGuard } = await import('@/services/unsavedWork');
     let allow = false;
     const remove = registerLeaveGuard(() => Promise.resolve(allow));
     try {

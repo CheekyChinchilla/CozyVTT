@@ -2,14 +2,12 @@
  * Leaving the page with a secret on it that is shown once: a new API key,
  * regenerated backup codes, a user's temporary password. The browser's Back,
  * a reload and the page's own way back lost each without a word, and so did
- * the page's buttons that close what it is shown in. Leaving while the server
- * was still making one lost it too.
+ * the page's buttons that close what it is shown in.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router';
-import { api } from '@/services/api';
 import { aMomentLater, goBack, historySettles, onAPageWithOneBefore, reloadAsks } from '@/test/leavingAPage';
 import AdminPage from '../AdminPage';
 import ProfilePage from '../ProfilePage';
@@ -191,59 +189,5 @@ describe.each([
     await waitFor(() => expect(question()).toBeNull());
     press(name);
     expect(question()).toBeNull();
-  });
-});
-
-/** What makes each secret, for the test to answer or refuse once it has tried to leave. */
-const MAKING = [
-  { secret: SECRETS[0], request: vi.mocked(api.regenerateApiKey), answer: { key: 'SHOWN-ONCE', apiKey: KEY } },
-  { secret: SECRETS[1], request: vi.mocked(api.mfaRegenerateBackupCodes), answer: { message: 'ok', backupCodes: ['SHOWN-ONCE'] } },
-  { secret: SECRETS[2], request: adminService.resetUserPassword, answer: 'SHOWN-ONCE' },
-  {
-    secret: SECRETS[3], request: adminService.createUser,
-    answer: { user: { id: 'u-9', email: 'new@example.test', displayName: 'New', platformRole: 'USER' }, emailSent: false, temporaryPassword: 'SHOWN-ONCE' },
-  },
-] as const;
-
-describe.each(MAKING)('$secret.what still on its way (closed with $secret.done)', ({ secret: { what, Page, back, ask }, request, answer }) => {
-  const question = () => screen.queryByRole('dialog', { name: `Leave without ${what}?` });
-  const choose = (name: string) => fireEvent.click(within(question()!).getByRole('button', { name }));
-  /** Asks the server for it, and answers how to have it reply. */
-  const askServer = async () => {
-    let reply!: (value: unknown) => void;
-    let refuse!: (error: Error) => void;
-    (request as ReturnType<typeof vi.fn>).mockReturnValueOnce(new Promise((resolve, reject) => { reply = resolve; refuse = reject; }));
-    const before = request.mock.calls.length;
-    render(
-      <BrowserRouter>
-        <Routes>
-          <Route path="/here" element={<Page />} />
-          <Route path="*" element={<p>Another page</p>} />
-        </Routes>
-      </BrowserRouter>
-    );
-    await ask();
-    await waitFor(() => expect(request.mock.calls.length).toBe(before + 1));
-    return { reply: () => act(async () => { reply(answer); }), refuse: () => act(async () => { refuse(new Error('refused')); }) };
-  };
-
-  it('asks before the page is left, and shows it to whoever stays', async () => {
-    const { reply } = await askServer();
-    await waitFor(() => expect(reloadAsks()).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: back, hidden: true }));
-    await waitFor(() => expect(question()).toHaveTextContent(`The server is still making ${what}.`));
-    choose('Stay');
-    await waitFor(() => expect(question()).toBeNull());
-    expect(window.location.pathname).toBe('/here');
-    await reply();
-    await isShown();
-    expect(reloadAsks()).toBe(true);
-  });
-
-  it('asks nothing once the server has refused', async () => {
-    const { refuse } = await askServer();
-    await waitFor(() => expect(reloadAsks()).toBe(true));
-    await refuse();
-    await waitFor(() => expect(reloadAsks()).toBe(false));
   });
 });

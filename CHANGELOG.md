@@ -238,7 +238,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The browser's Back and a reload ask before a document you are writing is lost.** Only closing its window did.
 
-- **CozyVTT asks before something shown once is lost.** A new API key, new backup codes and a user's temporary password, or one the server was still making, went at once when you signed out, left or reloaded the page, or pressed a button there that closes them, such as **Disable** or **Pwd**. What is shown also stays on the page when your sign-in ends meanwhile. The page that sets up two-factor authentication asked on a reload alone, and now on Back too.
+- **CozyVTT asks before something shown once is lost.** A new API key, new backup codes and a user's temporary password went at once when you signed out, left or reloaded the page, or pressed a button there that closes them, such as **Disable** or **Pwd**. What is shown also stays on the page when your sign-in ends meanwhile. The page that sets up two-factor authentication asked on a reload alone, and now on Back too.
 
 - **New backup codes always show once they are made.** Folding the form away on your profile while they were being made lost them, and the old ones had already stopped working. They now show whatever you pressed meanwhile, until you click **Done**.
 

@@ -1,8 +1,8 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
-import { goOnceAnswered, handleUnauthorized } from '@/services/unsavedWork';
+import { handleUnauthorized } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
 import { requestAnswered, requestOpened } from '@/services/requestsOpen';
-import { heardAnswer, heardRefusal } from '@/services/signInEnded';
+import { NOT_SIGNED_IN, reportSignedIn, reportSignedOut } from '@/services/signInEnded';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { signInPath } from '@/utils/returnTo';
 import type { WallSegment, WallsAdded } from '@/types/walls';
@@ -104,11 +104,15 @@ declare module 'axios' {
      * signed in, which the server answers 401 when it is wrong.
      */
     skipAuthRedirect?: boolean;
+    /** The server answers this request to anyone, so its success says nothing about the sign-in. */
+    forAnyone?: boolean;
   }
 }
 
 /** The request option for a call whose 401 means a wrong password or code. */
 const CREDENTIAL_CHECK = { skipAuthRedirect: true } as const;
+
+const FOR_ANYONE = { forAnyone: true } as const;
 
 /** What a finished restore answers: the safety copy is the backup of the database as it was, in the backup list. */
 export interface RestoreReply {
@@ -150,7 +154,7 @@ class ApiClient {
     this.client.interceptors.response.use(
       (response) => {
         requestAnswered();
-        heardAnswer(response.config.url);
+        if (!response.config.forAnyone) reportSignedIn();
         return response;
       },
       (error: AxiosError<ApiError>) => {
@@ -158,7 +162,7 @@ class ApiClient {
         // Handle common errors
         if (error.response) {
           const { status, data } = error.response;
-          if (status === 401) heardRefusal((data as { error?: unknown } | undefined)?.error);
+          if (status === 401 && data?.error === NOT_SIGNED_IN) reportSignedOut();
 
           // Unauthorized - redirect to login, but only from protected pages,
           // and not while an editor holds unsaved changes (see unsavedWork).
@@ -190,13 +194,13 @@ class ApiClient {
             const code = (data as { code?: string })?.code;
             if (code === 'PASSWORD_CHANGE_REQUIRED') {
               if (window.location.pathname !== '/auth/change-password') {
-                goOnceAnswered(() => loadPage('/auth/change-password'));
+                loadPage('/auth/change-password');
               }
             } else if (code === 'MFA_ENROLMENT_REQUIRED') {
               // An administrator past the two-factor deadline may do nothing
               // else until it is set up.
               if (window.location.pathname !== '/auth/mfa-setup') {
-                goOnceAnswered(() => loadPage('/auth/mfa-setup'));
+                loadPage('/auth/mfa-setup');
               }
             } else {
               console.error('Permission denied:', data.message);
@@ -232,7 +236,7 @@ class ApiClient {
   }
 
   async logout(): Promise<{ message: string }> {
-    const response = await this.client.post('/api/auth/logout');
+    const response = await this.client.post('/api/auth/logout', undefined, FOR_ANYONE);
     return response.data;
   }
 
@@ -246,12 +250,12 @@ class ApiClient {
   }
 
   async getRegistrationStatus(): Promise<{ allowRegistration: boolean }> {
-    const response = await this.client.get<{ allowRegistration: boolean }>('/api/auth/registration-status');
+    const response = await this.client.get<{ allowRegistration: boolean }>('/api/auth/registration-status', FOR_ANYONE);
     return response.data;
   }
 
   async getSignInOptions(): Promise<SignInOptions> {
-    const response = await this.client.get<SignInOptions>('/api/auth/openid');
+    const response = await this.client.get<SignInOptions>('/api/auth/openid', FOR_ANYONE);
     return response.data;
   }
 
@@ -262,7 +266,7 @@ class ApiClient {
   }
 
   async getAppearance(): Promise<AppearanceSettings> {
-    const response = await this.client.get<AppearanceSettings>('/api/auth/appearance');
+    const response = await this.client.get<AppearanceSettings>('/api/auth/appearance', FOR_ANYONE);
     return response.data;
   }
 
@@ -271,7 +275,7 @@ class ApiClient {
    * Fetched at runtime so limit changes don't require rebuilding the SPA.
    */
   async getServerConfig(): Promise<ServerConfig> {
-    const response = await this.client.get<ServerConfig>('/api/config');
+    const response = await this.client.get<ServerConfig>('/api/config', FOR_ANYONE);
     return response.data;
   }
 
@@ -296,12 +300,12 @@ class ApiClient {
   }
 
   async forgotPassword(data: ForgotPasswordRequest): Promise<{ message: string }> {
-    const response = await this.client.post('/api/auth/forgot-password', data);
+    const response = await this.client.post('/api/auth/forgot-password', data, FOR_ANYONE);
     return response.data;
   }
 
   async resetPassword(data: ResetPasswordRequest): Promise<{ message: string }> {
-    const response = await this.client.post('/api/auth/reset-password', data);
+    const response = await this.client.post('/api/auth/reset-password', data, FOR_ANYONE);
     return response.data;
   }
 
@@ -320,7 +324,7 @@ class ApiClient {
   // ============================================
 
   async checkSetupStatus(): Promise<{ setupCompleted: boolean; hasUsers: boolean; needsSetup: boolean }> {
-    const response = await this.client.get('/api/setup/status');
+    const response = await this.client.get('/api/setup/status', FOR_ANYONE);
     return response.data;
   }
 
@@ -332,7 +336,7 @@ class ApiClient {
     instanceName?: string;
     allowRegistration?: boolean;
   }): Promise<{ message: string; user: User }> {
-    const response = await this.client.post('/api/setup/init', data);
+    const response = await this.client.post('/api/setup/init', data, FOR_ANYONE);
     return response.data;
   }
 

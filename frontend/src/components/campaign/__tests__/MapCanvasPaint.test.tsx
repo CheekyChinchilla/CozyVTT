@@ -31,9 +31,9 @@ import { memoryDraftStore, type MemoryDraftStore } from '@/test/memoryDraftStore
 import { draftKey, draftTime, DRAFT_INTERVAL_MS, DRAFT_LOOKUP_MS, DRAFTS_FULL, DRAFTS_UNAVAILABLE } from '../map/paint/paintDrafts';
 import { qoiDecodeInto, qoiEncode } from '../map/paint/qoi';
 import { viewedMapGuards } from '@/test/viewedMapContext';
-import { leavePageWith } from '@/services/pageLeave';
 import { onSheetEntry } from '@/components/campaign/compact/sheetHistory';
-import { hasUnsavedWork, reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
+import { reportSignedIn, reportSignedOut } from '@/services/signInEnded';
+import { hasUnsavedWork, leavePageWith } from '@/services/unsavedWork';
 import type { ViewedMapChange } from '@/contexts/CampaignContext';
 import { LayoutProvider } from '@/contexts/LayoutContext';
 

@@ -30,7 +30,6 @@ import { sheetNotSaved } from '@/utils/sheetSaveRefusal';
 import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
 import { isSignedOutSave, SIGNED_OUT_NOT_SAVED } from '@/utils/signedOut';
-import { reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
 import type { CharacterData } from '@/types';
 
 interface CharacterSheetEditorModalProps {
@@ -128,7 +127,6 @@ export default function CharacterSheetEditorModal({
         saved = stored;
         carriedOver = true;
       }
-      reportSignedIn();
       // The editor closes through onDone once it holds nothing unsaved. With
       // something typed while this save was in flight it stays open, and its
       // next save is made from the version just stored. After changes were
@@ -150,7 +148,6 @@ export default function CharacterSheetEditorModal({
       // Signed out meanwhile: the editor stays open with the changes, and the
       // notice says how to save them.
       if (isSignedOutSave(error)) {
-        reportSignedOut();
         showToast(SIGNED_OUT_NOT_SAVED, 'error');
         throw error;
       }

@@ -47,8 +47,6 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
   const [working, setWorking] = useState(false);
   const [actionError, setActionError] = useState('');
   const [revealed, setRevealed] = useState<{ secret: string; name: string; replaced: boolean } | null>(null);
-  // A new secret is on its way, whether or not the window it was asked for in is still open.
-  const [making, setMaking] = useState(false);
   const [regeneratePassword, setRegeneratePassword] = useState('');
   const [confirmError, setConfirmError] = useState('');
   const regeneratePasswordId = useId();
@@ -77,7 +75,6 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
   const save = async (draft: ApiKeyDraft) => {
     if (!editing) return;
     setSaving(true);
-    setMaking(editing.mode === 'new');
     setEditError('');
     try {
       const expiresAt = expiryFor(draft.expiry);
@@ -104,7 +101,6 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       setEditError(apiErrorMessage(err) || 'Failed to save the API key. Try again.');
     } finally {
       setSaving(false);
-      setMaking(false);
     }
   };
 
@@ -116,7 +112,6 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       return;
     }
     setWorking(true);
-    setMaking(action === 'regenerate');
     setActionError('');
     setConfirmError('');
     try {
@@ -140,7 +135,6 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       }
     } finally {
       setWorking(false);
-      setMaking(false);
     }
   };
 
@@ -332,7 +326,6 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
 
       <ApiKeyReveal
         secret={revealed?.secret ?? null}
-        making={making}
         name={revealed?.name ?? ''}
         replaced={revealed?.replaced}
         onDone={() => setRevealed(null)}

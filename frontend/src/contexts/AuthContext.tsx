@@ -9,8 +9,7 @@ import { authService } from '@/services/auth.service';
 import { queryClient } from '@/lib/queryClient';
 import { apiErrorCode, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { forgetSignedOut, rememberSignedOut } from '@/services/signedOut';
-import { hasUnsavedWork, holdWhile, reportSignedOut } from '@/services/unsavedWork';
-import { forgetLeaveGuards, mayLeavePage } from '@/services/pageLeave';
+import { forgetLeaveGuards, hasUnsavedWork, holdWhile, mayLeavePage } from '@/services/unsavedWork';
 import type {
   User,
   AuthContextType,
@@ -370,10 +369,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (apiErrorStatus(error) === 401) {
         // Signed out here, the page would go to sign in and take what it
         // holds with it: codes shown once, for one.
-        if (hasUnsavedWork()) {
-          reportSignedOut();
-          return;
-        }
+        if (hasUnsavedWork()) return;
         queryClient.clear();
         cachedFor.current = null;
         setUser(null);

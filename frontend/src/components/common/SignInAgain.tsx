@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { leavePageToLoad } from '@/services/pageLeave';
-import { onSignInEnded, signInHasEnded } from '@/services/signInEnded';
+import { isSignedOut, subscribeSignedOut } from '@/services/signInEnded';
+import { leavePageToLoad } from '@/services/unsavedWork';
 import { signInPath } from '@/utils/returnTo';
 
 /**
@@ -12,8 +12,8 @@ import { signInPath } from '@/utils/returnTo';
  * the sign-in comes back to a page that needs one.
  */
 export default function SignInAgain({ notice = false }: { notice?: boolean }) {
-  const ended = useSyncExternalStore(onSignInEnded, signInHasEnded);
-  if (!ended) return null;
+  const signedOut = useSyncExternalStore(subscribeSignedOut, isSignedOut);
+  if (!signedOut) return null;
   const button = (
     <button
       type="button"

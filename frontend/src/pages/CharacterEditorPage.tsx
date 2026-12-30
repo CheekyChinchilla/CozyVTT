@@ -15,7 +15,6 @@ import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { useLeavePage } from '@/hooks/useLeaveGuard';
 import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
-import { reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import characterService from '@/services/character.service';
@@ -209,8 +208,6 @@ export default function CharacterEditorPage() {
           carriedOver = true;
         }
 
-        reportSignedIn();
-
         // Update local state, and the Characters page's list, which would
         // otherwise go on handing out the version from before this save.
         setCharacter(updated);
@@ -231,7 +228,6 @@ export default function CharacterEditorPage() {
         // Signed out meanwhile: the page has stayed put with the edits, and
         // the notice says how to save them.
         if (isSignedOutSave(err)) {
-          reportSignedOut();
           showToast(SIGNED_OUT_NOT_SAVED, 'error');
           throw err;
         }

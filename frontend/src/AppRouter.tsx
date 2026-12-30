@@ -1,11 +1,11 @@
 import { useContext, useMemo, type ReactNode } from 'react';
 import { BrowserRouter, UNSAFE_NavigationContext as NavigationContext, parsePath, type Navigator } from 'react-router';
 import { onSheetEntry } from '@/components/campaign/compact/sheetHistory';
-import { leavePageWith } from '@/services/pageLeave';
+import { leavePageWith } from '@/services/unsavedWork';
 
 /**
  * The router's navigator, asking whatever holds work on the page before it is
- * left (services/pageLeave.ts). A move made on a sheet's or a dialog's history
+ * left (services/unsavedWork.ts). A move made on a sheet's or a dialog's history
  * entry takes that entry's place, so Back from the next page comes straight back.
  */
 function askingFirst(navigator: Navigator): Navigator {

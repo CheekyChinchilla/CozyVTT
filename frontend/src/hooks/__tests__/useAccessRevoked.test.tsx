@@ -35,7 +35,8 @@ vi.mock('@/services/pageLoad', async (original) => ({
 }));
 
 import { useAccessRevoked } from '../useAccessRevoked';
-import { holdUnsavedWork, isSignedOut } from '@/services/unsavedWork';
+import { isSignedOut } from '@/services/signInEnded';
+import { holdUnsavedWork } from '@/services/unsavedWork';
 import { readSignInNotice, forgetSignInNotice } from '@/services/signInNotice';
 
 let endTable: ((revoked: AccessRevoked) => void) | null = null;

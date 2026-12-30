@@ -4,7 +4,7 @@
 // While `active` (work that leaving would lose, such as Paint not saved),
 // every way off the page asks `ask` first:
 // - every link and button that goes to another page, and Sign Out
-//   (services/pageLeave.ts, which the app's router and signing out ask);
+//   (services/unsavedWork.ts, which the app's router and signing out ask);
 // - the browser's Back, on both layouts: a history entry is held as a
 //   dialog holds one on a phone (compact/sheetHistory.ts), beneath every
 //   sheet and dialog, so Back closes those first, then asks, stays on a no,
@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { isLoadingAway } from '@/services/pageLoad';
-import { registerLeaveGuard, leavePageWith } from '@/services/pageLeave';
+import { registerLeaveGuard, leavePageWith } from '@/services/unsavedWork';
 import { BENEATH_EVERY_SHEET, dialogOpened, onSheetEntry, type SheetEntry } from '@/components/campaign/compact/sheetHistory';
 
 export function useLeaveGuard(active: boolean, ask: () => Promise<boolean>, { holdBack }: { holdBack: boolean }): void {

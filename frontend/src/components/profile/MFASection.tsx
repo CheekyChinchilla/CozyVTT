@@ -262,7 +262,7 @@ export default function MFASection() {
   const [regenerating, setRegenerating] = useState(false);
   const [regenerateError, setRegenerateError] = useState('');
   const codesShown = newCodes.length > 0;
-  const { before, question } = useShownOnce({ showing: codesShown, making: regenerating, what: 'your backup codes' });
+  const { before, question } = useShownOnce({ showing: codesShown, what: 'your backup codes' });
   const focusNext = useFocusNext();
   useFocusOnReturn('two-factor', `${formId}-open-regenerate`, `${formId}-enable`);
   const regenerateOpen = activeForm === 'regenerate' || codesShown;

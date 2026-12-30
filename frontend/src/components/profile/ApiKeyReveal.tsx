@@ -18,15 +18,13 @@ import { copyText } from '@/utils/clipboard';
 interface ApiKeyRevealProps {
   /** The key itself, or null when there is nothing to show. */
   secret: string | null;
-  /** Whether the server has been asked for one and has not answered. */
-  making: boolean;
   name: string;
   /** Whether this replaced an earlier secret, which has stopped working. */
   replaced?: boolean;
   onDone: () => void;
 }
 
-export default function ApiKeyReveal({ secret, making, name, replaced = false, onDone }: ApiKeyRevealProps) {
+export default function ApiKeyReveal({ secret, name, replaced = false, onDone }: ApiKeyRevealProps) {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const onceSeen = useOnceSeen(secret);
 
@@ -101,7 +99,7 @@ export default function ApiKeyReveal({ secret, making, name, replaced = false, o
         </p>
       </div>
     </Modal>
-    <ShownOnceGuard showing={secret !== null} making={making} what="the API key" />
+    <ShownOnceGuard showing={secret !== null} what="the API key" />
     </>
   );
 }

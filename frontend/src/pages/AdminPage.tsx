@@ -255,7 +255,6 @@ export default function AdminPage() {
   const [newUserPasswordCopied, setNewUserPasswordCopied] = useState(false);
   const { before: beforePasswordGoes, question: passwordQuestion } = useShownOnce({
     showing: newUserPassword !== '' || tempPasswords.length > 0,
-    making: resettingId !== null || (creatingUser && createUserMode === 'create'),
     what: 'the temporary password',
   });
   const oncePasswordSeen = useOnceSeen(newUserPassword || null);

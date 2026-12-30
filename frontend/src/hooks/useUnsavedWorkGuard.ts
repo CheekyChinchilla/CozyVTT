@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
-import { holdUnsavedWork, isSignedOut, subscribeSignedOut } from '@/services/unsavedWork';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { isSignedOut, subscribeSignedOut } from '@/services/signInEnded';
+import { holdUnsavedWork } from '@/services/unsavedWork';
 import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
 
 /**
@@ -9,9 +10,7 @@ import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAl
  * been signed out meanwhile.
  */
 export function useUnsavedWorkGuard(hasUnsavedChanges: boolean): boolean {
-  const [signedOut, setSignedOut] = useState(isSignedOut);
-
-  useEffect(() => subscribeSignedOut(setSignedOut), []);
+  const signedOut = useSyncExternalStore(subscribeSignedOut, isSignedOut);
 
   // As the first change is drawn, before anything can close the editor.
   useLayoutEffect(() => {
@@ -26,5 +25,5 @@ export function useUnsavedWorkGuard(hasUnsavedChanges: boolean): boolean {
     };
   }, [hasUnsavedChanges]);
 
-  return signedOut;
+  return signedOut && hasUnsavedChanges;
 }

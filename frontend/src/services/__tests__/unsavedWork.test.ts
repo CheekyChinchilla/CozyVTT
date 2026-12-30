@@ -9,12 +9,13 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-type UnsavedWork = typeof import('../unsavedWork');
-let work: UnsavedWork;
+let work: typeof import('../unsavedWork');
+let signIn: typeof import('../signInEnded');
 
 beforeEach(async () => {
   vi.resetModules();
   work = await import('../unsavedWork');
+  signIn = await import('../signInEnded');
 });
 
 describe('a refused request', () => {
@@ -22,20 +23,17 @@ describe('a refused request', () => {
     const goToSignIn = vi.fn();
     work.handleUnauthorized('/characters/c1/edit', goToSignIn);
     expect(goToSignIn).toHaveBeenCalled();
-    expect(work.isSignedOut()).toBe(false);
+    expect(signIn.isSignedOut()).toBe(false);
   });
 
   it('stays, and says the browser was signed out, while changes are unsaved', () => {
     const goToSignIn = vi.fn();
-    const heard = vi.fn();
-    work.subscribeSignedOut(heard);
     work.holdUnsavedWork();
 
     work.handleUnauthorized('/characters/c1/edit', goToSignIn);
 
     expect(goToSignIn).not.toHaveBeenCalled();
-    expect(work.isSignedOut()).toBe(true);
-    expect(heard).toHaveBeenCalledWith(true);
+    expect(signIn.isSignedOut()).toBe(true);
   });
 
   it('does nothing on a page anyone may open', () => {
@@ -43,7 +41,7 @@ describe('a refused request', () => {
     work.holdUnsavedWork();
     work.handleUnauthorized('/auth/login', goToSignIn);
     expect(goToSignIn).not.toHaveBeenCalled();
-    expect(work.isSignedOut()).toBe(false);
+    expect(signIn.isSignedOut()).toBe(false);
   });
 
   it('goes to sign-in again once the last unsaved change is let go', () => {
@@ -52,7 +50,6 @@ describe('a refused request', () => {
     work.handleUnauthorized('/characters/c1/edit', goToSignIn);
 
     release();
-    expect(work.isSignedOut()).toBe(false);
     work.handleUnauthorized('/characters/c1/edit', goToSignIn);
     expect(goToSignIn).toHaveBeenCalledTimes(1);
   });
@@ -67,57 +64,18 @@ describe('a refused request', () => {
     expect(goToSignIn).not.toHaveBeenCalled();
   });
 
-  it('clears the signed-out state when a request succeeds again', () => {
-    const heard = vi.fn();
-    work.subscribeSignedOut(heard);
+  it('goes to sign-in with only a question on the page, which signing out drops', async () => {
+    const ask = vi.fn(async () => false);
+    const goToSignIn = vi.fn();
+    work.registerLeaveGuard(ask);
+    work.handleUnauthorized('/documents', goToSignIn);
+    expect(goToSignIn).toHaveBeenCalledTimes(1);
+    expect(await work.mayLeavePage()).toBe(false);
+
     work.holdUnsavedWork();
-    work.handleUnauthorized('/characters/c1/edit', vi.fn());
-
-    work.reportSignedIn();
-
-    expect(work.isSignedOut()).toBe(false);
-    expect(heard).toHaveBeenLastCalledWith(false);
-  });
-});
-
-describe('a page that has to be left while a secret is being made', () => {
-  it('goes at once with none', () => {
-    const go = vi.fn();
-    work.goOnceAnswered(go);
-    expect(go).toHaveBeenCalledTimes(1);
-  });
-
-  it('waits for the last answer, and goes once', () => {
-    const goToSignIn = vi.fn();
-    const answered = [work.holdWhileMaking(), work.holdWhileMaking()];
-    work.handleUnauthorized('/profile', goToSignIn);
-    answered[0]();
-    answered[0]();
-    expect(goToSignIn).not.toHaveBeenCalled();
-
-    answered[1]();
-    expect(goToSignIn).toHaveBeenCalledTimes(1);
-    work.holdWhileMaking()();
-    expect(goToSignIn).toHaveBeenCalledTimes(1);
-  });
-
-  it('stays with the secret on it', () => {
-    const goToSignIn = vi.fn();
-    const answered = work.holdWhileMaking();
-    work.handleUnauthorized('/profile', goToSignIn);
-    const release = work.holdUnsavedWork();
-    answered();
-    release();
-    expect(goToSignIn).not.toHaveBeenCalled();
-  });
-
-  it('stays where the person has gone meanwhile', () => {
-    const goToSignIn = vi.fn();
-    const answered = work.holdWhileMaking();
-    work.handleUnauthorized('/profile', goToSignIn);
-    window.history.pushState({}, '', '/elsewhere');
-    answered();
-    window.history.pushState({}, '', '/');
-    expect(goToSignIn).not.toHaveBeenCalled();
+    work.forgetLeaveGuards();
+    expect(await work.mayLeavePage()).toBe(true);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(work.hasUnsavedWork()).toBe(true);
   });
 });
