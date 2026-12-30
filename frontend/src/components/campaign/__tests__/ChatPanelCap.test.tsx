@@ -156,6 +156,8 @@ it('lets the oldest go as new ones arrive, and Load More brings them back, then 
   // Exactly the 50 that left, back above the rest.
   await pressLoadMore();
   expect(shown()).toEqual([...range('Old', 71, 120), ...range('Live', 1, 400)]);
+  // The keyboard goes on from the oldest that came.
+  expect(document.activeElement).toHaveAttribute('data-message-id', 'old-0071');
 
   // Reading them, the reader is scrolled up: a new message leaves them be.
   scrollLog('top');

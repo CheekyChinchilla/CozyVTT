@@ -1,15 +1,14 @@
 /**
- * Removing something at the table keeps the keyboard beside it. The roster is
- * on the page with the session panels, of which all but the open one are there
- * and hidden, so a button of a hidden one is no place for the keyboard, nor is
- * one of another panel.
+ * Removing something at the table keeps the keyboard near it. The roster goes
+ * to its next character itself; a combatant and a creature are left to the
+ * app's own fallback.
  */
 import type { ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CampaignRole, TokenLayer, TokenType, type CombatantEntry, type CreatureTemplate, type RosterMember, type Token } from '@/types';
-import { useFocusAfterRemove } from '@/hooks/useFocusAfterRemove';
+import { useFocusFallback } from '@/hooks/useFocusFallback';
 import { useGameStore } from '@/stores/gameStore';
 
 const api = vi.hoisted(() => ({
@@ -47,7 +46,7 @@ import SessionPanels from '../SessionPanels';
 
 /** The page as the app draws it. The style sheet's own class hides a panel. */
 function Table({ children }: { children?: ReactNode }) {
-  useFocusAfterRemove();
+  useFocusFallback();
   return (
     <main>
       <style>{'.invisible { visibility: hidden; }'}</style>
@@ -130,22 +129,16 @@ describe.each(['chat', 'initiative'] as const)('removing a character from the ro
 });
 
 describe('removing a combatant', () => {
-  it.each(['keyboard', 'mouse'] as const)('goes to the one before from the last, and from the only one to Add Combatant, by %s', async (by) => {
+  it('goes to the row beside it', async () => {
     useGameStore.getState().setSessionTab('initiative');
     fight(['Bat', 'Crow']);
     render(<Table />);
-    const remove = async (name: string, left: string[]) => {
-      const button = screen.getByRole('button', { name: `Remove ${name} from initiative` });
-      act(() => button.focus());
-      fireEvent.click(button, { detail: by === 'mouse' ? 1 : 0 });
-      // The server's answer.
-      act(() => fight(left));
-      await settled();
-    };
-    await remove('Crow', ['Bat']);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove Bat from initiative' })).toHaveFocus());
-    await remove('Bat', []);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add Combatant' })).toHaveFocus());
+    const button = screen.getByRole('button', { name: 'Remove Crow from initiative' });
+    act(() => button.focus());
+    fireEvent.click(button);
+    // The server's answer.
+    act(() => fight(['Bat']));
+    await waitFor(() => expect(document.activeElement).toContainElement(screen.getByRole('button', { name: 'Remove Bat from initiative' })));
   });
 });
 
@@ -155,7 +148,7 @@ describe('deleting a creature', () => {
     statBlock: { ac: 12, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } },
   }) as unknown as CreatureTemplate;
 
-  it("goes to the library's own button, and to no star of another creature", async () => {
+  it("stays in the library's window", async () => {
     api.listCreatures.mockResolvedValue({ creatures: ['Moth', 'Newt'].map(creature), total: 2 });
     api.getSeedStatus.mockResolvedValue({ srdCount: 1 });
     api.listCreatureFavorites.mockResolvedValue({ favoriteIds: [], creatures: [] });
@@ -170,7 +163,6 @@ describe('deleting a creature', () => {
     fireEvent.click(answer);
     await waitFor(() => expect(screen.queryByText('Moth')).not.toBeInTheDocument());
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete creature' })).not.toBeInTheDocument());
-    await waitFor(() => expect(document.body).not.toHaveFocus());
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Create Custom' })).toHaveFocus());
+    await waitFor(() => expect(document.activeElement?.closest('[role="dialog"]')).toContainElement(screen.getByRole('button', { name: 'Create Custom' })));
   });
 });

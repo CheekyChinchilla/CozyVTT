@@ -102,8 +102,8 @@ export async function pressWithKey(element: HTMLElement, repeats = 0): Promise<v
   for (let count = 0; count < repeats; count += 1) {
     await moment(15);
     const focused = document.activeElement ?? document.body;
-    fireEvent.keyDown(focused, { key: 'Enter', repeat: true });
-    if (focused instanceof HTMLButtonElement && !focused.disabled) await act(async () => { fireEvent.click(focused); });
+    const presses = fireEvent.keyDown(focused, { key: 'Enter', repeat: true });
+    if (presses && focused instanceof HTMLButtonElement && !focused.disabled) await act(async () => { fireEvent.click(focused); });
   }
   fireEvent.keyUp(document.activeElement ?? document.body, { key: 'Enter' });
 }
@@ -231,13 +231,15 @@ export async function pressEverything(path: string, { look, share: [which, of, p
       await openApp(path);
       continue;
     }
-    // A control that is off while it works has the focus again once it is on.
-    const settle = async () => { for (let tries = 0; tries < 20 && document.activeElement === document.body; tries += 1) await moment(20); };
+    // What has no place for the focus of its own is given one a moment later.
+    // A button with nothing left to do keeps it in a browser, where jsdom has it on nothing.
+    const isLost = () => document.activeElement === document.body && !(element.isConnected && element.matches(':disabled'));
+    const settle = async () => { for (let tries = 0; tries < 20 && isLost(); tries += 1) await moment(20); };
     await settle();
     look?.();
     // A search typed just before may be answered meanwhile, and take the row away.
     await settle();
-    pressed.push({ name, isLost: document.activeElement === document.body, wordsGone: CLOSES.test(words(name)) || TAKES_AWAY.test(words(name)) ? forget() : await wordsGone(showing) });
+    pressed.push({ name, isLost: isLost(), wordsGone: CLOSES.test(words(name)) || TAKES_AWAY.test(words(name)) ? forget() : await wordsGone(showing) });
     note();
   }
   throw new Error(`More than ${most} to press on ${path}`);

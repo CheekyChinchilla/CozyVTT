@@ -256,15 +256,13 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A button that works for a moment keeps the keyboard.** **Duplicate** in the **Token Roster**, **Roll** in the **Dice** panel and others turned off while they worked, and a browser may take the keyboard off a button that is off. Each now keeps it, does nothing more until it is done, and tells a screen reader that it is off meanwhile.
 
-- **The keyboard stays near a row or a panel that goes away.** After you removed a section, a row or an entry of a sheet, deleted a map, a document or another thing in a list, or pressed any other button that goes away with its press, such as **Try again**, **Edit**, **Save** on a session's notes or **Discard changes**, **Tab** started again from the top of the page. It goes on from the next row, the box that opened, the heading over it or the button that opened the window.
+- **The keyboard stays near a row or a panel that goes away.** After you removed a row or an entry of a sheet, deleted a map or a document, or pressed another button that goes away with its press, the focus was on nothing, and a screen reader lost its place. It is now on the row beside it, the list, the window or the page.
 
-- **The keyboard starts on a page's title when you go to another page.** A link, a button or being sent somewhere, such as to the dashboard from a campaign you are not in, left it on nothing. A screen reader said nothing of the new page, and **Tab** started from the top of the browser.
+- **The keyboard starts on a page's title when you go to another page.** A link, a button or being sent somewhere, such as to the dashboard from a campaign you are not in, left it on nothing. A screen reader said nothing of the new page.
 
 - **A character or a campaign that cannot be opened has a title on its page.** Its page had no main heading, so a screen reader's list of headings did not say where you were.
 
-- **Clear search leaves the keyboard in the search box.** Pressed with **Enter**, the cross in the box of the **Asset Library**, **Character Templates** and the Admin Panel's **Assets** tab left it on nothing, and **Tab** started from the top of the page.
-
-- **A button that has nothing left to do passes the keyboard on.** **Next** at the last page and **Previous** at the first turn off, and the keyboard was then on nothing; the page buttons of the **Asset Library** and **Documents** left it so at every page. It goes to the other button. The same goes for the last **Undo**, **Zoom In** at its nearest and moving an entry to the top, and any other goes to the heading above it.
+- **Clear search leaves the keyboard in the search box.** Pressed with **Enter**, the cross in the box of the **Asset Library**, **Character Templates** and the Admin Panel's **Assets** tab left it on nothing.
 
 - **A page that stays after you were signed out offers the way back in.** **Profile**, the two-factor set-up and the sign-in settings said only that you must be logged in, and the Admin Panel, with a temporary password on it, did not say why nothing worked. Each now has **Sign in**, which asks first if something on the page would be lost.
 
@@ -276,11 +274,11 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Something too large for your server says so.** When the web proxy in front of CozyVTT refused a picture or another file for its size, the message said only that it had failed. It now says that it is larger than the server takes, and that the server's administrator can raise the limit.
 
-- **Load more keeps the keyboard in its list.** It stayed on the button, below everything that had come, and with the last of the list the button went and **Tab** started from the top of the page. It now goes to the first of what came each time, also with **Enter** held down, and in the chat to the oldest message that came.
+- **Load more keeps the keyboard in its list.** It stayed on the button, below everything that had come, and with the last of the list the button went and the keyboard was on nothing. It now goes to the first of what came each time, and in the chat to the oldest message that came.
 
 - **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so holding **Enter** on **Create key** or **Regenerate**, or pressing it twice, closed the window before anyone had read it. It now starts on **Copy**. The button that puts away a key, a temporary password or backup codes does nothing in the first moment.
 
-- **The keyboard is on Copy as a temporary password or new backup codes show.** After **Create User** and at the end of a two-factor set-up it was on nothing, and **Tab** started from the top of the page. Back on your profile after the set-up, it is on **Backup Codes**.
+- **The keyboard is on Copy as a temporary password or new backup codes show.** After **Create User** and at the end of a two-factor set-up it was on nothing. Back on your profile after the set-up, it is on **Backup Codes**.
 
 - **A screen reader names the scope list and the page arrows of the Admin Panel's Assets tab.** The button that clears the search there has a name too.
 

@@ -8,6 +8,7 @@ import type { ChangeEvent, FormEvent, KeyboardEvent } from 'react';
 import { MessageCircle, Send, Loader, AlertCircle, Eraser, X, Lock, Shield } from 'lucide-react';
 import { useParams } from 'react-router';
 import { useWebSocket } from '@/contexts/WebSocketContext';
+import { isFocusOnNothing } from '@/utils/focusLost';
 import { useOnRejoin } from '@/hooks/useOnRejoin';
 import { useStableHandler } from '@/hooks/useStableHandler';
 import { useAuth } from '@/contexts/AuthContext';
@@ -35,6 +36,7 @@ import { useOnlineUserIds } from '@/stores/gameStore';
 import { whisperTargets, readSlashWhisper, isSlashWhisper, slashWhisperRefusal, byLabel } from '@/utils/chatWhisper';
 import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
 import { counted } from '@/utils/format';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** Messages per page. The server caps this at MAX_CHAT_HISTORY_PAGE (constants/chatLimits.ts). */
 const PAGE_SIZE = 50;
@@ -297,6 +299,12 @@ export default function ChatPanel() {
     const container = messagesContainerRef.current;
     if (container) {
       container.scrollTop = container.scrollHeight - restore.offsetFromBottom;
+      // The keyboard goes on from Load More, which is past what came or gone, to the oldest message of it.
+      const oldest = container.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(restore.pageOldestId)}"]`);
+      if (oldest && (isFocusOnNothing() || container.contains(document.activeElement))) {
+        oldest.tabIndex = -1;
+        oldest.focus({ preventScroll: true });
+      }
     }
   }, [messages]);
 
@@ -873,8 +881,8 @@ export default function ChatPanel() {
   );
   const clearJoinsButton = userRole === 'GM' && (
     <button
-      onClick={() => setConfirmClearJoins(true)}
-      disabled={clearingJoins}
+      onClick={unlessBusy(clearingJoins, () => setConfirmClearJoins(true))}
+      aria-disabled={clearingJoins}
       aria-label="Clear old join and leave messages"
       title="Clear old join and leave messages"
       className={`p-1.5 rounded-lg text-stone-gray hover:text-brand-ink hover:bg-moss-green/10 transition-colors disabled:opacity-50 ${
@@ -887,7 +895,7 @@ export default function ChatPanel() {
   const loadMoreButton = (
     <Button
       onClick={loadMoreMessages}
-      disabled={isLoadingMore}
+      busy={isLoadingMore}
       variant="secondary" className={`text-sm px-4 py-2${compact ? ' min-h-11' : ''}`}
     >
       {isLoadingMore ? (

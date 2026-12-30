@@ -31,8 +31,7 @@
 import { useEffect, useRef } from 'react';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { dialogOpened, nextOpening } from '@/components/campaign/compact/sheetHistory';
-import { follows } from '@/utils/focusBeside';
-import { isFocusOnNothing, isWaitingAt } from '@/utils/focusLost';
+import { isFocusOnNothing } from '@/utils/focusLost';
 
 const FOCUSABLE_SELECTORS = [
   'a[href]',
@@ -86,11 +85,13 @@ function sameStop(active: Element | null, stop: HTMLElement): boolean {
   return radio(active) && radio(stop) && active.name === stop.name && active.form === stop.form;
 }
 
+const follows = (one: Element, other: Element) => (other.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
 /** The last element that took focus, which a dialog opened with nothing focused returns to. */
 let lastFocused: HTMLElement | null = null;
 if (typeof document !== 'undefined') {
   document.addEventListener('focusin', (event) => {
-    if (event.target instanceof HTMLElement && !isWaitingAt(event.target)) lastFocused = event.target;
+    if (event.target instanceof HTMLElement) lastFocused = event.target;
   });
 }
 
@@ -108,8 +109,7 @@ function returnFocus(target: HTMLElement | null): void {
     target.focus();
     return;
   }
-  const stop = (event?: Event) => {
-    if (event && isWaitingAt(event.target)) return;
+  const stop = () => {
     observer.disconnect();
     document.removeEventListener('focusin', stop);
     window.clearTimeout(timer);

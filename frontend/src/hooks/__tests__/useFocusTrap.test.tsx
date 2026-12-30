@@ -277,6 +277,19 @@ describe('where focus goes', () => {
 // The token editor's first control is a file input that is not on the screen,
 // behind the picture's button. It took no focus, which stayed on the page
 // behind, and Tab could not get in.
+it('keeps Tab in a dialog from its heading, both ways', () => {
+  render(<Dialog name="Drawing"><button type="button">Save</button><h3 tabIndex={-1}>End</h3></Dialog>);
+  const dialog = screen.getByRole('dialog');
+  dialog.tabIndex = -1;
+  dialog.focus();
+  fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus();
+  const end = screen.getByRole('heading', { name: 'End' });
+  end.focus();
+  fireEvent.keyDown(end, { key: 'Tab' });
+  expect(screen.getByRole('button', { name: 'Close Drawing' })).toHaveFocus();
+});
+
 describe('controls that take no focus', () => {
   function Bare({ children }: { children: React.ReactNode }) {
     const ref = useFocusTrap(true);

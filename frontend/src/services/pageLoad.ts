@@ -1,3 +1,7 @@
+import { optionalSessionStorage } from '@/utils/optionalStorage';
+
+const LOADED_BY_APP = 'cozyvtt.loadedByApp';
+
 /**
  * A full page load, for the API client's redirects to sign in and to the
  * pages an account must visit first. A full load also drops everything the
@@ -6,7 +10,15 @@
  * the tests can see where a page was sent without leaving it.
  */
 export function loadPage(url: string): void {
+  optionalSessionStorage.setItem(LOADED_BY_APP, '1');
   window.location.replace(url);
+}
+
+/** Whether the app loaded this page itself. Told once, so a reload is the person's own. */
+export function takeLoadedByApp(): boolean {
+  const loadedByApp = optionalSessionStorage.getItem(LOADED_BY_APP) !== null;
+  optionalSessionStorage.removeItem(LOADED_BY_APP);
+  return loadedByApp;
 }
 
 /** Longer than the browser takes to ask its own question, which it does before a load begins. */

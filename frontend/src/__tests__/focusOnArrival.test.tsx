@@ -100,6 +100,16 @@ it('is left to the browser on the page it loaded', async () => {
   expect(document.body).toHaveFocus();
 });
 
+it('is on the title of a page the app loaded itself, and left to the browser on a reload of it', async () => {
+  sessionStorage.setItem('cozyvtt.loadedByApp', '1');
+  start();
+  await waitFor(() => expect(title('Dashboard')).toHaveFocus());
+  cleanup();
+  start();
+  await aWhile();
+  expect(document.body).toHaveFocus();
+});
+
 it.each(['/', '/refused'])('is on the title of the page %s sent the person on to, though it drew none itself', async (address) => {
   start(address);
   await waitFor(() => expect(title('Dashboard')).toHaveFocus());

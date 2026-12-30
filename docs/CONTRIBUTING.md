@@ -151,11 +151,8 @@ page is read.
 
 A button that works for a moment after its press is `busy` (`<Button busy={saving}>`), or on a plain button
 `aria-disabled` with `unlessBusy` (`src/utils/unlessBusy.ts`), so that it keeps the keyboard. `disabled` is for
-a button that cannot be pressed yet.
-
-A button that turns itself off otherwise needs nothing: `src/hooks/useFocusKeptOverWork.ts` gives it the focus back
-when it is on again, or, once no request is open, passes the focus to the button that does the opposite
-(**Undo** and **Redo**) or the heading above.
+a button that cannot be pressed yet. After a control has gone with its press, `src/hooks/useFocusFallback.ts`
+puts the focus near it; a component that knows a better place puts it there itself.
 
 Each page has an `h1`, which takes the focus as someone arrives there (`src/hooks/useFocusOnArrival.ts`),
 unless the page puts the focus somewhere itself. What a page shows in its place, a refusal or a thing that is

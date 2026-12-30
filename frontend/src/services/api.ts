@@ -1,7 +1,6 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { handleUnauthorized } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
-import { requestAnswered, requestOpened } from '@/services/requestsOpen';
 import { NOT_SIGNED_IN, reportSignedIn, reportSignedOut } from '@/services/signInEnded';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { signInPath } from '@/utils/returnTo';
@@ -142,7 +141,7 @@ class ApiClient {
     // Request interceptor
     this.client.interceptors.request.use(
       (config: InternalAxiosRequestConfig) => {
-        requestOpened();
+        // Add any request modifications here (e.g., auth tokens if needed)
         return config;
       },
       (error: AxiosError) => {
@@ -153,12 +152,10 @@ class ApiClient {
     // Response interceptor
     this.client.interceptors.response.use(
       (response) => {
-        requestAnswered();
         if (!response.config.forAnyone) reportSignedIn();
         return response;
       },
       (error: AxiosError<ApiError>) => {
-        requestAnswered();
         // Handle common errors
         if (error.response) {
           const { status, data } = error.response;

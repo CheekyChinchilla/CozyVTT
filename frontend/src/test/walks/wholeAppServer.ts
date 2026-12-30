@@ -191,7 +191,8 @@ function answerTo(request: string, method: string, url: string, params: Record<s
     if (list[1] === 'messages') {
       const until = typeof params.cursor === 'string' ? Number(params.cursor) : total;
       const from = Math.max(0, until - server.part);
-      return { messages: rows.slice(from, until), pagination: { limit: server.part, hasMore: from > 0, nextCursor: from > 0 ? String(from) : null } };
+      // The newest first.
+      return { messages: rows.slice(from, until).reverse(), pagination: { limit: server.part, hasMore: from > 0, nextCursor: from > 0 ? String(from) : null } };
     }
     const inParts = list[1] === 'creatures' || (list[1] === 'assets' && params.usable === true);
     const limit = inParts ? server.part - (list[1] === 'assets' ? 1 : 0) : 50;

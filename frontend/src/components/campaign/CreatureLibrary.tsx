@@ -9,6 +9,7 @@
  * with the creature's stats copied into the token's statBlock field.
  */
 
+import { useFocusFirstLoaded } from '@/hooks/useFocusFirstLoaded';
 import { DISPOSITION_PICKED, tokenPlaceholder } from '@/utils/tokenColours';
 import { memo, useState, useEffect, useEffectEvent, useCallback, useId, useRef, type RefObject } from 'react';
 import {
@@ -79,6 +80,7 @@ import TokenSizeField from './TokenSizeField';
 import { autoPlacement } from './map/viewCentre';
 import { CHOICE } from '@/components/common/choice';
 import { namesApart, namesApartAcross } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Constants
@@ -515,7 +517,9 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const editRow = useStableHandler(openForm);
 
   // ── Load more ──
+  const { listRef: rowsRef, loadingMore } = useFocusFirstLoaded(creatures.length);
   const handleLoadMore = () => {
+    loadingMore();
     const newOffset = offset + LIMIT;
     setOffset(newOffset);
   };
@@ -661,8 +665,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
               obvious from a bare "Import SRD Creatures". */}
           {srdCount === 0 && canSeed && (
             <button
-              onClick={handleSeedSrd}
-              disabled={isSeeding}
+              onClick={unlessBusy(isSeeding, handleSeedSrd)}
+              aria-disabled={isSeeding}
               className="flex items-center gap-1 text-xs text-info-ink hover:text-info-ink transition-colors"
             >
               {isSeeding ? (
@@ -805,7 +809,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 </p>
                 <Button
                   onClick={handleSeedSrd}
-                  disabled={isSeeding}
+                  busy={isSeeding}
                   className="text-xs py-2 px-4"
                 >
                   {isSeeding ? (
@@ -824,7 +828,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             )}
           </div>
         ) : (
-          <div className="divide-y divide-moss-green/10">
+          <div ref={rowsRef} className="divide-y divide-moss-green/10">
             {creatures.map((creature, index) => (
               <CreatureRow
                 key={creature.id}
@@ -849,7 +853,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
               <div className="p-4 text-center">
                 <Button
                   onClick={handleLoadMore}
-                  disabled={isLoading}
+                  busy={isLoading}
                   variant="secondary" className="text-xs"
                 >
                   {isLoading ? (
@@ -1040,8 +1044,8 @@ const CreatureRow = memo(function CreatureRow({
           {/* Action buttons */}
           <div className="flex gap-2">
             <button
-              onClick={() => onPlace(creature)}
-              disabled={isPlacing}
+              onClick={unlessBusy(isPlacing, () => onPlace(creature))}
+              aria-disabled={isPlacing}
               aria-label={`${isPlacing ? 'Placing...' : 'Place on Map'}: ${called}`}
               className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy bg-moss-green/10 text-brand-ink border border-moss-green/30 hover:bg-moss-green/15 transition-colors font-medium"
             >
@@ -1795,7 +1799,8 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       <div className="flex gap-2 pt-1">
         <Button
           onClick={handleSubmit}
-          disabled={isSubmitting || !name.trim()}
+          busy={isSubmitting}
+          disabled={!name.trim()}
           className="flex-1 text-xs py-2"
         >
           {isSubmitting ? (

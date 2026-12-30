@@ -12,6 +12,7 @@
 // ============================================
 
 import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useFocusFirstLoaded } from '@/hooks/useFocusFirstLoaded';
 import { assetDirectory } from '@/utils/assetUrl';
 import { Check, Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
@@ -202,6 +203,7 @@ export default function AssetGrid({
   // button below), and dropped if a new search starts meanwhile, so a page is
   // only ever added to the results of the search it belongs to.
   const loadMore = async () => {
+    loadingMoreRows();
     const fetchId = latest.current;
     const next = page + 1;
     setLoadingMore(true);
@@ -233,6 +235,7 @@ export default function AssetGrid({
       : assets;
   }, [prepend, fetched, controlled, providedAssets, search]);
   const called = useMemo(() => namesApart(filtered.map((asset) => asset.name)), [filtered]);
+  const { listRef, loadingMore: loadingMoreRows } = useFocusFirstLoaded(filtered.length + (leadingItem ? 1 : 0));
   const searching = controlled ? !!search : !!serverSearch;
 
   // The same functions at each draw: Load more takes the grid to hundreds, and
@@ -268,7 +271,7 @@ export default function AssetGrid({
 
   return (
     <div className={`${maxHeightClass} overflow-y-auto p-1`}>
-      <div className={`grid ${COLUMN_CLASS[columns]} ${gapClass}`}>
+      <div ref={listRef} className={`grid ${COLUMN_CLASS[columns]} ${gapClass}`}>
         {leadingItem}
         {filtered.map((asset, index) => (
           <AssetTile
@@ -291,7 +294,7 @@ export default function AssetGrid({
       )}
       {!controlled && !loading && page < totalPages && (
         <div className="flex justify-center pt-2">
-          <Button type="button" variant="secondary" size="sm" onClick={loadMore} disabled={loadingMore}>
+          <Button type="button" variant="secondary" size="sm" onClick={loadMore} busy={loadingMore}>
             {loadingMore ? 'Loading…' : 'Load more'}
           </Button>
         </div>
