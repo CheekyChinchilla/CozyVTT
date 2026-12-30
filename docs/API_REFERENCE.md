@@ -191,9 +191,10 @@ a temporary password, or change it from a browser that is still signed in. Give
 the script the new password before it runs again, and have it stop on a `401`
 from this route in place of trying again.
 
-A sign-in whose account is deleted, whose password is replaced or whose two-factor
-sign-in is turned on while it is being made is answered `401`, as a wrong password
-is, and counts as one. So is its code step where the first two happen. One that a
+A sign-in whose account is deleted or given another role, whose password is
+replaced or whose two-factor sign-in is turned on while it is being made is
+answered `401`, as a wrong password is, and counts as one. So is its code step
+where one of the first three happens. One that a
 backup restore overtakes is answered `503` with "The instance is being restored
 from a backup. Try again in a minute; everyone signs in again once it has
 finished.", and where that is the answer it does not count as a wrong password.

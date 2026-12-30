@@ -97,17 +97,17 @@ interface SignedIn extends Pick<Partial<SessionData>, 'viaOpenid'>, ProvedBy {
  * request (middleware/passwordChange.ts).
  *
  * False where the account is gone, no longer has the password that was
- * proved, must change it by now, or asks for a two-factor code that this
- * sign-in gave none of: each can happen while the sign-in is made, and the
- * guards ask the session and not the account, so the session is ended and the
- * caller answers as for a wrong password. It is asked once the session is
- * stored. A deletion, a change of password, a reset and turning two-factor
- * sign-in on end the sessions there are, and once they are committed those
- * stored meanwhile, so whichever comes second finds the other: a session stored
- * before that is ended by them, and one stored after it finds here what they
- * committed. The
- * session is stored once more as the sign-in is answered, which brings back
- * none that was ended since (PgSession in config/session.ts).
+ * proved or the role that is kept in the session here, must change its password
+ * by now, or asks for a two-factor code that this sign-in gave none of: each
+ * can happen while the sign-in is made, and the guards ask the session and not
+ * the account, so the session is ended and the caller answers as for a wrong
+ * password. It is asked once the session is stored. A deletion, a change of
+ * password or role, a reset and turning two-factor sign-in on end the sessions
+ * there are, and once they are committed those stored meanwhile, so whichever
+ * comes second finds the other: a session stored before that is ended by them,
+ * and one stored after it finds here what they committed. The session is stored
+ * once more as the sign-in is answered, which brings back none that was ended
+ * since (PgSession in config/session.ts).
  *
  * Throws DatabaseReplaced where a restore overtook it, with the session ended:
  * everyone signs in again once a backup is restored, and what was proved here
@@ -132,15 +132,15 @@ export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole
   try {
     await saveSession(req);
     refuseWhereARestoreOvertook();
-    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { passwordHash: true, mustChangePassword: true, mfaEnabled: true } });
+    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { passwordHash: true, platformRole: true, mustChangePassword: true, mfaEnabled: true } });
     refuseWhereARestoreOvertook();
     stands = account !== null && (proved === null || passwordMark(account.passwordHash) === proved)
-      && account.mustChangePassword === user.mustChangePassword && (pastTwoFactor || !account.mfaEnabled);
+      && account.platformRole === user.platformRole && account.mustChangePassword === user.mustChangePassword && (pastTwoFactor || !account.mfaEnabled);
   } finally {
     if (!stands) await destroySession(req);
   }
   if (!stands) {
-    logger.warn('A sign-in ended: its account was deleted, its password replaced, or its two-factor sign-in turned on, meanwhile', { userId: user.id });
+    logger.warn('A sign-in ended: its account was deleted, its password replaced, its role changed, or its two-factor sign-in turned on, meanwhile', { userId: user.id });
     return false;
   }
   const { sessionID } = req;

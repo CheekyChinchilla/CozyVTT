@@ -2,7 +2,8 @@
  * A sign-in made with a password that is replaced while it is being made comes
  * to nothing: it is answered and counted as a wrong password is, and leaves no
  * session. One that gave no two-factor code comes to nothing where two-factor
- * sign-in is turned on meanwhile. A change of password ends the sign-ins there are, and those
+ * sign-in is turned on meanwhile, and any where an administrator changes the
+ * account's role. A change of password ends the sign-ins there are, and those
  * made meanwhile once it has committed, and a sign-in looks at the password once its session is stored,
  * so whichever comes second finds the other. Both orders are here, for a
  * change by its owner and for a reset by link, with and without two-factor
@@ -62,8 +63,8 @@ afterAll(async () => {
 
 interface Person { id: string; email: string; secret: string }
 
-async function person(twoFactor: boolean): Promise<Person> {
-  const user = await createTestUser({ displayName: 'Changing' });
+async function person(twoFactor: boolean, role: 'ADMIN' | 'USER' = 'USER'): Promise<Person> {
+  const user = await createTestUser({ displayName: 'Changing', role });
   created.push(user.id);
   const secret = generateSecret();
   if (twoFactor) await prisma.user.update({ where: { id: user.id }, data: { mfaEnabled: true, mfaSecret: secret, mfaBackupCodes: await hashBackupCodes([BACKUP_CODE]) } });
@@ -249,6 +250,19 @@ describe('a sign-in made without a code as two-factor sign-in is turned on', () 
     // Its owner's own sign-in is left.
     await expectRefused(who, at, answer, 1);
     expect((await signingIn(visitor().agent, who)).body.mfaRequired).toBe(true);
+  });
+});
+
+describe.each([['ADMIN', 'USER'], ['USER', 'ADMIN']] as const)('a sign-in made as an administrator turns the account from %s into %s', (role, next) => {
+  it.each([['without', false], ['with', true]])('ends %s a code where that is before it is stored', async (_how, twoFactor) => {
+    const who = await person(twoFactor, role);
+    const change = await byAdministrator((agent, { id }) => agent.put(`/api/users/${id}`).send({ platformRole: next }))(who);
+    const at = visitor();
+    if (twoFactor) expect((await signingIn(at.agent, who)).body.mfaRequired).toBe(true);
+    const made = changedMeanwhile('before it is stored', change);
+    const answer = await (twoFactor ? sendingCode : signingIn)(at.agent, who);
+    expect(made.answered()).toBe(200);
+    await expectRefused(who, at, answer, 0);
   });
 });
 

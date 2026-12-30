@@ -996,9 +996,9 @@ paths:
                 message: Email already registered
         '401':
           description: >-
-            The new account was deleted, or its password replaced, while it was
-            being signed in, answered as `/api/auth/login` answers a wrong
-            password.
+            The new account was deleted, its password replaced or its role
+            changed while it was being signed in, answered as
+            `/api/auth/login` answers a wrong password.
           content:
             application/json:
               schema:
@@ -1117,9 +1117,9 @@ paths:
         '401':
           description: >-
             No account has that email, the password is wrong, or the account was
-            deleted, its password replaced or its two-factor sign-in turned on
-            while it was being signed in. The answer is the same for each, and
-            each counts.
+            deleted, its password replaced, its role changed or its two-factor
+            sign-in turned on while it was being signed in. The answer is the
+            same for each, and each counts.
           content:
             application/json:
               schema:
@@ -1734,9 +1734,9 @@ paths:
             longer has MFA on (`Unauthorized`, `Invalid MFA state`); the
             token or backup code is invalid or already used (`Invalid Code`);
             or the account was deleted, or its password replaced, since the
-            password step, answered and counted as `/api/auth/login` answers
-            and counts a wrong password (`Authentication Failed`), with the
-            sign-in ended.
+            password step, or its role changed as the code was accepted,
+            answered and counted as `/api/auth/login` answers and counts a
+            wrong password (`Authentication Failed`), with the sign-in ended.
           content:
             application/json:
               schema:
@@ -2247,9 +2247,9 @@ paths:
         (`/profile` for a connection) instead, except for `expired` when the
         sign-in was started in another browser or more than 10 minutes ago,
         which always goes to the sign-in page. A sign-in whose account was given
-        a temporary password, or turned two-factor sign-in on, while it was
-        being made goes back with `expired` too, and the next try finds the
-        account as it is. A connection whose account got another password since
+        a temporary password or another role, or turned two-factor sign-in on,
+        while it was being made goes back with `expired` too, and the next try
+        finds the account as it is. A connection whose account got another password since
         `POST /api/auth/openid/connect`, or whose person was signed out while the
         provider was asked, goes back to `/profile` with it, and connects nobody.
         The codes: `expired`,

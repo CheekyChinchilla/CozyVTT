@@ -716,15 +716,18 @@ describe('what an attacker might try', () => {
     expect((await agent.get('/api/campaigns')).status).toBe(401);
   });
 
-  it('is not left signed in where the account got a temporary password meanwhile', async () => {
-    const { id } = await account('redshank@test.invalid', { oidcIssuer: provider.issuer, oidcSubject: 'redshank' });
+  it.each([
+    ['redshank', 'got a temporary password', { mustChangePassword: true }],
+    ['garganey', 'was given another role', { platformRole: 'ADMIN' }],
+  ] as const)('is not left signed in where %s %s meanwhile', async (sub, _what, data) => {
+    const { id } = await account(`${sub}@test.invalid`, { oidcIssuer: provider.issuer, oidcSubject: sub });
     const session = require('../../utils/session') as typeof import('../../utils/session');
     const regenerate = session.regenerateSession;
     const once = jest.spyOn(session, 'regenerateSession').mockImplementationOnce(async (req) => {
-      await db.user.update({ where: { id }, data: { mustChangePassword: true } });
+      await db.user.update({ where: { id }, data });
       return regenerate(req);
     });
-    const { agent, to } = await signIn({ sub: 'redshank' });
+    const { agent, to } = await signIn({ sub });
     once.mockRestore();
     expect(to).toBe(refused('expired'));
     expect((await agent.get('/api/campaigns')).status).toBe(401);
