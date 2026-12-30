@@ -87,7 +87,7 @@ describe('what came', () => {
     const turns = createTurnQueue();
     for (const change of [
       () => changeThatWaits('someone', () => Promise.resolve()),
-      () => untilFree('someone', () => Promise.resolve(), { until: Date.now(), isHeld: () => false, pauseMs: 1 }),
+      () => untilFree('someone', () => Promise.resolve(), { until: Date.now(), isHeld: () => false }),
       async () => (await turnThatIsWaitedFor('someone', turns, 'a file', Date.now() + 1_000))(),
     ]) {
       const req = { body: { name: 'Ada' } } as Request;

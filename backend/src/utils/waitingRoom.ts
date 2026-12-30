@@ -21,6 +21,7 @@
 
 import { NOT_MADE, NotMade } from './refused';
 import { createTurnQueue } from './turnQueue';
+import { orLate } from './within';
 
 /** Which limit a change is past: how many the sender may have waiting, how many everyone may, or how much may be kept, by the sender or by everyone. */
 export type PastLimit = 'yours' | 'everyones' | 'tooLarge';
@@ -81,17 +82,6 @@ const latestOf = (waiting: readonly Waiting[]): Waiting | undefined => waiting.f
 const largestOf = (waiting: readonly Waiting[]): Waiting | undefined => waiting.reduce<Waiting | undefined>(
   (largest, one) => (one.giveWay !== null && one.bytes > 0 && one.bytes >= (largest?.bytes ?? 0) ? one : largest), undefined,
 );
-
-/** `soon`, or `late` where it has not come by `until`. */
-export async function by<T, L>(until: number, soon: Promise<T>, late: L): Promise<T | L> {
-  let timer: NodeJS.Timeout | undefined;
-  const over = new Promise<L>((resolve) => { timer = setTimeout(() => resolve(late), Math.max(0, until - Date.now())); });
-  try {
-    return await Promise.race([soon, over]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /** A promise and what settles it. */
 function signal(): { given: Promise<void>; give: () => void } {
@@ -179,11 +169,11 @@ export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
         async first(until) {
           if (!before) return true;
           const gone = before.left.then(() => 'gone' as const);
-          const now = await by(until, Promise.race([gone, before.held.then(() => 'held' as const)]), 'late' as const);
+          const now = await orLate(until - Date.now(), Promise.race([gone, before.held.then(() => 'held' as const)]), () => 'late' as const);
           if (now !== 'held') return now === 'gone';
           // What the one before it waits for, it waits for too.
           place.waits();
-          return (await place.unlessItGivesWay(by(until, gone, 'late' as const))) === 'gone';
+          return (await place.unlessItGivesWay(orLate(until - Date.now(), gone, () => 'late' as const))) === 'gone';
         },
         waits() {
           if (counted) return;
@@ -198,7 +188,7 @@ export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
         },
         async turn(until) {
           const asked = turns.askFor('to ask', sender);
-          const release = await by(until, Promise.race([asked.turn, gaveWay.given.then(() => null)]), null);
+          const release = await orLate(until - Date.now(), Promise.race([asked.turn, gaveWay.given.then(() => null)]), () => null);
           if (release === null) asked.giveUp();
           if (release === null) refuseAt(gaveWayAt);
           return release;

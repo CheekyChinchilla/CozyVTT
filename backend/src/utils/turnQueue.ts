@@ -1,4 +1,4 @@
-import { NotInTime } from './within';
+import { NotInTime, orLate } from './within';
 
 /**
  * Turns in this process, by key. A caller waits here for the one before it,
@@ -180,15 +180,7 @@ export function createTurnQueue(places = PLACES_IN_A_LINE): TurnQueue {
     async turnFor(key, atMostMs = Infinity) {
       const waits = Math.min(atMostMs, TURN_WAITED.atMostMs);
       const { turn, giveUp } = askFor(key);
-      let timer: NodeJS.Timeout | undefined;
-      try {
-        return await Promise.race([turn, new Promise<never>((_, reject) => { timer = setTimeout(() => { reject(new TurnNotInTime(waits)); }, waits); })]);
-      } catch (error) {
-        giveUp();
-        throw error;
-      } finally {
-        clearTimeout(timer);
-      }
+      return orLate(waits, turn, () => { giveUp(); throw new TurnNotInTime(waits); });
     },
     waitingFor: (key) => {
       const line = lines.get(key);

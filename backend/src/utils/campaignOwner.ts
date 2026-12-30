@@ -1,5 +1,6 @@
 import { prisma } from '../config/database';
 import logger from './logger';
+import { within } from './within';
 
 /** How long the read of a campaign's owner is waited for, and how many campaigns' are kept: a campaign's owner stays the same. */
 export const OWNER_KEPT = { atMostMs: 1_000, campaigns: 1_000 };
@@ -8,18 +9,12 @@ export const OWNER_KEPT = { atMostMs: 1_000, campaigns: 1_000 };
 const owners = new Map<string, Promise<string | null>>();
 
 async function readOwner(campaignId: string): Promise<string | null> {
-  let overdue: NodeJS.Timeout | undefined;
   try {
-    const campaign = await Promise.race([
-      prisma.campaign.findUnique({ where: { id: campaignId }, select: { ownerId: true } }),
-      new Promise<never>((_, reject) => { overdue = setTimeout(() => { reject(new Error('It took too long')); }, OWNER_KEPT.atMostMs); }),
-    ]);
+    const campaign = await within(OWNER_KEPT.atMostMs, 'Reading whose a campaign is', prisma.campaign.findUnique({ where: { id: campaignId }, select: { ownerId: true } }));
     return campaign?.ownerId ?? null;
   } catch (err) {
     logger.warn('Whose a campaign is could not be read; its work takes turns as nobody else’s', { err, campaignId });
     return null;
-  } finally {
-    clearTimeout(overdue);
   }
 }
 

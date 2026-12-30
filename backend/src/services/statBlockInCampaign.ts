@@ -136,9 +136,6 @@ export interface StatBlockRequest {
  */
 export const PACKAGE_ROW_WAIT_MS = 4_000;
 
-/** How long a write that found the package's row held pauses, holding nothing, before it tries again. */
-const PACKAGE_ROW_PAUSE_MS = 100;
-
 /** A change of the package holds its row: the write's transaction is undone, and tried again from outside it (untilPackageFree). */
 export class PackageRowBusy extends Refused {
   constructor() { super(GAME_SYSTEM_BUSY); }
@@ -276,7 +273,7 @@ export function writeHolding<T>(sender: MapMember, hold: PackageHold | null, lab
  */
 export async function untilPackageFree<T>(sender: string | undefined, attempt: () => Promise<T>): Promise<T> {
   try {
-    return await untilFree(sender, attempt, { until: Date.now() + PACKAGE_ROW_WAIT_MS, isHeld: (error) => error instanceof PackageRowBusy, pauseMs: PACKAGE_ROW_PAUSE_MS });
+    return await untilFree(sender, attempt, { until: Date.now() + PACKAGE_ROW_WAIT_MS, isHeld: (error) => error instanceof PackageRowBusy, late: (error) => error });
   } catch (error) {
     // A wait for a row or a map that ran out, or that the database ended as a deadlock.
     throw lockWaitRanOut(error) ? new PackageRowBusy() : error;

@@ -45,7 +45,8 @@ import { inSerializableTransaction, isSerializationFailure } from '../utils/seri
 import { isForWantOfPlace, placeInHand } from '../utils/longWork';
 import type { TurnQueue } from '../utils/turnQueue';
 import { UNDER_WAY } from '../utils/underWay';
-import { by, createWaitingRoom, type WaitingRoom } from '../utils/waitingRoom';
+import { createWaitingRoom, type WaitingRoom } from '../utils/waitingRoom';
+import { orLate } from '../utils/within';
 import { databaseReplacedSince, RESTORING_MESSAGE } from './restoreState';
 
 /**
@@ -144,36 +145,6 @@ const NOBODY = 'nobody';
  */
 export const theServerFor = (id: string): string => `server:${id}`;
 
-/**
- * Run `attempt` until it does not fail as `isHeld` says, or until there is no
- * time for another before `until`: then its last failure is thrown. It holds
- * nothing in between, and is one of `sender`'s changes that wait, of which
- * there may be so many (WAITING_AT_ONCE). `pauseMs` is how long each pause is.
- * Throws DatabaseReplaced where a restore overtook it.
- */
-export async function untilFree<T>(
-  sender: string | undefined,
-  attempt: () => Promise<T>,
-  { until, isHeld, pauseMs }: { until: number; isHeld: (error: unknown) => boolean; pauseMs: number },
-): Promise<T> {
-  const came = databaseCameTo();
-  const place = waitingRoom.enter(sender ?? NOBODY, undefined, false, keptWhileItWaits());
-  try {
-    for (;;) {
-      try {
-        refuseWhereReplacedSince(came);
-        return await attempt();
-      } catch (error) {
-        if (!isHeld(error) || Date.now() + pauseMs > until) throw error;
-        place.waits();
-        await place.pause(pauseMs);
-      }
-    }
-  } finally {
-    place.leave();
-  }
-}
-
 /** Wait `ms` at most for each lock the transaction takes from here on. */
 export const waitAtMost = async (tx: Prisma.TransactionClient, ms: number): Promise<void> => {
   await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${Math.max(1, Math.ceil(ms))}ms'`);
@@ -191,6 +162,54 @@ async function inTurn<T>(release: () => void, attempt: () => Promise<T>): Promis
   } finally {
     clearTimeout(timer);
     release();
+  }
+}
+
+/**
+ * Run `attempt` until it meets nothing that `isHeld` says someone else has, as
+ * one of `sender`'s changes that wait (WAITING_AT_ONCE). In between it holds
+ * nothing, neither a connection nor a place to read in, and it asks again in a
+ * turn of its own. Where there is no time for another by `until`, it fails
+ * with what `late` makes of its last failure. Throws DatabaseReplaced where a
+ * restore overtook it, and TooManyWaiting where too many wait already.
+ */
+export async function untilFree<T>(
+  sender: string | undefined,
+  attempt: () => Promise<T>,
+  { until, isHeld, late = (error) => gaveUp(errorMessage(error) ?? 'Someone else has a row it needs'), line, neverRefused }:
+    { until: number; isHeld: (error: unknown) => boolean; late?: (error: unknown) => unknown } & Pick<TimeToWait, 'line' | 'neverRefused'>,
+): Promise<T> {
+  const came = databaseCameTo();
+  const place = waitingRoom.enter(sender ?? NOBODY, line, neverRefused, keptWhileItWaits());
+  const toRead = placeInHand();
+  const asked = async (): Promise<T> => {
+    refuseWhereReplacedSince(came);
+    await toRead.takeAgain(until - Date.now()).catch((error: unknown) => {
+      throw isForWantOfPlace(error) ? gaveUp('There was no place to read in for it') : error;
+    });
+    return attempt();
+  };
+  try {
+    if (line !== undefined) toRead.giveBack();
+    if (!(await place.first(until))) throw gaveUp('Those before it had not been made');
+    let release: (() => void) | null = null;
+    for (let nth = 0; ; nth += 1) {
+      try {
+        return await (release === null ? asked() : inTurn(release, asked));
+      } catch (error) {
+        if (!isHeld(error)) throw error;
+        // Not all at once, where many wait for one row.
+        const pause = Math.min(ASKING.longestPauseMs, ASKING.firstPauseMs * 2 ** nth) * (0.75 + Math.random() / 4);
+        if (Date.now() + pause > until) throw late(error);
+        place.waits();
+        toRead.giveBack();
+        await place.pause(pause);
+        release = await place.turn(until);
+        if (release === null) throw late(error);
+      }
+    }
+  } finally {
+    place.leave();
   }
 }
 
@@ -235,59 +254,32 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
   const { maxWait = WAITING_TRANSACTION.maxWait, timeout = WAITING_TRANSACTION.timeout, workMs = WAITING_TRANSACTION.workMs } = time;
   const until = time.until ?? Date.now() + timeout;
   const left = () => until - Date.now();
+  if (left() <= 0 && time.until !== undefined && !time.neverRefused) throw gaveUp('What came before it took all its time');
+  const isHeld = (error: unknown) => error instanceof RowHeld || (lockWaitRanOut(error) && !(time.serializable && isSerializationFailure(error)));
   const came = databaseCameTo();
   let begun = false;
-  const attempt = (): Promise<T> => {
-    const asked = async (tx: Prisma.TransactionClient): Promise<T> => {
-      await waitAtMost(tx, Math.min(ASKING.askMs, left()));
-      // Once it has its connection: a load that begins after this meets the locks of the change, or the change those of the load.
-      refuseWhereReplacedSince(came);
-      const made = await change(tx, (ms = left()) => { begun = true; return waitAtMost(tx, ms); });
-      if (!time.notUndone) refuseWhereReplacedSince(came);
-      return made;
-    };
+  const asked = async (tx: Prisma.TransactionClient): Promise<T> => {
+    await waitAtMost(tx, Math.min(ASKING.askMs, left()));
+    // Once it has its connection: a load that begins after this meets the locks of the change, or the change those of the load.
+    refuseWhereReplacedSince(came);
+    const made = await change(tx, (ms = left()) => { begun = true; return waitAtMost(tx, ms); });
+    if (!time.notUndone) refuseWhereReplacedSince(came);
+    return made;
+  };
+  const attempt = async (): Promise<T> => {
     const limits = { maxWait, timeout: Math.max(workMs, left()) };
-    // Asks nobody: the change it is handed asks.
-    return time.serializable ? inSerializableTransaction(asked, limits) : prisma.$transaction(asked, limits);
-  };
-  const isHeld = (error: unknown) => error instanceof RowHeld || (lockWaitRanOut(error) && !(time.serializable && isSerializationFailure(error)));
-
-  const place = waitingRoom.enter(sender ?? NOBODY, time.line, time.neverRefused, keptWhileItWaits());
-  const toRead = placeInHand();
-  const inPlace = async (work: () => Promise<T>): Promise<T> => {
-    await toRead.takeAgain(left()).catch((error: unknown) => {
-      throw isForWantOfPlace(error) ? gaveUp('There was no place to read in for it') : error;
-    });
-    return work();
-  };
-  try {
-    if (time.line !== undefined) toRead.giveBack();
-    if (!(await place.first(until))) throw gaveUp('Those before it had not been made');
-    if (left() <= 0 && time.until !== undefined && !time.neverRefused) throw gaveUp('What came before it took all its time');
-    for (let nth = 0; ; nth += 1) {
-      try {
-        if (nth === 0) return await inPlace(attempt);
-        const release = await place.turn(until);
-        if (release === null) throw gaveUp('It was not its turn in time');
-        return await inTurn(release, () => inPlace(attempt));
-      } catch (error) {
-        if (noConnectionInTime(error)) {
-          logger.warn('A change gave up on a connection to the database', { why: errorMessage(error) });
-          throw new WaitedTooLong(NOT_MADE.noConnection);
-        }
-        if (!isHeld(error)) throw error;
-        if (begun) throw gaveUp(errorMessage(error) ?? 'Someone else has a row it came to');
-        // Not all at once, where many wait for one row.
-        const pause = Math.min(ASKING.longestPauseMs, ASKING.firstPauseMs * 2 ** nth) * (0.75 + Math.random() / 4);
-        if (Date.now() + pause > until) throw gaveUp(errorMessage(error) ?? 'Someone else has a row it needs');
-        place.waits();
-        toRead.giveBack();
-        await place.pause(pause);
+    try {
+      // Asks nobody: the change it is handed asks.
+      return await (time.serializable ? inSerializableTransaction(asked, limits) : prisma.$transaction(asked, limits));
+    } catch (error) {
+      if (noConnectionInTime(error)) {
+        logger.warn('A change gave up on a connection to the database', { why: errorMessage(error) });
+        throw new WaitedTooLong(NOT_MADE.noConnection);
       }
+      throw begun && isHeld(error) ? gaveUp(errorMessage(error) ?? 'Someone else has a row it came to') : error;
     }
-  } finally {
-    place.leave();
-  }
+  };
+  return untilFree(sender, attempt, { until, isHeld, line: time.line, neverRefused: time.neverRefused });
 }
 
 /**
@@ -305,7 +297,7 @@ export async function turnThatIsWaitedFor(
   try {
     if (turns.isTaken(key)) place.waits();
     const asked = turns.askFor(key, sender, goesAhead);
-    const release = await place.unlessItGivesWay(by(until, asked.turn, null)).catch((error: unknown) => { asked.giveUp(); throw error; });
+    const release = await place.unlessItGivesWay(orLate(until - Date.now(), asked.turn, () => null)).catch((error: unknown) => { asked.giveUp(); throw error; });
     if (release !== null) return release;
     asked.giveUp();
     throw gaveUp('It was not its turn in time');
@@ -333,10 +325,8 @@ export async function changeInTurn<T>(
   const until = Date.now() + timeout;
   const release = await turnThatIsWaitedFor(sender, turns, key, until);
   try {
-    const making = changeThatWaits(sender, change, { maxWait, workMs, until }).then((what) => ({ what }));
-    const made = await by(until + maxWait + workMs + IN_TURN.endMs, making, null);
-    if (made === null) throw new Error('A change was still being made when its turn was over');
-    return made.what;
+    const making = changeThatWaits(sender, change, { maxWait, workMs, until });
+    return await orLate(until + maxWait + workMs + IN_TURN.endMs - Date.now(), making, () => { throw new Error('A change was still being made when its turn was over'); });
   } finally {
     release();
   }

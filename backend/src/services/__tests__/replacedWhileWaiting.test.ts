@@ -111,7 +111,7 @@ it('a write that waits for a game system package is not tried again once the loa
   const attempt = jest.fn(async () => { startReplacingDatabase(); return Promise.reject(busy); });
   expect(startRestore()).toBe(true);
   try {
-    const refused = untilFree(userId, attempt, { until: Date.now() + 1_000, isHeld: (error) => error === busy, pauseMs: 5 });
+    const refused = untilFree(userId, attempt, { until: Date.now() + 1_000, isHeld: (error) => error === busy });
     await expect(refused).rejects.toBeInstanceOf(WaitedTooLong);
     expect(attempt).toHaveBeenCalledTimes(1);
   } finally {

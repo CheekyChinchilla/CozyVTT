@@ -6,6 +6,7 @@
 
 import { waitingByTurns } from './waitingByTurns';
 import { NO_TURN, Refused } from './refused';
+import { orLate } from './within';
 
 /** How many places there are: for the work of the campaigns one person owns, and in all. */
 export interface HowMany {
@@ -80,23 +81,15 @@ export function placesFor(howMany: Readonly<HowMany>): Places {
     async wait(owner, atMostMs) {
       const now = take(owner);
       if (now) return now;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      waiting += 1;
-      try {
-        return await new Promise<() => void>((given, reject) => {
-          const leaveLine = line.add(owner, () => {
-            const place = take(owner);
-            if (place) given(place);
-          });
-          timer = setTimeout(() => {
-            leaveLine();
-            reject(new NoPlaceInTime());
-          }, Math.max(0, atMostMs));
+      let leaveLine = () => {};
+      const soon = new Promise<() => void>((resolve) => {
+        leaveLine = line.add(owner, () => {
+          const place = take(owner);
+          if (place) resolve(place);
         });
-      } finally {
-        waiting -= 1;
-        clearTimeout(timer);
-      }
+      });
+      waiting += 1;
+      return orLate(atMostMs, soon, () => { leaveLine(); throw new NoPlaceInTime(); }).finally(() => { waiting -= 1; });
     },
   };
 }
