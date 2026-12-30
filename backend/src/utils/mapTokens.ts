@@ -2,13 +2,9 @@
  * Writing a map's tokens.
  *
  * Tokens are not rows; they are one JSON list on the map. Every write reads
- * the list, changes it and writes the whole list back, and nothing used to
- * serialise those writes: two requests that read the same list wrote each
- * other's change away. Moving tokens to another map fired a create and a
- * delete per token all at once, so every request answered success while
- * some tokens ended on neither map and others on both, and a player moving a
- * token during a GM's add or delete could lose either write. Every write to
- * a map's tokens now runs under an advisory lock on that map, inside one
+ * the list, changes it and writes the whole list back, so two requests that
+ * read the same list would write each other's change away. Every write to a
+ * map's tokens runs under an advisory lock on that map, inside one
  * transaction, and reads the list fresh once it holds the lock.
  */
 
@@ -296,7 +292,7 @@ export interface MapChange<T> extends WhoseChange {
    * maps, such as a drawing or its author's account, for as long as `timeout`.
    * One that fails undoes it, with nothing made.
    */
-  mayStill?: (tx: Prisma.TransactionClient) => Promise<void>;
+  holdToSender?: (tx: Prisma.TransactionClient) => Promise<void>;
   /** How many milliseconds the transaction is given at least once it has the maps, and may wait for each lock after them. */
   timeout?: number;
   /**
@@ -342,7 +338,7 @@ export interface MapChange<T> extends WhoseChange {
 export async function withMapsLocked<T>(
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  { sender, isGm, until = Date.now() + MAP_TURN_LIMITS.waitMs, first, mayStill, timeout = TRANSACTION_MS, saved, telling }: MapChange<T> = {},
+  { sender, isGm, until = Date.now() + MAP_TURN_LIMITS.waitMs, first, holdToSender, timeout = TRANSACTION_MS, saved, telling }: MapChange<T> = {},
 ): Promise<T> {
   const ids = [...new Set(mapIds)].sort();
   const release = await turnsFor(ids, { sender, isGm }, until);
@@ -369,9 +365,9 @@ export async function withMapsLocked<T>(
     // In the order the deletion of a campaign and the update of a game system take them.
     await tx.$queryRaw`SELECT id FROM "Map" WHERE id = ANY(${ids}) ORDER BY id FOR NO KEY UPDATE`;
     await waitForTheRest(timeout);
-    await mayStill?.(tx);
+    await holdToSender?.(tx);
     const result = await fn(tx);
-    await mayStill?.(tx);
+    await holdToSender?.(tx);
     made = { result };
     return result;
   }, { maxWait: MAP_TURN_LIMITS.connectMs, timeout: MAP_TURN_LIMITS.waitMs, workMs: timeout, until: Math.max(until, Date.now() + 1) });

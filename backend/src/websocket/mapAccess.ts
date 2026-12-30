@@ -34,10 +34,10 @@ export const sentOn = (socket: AuthenticatedSocket, { campaignId, role }: { camp
 });
 
 /** Why a member's event changed nothing. */
-export interface Refused { refused: string }
+export interface EventRefusal { refused: string }
 
 /** The answer to an event that names a map withMapLockedFor turns away: the one a map that does not exist has. */
-export const NOT_THEIR_MAP: Refused = { refused: 'Map not found' };
+export const NOT_THEIR_MAP: EventRefusal = { refused: 'Map not found' };
 
 /** Whether a map is one of this member's campaign that they may read now: the GM any, anyone else the one the table is on (canReadMap). */
 export async function mayActOnMap(mapId: string, { campaignId, role }: Pick<MapMember, 'campaignId' | 'role'>): Promise<boolean> {
@@ -99,13 +99,13 @@ export async function roleSince(socket: AuthenticatedSocket, sent: MapMember): P
 }
 
 /** What an event is answered whose sender has WAITING_AT_MOST waiting before it. */
-export const TOO_MANY_WAITING: Refused = { refused: 'You have too many requests waiting already. This one was not made: try again in a moment.' };
+export const TOO_MANY_WAITING: EventRefusal = { refused: 'You have too many requests waiting already. This one was not made: try again in a moment.' };
 
 /** What an event is answered whose sender's turn did not come in the time it could wait. */
-export const TURN_DID_NOT_COME: Refused = { refused: 'The server is busy with other requests, so this one was not made. Try again in a moment.' };
+export const TURN_DID_NOT_COME: EventRefusal = { refused: 'The server is busy with other requests, so this one was not made. Try again in a moment.' };
 
 /** A turn, or that refusal once it has waited too long for it. */
-async function turnOrRefused(turn: Promise<() => void>): Promise<(() => void) | Refused> {
+async function turnOrRefused(turn: Promise<() => void>): Promise<(() => void) | EventRefusal> {
   try {
     return await turn;
   } catch (error) {
@@ -115,10 +115,10 @@ async function turnOrRefused(turn: Promise<() => void>): Promise<(() => void) | 
 }
 
 /** What becomes of an event whose sender has gone meanwhile, and hears no answer. */
-const SENDER_GONE: Refused = { refused: NOT_IN_CAMPAIGN };
+const SENDER_GONE: EventRefusal = { refused: NOT_IN_CAMPAIGN };
 
 /** Whether what a member's event came to is that it was refused. */
-export const isRefused = (answer: unknown): answer is Refused => typeof answer === 'object' && answer !== null && 'refused' in answer;
+export const isRefused = (answer: unknown): answer is EventRefusal => typeof answer === 'object' && answer !== null && 'refused' in answer;
 
 /** Members whose events have a map's sight worked out, by their id. */
 const working = createTurnQueue();
@@ -132,7 +132,7 @@ const working = createTurnQueue();
  * hear what the work is for: it is not begun then. A change is made all the
  * same, so whoever makes one gives none.
  */
-export async function oneForMember<T>(userId: string | undefined, work: () => Promise<T>, isGone = () => false): Promise<T | Refused> {
+export async function oneForMember<T>(userId: string | undefined, work: () => Promise<T>, isGone = () => false): Promise<T | EventRefusal> {
   const line = userId ?? '';
   if (working.waitingFor(line) >= WAITING_AT_MOST) return TOO_MANY_WAITING;
   const release = await turnOrRefused(working.turnFor(line));
@@ -155,7 +155,7 @@ export async function oneForMember<T>(userId: string | undefined, work: () => Pr
 const asking = createTurnQueue();
 
 /** How withMapLockedFor makes a change. */
-export interface MemberChange<T> extends Omit<MapChange<T>, 'mayStill'> {
+export interface MemberChange<T> extends Omit<MapChange<T>, 'holdToSender'> {
   /** For an event only the GM may send: what any other member is answered, a GM who is not one any more by the time the change is made included. */
   gmOnly?: string;
 }
@@ -178,12 +178,12 @@ export async function withMapLockedFor<T>(
   member: MapMember,
   fn: (tx: Prisma.TransactionClient, role: string | undefined) => Promise<T>,
   { gmOnly, ...change }: MemberChange<T> = {},
-): Promise<T | Refused> {
+): Promise<T | EventRefusal> {
   const until = Date.now() + MAP_TURN_LIMITS.waitMs;
   const isGm = member.role === 'GM';
   const next = await turnThatIsWaitedFor(member.userId, asking, `${member.campaignId}:${mapId}`, until, { room: mapChangesWaiting, goesAhead: isGm });
   let judgedAs: string | undefined;
-  const mayStill = async (tx: Prisma.TransactionClient): Promise<void> => {
+  const holdToSender = async (tx: Prisma.TransactionClient): Promise<void> => {
     const role = await roleNow(tx, member);
     if (role === undefined) throw new NotTheirsToMake(NOT_IN_CAMPAIGN);
     if (gmOnly !== undefined && role !== 'GM') throw new NotTheirsToMake(gmOnly);
@@ -194,7 +194,7 @@ export async function withMapLockedFor<T>(
   try {
     if (!(await within(MAP_TURN_LIMITS.tellMs, 'Asking whose map it is', mayActOnMap(mapId, member)))) return NOT_THEIR_MAP;
     // Takes its place in the map's line as it is called, before the next event asks.
-    changing = withMapsLocked([mapId], (tx) => fn(tx, judgedAs), { sender: member.userId, isGm, until, ...change, mayStill });
+    changing = withMapsLocked([mapId], (tx) => fn(tx, judgedAs), { sender: member.userId, isGm, until, ...change, holdToSender });
   } finally {
     next();
   }

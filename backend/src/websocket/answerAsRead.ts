@@ -22,7 +22,7 @@ import { readOf, tableOf, turnOf, type ToldApart } from './readAgain';
  * longer they can wait for their answer to be begun, in milliseconds, asked
  * before each wait: for ever, where nothing in front of them gives up.
  */
-export interface Asker { userId: string; campaignId: string; mapId: string; isGone: () => boolean; mayStill?: () => Promise<boolean>; waitLeft?: () => number }
+export interface MapReader { userId: string; campaignId: string; mapId: string; isGone: () => boolean; mayStill?: () => Promise<boolean>; waitLeft?: () => number }
 
 /** Reads made for one answer, at most. The last is made in the map's turn. */
 const READS_FOR_AN_ANSWER = 3;
@@ -47,7 +47,7 @@ const READS_FOR_AN_ANSWER = 3;
  * or gone on with for one who has gone.
  */
 export async function answerAsRead<R, T>(
-  { userId, campaignId, mapId, isGone, mayStill, waitLeft = () => Infinity }: Asker, read: () => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
+  { userId, campaignId, mapId, isGone, mayStill, waitLeft = () => Infinity }: MapReader, read: () => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
 ): Promise<boolean> {
   /** One read, answered unless something of `holds` was told the asker meanwhile, or the turn it is made in was over. Whether there is nothing left to do for them. */
   const isDoneWith = async (holds: readonly ToldApart[], workOut: WorkOut, isOver = () => false): Promise<boolean> => {

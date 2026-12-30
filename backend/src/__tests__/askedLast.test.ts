@@ -10,7 +10,7 @@
  * `waitForTheRest`: from there on it waits for seconds. Those, and the
  * transactions made another way, are found in the source here, and the last
  * thing each does is to ask. A change of a map says who may still make it
- * (`mayStill`). One that asks nobody says so in a comment above it: "Asks
+ * (`holdToSender`). One that asks nobody says so in a comment above it: "Asks
  * nobody", and why.
  */
 
@@ -18,7 +18,7 @@ import ts from 'typescript';
 import { parsed, saysBeside, sourcesIn, SRC, whereIs } from './helpers/sources';
 
 /** What asks whether the sender of a change may make it still. Each throws where they may not, which undoes the change. */
-const ASKS = new Set(['stillSentBy', 'holdToSignIn', 'holdToAdmin', 'holdToGm', 'holdToWhoAsked', 'mayStill']);
+const ASKS = new Set(['stillSentBy', 'holdToSignIn', 'holdToAdmin', 'holdToGm', 'holdToWhoAsked', 'holdToSender']);
 /** What is handed a change and asks after it. */
 const ASKS_AFTER = new Set(['keptForAdmin']);
 
@@ -60,7 +60,7 @@ for (const file of sourcesIn(SRC)) {
     if (ASKS_AFTER.has(name)) changes.push({ node, asks: change !== undefined });
     if (name === 'withMapsLocked') {
       const options = node.arguments[2];
-      changes.push({ node, asks: options !== undefined && ts.isObjectLiteralExpression(options) && options.properties.some((property) => property.name?.getText() === 'mayStill') });
+      changes.push({ node, asks: options !== undefined && ts.isObjectLiteralExpression(options) && options.properties.some((property) => property.name?.getText() === 'holdToSender') });
     }
   };
   visit(parsed(file));

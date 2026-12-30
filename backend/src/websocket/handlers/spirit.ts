@@ -14,7 +14,7 @@ import { isValidSpiritStyle } from '../../utils/styleAllowlists';
 import { Token, broadcastMapData, keepNews, tellMap, withinCeiling, type TokenNews, toldNotMade } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { asItStood, type TokenAsItStood } from '../../utils/spirit-layer';
-import { sentOn, withMapLockedFor, type Refused } from '../mapAccess';
+import { sentOn, withMapLockedFor, type EventRefusal } from '../mapAccess';
 import { getState as getCombatState } from '../initiativeState';
 import { orderFollows, resendInitiativeSoon, resendInitiativeState } from './initiative';
 import { tokenNews } from '../fogTokens';
@@ -170,10 +170,10 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
       }
 
       // Find and update the token, in the list as it is under the map's
-      // lock, like every other write to a map's tokens: a move or an add
-      // landing meanwhile used to be written away.
+      // lock, like every other write to a map's tokens, so that a move or an
+      // add landing meanwhile is kept.
       const campaignId = socket.campaignId;
-      const updated = await withMapLockedFor(mapId, sentOn(socket, { campaignId, role: socket.role }), async (tx): Promise<{ changed: TokenAsItStood[]; lightingEnabled: boolean; news: TokenNews } | Refused> => {
+      const updated = await withMapLockedFor(mapId, sentOn(socket, { campaignId, role: socket.role }), async (tx): Promise<{ changed: TokenAsItStood[]; lightingEnabled: boolean; news: TokenNews } | EventRefusal> => {
         const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
         const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
         if (!held) return { refused: 'Token not found' };

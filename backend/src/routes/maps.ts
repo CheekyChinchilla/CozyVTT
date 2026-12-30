@@ -2354,7 +2354,7 @@ async function withMapsLockedForRequest<T>(
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
   { until = Date.now() + MAP_TURN_LIMITS.waitMs, ...change }: Omit<MapChange<T>, 'saved'> = {},
 ): Promise<T> {
-  return withMapsLocked<T>(mapIds, fn, { sender: req.session.userId, mayStill: (tx) => holdToSignIn(req, tx), ...change, until: Math.min(until, Date.now() + waitLeft(req)) });
+  return withMapsLocked<T>(mapIds, fn, { sender: req.session.userId, holdToSender: (tx) => holdToSignIn(req, tx), ...change, until: Math.min(until, Date.now() + waitLeft(req)) });
 }
 
 /**
@@ -2367,8 +2367,8 @@ const withMapsLockedForGm = <T>(
   req: AuthenticatedRequest,
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  change: Omit<MapChange<T>, 'saved' | 'mayStill'> = {},
-): Promise<T> => withMapsLockedForRequest(req, mapIds, fn, { isGm: true, ...change, mayStill: (tx) => holdToGm(tx, senderOf(req)) });
+  change: Omit<MapChange<T>, 'saved' | 'holdToSender'> = {},
+): Promise<T> => withMapsLockedForRequest(req, mapIds, fn, { isGm: true, ...change, holdToSender: (tx) => holdToGm(tx, senderOf(req)) });
 
 /** Said of a token that is not on the map, and of one the sender may not know is there. */
 const NO_SUCH_TOKEN = { status: 404, error: 'Not Found', message: 'Token not found on this map' } as const;
