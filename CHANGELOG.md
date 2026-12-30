@@ -31,7 +31,17 @@ docker compose logs backend | grep -i migrat
 
 You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
-There is no new setting and no manual step, and `.env` needs no change. The backend may now use 768 MB of memory, where it had 512 MB. **On a server with 1 GB of memory,** put `BACKEND_MEMORY_LIMIT=512M` in `.env` to keep it as it was (see [Backend memory](docs/DEPLOYMENT.md#backend-memory)). If your `.env` sets `BACKEND_MEMORY_LIMIT`, your value stays. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all four.
+There is no new setting and no manual step, and `.env` needs no change. The database keeps running while the other containers are recreated with the new version. The backend may now use 768 MB of memory, where it had 512 MB. **On a server with 1 GB of memory,** put `BACKEND_MEMORY_LIMIT=512M` in `.env` to keep it as it was (see [Backend memory](docs/DEPLOYMENT.md#backend-memory)). If your `.env` sets `BACKEND_MEMORY_LIMIT`, your value stays. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all four.
+
+**This release changes `docker-compose.yml`:** the backend's memory limit is raised there. If you have never edited the file, there is nothing else to do. If you have, `git pull` stops and names it. Set your change aside, update, and put it back:
+
+```bash
+git stash
+git pull origin main
+git stash pop
+```
+
+If `git stash pop` reports a conflict, [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml) has the steps. An install with no copy of the repository fetches the new file as [Updating this install](docs/DEPLOYMENT.md#updating-this-install) shows.
 
 Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
@@ -75,7 +85,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The spell area presets follow the map's scale.** At 10 ft a square they are 20 to 120 ft, where they were 10 to 60 ft, and the tool starts at 40 ft instead of 20 ft; at 5 ft a square nothing changes. A size can now hold a decimal, such as 7.5 ft. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
 
-- **A player with very many tokens sees by the first of them.** On a map with dynamic lighting and thousands of walls, the server looks through at least 6 of one player's tokens, and more than a hundred on most maps. What only the others could see is missing for that player, and one token with thousands of walls drawn on one spot by it sees nothing. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
+- **A player with very many tokens sees by the first of them.** On a map with dynamic lighting and thousands of walls, the server looks through at least 6 of one player's tokens, and more than a hundred on most maps. What only the others could see is missing for that player. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
 
 - **The GM is told when a token cannot see for too many walls.** Beside thousands of walls close together, on a map that thousands of them cross, or as one of very many tokens of one player, a token can see nothing, and a light can light nothing. A line over the GM's map names them and says what to do. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
 
@@ -127,6 +137,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A server that is too busy says so.** While the database was busy for several seconds, a change you saved failed as if something were broken. The message now says that the server is busy and that nothing was done, so you can try again in a moment.
 
+- **A request no longer waits for ever on a database that has gone.** Where the database's machine lost power or its network dropped, a request already sent to it could wait for as long as the backend ran. It now fails after a while, and the next one uses a new connection.
+
 - **An export that fails says what to do next.** Where something in front of the server answered in its place, such as a proxy, the page said only that the campaign, the map or the character could not be exported. It now says what happened and what to try.
 
 - **Enter goes on from every box that asks for a password.** It did nothing in **Regenerate** for an API key, nor on any step of the first setup, where only the button worked.
@@ -145,9 +157,9 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The hit point bar of a long picture turned on end stays over the picture.** It kept the width the picture has lying down, and reached over the tokens at both sides.
 
-- **Players see nothing of a creature that stands under a Full Art picture.** Parts of its ring, hit point bar and badges showed past the edges of the picture. You still see it, and so does the player who controls it. To keep a creature secret, use **Hide from Players**: covering it does not. See [The Campaign Roster](docs/GM_GUIDE.md#the-campaign-roster).
+- **Players see nothing of a creature that stands under a Full Art picture.** Parts of its ring, hit point bar and badges showed past the edges of the picture; now only you and the player who controls it see it. To keep a creature secret, use **Hide from Players**: covering it does not. See [The Campaign Roster](docs/GM_GUIDE.md#the-campaign-roster).
 
-- **A token's condition badges stay inside the token.** They stood over the square above it, and zoomed out they ran several squares to each side. They are now in its lower half, with those that have no room counted in the grey **+N** badge. Zoomed far out there are none: zoom in, or hover the token.
+- **A token's condition badges stay inside the token.** They stood over the square above it, and zoomed out they ran several squares to each side. They are now in its lower half, with those that have no room counted in the grey **+N** badge; zoomed far out there are none until you zoom in or hover the token.
 
 - **A turned Full Art token is hovered and picked up where you see it.** A click on the part of its picture that reached over the squares beside it missed it, and the card at the bottom left named a creature hidden under it. See [Turning a Token](docs/GM_GUIDE.md#turning-a-token).
 
@@ -185,15 +197,15 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Small text is easier to read, in every theme.** Hints, labels, times, counts and the words in an empty box were too faint, more so on dark themes' panels and the map's tool panels. On a sheet's coloured header the words are clearer, a refused box is marked in the colour of an error, and **Amber Gold** and **Golden** end in a lighter gold.
 
-- **The boxes you type and choose in have an edge you can see, in every theme.** Their outline was so faint that a box on a form or a character sheet was hard to find. The box you are in now has a clear ring, and one whose entry is refused a double red line. Switches, on or off, and the boxes to tick on a Horror d100 sheet's skills show too.
+- **The boxes you type and choose in have an edge you can see, in every theme.** Their outline was so faint that a box on a form or a character sheet was hard to find. The box you are in now has a clear ring, one whose entry is refused has a double red line, and switches and the boxes to tick on a Horror d100 sheet's skills show too.
 
 - **An empty box looks empty.** The hint in it is now slanted and softer than what you type, and still easy to read. On a sheet's coloured header the boxes are darker or lighter where it takes that to tell the two apart.
 
 - **The words in a dropdown are easy to read in dark themes.** The lists of a character sheet's editor, most of all Fantasy d20's, stood on a grey that took the words away.
 
-- **You can see where the keyboard is in every theme.** The ring round a button, a tick box or a link was faint, or lost on a sheet's header and the map's dark tool panels. Every control now has a clear one, whole at the edge of a list that scrolls, and a mouse click leaves none on a button. Sliders, ticks and the colours you can pick show as well.
+- **You can see where the keyboard is in every theme.** The ring round a button, a tick box, a slider or a link was faint, or lost on a sheet's header and the map's dark tool panels. Every control now has a clear one, whole at the edge of a list that scrolls, and a mouse click leaves none on a button.
 
-- **What you reach with Tab comes wholly into view.** In a row that scrolls, as the drawing tools on a phone, the Admin Panel's tabs or its list of users, it could stay half past the edge or under the fade there, and in the **Map Library** and the side panels under the heading at the top. On a phone the Admin Panel's tabs have no scrollbar to lie over them.
+- **What you reach with Tab comes wholly into view.** In a row that scrolls, such as the drawing tools on a phone or the Admin Panel's tabs, it could stay half past the edge, and in the **Map Library** and the side panels under the heading at the top. On a phone the Admin Panel's tabs have no scrollbar to lie over them.
 
 - **The token editor opens to the keyboard.** The focus stayed on the button behind it, and **Tab** did nothing. **Tab** also stays inside a window whose last control is hidden or is an option you have not picked.
 
@@ -201,7 +213,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The box you type a map's label in shows on any picture.** An empty one was a faint dashed line. It now has a black and a white ring, in the drawing tools and **Mapmaker**.
 
-- **Outlined buttons and those that offer a choice have an edge you can see.** The ones not chosen were barely outlined, and a sheet's **Roll mode**, a new document's format and a user's rights showed the chosen one by a pale tint. It now has a line inside its edge, and a screen reader says which it is in **Atmosphere**, the **Vibe Tracker**, **Campaign Settings**, the Asset Library and the picture lists too.
+- **Outlined buttons and those that offer a choice have an edge you can see.** The ones not chosen were barely outlined, and a sheet's **Roll mode**, a new document's format and a user's rights showed the chosen one by a pale tint. The chosen one now has a line inside its edge, and a screen reader says which it is, in **Atmosphere** and **Campaign Settings** too.
 
 - **The buttons in the dark tool panels over the map have an edge you can see.** In the GM's fog, light and wall panels, the drawing tools and **Mapmaker** they were hard to tell from the panel. The one you chose now has a double line, and in the GM's panels a screen reader says which it is.
 
@@ -211,7 +223,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The box that picks a light's own colour is whole.** In the GM's **Lights** panel it was a sliver beside the colour's code.
 
-- **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes. A tool that is on now has a ring, so you can tell it from one that is off with the pointer on it. A screen reader says whether spirit tokens are shown.
+- **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes. A tool that is on now has a ring that shows with the pointer on it, and a screen reader says whether spirit tokens are shown.
 
 - **The notice that you were signed out can be read in the Paint panel.** Its words were dark on the map's dark panel. On a character sheet the small labels are clearer too, such as **Equipped** beside an item and **OVERLOADED** on Fantasy d20's bulk.
 
@@ -225,11 +237,11 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A character sheet's name and experience no longer touch.** In the 5E and Fantasy d20 editors the two boxes met on a screen 1280 pixels wide.
 
-- **The Horror d100 editor asks for a character's name.** **Save** with the box empty was refused by the server and marked nothing. The box is now marked with what is missing, as in the other editors. A line in **Possessions** that begins with a dash no longer has the whole sheet refused.
+- **The Horror d100 editor asks for a character's name.** **Save** with the box empty was refused by the server and marked nothing; the box is now marked with what is missing, as in the other editors. A line in **Possessions** that begins with a dash no longer has the whole sheet refused.
 
-- **A sheet no longer drops the description of a feature that has no name.** In the 5E and Fantasy d20 editors, saving with a feature's name empty removed the whole feature and said nothing. **Save** now asks you to name it or remove it. A row left wholly blank is still left out.
+- **A sheet no longer drops the description of a feature that has no name.** In the 5E and Fantasy d20 editors, saving with a feature's name empty removed the whole feature and said nothing. **Save** now asks you to name it or remove it, and still leaves out a row that is wholly blank.
 
-- **A sheet shows an entry that has no name, and its editor says at once which one needs one.** A feature, a 5E skill of your own and the allies of a Fantasy d20 character were left out of the sheet without a name, text and all. The editor asked for a name only once you pressed **Save**. Its red box now shows as it opens, and each line in it goes to the box to fill in. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+- **A sheet shows an entry that has no name, and its editor says at once which one needs one.** A feature, a 5E skill of your own and a Fantasy d20 character's allies were left out of the sheet without a name, text and all, and the editor asked for one only at **Save**. Its red box now shows as the editor opens, and each line in it goes to the box to fill in. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
 
 - **A box Save asked you to fill in is no longer marked once you have.** In the Fantasy d20 editor it stayed red, and in the list above the sheet, until you pressed **Save** again.
 
@@ -289,7 +301,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The browser's Back and a reload ask before a document you are writing is lost.** Only closing its window did.
 
-- **CozyVTT asks before something shown once is lost.** A new API key, new backup codes and a user's temporary password went at once when you signed out, left or reloaded the page, or pressed a button there that closes them, such as **Disable** or **Pwd**. What is shown also stays on the page when your sign-in ends meanwhile. The page that sets up two-factor authentication asked on a reload alone, and now on Back too.
+- **CozyVTT asks before something shown once is lost.** A new API key, new backup codes and a user's temporary password went at once when you signed out, left or reloaded the page, or pressed a button there that closes them. They also stay on the page when your sign-in ends meanwhile, and the page that sets up two-factor authentication now asks on Back too.
 
 - **New backup codes always show once they are made.** Folding the form away on your profile while they were being made lost them, and the old ones had already stopped working. They now show whatever you pressed meanwhile, until you click **Done**.
 
@@ -303,11 +315,11 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The arrow keys choose a new document's format and who can read it, and what an API key may do.** Each answer took a press of **Tab** of its own, and the arrows did nothing.
 
-- **A screen reader says which row or card a button or a box is for.** Buttons such as **Set Active**, **Edit** and **Read**, and boxes such as **Equip**, **Expertise** and **Attack Bonus** on a sheet, had the same name on every one, or none. Of several with one name, each says its place, such as "Goblin (2 of 3)". This covers a sheet to edit and to view, down to a weapon's properties and its rolls, the campaign's panels and windows, notifications, every **Cancel** on the Profile page, the dashboard, documents, templates and the Admin Panel.
+- **A screen reader says which row or card a button or a box is for.** Buttons such as **Set Active** and **Edit**, and boxes such as **Equip** and **Attack Bonus** on a sheet, had the same name on every one, or none. Each now says its row or card, from character sheets to the Admin Panel, and of several with one name each says its place, such as "Goblin (2 of 3)".
 
 - **A button that works for a moment keeps the keyboard.** **Duplicate** in the **Token Roster**, **Roll** in the **Dice** panel and others turned off while they worked, and a browser may take the keyboard off a button that is off. Each now keeps it, does nothing more until it is done, and tells a screen reader that it is off meanwhile.
 
-- **The keyboard stays near a row or a panel that goes away.** After you removed a row or an entry of a sheet, deleted a map or a document, or pressed another button that goes away or turns off with its press, such as **Zoom In** at its nearest, the focus was on nothing, and a screen reader lost its place. It is now on the row beside it, the list, the group of buttons, the window or the page.
+- **The keyboard stays near a row or a panel that goes away.** After you removed a row or an entry of a sheet, deleted a map or a document, or pressed a button that goes away or turns off with its press, the focus was on nothing, and a screen reader lost its place. It is now on the row beside it, the list, the group of buttons, the window or the page.
 
 - **The keyboard starts on a page's title when you go to another page.** A link, a button or being sent somewhere, such as to the dashboard from a campaign you are not in, left it on nothing. A screen reader said nothing of the new page.
 
@@ -327,7 +339,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Load more keeps the keyboard in its list.** It stayed on the button, below everything that had come, and with the last of the list the button went and the keyboard was on nothing. It now goes to the first of what came each time, and in the chat to the oldest message that came.
 
-- **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so holding **Enter** on **Create key** or **Regenerate**, or pressing it twice, closed the window before anyone had read it. It now starts on **Copy**. The button that puts away a key, a temporary password or backup codes does nothing in the first moment.
+- **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so pressing **Enter** twice on **Create key** or **Regenerate** closed the window before anyone had read it. It now starts on **Copy**, and the button that puts away a key, a temporary password or backup codes does nothing in the first moment.
 
 - **The keyboard is on Copy as a temporary password or new backup codes show.** After **Create User** and at the end of a two-factor set-up it was on nothing. Back on your profile after the set-up, it is on **Backup Codes**.
 
@@ -339,13 +351,13 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Typing and new messages stay quick in a long chat.** Each letter typed in the chat box, and each message that arrived, drew every message on screen again, up to 800 of them. Only what changed is drawn now.
 
-- **Typing stays quick beside a long list.** Each letter typed in the Creature Library, the token templates, the Token Manager, the Dice panel, a past session's notes or the Admin Panel's **Users** and **Assets** tabs drew everything listed there again. With many tokens on a map, a change to one drew the whole Token Roster, and a change to one combatant the whole initiative order. Only what changed is drawn now.
+- **Typing stays quick beside a long list.** Each letter typed in the Creature Library, the token templates, the Token Manager, the Dice panel, a past session's notes or the Admin Panel drew everything listed there again, and a change to one token or combatant the whole Token Roster or initiative order. Only what changed is drawn now.
 
 - **One week, one month and one unread message are written as one.** Campaign and character cards and the Chat tab's badge used the plural for them.
 
 - **Back from your profile no longer returns to a two-factor set-up that is over.** One press goes to the page you were on before, after **Done** and after **Cancel**.
 
-- **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered. The notice that the changes are still open goes with the page. The first character typed counts at once: a removal in the moment after it closed the editor.
+- **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered, with a notice that the changes were still open. A removal in the moment after the first character typed no longer closes the editor.
 
 - **A character saves at the first press after its player leaves a campaign.** With its editor open as they were removed or left, **Save** said that the character had been changed somewhere else, and it took a second press. What the GM did change is still shown first.
 
@@ -361,7 +373,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Shift and a click adds a short wall to the selection when you are zoomed out.** With every part of the wall close to one of its ends, the click took the end and dropped the walls you had selected. Where several walls are that close, the nearest one is taken.
 
-- **A page or window says when something it needs could not be loaded.** When your campaigns could not be loaded, **Upload** in **Documents** left **Campaign** out of the choices and said nothing. The same went for saved rolls, favorite creatures, the server's configuration in the Admin Panel's **Settings** and others. Each now has a line saying so, with **Try again**, and no longer says beside it that there are none yet.
+- **A page or window says when something it needs could not be loaded.** When your campaigns could not be loaded, **Upload** in **Documents** left **Campaign** out of the choices and said nothing, and the same went for saved rolls, favorite creatures, the server's configuration in the Admin Panel's **Settings** and others. Each now says so, with **Try again**.
 
 - **Skip to main content works on every page.** The link that comes first with **Tab** led nowhere at the table, in **Documents** and on a character's page, and after it the browser's Back had to be pressed once more on any page. Every page now has a main part a screen reader can go to.
 
@@ -371,9 +383,9 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A secret roll from a character sheet shows its result once.** With the **Dice** panel out of sight it opened the **Secret Roll** window and gave a message as well. Now the window alone opens.
 
-- **A message no longer covers the top of a side panel.** It came up over the **Close** button and the controls at the top of **Edit Token**, **Token Manager** and the other panels. It now stands beside the panel, or on a phone or a tablet at the foot of the screen, where the panel's last controls can be scrolled clear of it.
+- **A roll's message, and most others, no longer cover the top of a side panel.** They came up over the **Close** button and the controls at the top of **Edit Token**, **Token Manager** and the other panels. They now stand beside the panel, or on a phone or a tablet at the foot of the screen, where the panel's last controls can be scrolled clear of a message of two lines.
 
-- **A message no longer covers the buttons of a character sheet.** The messages that come up over the page lay on **Save** and **Cancel** on a phone, and on the right-hand roll buttons on a computer. Over a sheet only the newest now shows, at its foot, where a long roll is cut short and an error stays its time while you roll.
+- **A roll's message no longer covers the buttons of a character sheet.** The messages that come up over the page lay on **Save** and **Cancel** on a phone, and on the right-hand roll buttons on a computer. Over a sheet only the newest now shows, at its foot, with a long roll cut short; a long error on a phone can still reach over the lines above until it goes.
 
 - **The notice telling an administrator to set up two-factor authentication goes once it is set up.** It stayed on every page until you reloaded.
 
@@ -399,8 +411,6 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A wall that could not be added leaves the line you are drawing at once.** It stayed there as a thin line until **Done**, and the next wall started where it ended. The line now goes on from the point before it.
 
-- **A message about a value the server cannot take names what it is about.** Some said only that something was too big or missing, on a form with a dozen boxes.
-
 - **Opening and closing a door again and again no longer keeps the map from everyone.** On a map with dynamic lighting, what players see is sent a moment after a door, wall or light changes. Each change started that wait again, so a creature could stay unseen, or in view, for as long as someone went on.
 
 - **The GM's secret rolls show in every window the GM has open.** On a second screen or device, one appeared only after loading the page again. An initiative roll for a hidden creature no longer opens the **Secret Roll** window on each of them.
@@ -414,6 +424,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **A token's details and menu close when it leaves your map.** After the GM removed or hid the token, or it went out of sight, its details stayed until you moved the pointer, and its menu until you clicked.
 
 - **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could change the list the entry was in. CozyVTT now passes over it, and it stays stored until an edit replaces all the map's walls or lights at once.
+
+- **A campaign that holds a token with a damaged picture can be exported.** The export failed where the picture was stored as anything but text. The token now goes into the archive without one.
 
 - **A Universal VTT file gives its picture's square size with decimals.** It was rounded to a whole number, and a photo taken with the camera on its side was measured before it was turned upright, so another program's grid did not fit the picture. See [Exporting a Universal VTT file](docs/GM_GUIDE.md#exporting-a-universal-vtt-file).
 
@@ -433,7 +445,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Making a map much larger keeps its walls and lights within reach.** One reaching far past the map's edge could be moved millions of pixels away, and importing an archive of the campaign then left it out. A wall now ends 500 squares from the map, along the same line, and a light stops there.
 
-- **What is too long or too large is said in plain words.** A token's notes over their limit, or a number a creature cannot have, were refused in words meant for a program. The answer now names the box and the most it can hold, and every box for text stops there.
+- **A message about a value the server refuses names the value, in plain words.** On a form with a dozen boxes a message could say only that something was too big or missing, or be worded for a program. It now names the box and the most it can hold, and every box for text stops there.
 
 - **A map made larger is seen to its new edge at once.** On a map with dynamic lighting, what a token sees and a light reaches stopped at the old edge on pages already open, until the token, the light or a wall changed.
 
@@ -481,7 +493,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A file an administrator moves to a campaign while its owner's account is being deleted is kept.** It could be deleted with the account's own files.
 
-- **A campaign being deleted keeps nobody waiting while the server looks at what uses its files.** With many files that took a while, since every map on the server was searched for each in turn, and its table could not chat or roll until it was over. All of them are now searched for at once, and a file another campaign starts to use in that time is kept, and goes to its uploader.
+- **A campaign being deleted keeps nobody waiting while the server looks at what uses its files.** With many files that took a while, and its table could not chat or roll until it was over. All the files are now searched for at once, and one that another campaign starts to use in that time is kept and goes to its uploader.
 
 - **Deleting an account with hundreds of files of its own no longer takes so long that the page gives up on it.** The page could say that it had failed while the account was being deleted all the same.
 
@@ -563,7 +575,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Importing a Universal VTT file no longer holds the file in memory.** The whole file was read at once with its picture beside it, and one made up of something other than walls could take all the memory the server has. It is now read a piece at a time, and a file with far more in it than any map uses is refused.
 
-- **Changes that wait for one another no longer stop the whole server.** A few that all waited for the same thing, such as notes for a campaign being deleted, used every connection the server has to its database, and nobody could load a page or sign in until they were done. One that waits now uses none, and is given up where that takes too long, with its sender told that nothing was changed; whatever one person has the server do uses half of the connections at most.
+- **Changes that wait for one another no longer stop the whole server.** A few that all waited for the same thing, such as notes for a campaign being deleted, used every connection the server has to its database, and nobody could load a page or sign in. One that waits now uses none and is given up after a time, with its sender told, and one person's work uses half of the connections at most.
 
 - **What the tokens of one map may hold together is limited.** A map full of tokens that each had the longest notes and stat block came to more than the server has memory for, and it was read again with every move. The limit has room for about 500 creatures with detailed stat blocks, and a map that already holds more keeps it. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
@@ -579,7 +591,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A change, a message or a roll is made only if its sender may still make it.** One still waiting when its sender stopped being the GM, was removed from the campaign, signed out or lost the right to what it changed or deleted went through all the same. It is now refused, and nothing is changed, at the table, in someone's own account and in the Admin Panel alike.
 
-- **An administrator who loses the role can no longer finish what they had started.** A restore from a backup, or a change to an account, a game system, the instance's settings, how people sign in or someone else's character template, is now refused if whoever asked for it loses the right to it before it is made. So is a restore whose sign-in has ended, such as by a new password set in another browser, and a refused restore says that nothing was restored.
+- **An administrator who loses the role can no longer finish what they had started.** A restore from a backup, or a change to an account, a game system, the instance's settings, how people sign in or someone else's character template, is now refused if whoever asked for it loses the right to it before it is made. So is a restore whose sign-in has ended, and it says that nothing was restored.
 
 - **The first answer to an invitation is the one that counts.** Accepting and declining one at the same moment, in two tabs, could leave you in the campaign with the invitation declined. The second answer is now refused.
 
@@ -605,7 +617,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.
 
-- **A temporary password shows only under the user it was made for.** In the Admin Panel, one still being made when you opened another user's row showed there, as if it were theirs. It now waits under its own user, and a message says when it is ready. A sent reset link and a refusal name the right user too.
+- **A temporary password shows only under the user it was made for.** In the Admin Panel, one still being made when you opened another user's row showed there, as if it were theirs. It now waits under its own user, with a message when it is ready, and a sent reset link and a refusal name the right user too.
 
 - **What someone does at one table cannot land in another.** A connection that joined a second campaign while its last action was still waiting could put a roll, a combatant or a change of vibe in that campaign, without being its GM. Every action now stays in the campaign it was made in.
 
