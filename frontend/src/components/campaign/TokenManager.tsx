@@ -619,7 +619,7 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-5 space-y-6">
+      <div data-panel-end="" className="flex-1 overflow-y-auto p-5 space-y-6">
         {signedOut && <SignedOutNotice className="mb-0" kept="What you typed is still here, but the token can't be added until you sign in again." then="then come back and add it." />}
 
         {/* Error */}

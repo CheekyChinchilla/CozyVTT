@@ -378,7 +378,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
       </div>
 
       {/* Template List: keeps room for two rows while the form is under it */}
-      <div ref={listRef} style={listStyle} className="focus-inside flex-1 overflow-y-auto">
+      <div ref={listRef} data-panel-end="" style={listStyle} className="focus-inside flex-1 overflow-y-auto">
         {isLoading && templates.length === 0 ? (
           <div className="flex items-center justify-center py-12 text-stone-gray">
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
@@ -883,6 +883,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
 
   return (
     <div
+      data-panel-end=""
       className={cn(
         'bg-parchment/40 p-4 space-y-3 overflow-y-auto',
         asStep ? 'flex-1 min-h-0' : 'border-t border-moss-green/20 max-h-[60vh]'

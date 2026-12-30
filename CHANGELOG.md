@@ -371,7 +371,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A secret roll from a character sheet shows its result once.** With the **Dice** panel out of sight it opened the **Secret Roll** window and gave a message as well. Now the window alone opens.
 
-- **A message no longer covers a side panel.** It came up over the **Close** button and the controls at the top of **Edit Token**, **Token Manager** and the other panels. It now stands beside the panel, or below it on a phone or a tablet, where the panel is a little shorter meanwhile.
+- **A message no longer covers the top of a side panel.** It came up over the **Close** button and the controls at the top of **Edit Token**, **Token Manager** and the other panels. It now stands beside the panel, or on a phone or a tablet at the foot of the screen, where the panel's last controls can be scrolled clear of it.
 
 - **A message no longer covers the buttons of a character sheet.** The messages that come up over the page lay on **Save** and **Cancel** on a phone, and on the right-hand roll buttons on a computer. Over a sheet only the newest now shows, at its foot, where a long roll is cut short and an error stays its time while you roll.
 

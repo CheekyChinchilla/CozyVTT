@@ -13,8 +13,9 @@
 // one must dim and block it.
 //
 // A message that comes up while a panel is open stands beside it, or on a
-// narrow screen under it, where the panel ends above it meanwhile
-// (`data-slide-over`, index.css).
+// narrow screen at the foot, over the panel where the two meet
+// (`data-slide-over`, index.css). What a panel scrolls takes `data-panel-end`,
+// which leaves room at its end to scroll the last controls clear of one.
 // ============================================
 
 import { createContext, useContext, useId, type HTMLAttributes, type ReactNode } from 'react';

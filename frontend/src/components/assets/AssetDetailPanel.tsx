@@ -270,7 +270,7 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6">
+        <div data-panel-end="" className="p-6 space-y-6">
           {/* Preview */}
           <div>
             <h3 className="text-lg font-semibold text-brand-ink mb-3">Preview</h3>

@@ -777,7 +777,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       </div>
 
       {/* ── Body ── */}
-      <div className="flex-1 overflow-y-auto p-5 space-y-5">
+      <div data-panel-end="" className="flex-1 overflow-y-auto p-5 space-y-5">
         {signedOut && (
           <SignedOutNotice
             className="mb-0"

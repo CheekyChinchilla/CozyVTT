@@ -228,7 +228,7 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
         />
       </div>
 
-      <div className="p-6 space-y-8">
+      <div data-panel-end="" className="p-6 space-y-8">
 
         {/* ============================================
             Section 1: Particle Overlay
