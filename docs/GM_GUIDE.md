@@ -728,6 +728,8 @@ The picker also has a **Roll mode** list of **Normal**, **Advantage** and **Disa
 
 A token with no stat block says "No stat block on this token.", and a stat block with nothing in it to roll says "Nothing on this stat block can be rolled.". Either way, and with any stat block, there's a custom roll box at the bottom of the picker — type any valid dice expression (e.g. `3d8+2`) and an optional label, then click **Roll**. The result appears in the **Dice** panel for every player who is sent the token, with its name as context (e.g. *"Goblin: Scimitar Damage = 5"*); an obscured or hidden token, or one on the spirit layer, is named *Unknown creature* there. A roll from a token your players are not sent, such as a hidden one or one under fog of war, is a secret roll of yours (see [Fog and Tokens](#fog-and-tokens)).
 
+While you can't see the **Dice** panel, because another tab is open or the session panel is hidden, a message gives you the result of each roll you make from the picker, such as "Scimitar Damage: 5". A roll from the stat block in **Edit Token** always gives it, since the editor covers the panel.
+
 On a computer the picker takes the keyboard's focus as it opens, keeps **Tab** inside it, closes on **Esc**, and gives the focus back to where it was, as a player's **Roll...** window does (see [Rolling from your sheet](PLAYER_GUIDE.md#rolling-from-your-sheet)).
 
 *Screenshot pending — NPC roll picker with stat-block-derived options.*

@@ -123,6 +123,7 @@ function SlideOverPanel({ onClose, side, className, titleId, children }: SlideOv
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
+      data-slide-over=""
       initial={{ x: offscreen, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}
       exit={panelExit}

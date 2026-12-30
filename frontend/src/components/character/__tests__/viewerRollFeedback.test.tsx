@@ -1,23 +1,23 @@
 /**
  * A roll from a character sheet shows that it went: the stat tapped gives a
  * short pulse, the device gives a short buzz where the browser allows one,
- * and while no Dice log is on the screen a message gives the result.
+ * and a message gives the result, also with the Dice tab open: the sheet
+ * covers its log.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { Character, CampaignMembership, DiceRolledEvent } from '@/types';
+import { rolledEvent as rolled, showDiceLog } from '@/test/diceLog';
 import CharacterSheetViewerModal from '../CharacterSheetViewerModal';
 
 const h = vi.hoisted(() => ({
   rollDice: vi.fn(),
   showToast: vi.fn(),
   rolled: [] as Array<(e: DiceRolledEvent) => void>,
-  logOnScreen: false,
 }));
 
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: h.showToast }) }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me', platformRole: 'USER' } }) }));
-vi.mock('@/utils/diceLogOnScreen', () => ({ diceLogOnScreen: () => h.logOnScreen, useDiceLogOnScreen: () => undefined }));
 vi.mock('@/contexts/WebSocketContext', () => ({
   useOptionalWebSocket: () => ({
     socket: {
@@ -51,11 +51,7 @@ const character = {
 } as unknown as Character;
 const membership = { userId: 'me', campaignId: 'camp-1', role: 'PLAYER', characterIds: ['char-1'] } as unknown as CampaignMembership;
 
-const rolledEvent = (id: string, result: number, purpose: string, secret = false): DiceRolledEvent => ({
-  id, userId: 'me', userName: 'Me', characterName: 'Aria', expression: '1d20+3', result,
-  breakdown: { expression: '1d20+3', rolls: [], total: result, formula: '' }, purpose, timestamp: '2026-11-07T20:00:00Z',
-  ...(secret ? { secret: true } : {}),
-});
+const rolledEvent = (id: string, result: number, purpose: string, secret = false) => rolled(id, result, { purpose, ...(secret ? { secret } : {}) });
 
 function open() {
   render(<CharacterSheetViewerModal character={character} campaignId="camp-1" membership={membership} onClose={() => {}} />);
@@ -65,7 +61,6 @@ beforeEach(() => {
   h.rollDice.mockReset().mockResolvedValue({ ok: true, id: 'roll-1' });
   h.showToast.mockReset();
   h.rolled.length = 0;
-  h.logOnScreen = false;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 });
 
@@ -112,7 +107,7 @@ describe('the buzz', () => {
 });
 
 describe('the result message', () => {
-  it('gives the roll\'s purpose and total once its answer arrives, while no Dice log is on the screen', async () => {
+  it('gives the roll\'s purpose and total once its answer arrives', async () => {
     open();
     await act(async () => { fireEvent.click(screen.getByText('Perception')); });
     expect(h.showToast).not.toHaveBeenCalled();
@@ -140,12 +135,12 @@ describe('the result message', () => {
     expect(h.showToast).toHaveBeenCalledWith('Perception Check: 12 (secret)', 'info', 4000);
   });
 
-  it('does not come while a Dice log is on the screen', async () => {
-    h.logOnScreen = true;
+  it('comes with the Dice log on the screen too, which the sheet covers', async () => {
+    showDiceLog();
     open();
     await act(async () => { fireEvent.click(screen.getByText('Perception')); });
     act(() => { h.rolled.forEach((fn) => fn(rolledEvent('roll-1', 17, 'Perception Check'))); });
-    expect(h.showToast).not.toHaveBeenCalled();
+    expect(h.showToast.mock.calls).toEqual([['Perception Check: 17', 'info', 4000]]);
   });
 
   // A roll of one term that counts says its count as successes; a roll that

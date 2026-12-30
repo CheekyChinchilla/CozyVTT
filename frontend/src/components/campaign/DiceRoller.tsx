@@ -155,7 +155,7 @@ export default function DiceRoller() {
   /** Scroll anchor, so a new roll brings the list to the bottom. */
   const rollsEndRef = useRef<HTMLDivElement>(null);
   const rollsContainerRef = useRef<HTMLDivElement>(null);
-  // A roll from a character sheet says its result while this log is off the screen.
+  // A roll made outside this panel says its result while this log is out of sight.
   useDiceLogOnScreen(rollsContainerRef);
   const wasAtBottomRef = useRef(true);
   /** Rolls that arrived live while the history was being read, by key. */

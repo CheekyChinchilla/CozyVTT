@@ -3,12 +3,14 @@
  * session panels are shown, and any part of the log is in the viewport. It
  * stops counting when it leaves the viewport or is taken down. A closed tab
  * is only invisible, so it stays in the viewport, and so does a closed phone
- * sheet with reduced motion, which fades where it stands.
+ * sheet with reduced motion, which fades where it stands. A log under a window
+ * that covers the table cannot be seen, wherever it stands.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useRef } from 'react';
 import { render, act } from '@testing-library/react';
 import { diceLogOnScreen, useDiceLogOnScreen } from '../diceLogOnScreen';
+import SlideOver, { SlideOverTitle } from '@/components/ui/SlideOver';
 import { useGameStore } from '@/stores/gameStore';
 
 const observers: Array<{ report: (isIntersecting: boolean) => void }> = [];
@@ -66,6 +68,21 @@ describe('diceLogOnScreen', () => {
   it('does not count a log in the viewport while the session panels are not shown', () => {
     useGameStore.getState().setSessionShown(false);
     render(<Log />);
+    act(() => observers[0].report(true));
+    expect(diceLogOnScreen()).toBe(false);
+  });
+
+  it('does not count a log under a character sheet, and counts it again once the sheet closes', () => {
+    const view = (sheet: boolean) => <><Log />{sheet && <div data-sheet-window="" />}</>;
+    const { rerender } = render(view(true));
+    act(() => observers[0].report(true));
+    expect(diceLogOnScreen()).toBe(false);
+    rerender(view(false));
+    expect(diceLogOnScreen()).toBe(true);
+  });
+
+  it('does not count a log under a side panel, as Edit Token is', () => {
+    render(<><Log /><SlideOver open onClose={() => undefined}><SlideOverTitle>Goblin</SlideOverTitle></SlideOver></>);
     act(() => observers[0].report(true));
     expect(diceLogOnScreen()).toBe(false);
   });
