@@ -362,7 +362,9 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
       const roleByNow = await roleSince(socket, sender);
       if (roleByNow === undefined || (isGM && roleByNow !== 'GM')) return;
       const by: Reporter = { sender, session: socket.sessionId };
-      queueReveal(io, campaignId, mapId, userId, cells.map((cell) => [cell, by] as const), map);
+      // Past the map's edge there is nothing to remember, and what is kept until the write has no other limit than the map's squares.
+      const onTheMap = cells.filter((cell) => cell < map.width * map.height);
+      if (onTheMap.length > 0) queueReveal(io, campaignId, mapId, userId, onTheMap.map((cell) => [cell, by] as const), map);
     } catch (error) {
       logger.error('exploration:reveal failed', { err: error });
     }

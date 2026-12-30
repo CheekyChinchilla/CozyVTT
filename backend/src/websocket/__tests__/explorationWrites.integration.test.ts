@@ -109,6 +109,20 @@ describe('exploration:reveal', () => {
     player.disconnect();
   });
 
+  it('keeps no square past the edge of the map, not even until the next write', async () => {
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    const looked = jest.spyOn(prisma.mapExploration, 'findUnique');
+
+    player.emit('exploration:reveal', { mapId, cells: [30 * 30, 30 * 30 + 1, 4_000_000_000] });
+    await sleep(1600);
+    expect(looked).not.toHaveBeenCalled();
+
+    player.emit('exploration:reveal', { mapId, cells: [30 * 30 - 1, 30 * 30] });
+    await sleep(600);
+    expect(await remembered()).toEqual([30 * 30 - 1]);
+    player.disconnect();
+  });
+
   it('remembers nothing for a browser that signed out while its reports waited, and all that the player’s other browser sent', async () => {
     jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
     const other = await server.connectAndAuth(playerCookie, campaignId);
