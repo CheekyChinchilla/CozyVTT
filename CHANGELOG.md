@@ -397,6 +397,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **An upload the server has no room for no longer shows where the server keeps its files.** The message was the disk's own error, with the folder in it. It now says to try again, and the server log has the reason.
 
+- **The form an upload is sent in takes little of the server's memory.** It may carry at most 20 text fields besides its file, and CozyVTT's own pages send six at most. A script that sends more is refused.
+
 - **One uploaded picture can no longer stop the server.** A small file can hold an enormous picture, and unpacking one to make its preview could take more memory than the server has. Previews are now made one at a time, and a very large picture of a kind that can only be unpacked whole is shown itself where its preview would be.
 
 - **Opening a list no longer reads every large record behind it at once.** A campaign with many characters on long sheets, or many maps full of detailed creatures, could take more memory than the server has when someone looked at its players or asked what uses a picture. These are now read a few at a time, and lists leave out what no page shows.
