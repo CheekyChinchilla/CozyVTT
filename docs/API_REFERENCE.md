@@ -246,6 +246,8 @@ Create a new user account. Only available when `allowRegistration` is enabled in
 
 `user` is the account as `POST /api/auth/login` answers it, with `emailChangeAllowed` and `apiKeysAllowed` among its fields. The pending-approval answer carries no `user`, and no session is started.
 
+Where a backup restore overtakes the sign-in of the account just made, the answer is `500` with "Failed to create the account. It may have been made all the same, so try to sign in before you register again.", and no session is started.
+
 **Response (pending approval):**
 ```json
 {
@@ -2140,7 +2142,8 @@ unpacking to more than 10 GiB), with the reason. While the database is being rep
 live connections are closed and every other API request, a second restore included,
 answers `503` with `Retry-After: 60` until the restore ends. A request from before that which was
 still sending a file, fetching the SRD creatures or signing someone in, or whose change still waited for
-what it needs, answers `503` with the same message, and nothing of it lands in the restored database. After a restore that failed
+what it needs, answers `503` with the same message, and nothing of it lands in the restored database; a
+registration whose account was made by then answers as its section says. After a restore that failed
 there is none, and such a request goes on.
 
 A restore that fails answers `500`. With `error: "Restore Failed"` the database is as it was. With

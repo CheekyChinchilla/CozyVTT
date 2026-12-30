@@ -1020,7 +1020,10 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '500':
-          description: A failure inside the server. The body never carries the error's own text.
+          description: >-
+            A failure inside the server, or a backup restore that overtook the
+            sign-in of the account just made, which then starts no session. The
+            body never carries the error's own text.
           content:
             application/json:
               schema:

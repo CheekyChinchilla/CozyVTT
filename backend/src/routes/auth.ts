@@ -29,7 +29,7 @@ import { hashingPerAddress, hashingPerAddressWhen } from '../middleware/hashingP
 import logger from '../utils/logger';
 import { inBackground } from '../utils/backgroundWork';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
-import { aRestoreOvertook, beforeALiveChange, changeThatWaits, LIVE_CHANGE, refuseWhereARestoreOvertook, theServerFor } from '../services/changeThatWaits';
+import { aRestoreOvertook, beforeALiveChange, changeThatWaits, DatabaseReplaced, LIVE_CHANGE, refuseWhereARestoreOvertook, theServerFor } from '../services/changeThatWaits';
 import { notMade, Refused } from '../utils/refused';
 import { restoresInProgress } from '../services/restoreState';
 import { adminMfaDeadline, restartAdminMfaGrace } from '../services/adminMfaPolicy';
@@ -383,6 +383,16 @@ function sendsBackupCode(req: Request): boolean {
 }
 
 /**
+ * Sign in to the account a registration has just made (signIn). A restore that
+ * overtakes this came once the account was made, so it is no refusal of the
+ * registration: the error is the route's to answer, which says so.
+ */
+const signInAsNew = (req: Request, user: User): Promise<boolean> =>
+  signIn(req, user, { passwordMark: passwordMark(user.passwordHash), pastTwoFactor: false }).catch((error: unknown) => {
+    throw error instanceof DatabaseReplaced ? new Error('A restore overtook the first sign-in of a new account', { cause: error }) : error;
+  });
+
+/**
  * POST /api/auth/register
  * Register a new user account
  * First user automatically becomes ADMIN
@@ -424,7 +434,7 @@ router.post('/register', hashingPerAddress, accountCreationLimiter, route('creat
     }
 
     // Auto-approved registration — create session and log in.
-    if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash), pastTwoFactor: false }))) return res.status(401).json(WRONG_PASSWORD);
+    if (!(await signInAsNew(req, user))) return res.status(401).json(WRONG_PASSWORD);
 
     // Signed in, so answered as a sign-in is: the page then knows whether
     // this person may change their email address and make API keys.
@@ -437,7 +447,7 @@ router.post('/register', hashingPerAddress, accountCreationLimiter, route('creat
   // First user — no restrictions, register as normal
   const user = await registerUser({ email, password, displayName });
 
-  if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash), pastTwoFactor: false }))) return res.status(401).json(WRONG_PASSWORD);
+  if (!(await signInAsNew(req, user))) return res.status(401).json(WRONG_PASSWORD);
 
   return res.status(201).json({
     message: 'User registered successfully',

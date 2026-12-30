@@ -4,7 +4,8 @@
  * the session table while that is replaced, and goes on in the restored one,
  * where the account may be with the same password. So the session is ended and
  * its sender told what every request is while a backup is restored, with
- * nothing counted against them.
+ * nothing counted against them. One who registered has an account by then, and
+ * is told that they may.
  *
  * The restore is this process's own knowledge of one, which begins and ends as
  * the session is stored; no database is replaced. The sign-in through a
@@ -35,6 +36,8 @@ app.use(createApp({ session: sessionConfig, generalApiLimiter: false, setupGate:
 const created: string[] = [];
 const LIMITERS = [credentialLimiter, accountLoginLimiter, mfaLoginLimiter, mfaAccountLimiter];
 const RESTORING = { status: 503, body: { error: 'Service Unavailable', message: RESTORING_MESSAGE } };
+/** What a registration is told whose account was made by then. */
+const MAY_BE_MADE = { status: 500, body: { error: 'Internal Server Error', message: 'Failed to create the account. It may have been made all the same, so try to sign in before you register again.' } };
 
 let counted: jest.SpyInstance[] = [];
 beforeEach(() => { counted = LIMITERS.map((limiter) => jest.spyOn(limiter, 'recordFailure')); });
@@ -70,9 +73,9 @@ function failsOnceAnswered(): { answered: () => void; ended: () => Promise<void>
 
 const sessionsOf = (id: string) => prisma.$queryRaw<unknown[]>`SELECT sid FROM session WHERE COALESCE(sess->>'userId', sess->>'mfaPendingUserId') = ${id}`;
 const seen = ({ status, body, headers }: request.Response) => ({ status, body: body as unknown, cookie: headers['set-cookie'] as unknown });
-/** Refused as every request is during a restore, with no session left or given, and nothing counted against anyone. */
-async function expectRefused(answer: request.Response, id: string): Promise<void> {
-  expect(seen(answer)).toEqual({ ...RESTORING, cookie: undefined });
+/** Refused as every request is during a restore, or as `told`, with no session left or given, and nothing counted against anyone. */
+async function expectRefused(answer: request.Response, id: string, told: typeof RESTORING = RESTORING): Promise<void> {
+  expect(seen(answer)).toEqual({ ...told, cookie: undefined });
   expect(await sessionsOf(id)).toEqual([]);
   for (const count of counted) expect(count).not.toHaveBeenCalled();
 }
@@ -124,15 +127,29 @@ it('is no wrong password where the restore began once the session was stored, an
   await expectRefused(await login(request.agent(app), email), id);
 });
 
-it('leaves nobody signed in by registering', async () => {
+/** Register an account whose first sign-in is overtaken as it is stored, and see that nobody is signed in and what is said. Its email address. */
+async function registerOvertaken(): Promise<string> {
   const stored = systemSettings.getSystemSettings;
   jest.spyOn(systemSettings, 'getSystemSettings').mockImplementation(async () => ({ ...(await stored()), allowRegistration: true, requireAdminApproval: false }));
   const email = testEmail('newcomer');
-  replacedWhileStored();
   const answer = await request(app).post('/api/auth/register').send({ email, password: TEST_PASSWORD, displayName: 'Miller' });
   const { id } = await prisma.user.findUniqueOrThrow({ where: { email } });
   created.push(id);
-  await expectRefused(answer, id);
+  await expectRefused(answer, id, MAY_BE_MADE);
+  return email;
+}
+
+it('leaves nobody signed in by registering, and says that the account may be made', async () => {
+  replacedWhileStored();
+  await registerOvertaken();
+});
+
+it('lets one who registered sign in, as they were told, once the restore that overtook them has failed', async () => {
+  const restore = failsOnceAnswered();
+  const email = await registerOvertaken();
+  restore.answered();
+  await restore.ended();
+  expect((await login(request.agent(app), email)).status).toBe(200);
 });
 
 it('leaves nobody at the code step', async () => {
