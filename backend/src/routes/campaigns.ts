@@ -558,18 +558,14 @@ router.get('/:campaignId/deletion-files', authenticated, route('list the campaig
     return sendRefusal(res, NOT_THEIRS_TO_DELETE);
   }
   const mayStill = mayStillOf(req, res, 'signedIn');
-  const listAs = async (asAdmin: boolean): Promise<Response | undefined> => {
-    const judged = await standingOf(prisma, campaignId, { userId, isAdmin: asAdmin });
-    const listed = await campaignFilesOnDeletion(campaignId, { userId, isAdmin: judged.isAdmin });
-    // It reads documents for the pictures they show, which can take many seconds.
-    if (!(await mayStill())) return undefined;
-    const now = await standingOf(prisma, campaignId, { userId, isAdmin: judged.isAdmin });
-    if (!(await canDeleteCampaign(userId, campaignId, now.isAdmin ? 'ADMIN' : 'USER'))) return sendRefusal(res, NOT_THEIRS_TO_DELETE);
-    // Its owner who was an administrator or its GM as the files were judged, and is not, is listed fewer.
-    const mayHaveFewer = (judged.isAdmin && !now.isAdmin) || (judged.role === 'GM' && now.role !== 'GM');
-    return mayHaveFewer ? listAs(now.isAdmin) : res.json(listed);
-  };
-  return await listAs(platformRole === 'ADMIN');
+  const judged = await standingOf(prisma, campaignId, { userId, isAdmin: platformRole === 'ADMIN' });
+  const listed = await campaignFilesOnDeletion(campaignId, { userId, isAdmin: judged.isAdmin });
+  // It reads documents for the pictures they show, which can take many seconds.
+  if (!(await mayStill())) return undefined;
+  const now = await standingOf(prisma, campaignId, { userId, isAdmin: judged.isAdmin });
+  // Which files are listed goes by both.
+  if (now.isAdmin !== judged.isAdmin || now.role !== judged.role) return sendRefusal(res, NOT_THEIRS_TO_DELETE);
+  return res.json(listed);
 }));
 
 /**

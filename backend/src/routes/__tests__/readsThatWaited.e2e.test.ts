@@ -23,7 +23,6 @@ import { soon } from '../../__tests__/helpers/soon';
 import { waitingReads } from '../../__tests__/helpers/waitingReads';
 import { prisma as appPrisma } from '../../config/database';
 import * as assetUsage from '../../services/assetUsage';
-import * as campaignDeletion from '../../services/campaignDeletion';
 import * as exportsAtOnce from '../../services/exportsAtOnce';
 import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
 import * as sharedDocumentPictures from '../../services/sharedDocumentPictures';
@@ -31,8 +30,8 @@ import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { getUploadsDirectory } from '../../utils/fileUtils';
 import { inPlaceToRead, piecesWaiting, READING } from '../../utils/longWork';
-import { GM_ROLE_NEEDED_MESSAGE } from '../../utils/refused';
 import { toJson } from '../../utils/prisma-json';
+import { GM_ROLE_NEEDED_MESSAGE } from '../../utils/refused';
 
 jest.setTimeout(30_000);
 
@@ -228,7 +227,7 @@ it('asks again of one that waited for its sender’s request before it, and no o
   }
 });
 
-it('lists none of the others’ files a deletion could take to its owner who gave the GM seat away meanwhile', async () => {
+it('lists no file a deletion could take to its owner who gave the GM seat away meanwhile', async () => {
   const name = 'the player’s picture';
   const { id } = await prisma.asset.create({
     data: { type: 'MAP', scope: 'CAMPAIGN', campaignId, uploadedById: player.id, filename: 'none.png', originalName: 'none.png', mimeType: 'image/png', fileSize: 1, filePath: 'maps/none.png', name },
@@ -240,7 +239,7 @@ it('lists none of the others’ files a deletion could take to its owner who gav
     // Once each file has been judged by who they were.
     const real = assetUsage.usedOutsideCampaign;
     jest.spyOn(assetUsage, 'usedOutsideCampaign').mockImplementationOnce(async (...of) => { await isGmNoMore[1](); return real(...of); });
-    expect(await ask(agent, files)).toEqual({ status: 200, body: { files: [], kept: 1 } });
+    expect(await ask(agent, files)).toMatchObject({ status: 403 });
   } finally {
     await prisma.asset.delete({ where: { id } });
   }
@@ -295,17 +294,4 @@ it('sends no picture of a token to one who left the table once its map had been 
     return map;
   })) as never);
   expect((await ask(agent, `/api/assets/tokens/${assets.TOKEN}`)).status).toBe(404);
-});
-
-it('lists the files a deletion could take as their owner’s to one who is only that by then', async () => {
-  const own = (await createTestCampaign(admin.id, { name: 'Their own' })).id;
-  const read: Read = { ...READS['routes/campaigns.ts /:campaignId/deletion-files'], at: () => `/api/campaigns/${own}/deletion-files` };
-  const judged = jest.spyOn(campaignDeletion, 'campaignFilesOnDeletion');
-  try {
-    const { agent } = await signedIn(app, admin.email);
-    expect((await answeredAfter(read, agent, isAdminNoMore[1])).status).toBe(200);
-    expect(judged.mock.calls.map(([, { isAdmin }]) => isAdmin)).toEqual([true, false]);
-  } finally {
-    await cleanupCampaigns([own]);
-  }
 });
