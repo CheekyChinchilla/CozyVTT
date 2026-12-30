@@ -194,6 +194,14 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
   }
 
   const { user, was, event } = outcome;
+  // Other sign-ins still carry the old role, or were made with the old
+  // password. They end before anything else is waited for, and not in the
+  // change itself: that is a serializable transaction, which would be refused
+  // whenever one of them wrote its session meanwhile, as every answer does.
+  if (user.platformRole !== was || event === 'linked') {
+    await destroyUserLoginSessions(user.id);
+    await endLiveSockets(user.id, 'Your account changed. Sign in again.');
+  }
   const log = (level: 'INFO' | 'WARNING', message: string) =>
     writeSystemLog({ level, message, userId: user.id, context: { targetUserId: user.id, issuer } });
   if (event === 'created') {
@@ -206,11 +214,6 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
     } else {
       await log('WARNING', `Removed the administrator role from ${user.email}, from the groups the OpenID Connect provider gives`);
     }
-  }
-  // Other sign-ins still carry the old role, or were made with the old password.
-  if (user.platformRole !== was || event === 'linked') {
-    await destroyUserLoginSessions(user.id);
-    await endLiveSockets(user.id, 'Your account changed. Sign in again.');
   }
   if (!user.isApproved) throw new SignInRefused('pending');
   return user;

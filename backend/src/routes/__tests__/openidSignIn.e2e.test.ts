@@ -983,6 +983,21 @@ describe('a sign-in that was ended', () => {
     await expectEnded(agent);
   });
 
+  it('is ended before anything is logged, where the provider takes the account over', async () => {
+    const { id } = await account('whinchat@test.invalid');
+    const agent = kept();
+    expect((await agent.post('/api/auth/login').send({ email: 'whinchat@test.invalid', password: PASSWORD })).status).toBe(200);
+    await set({ matchBy: 'email' });
+    // As where the server stops there.
+    const systemLog = require('../../services/systemLog') as typeof import('../../services/systemLog');
+    const logged = jest.spyOn(systemLog, 'writeSystemLog').mockRejectedValueOnce(new Error('Stopped'));
+    await signIn({ sub: 'whinchat', email: 'whinchat@test.invalid', email_verified: true });
+    expect(logged).toHaveBeenCalledWith(expect.objectContaining({ userId: id }));
+    logged.mockRestore();
+    expect((await db.user.findUniqueOrThrow({ where: { id } })).oidcSubject).toBe('whinchat');
+    await expectEnded(agent);
+  });
+
   it('stays ended where its owner was confirming a change at the provider', async () => {
     const session = require('../../utils/session') as typeof import('../../utils/session');
     const { agent } = await signIn({ sub: 'fieldfare', email: 'fieldfare@test.invalid', email_verified: true }, kept());
