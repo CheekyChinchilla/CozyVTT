@@ -182,3 +182,27 @@ it("keeps messages clear of the buttons at the top of a character's sheet, and s
     style.remove();
   }
 });
+
+it("cuts a long message to the lines the bar at a sheet's foot holds, with the whole of it still there to be read out", async () => {
+  const css = await import('@/index.css?raw');
+  const [computer, phone] = [/^body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/gm, /^ {2}body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/gm]
+    .map((rules) => (css.default.match(rules) ?? []).join(' '));
+  const style = document.createElement('style');
+  document.head.append(style);
+  try {
+    arrive(false);
+    const long = `${'Longsword of the Seventh Lantern '.repeat(5)}Attack: 17`;
+    act(() => { say(long); });
+    const lines = () => getComputedStyle(screen.getByText(long)).getPropertyValue('-webkit-line-clamp');
+    style.textContent = computer;
+    expect(lines()).toBe('none');
+    openIt("a character's sheet", false);
+    expect(lines()).toBe('1');
+    expect(getComputedStyle(screen.getByText(long)).overflow).toBe('hidden');
+    style.textContent = `${computer} ${phone}`;
+    expect(lines()).toBe('2');
+    expect(screen.getByRole('alert')).toHaveTextContent(long);
+  } finally {
+    style.remove();
+  }
+});
