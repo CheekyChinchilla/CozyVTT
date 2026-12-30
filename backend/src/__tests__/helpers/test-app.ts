@@ -7,7 +7,8 @@
  * ways, each an AppOptions setting:
  *
  * - **Sessions are kept in memory**, signed with a fixed test secret. Their
- *   behaviour and cookie are the server's (config/sessionOptions.ts).
+ *   behaviour and cookie are the server's (config/sessionOptions.ts). A test
+ *   that reads or ages one gives the `store` they are kept in.
  * - **No general request limit.** A suite makes hundreds of requests from one
  *   address and would trip it. The per-route limiters inside the routers stay;
  *   limiterWiring.e2e.test.ts and appAssembly.e2e.test.ts check both.
@@ -23,12 +24,13 @@
  */
 
 import type express from 'express';
+import type { Store } from 'express-session';
 import { createApp } from '../../app';
 import { sessionOptions } from '../../config/sessionOptions';
 
-export function createTestApp(): express.Express {
+export function createTestApp(store?: Store): express.Express {
   return createApp({
-    session: { ...sessionOptions, secret: 'test-secret-do-not-use-in-production' },
+    session: { ...sessionOptions, store, secret: 'test-secret-do-not-use-in-production' },
     generalApiLimiter: false,
     setupGate: false,
   });

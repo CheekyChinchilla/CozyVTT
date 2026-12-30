@@ -79,6 +79,12 @@ it('ends at the longest a sign-in lasts from when it was made, though it is kept
   stop();
 });
 
+it('has nothing to keep of a request made with an API key', async () => {
+  const { req } = await signedInRequest();
+  const { sessionStore: _none, ...rest } = req;
+  keepSignInFromRunningOut({ ...rest, apiKey: { id: 'key', userId: 'keeper', permissions: {} } } as Request)();
+});
+
 it('stays ended where it was ended while it was kept', async () => {
   const { req, store } = await signedInRequest();
   const stop = keepSignInFromRunningOut(req);

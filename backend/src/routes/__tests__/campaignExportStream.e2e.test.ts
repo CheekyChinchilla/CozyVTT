@@ -22,6 +22,7 @@ const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-export-stream-'))
 const UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 
+import { MemoryStore } from 'express-session';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { readZip } from '../../__tests__/helpers/zipFixtures';
@@ -29,9 +30,11 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD
 import { prisma as appPrisma } from '../../config/database';
 import logger from '../../utils/logger';
 import { EXPORTS } from '../../services/exportsAtOnce';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 
 const MB = 1024 * 1024;
-const app = createTestApp();
+const signIns = new MemoryStore();
+const app = createTestApp(signIns);
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 
 let gmId: string;
@@ -93,8 +96,8 @@ afterAll(async () => {
   fs.rmSync(SCRATCH, { recursive: true, force: true });
 });
 
-/** GET the export over a real socket, calling `onFirstChunk` when its first bytes arrive. */
-function exportOverSocket(onFirstChunk: () => void): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
+/** GET the export over a real socket, calling `onFirstChunk` when its first bytes arrive. No more is taken until what it returns has come. */
+function exportOverSocket(onFirstChunk: () => void | Promise<void>): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
   return new Promise((resolve, reject) => {
     http
       .get({ host: '127.0.0.1', port, path: `/api/campaigns/${campaignId}/export`, headers: { Cookie: cookie } }, (res) => {
@@ -103,7 +106,11 @@ function exportOverSocket(onFirstChunk: () => void): Promise<{ status: number; h
         res.on('data', (chunk: Buffer) => {
           if (first) {
             first = false;
-            onFirstChunk();
+            const held = onFirstChunk();
+            if (held) {
+              res.pause();
+              void held.then(() => { res.resume(); });
+            }
           }
           chunks.push(chunk);
         });
@@ -283,6 +290,19 @@ describe('a campaign export', () => {
     );
     // And without audio it goes through.
     expect((await agent.get(`/api/campaigns/${campaignId}/export`)).status).toBe(200);
+  });
+
+  it('goes on past the time a sign-in lasts with no other request', async () => {
+    await mapWithPicture('Long Hall', 8 * MB);
+    await mapWithPicture('Longer Hall', 8 * MB);
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    const lasts = 500;
+    signIns.all((_err, sessions) => {
+      for (const [id, session] of Object.entries(sessions ?? {})) signIns.set(id, { ...session, cookie: Object.assign(session.cookie, { expires: new Date(Date.now() + lasts) }) });
+    });
+    const res = await exportOverSocket(() => new Promise((resolve) => { setTimeout(resolve, 2 * lasts); }));
+    expect(res.status).toBe(200);
+    expect((await readZip(res.body)).filter((e) => e.path.endsWith('.png')).map((e) => e.uncompressedSize)).toEqual([8 * MB, 8 * MB]);
   });
 
   it('is refused while the server is at as many exports as it takes, and goes through once it is not', async () => {

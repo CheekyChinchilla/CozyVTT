@@ -10,9 +10,10 @@ const RENEW_AT_LEAST_EVERY_MS = 10 * 60 * 1000;
  * once answered, now and well within the time it lasts. The store renews a
  * session that is there and makes none, so one that was ended stays ended, and
  * the limit from when it was made (sessionHasAgedOut) is as it was. Returns
- * what stops it.
+ * what stops it. A request made with an API key has no sign-in to keep.
  */
 export function keepSignInFromRunningOut(req: Request): () => void {
+  if (req.apiKey) return () => undefined;
   const renew = (): void => {
     req.session.touch();
     req.sessionStore.touch?.(req.sessionID, req.session);

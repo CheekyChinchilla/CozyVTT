@@ -12536,7 +12536,8 @@ paths:
         had one longest gives it up, once it has waited 10 seconds for its
         caller to take what was sent or been at the data for a minute, and at
         the asset files once it has waited a minute or been under way for 10.
-        Ask for the export again then. Whether the caller is signed in
+        Ask for the export again then. The session it was asked with does not
+        run out while the export is under way. Whether the caller is signed in
         and the campaign's GM is asked again before each file, and the response
         is cut off where they are not. It holds only the asset files the caller may read; a picture the campaign
         names that the caller cannot read, or that no longer exists, is left

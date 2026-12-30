@@ -8,6 +8,7 @@ import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
 import { changeThatWaits } from '../services/changeThatWaits';
 import { changeCampaignAsGm, holdToGm, senderOf, writeAsGm, writeAsMember, writeAsSender } from '../services/gmNow';
+import { keepSignInFromRunningOut } from '../services/signInOfRequest';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiativeSoon } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
@@ -1958,6 +1959,8 @@ router.get('/:campaignId/export', campaignGM, downloadOnly, oneCampaignArchiveAt
 
     logger.info('Campaign export started', { campaignId, includeAudio, includeTokens, userId: req.session.userId });
 
+    // It may take longer than a sign-in lasts with no other request, and asks for it as it goes.
+    const letSignInRunOut = keepSignInFromRunningOut(req);
     try {
       const prepared = await prepareCampaignExport(
         campaignId,
@@ -1972,6 +1975,8 @@ router.get('/:campaignId/export', campaignGM, downloadOnly, oneCampaignArchiveAt
       });
     } catch (error) {
       throw isForWantOfPlace(error) ? new Refused(NO_EXPORT_PLACE) : error;
+    } finally {
+      letSignInRunOut();
     }
   });
 }));
