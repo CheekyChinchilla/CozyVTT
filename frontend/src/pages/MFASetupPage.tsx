@@ -26,6 +26,7 @@ type Step = 'password' | 'scan' | 'backup-codes' | 'ended' | 'signed-out';
 /** What the last press of a Copy button did; 'idle' once its note has gone. */
 type CopyState = 'idle' | 'copied' | 'failed';
 
+// Not kept here: nobody is signed in here, and a refusal loads no other page (utils/publicRoutes).
 export default function MFASetupPage() {
   const navigate = useNavigate();
   const { authenticated, loading, serverUnreachable, retryAuthCheck, setupMFA, completeMFASetup } = useAuth();
@@ -295,6 +296,7 @@ export default function MFASetupPage() {
                   Verification Code
                 </label>
                 <input
+                  // No shared limit: it is a code of six digits.
                   id={codeBoxId}
                   type="text"
                   inputMode="numeric"

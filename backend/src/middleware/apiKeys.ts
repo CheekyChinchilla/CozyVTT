@@ -196,6 +196,7 @@ export const authenticateApiKey = route('check the API key', async function auth
   // deletion of its account, a later request writes it: this one does not
   // wait.
   if (row.lastUsedAt === null || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
+    // Asks nobody: it is the server's own note.
     await prisma
       .$transaction(async (tx) => {
         const free = await tx.$queryRaw<unknown[]>`SELECT id FROM "ApiKey" WHERE id = ${row.id} FOR NO KEY UPDATE SKIP LOCKED`;

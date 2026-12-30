@@ -306,6 +306,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                 Current password
               </CurrentPasswordLabel>
               <CurrentPasswordInput
+                // Off while the first is under way.
                 id={regeneratePasswordId}
                 data-autofocus
                 value={regeneratePassword}

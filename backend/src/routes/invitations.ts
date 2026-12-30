@@ -241,6 +241,7 @@ router.post('/:id/decline', authenticated, route('decline invitation', async (re
     data: { status: 'DECLINED' },
   }));
   if (count === 0) {
+    // Read after the change, which found nothing to change.
     const answered = await prisma.campaignInvitation.count({ where: { id: invitationId } });
     return answered > 0
       ? res.status(400).json({ message: 'Invitation already processed' })

@@ -154,6 +154,7 @@ export function RemovalDialog({ name, id, preview, busy, onConfirm, onCancel, on
             Type <span className="font-mono bg-danger/10 px-1 rounded-sm">{id}</span> to confirm:
           </label>
           <input
+            // No shared limit: it confirms a removal.
             id={boxId}
             type="text"
             value={typed}

@@ -27,6 +27,7 @@ const MAX_DIGITS = 6;
 /** The longest word the box holds at its own width, on a phone's larger type as well. */
 const FITS_OWN_WIDTH = 4;
 
+// Not kept here: it is one number, sent as it is entered.
 export default function HpAmountBox({ label, words = HIT_POINT_WORDS, onApply, className = '' }: HpAmountBoxProps) {
   const [typed, setTyped] = useState('');
   const amount = /^\d+$/.test(typed) ? Number.parseInt(typed, 10) : 0;
@@ -45,6 +46,7 @@ export default function HpAmountBox({ label, words = HIT_POINT_WORDS, onApply, c
   return (
     <div className={`flex flex-wrap items-center gap-1 ${className}`}>
       <input
+        // No shared limit: it is a number.
         type="text"
         inputMode="numeric"
         autoComplete="off"

@@ -1287,6 +1287,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 {/* Hex Code Input */}
                 <div className="flex-1">
                   <input
+                    // No shared limit: only a whole #RRGGBB is taken.
                     type="text"
                     value={customColorHex}
                     onChange={(e) => {
@@ -2655,6 +2656,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
       <div className="bg-ink/5 border border-ink/10 rounded-lg p-4">
         <h3 className="text-lg font-semibold text-ink mb-3">Cantrips</h3>
         <textarea
+          // No shared limit: each cantrip in it stops at its own.
           value={cantripsText}
           onChange={(e) => {
             // The box is turned into a list when the sheet is saved, so the

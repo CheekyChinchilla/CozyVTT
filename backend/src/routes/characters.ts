@@ -1158,6 +1158,7 @@ router.post('/:id/assign', authenticated, withSheetInHand('signedIn', route('ass
   }
 
   // Handle assignment - validate campaign exists and user is a member
+  // Read after the change above, which is answered there: none is made here yet.
   const campaign = await prisma.campaign.findUnique({
     where: { id: campaignId },
     select: {
@@ -1175,6 +1176,7 @@ router.post('/:id/assign', authenticated, withSheetInHand('signedIn', route('ass
   }
 
   // Check if user is a member of the campaign
+  // Read after the change above, which is answered there: none is made here yet.
   const membership = await prisma.campaignMembership.findUnique({
     where: {
       userId_campaignId: {

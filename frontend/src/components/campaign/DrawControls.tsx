@@ -140,6 +140,7 @@ const toolButton = (on: boolean) =>
     on ? 'bg-amber-400/30 text-amber-200 border-amber-400/60' : 'bg-stone-700/60 text-stone-300 border-stone-600/50 hover:bg-stone-700'
   }`;
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function DrawControls({
   kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = null, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
 }: DrawControlsProps) {

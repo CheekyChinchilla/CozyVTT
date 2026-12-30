@@ -851,6 +851,7 @@ export default function CampaignSettingsModal({
                       Type <span className="font-mono bg-danger/10 px-1 rounded-sm">{campaign.name}</span> to confirm:
                     </label>
                     <input
+                      // No shared limit: it confirms a deletion.
                       id="cs-delete-confirm"
                       type="text"
                       value={deleteConfirmName}

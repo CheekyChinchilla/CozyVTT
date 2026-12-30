@@ -171,6 +171,8 @@ async function repaintMap(map: BoundMap, roles: Map<string, string | undefined>,
   const { characterId, picture, userId } = change;
   const role = roles.get(map.campaignId);
   if (!mayRepaint(role, change)) return false;
+  // Asks nobody last: it asks under the map's lock, and writes only that map's
+  // row.
   const repainted = await withMapsLocked([map.id], async (tx): Promise<TokenNews | null> => {
     // Asked again of who they are by then: another change of the map may have been ahead of this one.
     // What they are is kept for the campaign's other maps, which one taken out does not wait for.

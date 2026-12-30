@@ -76,6 +76,7 @@ export const refusalFor = (role: string | undefined, refusal: string): string =>
  * a wait: what `socket.role` says by then may be of another campaign
  * (askedBeforeTheWait.test.ts).
  */
+// Asks the connection itself: this is the question, answered in one step.
 export function roleIn(socket: Pick<AuthenticatedFields, 'campaignId' | 'role'>, campaignId: string): string | undefined {
   return socket.campaignId === campaignId ? socket.role : undefined;
 }

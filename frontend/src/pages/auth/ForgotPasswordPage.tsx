@@ -142,6 +142,7 @@ export default function ForgotPasswordPage() {
                   Email address
                 </label>
                 <input
+                  // No shared limit: it finds an account, and is not kept.
                   id="email"
                   type="email"
                   autoComplete="email"

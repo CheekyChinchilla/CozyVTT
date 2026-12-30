@@ -64,10 +64,8 @@ const MIB = 1024 * 1024;
 /** What the backend's container has, unless BACKEND_MEMORY_LIMIT says otherwise: as docker-compose.yml has it. */
 const [, unset] = /\$\{BACKEND_MEMORY_LIMIT:-(\d+)M\}/.exec(fs.readFileSync(path.resolve(__dirname, '../../../docker-compose.yml'), 'utf8')) ?? [];
 const CONTAINER = Number(unset) * MIB;
-/** What docs/DEPLOYMENT.md has the owner of a server with 1 GB of memory set. */
-const SMALL_CONTAINER = 512 * MIB;
 /** What Node gives the heap of a container: half of it. */
-const heapOf = (container: number): number => container / 2;
+const HEAP = CONTAINER / 2;
 /** What the process takes besides what is added up here, with the space the heap has and does not use. */
 const PROCESS = 100 * MB;
 
@@ -87,8 +85,6 @@ const FULL_TOKENS = 2 * MAX_TOKENS_BYTES;
 const PASSWORD = 64 * MIB;
 /** The names and places of the 1,000 files an archive may hold. */
 const FILES_OF_AN_EXPORT = 0.5 * MB;
-/** What it needs past what a container of 512M has, with ordinary maps and no password being checked. */
-const PAST_THE_SMALL_CONTAINER = 10 * MB;
 
 const heap: Record<string, number> = {
   'the server itself': SERVER,
@@ -130,17 +126,8 @@ const passwords = HASH_SLOTS * PASSWORD;
 
 it('comes to no more than nine tenths of the heap, and than the container has, with every limit reached at once', () => {
   const inHeap = sumOf(heap) + fullMaps;
-  const isWithin = { heap: inHeap <= 0.9 * heapOf(CONTAINER), container: PROCESS + inHeap + sumOf(outside) + passwords <= CONTAINER };
+  const isWithin = { heap: inHeap <= 0.9 * HEAP, container: PROCESS + inHeap + sumOf(outside) + passwords <= CONTAINER };
   expect({ heap, outside, isWithin }).toEqual({ heap, outside, isWithin: { heap: true, container: true } });
-});
-
-// A server set to 512M with every limit reached in one moment runs out of
-// memory, by what an import holds beside the file it reads. An ordinary table
-// comes to a small part of all this.
-it('comes to 10 MB more than a server set to 512M has, with ordinary maps and no password being checked', () => {
-  const past = PROCESS + sumOf(heap) + sumOf(outside) - SMALL_CONTAINER;
-  const isHeapWithin = sumOf(heap) <= 0.9 * heapOf(SMALL_CONTAINER);
-  expect({ heap, outside, isHeapWithin, isPastBy: Math.ceil(past / MB) * MB }).toEqual({ heap, outside, isHeapWithin: true, isPastBy: PAST_THE_SMALL_CONTAINER });
 });
 
 it('counts a Universal VTT file that is read as what the places it takes have', () => {

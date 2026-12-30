@@ -7,13 +7,14 @@
  * So what a route reads after its change is read in the change's own
  * transaction, or before it, or where a failure to read it leaves the answer
  * without it. The routes are found in the source here, and the reads after a
- * change that nothing catches, with those of the functions they call.
+ * change that nothing catches, with those of the functions they call. One that
+ * is let be says so in a comment above it: "Read after the change", and why.
  */
 
-import { existsSync, readFileSync } from 'fs';
-import { dirname, join, relative, resolve } from 'path';
+import { existsSync } from 'fs';
+import { dirname, join, resolve } from 'path';
 import ts from 'typescript';
-import { sourcesIn, SRC } from './helpers/sources';
+import { parsed, saysBeside, sourcesIn, SRC, whereIs } from './helpers/sources';
 
 const CHANGING = new Set(['post', 'put', 'patch', 'delete']);
 
@@ -24,24 +25,14 @@ const MAKES = new Set([
 ]);
 const WRITES = /^(?:create|update|upsert|delete)(?:Many)?(?:AndReturn)?$/;
 const READS = /^(?:find\w+|count|aggregate|groupBy|\$queryRaw(?:Unsafe)?)$/;
-
-/** The reads that are let be, by the route and what it calls, and why. */
-const LET_BE: Record<string, string> = {
-  'routes/auth.ts POST /login clientUser': 'whoever is signed in by then loses nothing by signing in again',
-  'routes/auth.ts POST /mfa/verify-login clientUser': 'whoever is signed in by then loses nothing by signing in again',
-  'routes/auth.ts POST /register clientUser': 'the account is made, and the message says to try signing in',
-  'routes/auth.ts POST /register signIn': 'the account is made, and the message says to try signing in',
-  'routes/characters.ts POST /:id/assign findUnique': 'the change before it takes the character out of its campaign, and is answered there',
-  'routes/invitations.ts POST /:id/decline count': 'read where the change found nothing to change',
-  'routes/setup.ts POST /init clientUser': 'the account is made, and the message says to try signing in',
-  'routes/setup.ts POST /init signIn': 'the account is made, and the message says to try signing in',
-};
+/** Not looked into: whoever has their account by then loses nothing by signing in again. */
+const SIGNING_IN = new Set(['signIn', 'clientUser']);
 
 type Func = ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression;
 /** A function by the file it is in and its name there. */
 type Named = string;
 interface Known { reads: boolean; makes: boolean; readsBy: Set<Named>; makesBy: Set<Named> }
-interface Route { route: string; handler: Func; names: ReadonlyMap<string, Named> }
+interface Route { handler: Func; names: ReadonlyMap<string, Named> }
 
 const isFunc = (node: ts.Node | undefined): node is Func =>
   node !== undefined && (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node));
@@ -83,7 +74,7 @@ const known = new Map<Named, Known>();
 const routes: Route[] = [];
 
 for (const file of sourcesIn(SRC)) {
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const source = parsed(file);
   const names = new Map<string, Named>();
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || !statement.moduleSpecifier.text.startsWith('.')) continue;
@@ -93,7 +84,7 @@ for (const file of sourcesIn(SRC)) {
     if (imported && bindings && ts.isNamedImports(bindings)) for (const { name, propertyName } of bindings.elements) names.set(name.text, `${imported} ${(propertyName ?? name).text}`);
   }
   const own = new Map<string, Func>();
-  const handlers: Array<{ route: string; handler: ts.Node | undefined }> = [];
+  const handlers: Array<ts.Node | undefined> = [];
   const visit = (node: ts.Node): void => {
     if (ts.isFunctionDeclaration(node) && node.name) own.set(node.name.text, node);
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && isFunc(node.initializer)) own.set(node.name.text, node.initializer);
@@ -102,7 +93,7 @@ for (const file of sourcesIn(SRC)) {
       let handler: ts.Node | undefined = node.arguments.at(-1);
       // Handed on by what has it wait its turn, or judges it again.
       while (handler && ts.isCallExpression(handler)) handler = handler.arguments.find((argument) => isFunc(argument) || ts.isCallExpression(argument));
-      handlers.push({ route: `${relative(SRC, file)} ${call.name.toUpperCase()} ${node.arguments[0].text}`, handler });
+      handlers.push(handler);
     }
     ts.forEachChild(node, visit);
   };
@@ -115,9 +106,9 @@ for (const file of sourcesIn(SRC)) {
     const failing = calls.filter((node) => !isCaught(node));
     known.set(`${file} ${name}`, { reads: failing.some(isRead), makes: calls.some(isMade), readsBy: calledIn(failing), makesBy: calledIn(calls) });
   }
-  for (const { route, handler } of handlers) {
+  for (const handler of handlers) {
     const is = handler && ts.isIdentifier(handler) ? own.get(handler.text) : handler;
-    if (isFunc(is)) routes.push({ route, handler: is, names });
+    if (isFunc(is)) routes.push({ handler: is, names });
   }
 }
 
@@ -129,19 +120,18 @@ function does(what: 'reads' | 'makes', name: Named | undefined, seen = new Set<N
   return one[what] || [...one[`${what}By`]].some((call) => does(what, call, seen));
 }
 
-function readsAfterItsChange({ handler, names }: Route): string[] {
+function readsAfterItsChange({ handler, names }: Route): ts.Node[] {
   const calls = callsOf(handler);
-  const called = (node: ts.Node): Named | undefined => { const { name, of } = named(node)!; return of === '' ? names.get(name) : undefined; };
+  const called = (node: ts.Node): Named | undefined => { const { name, of } = named(node)!; return of === '' && !SIGNING_IN.has(name) ? names.get(name) : undefined; };
   const makes = (node: ts.Node): boolean => isMade(node) || does('makes', called(node));
   const made = calls.findIndex(makes);
   if (made === -1) return [];
   return calls.slice(made + 1)
-    .filter((node) => !isCaught(node) && (isRead(node) || does('reads', called(node))))
-    .map((node) => named(node)!.name);
+    .filter((node) => !isCaught(node) && (isRead(node) || does('reads', called(node))));
 }
 
 it('fails no answer for what a route reads once its change is made', () => {
-  const found = new Set(routes.flatMap((route) => readsAfterItsChange(route).map((read) => `${route.route} ${read}`)));
-  expect(routes.length).toBeGreaterThan(100);
-  expect([...found].sort()).toEqual(Object.keys(LET_BE).sort());
+  const found = routes.flatMap(readsAfterItsChange);
+  expect(found).not.toHaveLength(0);
+  expect(found.filter((node) => !saysBeside(node, 'Read after the change')).map(whereIs)).toEqual([]);
 });

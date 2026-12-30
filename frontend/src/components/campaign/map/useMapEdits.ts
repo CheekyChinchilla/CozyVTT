@@ -65,6 +65,7 @@ export function useMapEdits({ socket, mapId, fogEnabled, ownEdits, refuse }: Map
       const connection = now.socket?.getSocket();
       // Each rejoin asks for all of them; no fog is drawn, and none sent, where it is off.
       if (!connection || connection.connected === false || !now.mapId || (of === 'fog' && !now.fogEnabled)) return false;
+      // The page's own: it asks for what is stored until it comes.
       connection.emit(STORED[of], { mapId: now.mapId });
       return true;
     }, of === 'fog');

@@ -123,6 +123,8 @@ async function sweepStaleUvttUploads(): Promise<void> {
     for (const name of await fs.readdir(UVTT_TEMP_DIR)) {
       const file = path.join(UVTT_TEMP_DIR, name);
       const stats = await fs.stat(file).catch(() => null);
+      // No noteDone in these routes: what they remove is what an import was sent,
+      // or the picture of a map it could not make.
       if (stats && now - stats.mtimeMs > STALE_UVTT_MS) await fs.rm(file, { force: true });
     }
   } catch (err) {

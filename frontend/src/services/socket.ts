@@ -329,6 +329,7 @@ class SocketClient {
           return;
         }
 
+        // The page's own: it joins again by itself.
         this.socket.emit('authenticate', { campaignId });
       });
 
@@ -566,6 +567,7 @@ class SocketClient {
 
   /** A pick-up. Nothing has changed yet, so one that is not sent is not told of; a token held as the page joins is picked up again. */
   emitTokenMoveStart(data: TokenMoveStartEvent) {
+    // The page's own.
     if (this.isAtTable()) this.socket?.emit('token.move.start', data);
   }
 
@@ -575,6 +577,7 @@ class SocketClient {
    * and send them all, ahead of the page's join, on reconnect.
    */
   emitTokenMove(data: TokenMoveEvent) {
+    // The page's own.
     this.socket?.volatile.emit('token.move', data);
   }
 
@@ -676,6 +679,7 @@ class SocketClient {
     const socket = this.socket;
     if (!socket?.connected) return Promise.resolve({ ok: false, error: 'Not connected' });
     return new Promise((resolve) => {
+      // The page's own to tell of: the message keeps its words, and says that it was not sent.
       socket.timeout(CHAT_ANSWER_TIMEOUT_MS).emit('chat.message', data, (err: Error | null, answer?: ChatMessageAck) => {
         resolve(err || !answer ? { ok: false, error: 'No answer from the server' } : answer);
       });
@@ -919,6 +923,7 @@ class SocketClient {
 
   /** One frame of a stroke on its way; nothing is answered, and none is kept for later. */
   sendDrawingPreview(data: DrawingPreviewEvent) {
+    // The page's own.
     if (this.isAtTable()) this.socket?.emit('drawing:preview', data);
   }
 

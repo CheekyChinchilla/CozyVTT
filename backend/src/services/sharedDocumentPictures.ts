@@ -406,6 +406,7 @@ async function readOnce(docs: readonly StoredDocument[], now: number, texts: Map
  */
 async function keepWhatWasRead(documentId: string, writtenBy: string, named: ReadonlySet<string>): Promise<boolean> {
   try {
+    // Asks nobody: it is the server's own note of what a file names.
     return await prisma.$transaction(async (tx) => {
       const mine = await tx.$queryRaw<unknown[]>`
         SELECT id FROM "Asset" WHERE id = ${documentId} AND "picturesReadAt" IS NULL AND xmin::text = ${writtenBy} FOR NO KEY UPDATE SKIP LOCKED`;

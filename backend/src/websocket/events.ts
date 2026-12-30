@@ -153,6 +153,7 @@ export function registerEventHandlers(io: Server): void {
       await joined;
     });
 
+    // Asks the connection itself: after each wait it asks whether the connection is still in what it joined.
     async function authenticateInto(campaignId: string): Promise<void> {
       try {
         logger.debug('authenticate', { campaignId, userId: socket.userId });
@@ -267,6 +268,7 @@ export function registerEventHandlers(io: Server): void {
      * for a join the server refused. The same as switching campaigns does,
      * with no campaign to switch to.
      */
+    // Asks the connection itself: it clears that in its first step.
     async function leaveCampaignRooms(rooms: string[]): Promise<void> {
       const previous = socket.campaignId;
       const leaving = rooms.map((room) => socket.leave(room));
@@ -300,6 +302,7 @@ export function registerEventHandlers(io: Server): void {
      * ran before the socket had joined, is caught here. A failed read leaves
      * the first one standing.
      */
+    // Asks the connection itself: after its read, whether it is still in the campaign that was read for.
     async function settleMembership(campaignId: string): Promise<void> {
       const userId = socket.userId;
       if (!userId) return;
@@ -366,6 +369,7 @@ export function registerEventHandlers(io: Server): void {
     // DISCONNECT EVENT
     // Clean up when user disconnects
     // ============================================
+    // Asks the connection itself: it has closed, and joins nothing again.
     socket.on('disconnect', async (reason: string) => {
       logger.debug('ws disconnected', { socketId: socket.id, reason });
       forgetLights(socket);

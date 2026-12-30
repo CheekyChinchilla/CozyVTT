@@ -286,6 +286,7 @@ export interface ForEachMember<V> {
 export function oncePerMemberInSteps<V>(work: (role: string | undefined, userId: string | undefined) => InSteps<V>): ForEachMember<V> {
   const shares = new Map<string, { left: InSteps<V> } | { made: V }>();
   /** The next step of a member's share, and what it came to once that was the last. */
+  // Asks the connection itself: a member is sent something as they are when it is sent.
   const stepFor = (socket: unknown): { made: V } | null => {
     const { role, userId } = socket as AuthenticatedFields;
     const key = `${role}:${userId}`;
@@ -423,6 +424,7 @@ interface TellableSocket {
  * in. Every helper here that ends a sign-in's sockets, and the sweep
  * (signInSweep.ts), ends each this way.
  */
+// Asks the connection itself: it is told and ended in one step.
 export function endSignedOutSocket(socket: TellableSocket, message: string): void {
   const campaignId = (socket as unknown as AuthenticatedFields).campaignId ?? null;
   tellAccessRevoked(socket, { campaignId, reason: 'signed-out', message });
@@ -550,6 +552,7 @@ export async function sendSystemMessage(
  * Returns how many sockets were updated, which is 0 when the user is offline —
  * the ordinary case, and not a failure.
  */
+// Asks the connection itself: each is changed in one step once they are found.
 export async function applyRoleToLiveSockets(
   userId: string,
   campaignId: string,
@@ -597,6 +600,7 @@ export async function applyRoleToLiveSockets(
  *
  * @returns number of connections closed off
  */
+// Asks the connection itself: each is changed in one step once they are found.
 export async function clearCampaignFromLiveSockets(
   userId: string,
   campaignId: string,
@@ -631,6 +635,7 @@ export async function clearCampaignFromLiveSockets(
  * campaign cascades its memberships in the database; this is the live half
  * of that, the same as removing one member is for one person.
  */
+// Asks the connection itself: each is changed in one step once they are found.
 export async function clearDeletedCampaignFromLiveSockets(campaignId: string): Promise<number> {
   const io = getSocketInstance();
   let cleared = 0;

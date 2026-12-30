@@ -2253,6 +2253,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               // more than a report may name.
               const sock = socket?.getSocket();
               for (const cells of explorationReports(fresh)) {
+                // The page's own: what is seen is sent again as it is seen again.
                 sock?.emit('exploration:reveal', { mapId: currentMap.id, cells, userId: exploringAs, ...drawnMapOf(currentMap) });
               }
             }

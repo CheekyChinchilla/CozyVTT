@@ -109,6 +109,7 @@ function DisableForm({ onClose }: { onClose: () => void }) {
           Authentication Code
         </label>
         <input
+          // No shared limit: it is a code of six digits.
           id={`${fieldId}-code`}
           type="text"
           inputMode="numeric"

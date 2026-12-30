@@ -152,6 +152,7 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
 
   // ---------- Handlers ----------
   const handleDownload = () => {
+    // Tells no failure: the browser opens it in a tab of its own, which shows the answer.
     window.open(api.getAssetDownloadUrl(currentAsset.id), '_blank', 'noopener,noreferrer');
   };
 

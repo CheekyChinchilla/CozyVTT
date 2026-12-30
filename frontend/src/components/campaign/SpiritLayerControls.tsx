@@ -110,6 +110,7 @@ interface SpiritLayerControlsProps {
   onClose: () => void;
 }
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerControlsProps) {
   const { campaign, viewedMap, updateCampaignSpiritLayer, gmViewBothPlanes, setGmViewBothPlanes } = useCampaign();
   // Drawn again when a token changes, and not when one moves: TokenPlace alone follows that.

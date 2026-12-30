@@ -44,6 +44,7 @@ interface SystemConfigData {
 // Main Component
 // ============================================
 
+// Not kept here: nobody is signed in here, and a refusal loads no other page (utils/publicRoutes).
 export default function SetupWizardPage() {
   const navigate = useNavigate();
   const { adoptSession } = useAuth();
@@ -503,6 +504,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             Setup token
           </label>
           <input
+            // No shared limit: it is the token from the server log.
             id="setupToken"
             aria-invalid={!!fieldErrors.setupToken}
             aria-describedby={fieldErrors.setupToken ? 'setupToken-error' : undefined}

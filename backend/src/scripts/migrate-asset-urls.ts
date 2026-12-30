@@ -32,6 +32,7 @@ export async function migrateTokenAssetUrls(where: Prisma.MapWhereInput = {}): P
   for (const { id, name } of mapsWithTokens) {
     // Read and written with the map's lock held, as every change of its
     // tokens is: a token moved at the table meanwhile keeps its place.
+    // Asks nobody: this is run by hand on the server.
     tokensUpdated += await withMapsLocked([id], async (tx) => {
       const map = await tx.map.findUnique({ where: { id }, select: { tokens: true } });
       if (!map) return 0;

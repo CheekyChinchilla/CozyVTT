@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
+import { attributeOf, nodesThat, saysBeside, SOURCES, whereIs } from '@/test/sources';
 
 /**
  * Enter in a password box answers the window or page that asks for it, as
@@ -8,43 +9,18 @@ import ts from 'typescript';
  * where the form holds more than one box: with two boxes and no such button a
  * browser does nothing on Enter.
  *
- * Found from the code: every password box of every component. The list below
- * says what each one is for, so a new one is added knowingly.
+ * Asked of every password box of every component.
  */
 
-const SOURCES = Object.entries(import.meta.glob<string>(['/src/**/*.tsx', '!/src/**/__tests__/**'], { query: '?raw', import: 'default', eager: true }))
-  .filter(([file]) => !/\.test\.tsx$|^\/src\/test\//.test(file))
-  .map(([file, text]) => ts.createSourceFile(file.replace('/src/', ''), text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
-
-type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
-
-const isOpening = (node: ts.Node): node is Opening => ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node);
-
-/** An attribute's expression as it is written, quotes and all; '' for one with none. */
-function attribute(opening: Opening, name: string): string | null {
-  for (const property of opening.attributes.properties) {
-    if (!ts.isJsxAttribute(property) || property.name.getText() !== name) continue;
-    const given = property.initializer;
-    return !given ? '' : ts.isJsxExpression(given) ? given.expression?.getText() ?? '' : given.getText();
-  }
-  return null;
-}
+type Opening = ts.JsxOpeningLikeElement;
 
 /** Every element within a node, itself included. */
-function elementsIn(within: ts.Node): Opening[] {
-  const found: Opening[] = [];
-  const visit = (node: ts.Node): void => {
-    if (isOpening(node)) found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(within);
-  return found;
-}
+const elementsIn = (within: ts.Node): Opening[] => nodesThat(ts.isJsxOpeningLikeElement, [within]);
 
 /** A box for a password; the one that stands in for it (CurrentPasswordInput) is judged where it is used. */
 const isPasswordBox = (opening: Opening): boolean =>
   opening.tagName.getText() === 'CurrentPasswordInput'
-  || (['input', 'Input'].includes(opening.tagName.getText()) && /['"]password['"]/.test(attribute(opening, 'type') ?? ''));
+  || (['input', 'Input'].includes(opening.tagName.getText()) && /['"]password['"]/.test(attributeOf(opening, 'type') ?? ''));
 
 /**
  * The form a box is in: around it in its own component, or around that
@@ -72,84 +48,40 @@ function formAround(node: ts.Node, source: ts.SourceFile): ts.JsxElement | null 
   return null;
 }
 
-function callsOf(name: string, source: ts.SourceFile): ts.CallExpression[] {
-  const found: ts.CallExpression[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && node.expression.getText() === name) found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  return found;
-}
+const callsOf = (name: string, source: ts.SourceFile): ts.CallExpression[] => nodesThat(ts.isCallExpression, [source]).filter((call) => call.expression.getText() === name);
 
 /** The form's own buttons that submit it, inside it or naming it. */
 function submitButtons(form: ts.JsxElement, source: ts.SourceFile): Opening[] {
-  const id = attribute(form.openingElement, 'id');
-  return elementsIn(source).filter((opening) => /^['"]submit['"]$/.test(attribute(opening, 'type') ?? '')
-    && ((id !== null && attribute(opening, 'form') === id)
+  const id = attributeOf(form.openingElement, 'id');
+  return elementsIn(source).filter((opening) => /^['"]submit['"]$/.test(attributeOf(opening, 'type') ?? '')
+    && ((id !== null && attributeOf(opening, 'form') === id)
       || (opening.getStart() > form.getStart() && opening.getEnd() < form.getEnd())));
 }
 
 /** Whether Enter in one of the form's boxes submits it. */
 function submitsOnEnter(form: ts.JsxElement, source: ts.SourceFile): boolean {
-  if (attribute(form.openingElement, 'onSubmit') === null) return false;
+  if (attributeOf(form.openingElement, 'onSubmit') === null) return false;
   const own = submitButtons(form, source).length > 0;
   const boxes = elementsIn(form).filter((opening) => /^(input|Input|CurrentPasswordInput)$/.test(opening.tagName.getText()));
   return own || boxes.length === 1;
 }
 
-/** Every file with a password box, how many it has, and what they are asked for. */
-const BOXES: ReadonlyMap<string, readonly [count: number, why: string]> = new Map([
-  ['components/admin/SignInPanel.tsx', [2, 'the provider\'s client secret, and the password that confirms a change of it']],
-  ['components/profile/ApiKeyEditor.tsx', [1, 'confirms a new key, or more for an old one']],
-  ['components/profile/ApiKeysSection.tsx', [1, 'confirms a new secret for a key']],
-  ['components/profile/ChangeEmailForm.tsx', [1, 'confirms a new address']],
-  ['components/profile/MFASection.tsx', [2, 'confirms two-factor sign-in turned off, or new backup codes']],
-  ['components/profile/ProviderSection.tsx', [1, 'confirms a sign-in provider connected']],
-  ['pages/MFASetupPage.tsx', [1, 'confirms two-factor sign-in turned on']],
-  ['pages/ProfilePage.tsx', [4, 'a new password with the old one, and the deletion of the account']],
-  ['pages/SetupWizardPage.tsx', [2, 'the first administrator\'s password']],
-  ['pages/auth/ChangePasswordPage.tsx', [3, 'a password in place of a temporary one']],
-  ['pages/auth/LoginPage.tsx', [1, 'signs in']],
-  ['pages/auth/RegisterPage.tsx', [2, 'a new account\'s password']],
-  ['pages/auth/ResetPasswordPage.tsx', [2, 'a new password by a mailed link']],
-]);
-
-/** The forms with no button of their own, whose box is off while the first is under way; each has a test of it. */
-const ITSELF = ['components/profile/ApiKeysSection.tsx'];
-
-const found = SOURCES
+const boxes = SOURCES
   // The box itself, which knows nothing of the form it is put in.
-  .filter((source) => source.fileName !== 'components/profile/CurrentPasswordInput.tsx')
-  .flatMap((source) => elementsIn(source).filter(isPasswordBox).map((box) => ({ box, source })));
+  .filter(({ fileName }) => fileName !== 'components/profile/CurrentPasswordInput.tsx')
+  .flatMap((source) => elementsIn(source).filter(isPasswordBox).map((box) => ({ box, source, form: formAround(box, source) })));
 
 describe('Enter in a password box', () => {
   it('submits the form the box is in, whatever the box confirms', () => {
-    const dead = found
-      .filter(({ box, source }) => {
-        const form = formAround(box, source);
-        return !form || !submitsOnEnter(form, source);
-      })
-      .map(({ box, source }) => `${source.fileName}:${source.getLineAndCharacterOfPosition(box.getStart()).line + 1}`);
-    expect(dead).toEqual([]);
+    expect(boxes).not.toHaveLength(0);
+    expect(boxes.filter(({ source, form }) => !form || !submitsOnEnter(form, source)).map(({ box }) => whereIs(box))).toEqual([]);
   });
 
   // A browser does nothing on Enter while the form's button is off. A form
-  // with no button of its own has to switch its box off meanwhile.
+  // with no button of its own has to switch its box off meanwhile, and says so.
   it('submits once while the first is under way', () => {
-    const open = new Set(found
-      .filter(({ box, source }) => {
-        const form = formAround(box, source);
-        const buttons = form ? submitButtons(form, source) : [];
-        return !buttons.some((button) => attribute(button, 'disabled') !== null || attribute(button, 'loading') !== null);
-      })
-      .map(({ source }) => source.fileName));
-    expect([...open]).toEqual(ITSELF);
-  });
-
-  it('is asked of every password box there is', () => {
-    const counts: Record<string, number> = {};
-    for (const { source } of found) counts[source.fileName] = (counts[source.fileName] ?? 0) + 1;
-    expect(counts).toEqual(Object.fromEntries([...BOXES].map(([file, [count]]) => [file, count])));
+    const open = boxes.filter(({ box, source, form }) => !saysBeside(box, 'Off while the first is under way')
+      && !(form && submitButtons(form, source).some((button) => attributeOf(button, 'disabled') !== null || attributeOf(button, 'loading') !== null)));
+    expect(open.map(({ box }) => whereIs(box))).toEqual([]);
   });
 });

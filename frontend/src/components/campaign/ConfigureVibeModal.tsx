@@ -133,6 +133,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             className="w-10 h-10 rounded-lg border border-moss-green/20 cursor-pointer bg-transparent"
           />
           <input
+            // No shared limit: it is a colour, as #RRGGBB.
             aria-label="Hex code"
             type="text"
             value={period.hue}

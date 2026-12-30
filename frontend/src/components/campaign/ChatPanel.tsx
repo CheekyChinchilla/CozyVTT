@@ -837,6 +837,7 @@ export default function ChatPanel() {
   );
   const messageBox = (
     <textarea
+      // No shared limit: there is room for the whisper command before the longest message.
       key="box"
       ref={textareaRef}
       value={messageInput}

@@ -29,6 +29,7 @@ import NewCharacterTemplateModal from '@/components/character/NewCharacterTempla
 import CharacterTemplateEditorModal from '@/components/character/CharacterTemplateEditorModal';
 import ImportCharacterModal from '@/components/character/ImportCharacterModal';
 
+// Not kept here: what is typed finds things in a list, and is sent nowhere.
 export default function CharacterTemplatesPage() {
   // Names an installed package's templates, and filters by it, once the list of systems arrives.
   useInstalledSystems();

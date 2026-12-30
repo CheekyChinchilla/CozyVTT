@@ -62,6 +62,7 @@ export async function requireAdminMfa(req: Request, res: Response, next: NextFun
   }
 
   if (!user) {
+    // No noteDone: the answer says that the sign-in is ended.
     req.session.destroy(() => {
       sendRefusal(res, notSignedIn(null, 'User not found'));
     });

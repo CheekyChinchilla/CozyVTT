@@ -45,6 +45,7 @@ export function withinSignInLimitOr401(req: Request, res: Response): boolean {
     // Its live connections end with it, before the sweep would reach them.
     if (req.session.userId) void endLiveSockets(req.session.userId, agedOutMessage(), { onlySessionId: req.sessionID });
     // The code lets the pages carry the sentence to the sign-in page.
+    // No noteDone: the answer says that the sign-in is ended.
     req.session.destroy(() => {
       sendRefusal(res, signInTooOld());
     });

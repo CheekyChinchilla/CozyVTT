@@ -260,6 +260,7 @@ function answerRow(row: SelectedRow, described: Described): GameSystemRow {
 
 /** Every system: the ones CozyVTT ships first, then the packages, each group by id. */
 export async function listGameSystems(): Promise<GameSystemRow[]> {
+  // Asks nobody: it changes nothing.
   const [rows, described] = await prisma.$transaction(async (tx) => [
     await tx.installedGameSystem.findMany({ select: ROW_SELECT, orderBy: [{ builtIn: 'desc' }, { id: 'asc' }] }),
     await describedRows(tx),
@@ -367,6 +368,7 @@ const LOCKING_TRANSACTION = { maxWait: 10_000, timeout: SYSTEM_LOCK_WAIT_MS + 30
  */
 async function changeHoldingLock<T>(change: (tx: Db) => Promise<T>): Promise<T | { kind: 'busy' }> {
   try {
+    // Asks nobody: the change it is handed asks.
     return await prisma.$transaction(async (tx) => {
       await boundLockWaits(tx);
       return change(tx);
@@ -510,6 +512,7 @@ async function retiredValuesOf(db: Db, id: string, change: SheetChange, onSystem
  */
 async function readingAsOfNow<T>(read: (tx: Db, pace: Pace) => Promise<T>): Promise<T | 'timedOut'> {
   try {
+    // Asks nobody: it changes nothing.
     return await prisma.$transaction(async (tx) => {
       const pace = paceUntil(walkDeadline(REPLACING_TRANSACTION.timeout));
       await boundLockWaits(tx);
@@ -714,6 +717,8 @@ export async function heaviestAccountsOn(id: string, admin: Asker): Promise<Heav
   // What the reading found: nothing yet, or whether they are one, and then that they are signed in.
   const asked: { admin: boolean | null; signedIn: boolean } = { admin: null, signedIn: false };
   try {
+    // Asks nobody last: it changes nothing, and asks before it reads whom to
+    // name.
     return await prisma.$transaction(async (tx) => {
       const until = Date.now() + HEAVIEST_ACCOUNTS_QUERY_MS;
       const endStatementsAfter = (ms: number) => tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${ms}ms'`);

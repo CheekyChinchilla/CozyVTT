@@ -145,6 +145,7 @@ export async function openSession(tx: Prisma.TransactionClient, campaignId: stri
 export async function getNextSessionNumber(campaignId: string, db: Prisma.TransactionClient = prisma): Promise<number> {
   const lastSession = await db.session.findFirst({
     where: { campaignId },
+    // Ends in no id: only the number is read.
     orderBy: { sessionNumber: 'desc' },
     select: { sessionNumber: true },
   });

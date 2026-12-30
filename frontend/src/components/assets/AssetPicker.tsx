@@ -39,6 +39,7 @@ export interface AssetPickerProps {
   columns?: 3 | 4 | 5;
 }
 
+// Not kept here: what is typed finds things in a list, and is sent nowhere.
 export default function AssetPicker({
   label,
   required,

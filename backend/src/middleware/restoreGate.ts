@@ -33,6 +33,7 @@ export function refuseWhereDatabaseWasReplaced(req: Request, res: Response, next
     return;
   }
   const file = req.file?.path;
+  // No noteDone: it is the file the request sent.
   void Promise.resolve(file ? deleteFile(file) : undefined)
     .catch((err: unknown) => { logger.error('Could not remove an upload refused during a restore', { err }); })
     .then(() => { refuse(res); });

@@ -525,6 +525,7 @@ function fogForPlayers(mapId: string, fog: FogState) {
 }
 
 /** Send one socket a map's fog, by role. Whoever asks has checked that it may read the map. */
+// Asks the connection itself: it sends in one step.
 export function sendFogTo(socket: Pick<AuthenticatedSocket, 'id' | 'role' | 'emit'>, mapId: string, fog: FogState): void {
   if (socket.role === 'GM') emitNewestState(socket, 'fog:updated', { mapId, fogState: fog }, mapId);
   else emitNewestState(socket, 'fog:cells', fogForPlayers(mapId, fog), mapId);

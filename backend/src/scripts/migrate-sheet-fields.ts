@@ -113,6 +113,7 @@ export async function migrateSheetFields(
     // The sheet may have been saved since it was read above. Lock its row, so a
     // save or a hit point change arriving now waits, read it again and migrate
     // that copy. The write is also guarded by the time of that read.
+    // Asks nobody: this is run by hand on the server.
     const outcome = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${character.id} FOR UPDATE`;
       const fresh = await tx.character.findUnique({

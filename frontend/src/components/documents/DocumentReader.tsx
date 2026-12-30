@@ -272,6 +272,7 @@ export default function DocumentReader({
               </p>
             )}
             <Textarea
+              // No shared limit: a document is measured in bytes, as it is saved.
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               aria-label={`Edit ${name}`}

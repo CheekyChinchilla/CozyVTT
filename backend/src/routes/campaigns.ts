@@ -98,6 +98,7 @@ async function removeStaleImports(): Promise<void> {
     for (const name of await fsp.readdir(IMPORT_TEMP_DIR)) {
       const file = path.join(IMPORT_TEMP_DIR, name);
       const stats = await fsp.stat(file).catch(() => null);
+      // No noteDone in these routes: what they remove is what an import was sent.
       if (stats && now - stats.mtimeMs > STALE_IMPORT_MS) await fsp.rm(file, { recursive: true, force: true });
     }
   } catch (error) {

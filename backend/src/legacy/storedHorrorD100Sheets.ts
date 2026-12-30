@@ -156,6 +156,7 @@ async function takeLock(lock: Client, waitMs: number): Promise<boolean> {
  * so this server has nothing that could keep the row or be kept waiting.
  */
 async function convertOne(prisma: PrismaClient, table: StoredSheetTable, id: string): Promise<{ kept: string[]; keptLabels: string[] } | null> {
+  // Asks nobody: it is the server's own change.
   return prisma.$transaction(async (tx) => {
     let fresh: { gameSystem: string | null; data: unknown } | null;
     if (table === 'Character') {

@@ -511,6 +511,8 @@ router.post('/logout', (req: Request, res: Response) => {
   // with it, and another sign-in of the same account (another device) stays.
   const { userId } = req.session;
   const sessionId = req.sessionID;
+  // No noteDone: the answer says whether the sign-in is ended, here and where
+  // an account is deleted.
   req.session.destroy((err) => {
     if (err) {
       return res.status(500).json({

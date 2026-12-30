@@ -623,6 +623,7 @@ async function stageAssets(
         label(assetInfo.originalName, oldId),
         `Its content is not a format ${ASSET_KIND_WORDS[assetInfo.type]} can be (${ALLOWED_EXTENSIONS[assetInfo.type].join(', ')}).`
       );
+      // No noteDone: the files of a campaign that could not be made are removed.
       await fs.promises.rm(unpackedPath, { force: true });
       continue;
     }

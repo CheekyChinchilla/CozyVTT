@@ -123,6 +123,7 @@ export async function removeLeftoverRestoreUploads(dir: string, listing?: string
   }
   for (const f of files) {
     if (!RESTORE_UPLOAD_RE.test(f)) continue;
+    // No noteDone: this follows a restore that never ended, and no request.
     await fs.unlink(path.join(dir, f))
       .then(() => logger.warn('Removed an uploaded backup a stopped restore left behind', { file: f }))
       .catch(() => {});

@@ -272,6 +272,7 @@ export async function prepareDumpForRestore(sqlPath: string, outPath: string, db
   const tables = new Map<string, Set<string>>();
 
   // The whole database: readable by the backend's user alone.
+  // No noteDone: it is a copy in a temporary folder.
   const out = createWriteStream(outPath, { encoding: 'latin1', mode: 0o600 });
   // A failed write (a full disk) arrives later as an 'error' event, often
   // while the loop below waits on the dump. Unheard, it would exit the

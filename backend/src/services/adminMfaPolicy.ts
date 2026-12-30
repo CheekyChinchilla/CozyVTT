@@ -42,6 +42,7 @@ const graceRestarts = new Map<string, Promise<Date | null>>();
 async function readOrRecordPolicyStart(): Promise<Date> {
   const existing = await prisma.systemLog.findFirst({
     where: { message: ADMIN_MFA_POLICY_MESSAGE },
+    // Ends in no id: only the time is read.
     orderBy: { createdAt: 'asc' },
     select: { createdAt: true },
   });
@@ -74,6 +75,7 @@ async function readGraceRestart(userId: string): Promise<Date | null> {
         { context: { path: [GRACE_RESTART_MARK], equals: true } },
       ],
     },
+    // Ends in no id: only the time is read.
     orderBy: { createdAt: 'desc' },
     select: { createdAt: true },
   });
@@ -112,6 +114,7 @@ export async function restartAdminMfaGrace(entry: {
   message: string;
 }): Promise<void> {
   try {
+    // Asks nobody: a line in the log of a change that is made already.
     const row = await prisma.$transaction(async (tx) => {
       const written = await tx.systemLog.create({
         data: {

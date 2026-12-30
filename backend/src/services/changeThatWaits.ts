@@ -247,6 +247,7 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
       return made;
     };
     const limits = { maxWait, timeout: Math.max(workMs, left()) };
+    // Asks nobody: the change it is handed asks.
     return time.serializable ? inSerializableTransaction(asked, limits) : prisma.$transaction(asked, limits);
   };
   const isHeld = (error: unknown) => error instanceof RowHeld || (lockWaitRanOut(error) && !(time.serializable && isSerializationFailure(error)));

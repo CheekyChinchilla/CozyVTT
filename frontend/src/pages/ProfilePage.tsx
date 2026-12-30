@@ -1167,6 +1167,7 @@ export default function ProfilePage() {
                     Type <strong>DELETE</strong> to confirm
                   </label>
                   <input
+                    // No shared limit: it confirms a deletion.
                     id={`${fieldId}-delete-word`}
                     type="text"
                     aria-label="Type DELETE to confirm"

@@ -547,6 +547,8 @@ router.post(
       // utils/fileUtils.relocateUpload; a failed move keeps the original path
       // rather than losing the upload.
       if (req.file) {
+        // No noteDone in these routes: a file sent, or made for a row that could not
+        // be made, is removed, and one put in another's place says so (WrittenBeside).
         req.file.path = await relocateUpload(
           req.file.path,
           req.assetType!,

@@ -383,6 +383,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * their tokens have on a lit map, and the fog of one with fog. A
    * map the GM is preparing is theirs until they switch to it.
    */
+  // Asks the connection itself: a frame is for a member as they are when it is sent.
   function frameRecipient(
     { role, userId }: Pick<AuthenticatedFields, 'role' | 'userId'>,
     map: Omit<MapSeen, 'tokens'>,
@@ -1186,6 +1187,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // and on a lit map what each player sees, is judged by the token and
       // the map as they are there too: a token the GM hid, a map the GM lit
       // or a door the GM closed meanwhile was judged as it had been.
+      // Asks nobody last: it asks under the map's lock, and writes only that
+      // map's row.
       const dropped = await withMapsLocked([mapId], async (tx) => {
         const fresh = await tx.map.findUniqueOrThrow({
           where: { id: mapId },

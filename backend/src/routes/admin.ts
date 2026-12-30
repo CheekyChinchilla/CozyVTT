@@ -197,6 +197,7 @@ router.get('/stats', route('fetch stats', async (_req, res) => {
     prisma.map.count(),
     prisma.asset.groupBy({
       by: ['type'],
+      // Ends in no id: there is one row for each type.
       orderBy: { type: 'asc' },
       _count: { id: true },
       _sum: { fileSize: true },

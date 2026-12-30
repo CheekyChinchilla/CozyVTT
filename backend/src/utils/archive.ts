@@ -81,6 +81,7 @@ const NAME_CANNOT_BE_WRITTEN = new Set(['EISDIR', 'ENOTDIR', 'EEXIST', 'ENAMETOO
 async function openNewFile(destPath: string, flags: 'w' | 'wx'): Promise<WriteStream> {
   const handle = await fs.open(destPath, flags);
   try {
+    // No noteDone: an archive is unpacked into a temporary folder.
     return handle.createWriteStream();
   } catch (error) {
     await handle.close().catch(() => undefined);

@@ -1778,6 +1778,7 @@ export default function AdminPage() {
                                       )}
                                       <div className="flex items-center gap-2">
                                         <input
+                                          // No shared limit: it confirms a deletion.
                                           type="email"
                                           placeholder={u.email}
                                           value={deleteEmail}
@@ -2559,6 +2560,7 @@ export default function AdminPage() {
                           <td className="px-4 py-2.5">
                             <div className="flex items-center justify-end gap-1.5">
                               <a
+                                // Tells no failure: it is the browser's own download, which says its own.
                                 href={adminService.getBackupDownloadUrl(b.filename)}
                                 download={b.filename}
                                 className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/10 transition-colors"

@@ -454,6 +454,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 {/* Hex Code Input */}
                 <div className="flex-1">
                   <input
+                    // No shared limit: only a whole #RRGGBB is taken.
                     type="text"
                     value={customColorHex}
                     onChange={(e) => {

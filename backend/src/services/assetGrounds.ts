@@ -62,6 +62,7 @@ async function readGrounds(db: Prisma.TransactionClient, { assetId, userId, isAd
   const asset = await db.asset.findUnique({ where: { id: assetId }, select: { scope: true, campaignId: true, uploadedById: true, tags: true } });
   if (!asset) return 'gone';
   const user = await db.user.findUnique({ where: { id: userId }, select: { globalAssetManager: true } });
+  // Ends in no id: they have one membership of each campaign.
   // Every campaign of theirs where a use of the file can stop it: what uses it is told to them by the names in those they run (assetUsageFor).
   const roles = await db.campaignMembership.findMany({
     where: { userId, ...(removes ? {} : { campaignId: { in: [asset.campaignId, into].flatMap((id) => id ?? []) } }) }, select: { campaignId: true, role: true }, orderBy: { campaignId: 'asc' },

@@ -291,6 +291,8 @@ export function orderFollows(campaignId: string, map: Pick<MapRow, 'lightingEnab
  * asked again as that.
  */
 async function setTokenInitiative(mapId: string, tokenId: string, value: number | null, member: MapMember): Promise<boolean | { nowA: string | undefined }> {
+  // Asks nobody last: it asks under the map's lock, and writes only that map's
+  // row.
   return withMapsLocked([mapId], async (tx) => {
     const now = await roleNow(tx, member);
     if (now !== member.role) return { nowA: now };
@@ -317,6 +319,7 @@ async function clearStoredInitiative(combatants: readonly Pick<CombatantEntry, '
   for (const c of combatants) byMap.set(c.mapId, (byMap.get(c.mapId) ?? new Set()).add(c.tokenId));
   for (const [mapId, ids] of byMap) {
     try {
+      // Asks nobody: it follows an order that has changed already.
       await withMapsLocked([mapId], async (tx) => {
         const fresh = await tx.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
         if (!fresh) return;

@@ -1429,6 +1429,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
       refuse(PNG_NOT_MADE);
       return false;
     }
+    // Tells no failure: the picture is made in the page, and one that is not is told of above.
     saveBlob(`${mapName.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Painting'}.png`, png);
     return true;
   }, [refuse]);

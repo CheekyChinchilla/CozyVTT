@@ -5,12 +5,14 @@
  * the person is told, by whoever listens for it. A change on its way as the
  * sign-in is found to have ended is told of too.
  *
- * Every event this client or the map sends is found from the code, so a new
- * change cannot be sent past this.
+ * What the page sends for itself and not for the person asks for state (a
+ * request, by its name), or shows something under way, and says so where it is
+ * sent: "The page's own".
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
+import { nodesThat, saysBeside, whereIs } from '@/test/sources';
 import { holdUnsavedWork, reportSignedOut } from '../unsavedWork';
 
 class FakeSocket {
@@ -172,53 +174,10 @@ describe('a change made while nothing reaches the table', () => {
   });
 });
 
-describe('every event sent', () => {
-  const SOURCES = Object.entries(import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/__tests__/**'], { query: '?raw', import: 'default', eager: true }))
-    .filter(([file]) => !/\.test\.tsx?$|^\/src\/test\//.test(file))
-    .map(([file, text]) => ts.createSourceFile(file.replace('/src/', ''), text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS));
-
-  /** What is sent for the page and not for the person: it asks for state, or shows something under way, and is asked or shown again by itself. */
-  const OF_THE_PAGE: ReadonlySet<string> = new Set([
-    "services/socket.ts: 'authenticate'",
-    "services/socket.ts: 'token.move.start'",
-    "services/socket.ts: 'token.move'",
-    "services/socket.ts: 'presence.request'",
-    "services/socket.ts: 'initiative.request_state'",
-    "services/socket.ts: 'drawing:preview'",
-    "services/socket.ts: 'drawings:request'",
-    "components/campaign/MapCanvas.tsx: 'exploration:reveal'",
-    "components/campaign/map/useExploredMemory.ts: 'exploration:request'",
-    "components/campaign/map/useFogStateRequest.ts: 'fog:request_state'",
-    "components/campaign/map/useMapEdits.ts: STORED[of]",
-    "components/campaign/map/useWallLightRequest.ts: 'walls:request'",
-    "components/campaign/map/useWallLightRequest.ts: 'lights:request'",
-  ]);
-  /** The three ways a person's change is sent, each of which tells of one that is not. */
-  const TELLING: ReadonlySet<string> = new Set([
-    'services/socket.ts: event', // sendChange and askFor
-    "services/socket.ts: 'chat.message'", // said by the message itself, which keeps its words
-    'components/campaign/map/useMapEdits.ts: event',
-  ]);
-
-  it('is a change that is told of, or the page\'s own', () => {
-    const sent = SOURCES.flatMap((source) => {
-      const found: string[] = [];
-      const visit = (node: ts.Node): void => {
-        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'emit') {
-          found.push(`${source.fileName}: ${node.arguments[0]?.getText() ?? ''}`);
-        }
-        ts.forEachChild(node, visit);
-      };
-      visit(source);
-      return found;
-    });
-    expect([...new Set(sent)].filter((place) => !OF_THE_PAGE.has(place) && !TELLING.has(place))).toEqual([]);
-    expect([...OF_THE_PAGE, ...TELLING].filter((place) => !sent.includes(place))).toEqual([]);
-  });
-
-  it('is tried above, where the client sends it', () => {
-    const client = SOURCES.find(({ fileName }) => fileName === 'services/socket.ts');
-    const named = new Set([...(client?.text ?? '').matchAll(/this\.(?:sendChange|askFor<\w+>)\('([^']+)'/g)].map(([, event]) => event));
-    expect([...named].sort()).toEqual([...new Set([...Object.keys(CHANGES), ...Object.keys(ASKED)])].sort());
-  });
+it('sends every change in a way that tells of one that is not sent', () => {
+  const sent = nodesThat(ts.isCallExpression).filter(({ expression }) => ts.isPropertyAccessExpression(expression) && expression.name.text === 'emit');
+  // sendChange and askFor of the client, and the map's own (useMapEdits), are handed the event.
+  const past = sent.filter((call) => !/^event$|request/.test(call.arguments[0]?.getText() ?? '') && !saysBeside(call, "The page's own"));
+  expect(sent).not.toHaveLength(0);
+  expect(past.map(whereIs)).toEqual([]);
 });

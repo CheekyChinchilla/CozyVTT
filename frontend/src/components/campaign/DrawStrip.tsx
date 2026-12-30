@@ -38,6 +38,7 @@ import {
   type ClearAsking, type DrawControlsProps,
 } from './DrawControls';
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function DrawStrip({
   kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = null, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
 }: DrawControlsProps) {

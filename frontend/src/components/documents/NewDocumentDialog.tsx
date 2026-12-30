@@ -186,6 +186,7 @@ export default function NewDocumentDialog({
         )}
 
         <Textarea
+          // No shared limit: a document is measured in bytes, as it is saved.
           value={content}
           onChange={(e) => setContent(e.target.value)}
           placeholder={format === 'md' ? '# Heading\n\nWrite in Markdown…' : 'Write here…'}

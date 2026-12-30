@@ -59,6 +59,7 @@ async function normalizeStoredExtension(
   const base = path.basename(file.filename, path.extname(file.filename));
   const newFilename = `${base}${wanted}`;
   const newPath = path.join(dir, newFilename);
+  // No noteDone here: it is the file the request sent, of which nothing is made yet.
   await fs.rename(file.path, newPath);
   file.path = newPath;
   file.filename = newFilename;
