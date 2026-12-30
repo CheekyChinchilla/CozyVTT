@@ -1445,34 +1445,35 @@ router.post('/notes', campaignMember, handler); // always 400
 ### 4. A Change That Waits Asks the Role Again
 A guard reads the role as the request arrives. A change that then waits, for a
 lock, a queue or a package's row, asks it again in the transaction that makes
-it, and the refusal undoes the transaction. A map's change goes through
-`withMapsLockedForGm` (routes) or `withMapLockedFor` (events); a change of the
-campaign's own row through `changeCampaignAsGm`, and any other write of the
-GM's through `writeAsGm`, which asks once it is written (`services/gmNow.ts`);
-a transaction of its own calls `holdToGm`. A change that may wait for long
-goes through `changeThatWaits` (`services/changeThatWaits.ts`), which is given
-whose change it is, since each account may have only so many waiting, as `writeAsGm`
-does: it runs again from its start, so it does nothing its transaction cannot
-undo. Placing a file asks
-`canPlaceAssetAtScope` again (`placeAsset` in `routes/assets.ts`). A
-character's owner may also change it, and a file has a rule for each scope, so
-those routes run again from the start where what they were judged by has
-changed (`judgedAsItIsNow` in `services/judgedAgain.ts`; `changeAsJudged` in
-`services/assetGrounds.ts` for a delete, a move or a save of a file). The
-deletion of a campaign asks for its owner and for `isAdminNow`
-(`services/permissions.ts`) once it has the row (`deleteCampaignAndFiles`).
-A change an administrator makes to someone's account, or to someone else's API
-key, goes through `changeAsAdmin` (`services/platformAdmins.ts`), and its
-deletion asks `holdToAdmin`. A change of how people sign in asks both that and
-`holdToPassword`. An update, a restore, a switch and a removal of a game
-system, and the import of the SRD creatures, ask it once their work is done,
-so the row of the administrator's account is held for a moment only. What no
-transaction can undo begins with `beginAsAdmin`: the restore of a backup,
-which asks after the upload, the unpacking and the safety backup, just before
-the database is replaced, and the deletion of leftover files, which asks once
-the folders are read. One who is no administrator any more is answered as
-`requireAdmin` answers them. A character template's change
-asks `canModifyTemplate` again (`holdToEditor` in `routes/characterTemplates.ts`).
+it, and the refusal undoes the transaction. Which helper does that for each
+kind of change, how the helpers nest and what a waiting change may do are in
+[Writing a route or a socket handler](../docs/ARCHITECTURE.md#writing-a-route-or-a-socket-handler).
+This is what is asked again beside the role in the campaign:
+
+- **A file.** Placing one asks `canPlaceAssetAtScope` again (`placeAsset` in
+  `routes/assets.ts`). A delete, a move or a save of one is judged from the
+  start again where the file, or its sender's roles, changed (`changeAsJudged`
+  in `services/assetGrounds.ts`), since each scope has a rule of its own.
+- **A character.** Its owner may change it as well as the GM, so its routes run
+  again from the start where what they were judged by has changed
+  (`judgedAsItIsNow` in `services/judgedAgain.ts`).
+- **A message and a roll** are stored only for one who may still send them
+  (`storeRoll` in `websocket/tokenRolls.ts` for a roll).
+- **The deletion of a campaign** asks for its owner and for `isAdminNow`
+  (`services/permissions.ts`) once it has the row (`deleteCampaignAndFiles`).
+- **What an administrator does to someone's account**, or to someone else's API
+  key, goes through `changeAsAdmin` (`services/platformAdmins.ts`), and the
+  account's deletion asks `holdToAdmin`. A change of how people sign in asks
+  both that and `holdToPassword`. An update, a restore, a switch and a removal
+  of a game system, and the import of the SRD creatures, ask it once their work
+  is done, so the row of the administrator's account is held for a moment only.
+- **What no transaction can undo** begins with `beginAsAdmin`: the restore of a
+  backup, which asks after the upload, the unpacking and the safety backup, just
+  before the database is replaced, and the deletion of leftover files, which
+  asks once the folders are read. One who is no administrator any more is
+  answered as `requireAdmin` answers them.
+- **A character template** asks `canModifyTemplate` again (`holdToEditor` in
+  `routes/characterTemplates.ts`).
 
 ```typescript
 // ✅ CORRECT - the role is asked once the campaign's row is held. One who is

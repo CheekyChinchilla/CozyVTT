@@ -1391,7 +1391,7 @@ The instance's name is not an environment setting: set it in the setup wizard or
 
 ## File Storage
 
-Uploaded files are stored at `backend/uploads/`. In the Docker setup this directory is bind-mounted from the host, so files survive container restarts and image rebuilds.
+Uploaded files are stored at `backend/uploads/`. In the Docker setup this directory is bind-mounted from the host, so files survive container restarts and image rebuilds. Keep it on a disk that stays: on a drive that gets unplugged, a network folder that drops out, or a folder the server empties when it restarts, pictures and documents go missing and uploads fail.
 
 Back up `backend/uploads/` alongside your database dumps. See [Database Backups](#database-backups) below.
 
