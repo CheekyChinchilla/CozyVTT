@@ -4,6 +4,7 @@
 // ============================================
 
 import { useState, useCallback, FormEvent } from 'react';
+import ErrorLine from '@/components/common/ErrorLine';
 import GameSystemsNotLoaded from '@/components/common/GameSystemsNotLoaded';
 import { Plus } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -97,12 +98,11 @@ export default function CreateCampaignModal({
     <Modal open={isOpen} onClose={handleClose} title="Create Campaign" icon={Plus} closeDisabled={loading}>
       {/* Error Alert */}
       {error && (
-        <div
-          role="alert"
+        <ErrorLine
           className="mb-4 bg-danger/10 border border-danger/30 rounded-lg p-4"
         >
           <p className="text-sm text-danger-ink font-medium">{error}</p>
-        </div>
+        </ErrorLine>
       )}
 
       {/* Form */}

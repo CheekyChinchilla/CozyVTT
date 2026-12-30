@@ -19,6 +19,7 @@ import Modal from '@/components/ui/Modal';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import ErrorLine from '@/components/common/ErrorLine';
 import { radioKeys, radioTabIndex } from '@/components/common/radioKeys';
 import SignInAgain from '@/components/common/SignInAgain';
 import { cn } from '@/utils/cn';
@@ -167,9 +168,9 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
           padding keeps a focused box's ring inside the scrolling area. */}
       <form id={`${nameId}-form`} onSubmit={submit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain -m-1 p-1 space-y-5">
         {error && (
-          <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
+          <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
             {error}<SignInAgain />
-          </div>
+          </ErrorLine>
         )}
 
         <div className="grid gap-4 sm:grid-cols-[1fr_auto]">

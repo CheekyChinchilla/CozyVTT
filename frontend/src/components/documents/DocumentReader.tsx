@@ -22,6 +22,7 @@
 
 import { useEffect, useState } from 'react';
 import { ExternalLink, FileText, Loader2, Pencil, Save, X } from 'lucide-react';
+import ErrorLine from '@/components/common/ErrorLine';
 import Markdown from '@/components/common/Markdown';
 import { Modal, Button, Textarea } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -261,9 +262,9 @@ export default function DocumentReader({
              is stripped here. A refused save keeps the text and shows why. */
           <>
             {saveError && (
-              <p className="text-xs text-danger-ink mb-2" role="alert">
+              <ErrorLine className="text-xs text-danger-ink mb-2">
                 {saveError}
-              </p>
+              </ErrorLine>
             )}
             <Textarea
               value={draft}
@@ -326,9 +327,9 @@ export default function DocumentReader({
             Loading…
           </div>
         ) : loadError ? (
-          <p className="text-sm text-danger-ink" role="alert">
+          <ErrorLine className="text-sm text-danger-ink">
             {loadError}
-          </p>
+          </ErrorLine>
         ) : format === 'markdown' ? (
           /* The shared renderer: raw HTML off, unsafe links stripped, tables and
              single-newline breaks on. See components/common/Markdown. */

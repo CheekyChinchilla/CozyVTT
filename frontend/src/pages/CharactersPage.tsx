@@ -19,6 +19,7 @@ import DeleteCharacterModal from '@/components/character/DeleteCharacterModal';
 import AssignCharacterModal from '@/components/character/AssignCharacterModal';
 import ImportCharacterModal from '@/components/character/ImportCharacterModal';
 import CharacterSheetViewerModal from '@/components/character/CharacterSheetViewerModal';
+import ErrorLine from '@/components/common/ErrorLine';
 import EmptyState from '@/components/common/EmptyState';
 import type { Character, CharacterSummary, Campaign } from '@/types';
 import Button from '@/components/ui/Button';
@@ -297,9 +298,9 @@ export default function CharactersPage() {
 
             {/* Error Message */}
             {error && (
-              <div role="alert" className="mb-6 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
+              <ErrorLine className="mb-6 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
                 <p className="text-sm text-danger-ink font-medium">{error}</p>
-              </div>
+              </ErrorLine>
             )}
 
             {/* Loading State */}

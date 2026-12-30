@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { isValidEmail } from '@/utils/validation';
 import { api } from '@/services/api';
 import Button from '@/components/ui/Button';
+import ErrorLine from '@/components/common/ErrorLine';
 import { AboutButton } from '@/components/common/AboutDialog';
 import { apiErrorMessage, apiErrorStatus, apiErrorText } from '@/utils/errors';
 import { readSignInNotice, forgetSignInNotice } from '@/services/signInNotice';
@@ -163,9 +164,9 @@ export default function LoginPage() {
 
         {/* Error Alert */}
         {error && (
-          <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
+          <ErrorLine className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
             <p className="text-sm text-danger-ink font-medium">{error}</p>
-          </div>
+          </ErrorLine>
         )}
 
         {/* Login Form */}

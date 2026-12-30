@@ -7,6 +7,7 @@ import { useId, useState, useEffect } from 'react';
 import { Loader2, Link2, AlertCircle } from 'lucide-react';
 import type { CharacterSummary, Campaign } from '@/types';
 import api from '@/services/api';
+import ErrorLine from '@/components/common/ErrorLine';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import { Button, Modal } from '@/components/ui';
 import WhichOf from '@/components/common/WhichOf';
@@ -113,9 +114,9 @@ export default function AssignCharacterModal({
     >
       {/* Error Alert */}
       {error && (
-        <div role="alert" className="mb-4 bg-danger/10 border border-danger/30 rounded-lg p-4">
+        <ErrorLine className="mb-4 bg-danger/10 border border-danger/30 rounded-lg p-4">
           <p className="text-sm text-danger-ink font-medium">{error}</p>
-        </div>
+        </ErrorLine>
       )}
 
       {/* Content */}

@@ -15,6 +15,7 @@
 import { useEffect, useState } from 'react';
 import { FilePlus, Loader2 } from 'lucide-react';
 import { Modal, Button, Input, Textarea } from '@/components/ui';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
@@ -120,9 +121,9 @@ export default function NewDocumentDialog({
     >
       <div className="space-y-4">
         {error && (
-          <p className="text-xs text-danger-ink" role="alert">
+          <ErrorLine className="text-xs text-danger-ink">
             {error}
-          </p>
+          </ErrorLine>
         )}
 
         <div className="flex flex-col sm:flex-row gap-3">

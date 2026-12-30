@@ -13,6 +13,7 @@ import {
   isStrongPassword,
   getPasswordStrength,
 } from '@/utils/validation';
+import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import PasswordStrengthIndicator from '@/components/PasswordStrengthIndicator';
 import { apiErrorMessage, apiErrorStatus, apiErrorText } from '@/utils/errors';
@@ -197,9 +198,9 @@ export default function RegisterPage() {
 
         {/* Error Alert */}
         {error && (
-          <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
+          <ErrorLine className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
             <p className="text-sm text-danger-ink font-medium">{error}</p>
-          </div>
+          </ErrorLine>
         )}
 
         {/* Register Form */}

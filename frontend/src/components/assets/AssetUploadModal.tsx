@@ -13,6 +13,7 @@ import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
 import { ASSET_LIMITS, DRAWN_MAP_TAG, DRAWN_MAP_TAG_REFUSAL } from '@/constants/assetLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { UPLOAD_EXTENSIONS } from '@/constants/uploadTypes';
+import ErrorLine from '@/components/common/ErrorLine';
 import { CHOICE, CHOICE_ON } from '@/components/common/choice';
 import LoadFailed from '@/components/common/LoadFailed';
 
@@ -695,9 +696,9 @@ export default function AssetUploadModal({
 
             {/* Error Message */}
             {error && (
-              <div role="alert" className="p-4 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
+              <ErrorLine className="p-4 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
                 {error}
-              </div>
+              </ErrorLine>
             )}
           </div>
 

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import api from '@/services/api';
 import type { CampaignImportPreview, CampaignImportResult, CampaignImportSkipped } from '@/types';
+import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import Modal from '@/components/ui/Modal';
@@ -353,10 +354,10 @@ export default function CampaignImportDialog({
         {step === 'error' && (
           <div className="text-center py-6 space-y-4">
             <AlertCircle className="w-12 h-12 text-danger-ink mx-auto" />
-            <div role="alert">
+            <ErrorLine>
               <p className="text-lg font-bold text-danger-ink mb-1">Import Failed</p>
               <p className="text-sm text-stone-gray">{errorMessage}</p>
-            </div>
+            </ErrorLine>
             <div className="flex items-center gap-3 pt-2">
               <Button onClick={handleClose} variant="secondary" className="flex-1">
                 Close

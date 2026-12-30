@@ -22,6 +22,7 @@ import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { formatDuration } from '@/utils/format';
 import { useStableHandler } from '@/hooks/useStableHandler';
+import ErrorLine from '@/components/common/ErrorLine';
 import type { SessionSummary } from '@/types';
 
 /** Matches the server's cap on a session recap. */
@@ -257,7 +258,7 @@ export default function SessionHistory() {
 
       {expanded && (
         <div className="space-y-3">
-          {error && <p role="alert" className="text-xs text-danger-ink">{error}</p>}
+          {error && <ErrorLine className="text-xs text-danger-ink">{error}</ErrorLine>}
 
           {!error && past.length === 0 && !loading && (
             <p className="text-xs text-warm-gray">

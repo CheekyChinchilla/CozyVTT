@@ -1,5 +1,6 @@
 import { useCallback, useState, useEffect, useId } from 'react';
 import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import LoadFailed from '@/components/common/LoadFailed';
 import {
@@ -379,7 +380,7 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
 
                 {/* Error */}
                 {moveError && (
-                  <p role="alert" className="text-sm text-danger-ink">{moveError}</p>
+                  <ErrorLine className="text-sm text-danger-ink">{moveError}</ErrorLine>
                 )}
 
                 {/* Confirm button */}

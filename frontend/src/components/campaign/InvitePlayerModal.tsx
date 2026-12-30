@@ -10,6 +10,7 @@
  */
 
 import { useState, useEffect } from 'react';
+import ErrorLine from '@/components/common/ErrorLine';
 import LoadFailed from '@/components/common/LoadFailed';
 import { Mail, Loader2, User as UserIcon } from 'lucide-react';
 import { api } from '@/services/api';
@@ -165,9 +166,9 @@ export default function InvitePlayerModal({
       <div className="space-y-4">
         {/* Error */}
         {error && (
-          <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30">
+          <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30">
             <p className="text-sm text-danger-ink">{error}</p>
-          </div>
+          </ErrorLine>
         )}
 
         <Field

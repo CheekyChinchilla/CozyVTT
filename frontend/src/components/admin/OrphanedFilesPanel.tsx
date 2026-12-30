@@ -14,6 +14,7 @@ import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { counted as plural, formatDateTime, formatFileSize } from '@/utils/format';
 import Button from '@/components/ui/Button';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import type { OrphanedFilesDeletion, OrphanedFilesReport } from '@/types';
 
@@ -100,7 +101,7 @@ export default function OrphanedFilesPanel() {
       </div>
 
       {error && (
-        <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg p-3 mt-3">{error}</p>
+        <ErrorLine className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg p-3 mt-3">{error}</ErrorLine>
       )}
       {/* It stays in the page, so that a screen reader reads what comes into it. */}
       <div role="status" className="empty:no-room">

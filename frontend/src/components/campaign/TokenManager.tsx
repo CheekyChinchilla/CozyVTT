@@ -42,6 +42,7 @@ import { autoPlacement } from './map/viewCentre';
 import { creatureHitPointWords, tokenHitPointWords } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { useStableHandler } from '@/hooks/useStableHandler';
+import ErrorLine from '@/components/common/ErrorLine';
 import { CHOICE, CHOICE_ON, PICTURE_CHOSEN } from '@/components/common/choice';
 import { namesApart } from '@/utils/namesApart';
 
@@ -614,9 +615,9 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
       <div className="flex-1 overflow-y-auto p-5 space-y-6">
         {/* Error */}
         {error && (
-          <div role="alert" className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">
+          <ErrorLine className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">
             {error}
-          </div>
+          </ErrorLine>
         )}
 
         {/* ── Section 1: Add Token ── */}

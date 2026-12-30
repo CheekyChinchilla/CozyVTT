@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BookOpen, ExternalLink, FilePlus, Link2, Loader2, Trash2, Unlink, Upload } from 'lucide-react';
 import { Modal, Button } from '@/components/ui';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import DocumentReader, { documentFormat, FORMAT_LABEL } from './DocumentReader';
 import NewDocumentDialog from './NewDocumentDialog';
@@ -156,9 +157,9 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
           </p>
 
           {error && (
-            <p className="text-xs text-danger-ink" role="alert">
+            <ErrorLine className="text-xs text-danger-ink">
               {error}
-            </p>
+            </ErrorLine>
           )}
 
           {notLoaded !== null && <LoadFailed onRetry={load} className="text-xs">{`The documents could not be loaded. ${notLoaded}`.trim()}</LoadFailed>}

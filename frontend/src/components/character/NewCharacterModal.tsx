@@ -4,6 +4,7 @@
  */
 
 import { useState, FormEvent, useEffect, useRef } from 'react';
+import ErrorLine from '@/components/common/ErrorLine';
 import GameSystemsNotLoaded from '@/components/common/GameSystemsNotLoaded';
 import { Loader2, User, Sparkles } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -259,11 +260,11 @@ export default function NewCharacterModal({
     <Modal open={isOpen} onClose={handleClose} title="Create New Character" icon={User} size="lg" closeDisabled={loading}>
       {/* Error Alert */}
       {error && (
-                <div role="alert" className="mb-4 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 max-h-60 overflow-y-auto">
+                <ErrorLine className="mb-4 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 max-h-60 overflow-y-auto">
                   <p className="text-sm text-danger-ink font-medium whitespace-pre-wrap font-mono">
                     {error}
                   </p>
-                </div>
+                </ErrorLine>
               )}
 
               {/* Form */}
@@ -382,7 +383,7 @@ export default function NewCharacterModal({
                 </p>
 
                 {gameSystem && systemUnavailable && (
-                  <div role="alert" className="rounded-lg p-4 bg-danger/10 border border-danger/30 space-y-2">
+                  <ErrorLine className="rounded-lg p-4 bg-danger/10 border border-danger/30 space-y-2">
                     <p className="text-sm text-danger-ink font-medium">
                       {isGameSystemLocked()
                         ? 'The game system of this campaign could not be loaded, so no character can be made in it here.'
@@ -393,7 +394,7 @@ export default function NewCharacterModal({
                         Try again
                       </Button>
                     )}
-                  </div>
+                  </ErrorLine>
                 )}
 
                 {/* Template Selection (only if game system is selected) */}

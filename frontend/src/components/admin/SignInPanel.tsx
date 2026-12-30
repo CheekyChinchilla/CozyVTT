@@ -10,6 +10,7 @@ import { useEffect, useId, useState } from 'react';
 import { Loader2, LogIn } from 'lucide-react';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import ErrorLine from '@/components/common/ErrorLine';
 import SignInAgain from '@/components/common/SignInAgain';
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
@@ -259,7 +260,7 @@ export default function SignInPanel() {
           <CurrentPasswordInput id={passwordId} value={password} onValue={setPassword} className="input-cozy w-full" disabled={working} />
         </div>
       )}
-      {error && <p role="alert" className="text-sm text-danger-ink has-[.notice-target]:py-3">{error}<SignInAgain /></p>}
+      {error && <ErrorLine className="text-sm text-danger-ink has-[.notice-target]:py-3">{error}<SignInAgain /></ErrorLine>}
       <p role="status" className={saved ? 'text-sm text-success-ink' : 'empty:no-room'}>{saved && 'Sign-in settings saved.'}</p>
       <Button type="submit" disabled={working || nothing || password === ''}>Save sign-in settings</Button>
     </form>

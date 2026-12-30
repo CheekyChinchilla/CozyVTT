@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import type { SheetTab } from './SheetTabs';
+import ErrorLine from '@/components/common/ErrorLine';
 import type { Refusals } from './refusals';
 
 interface SheetRefusalsProps<Id extends string> {
@@ -31,7 +32,7 @@ export default function SheetRefusals<Id extends string>({ refusals, tabs, tabOf
   const lines = Object.entries(refusals).filter(([, message], at, all) => message && all.findIndex(([, other]) => other === message) === at);
   if (lines.length === 0) return null;
   return (
-    <div role="alert" className="mx-3 sm:mx-6 mt-4 px-3 py-2 text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg">
+    <ErrorLine className="mx-3 sm:mx-6 mt-4 px-3 py-2 text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg">
       <p className="font-semibold">This sheet can&apos;t be saved yet:</p>
       <ul className="list-disc pl-5">
         {lines.map(([key, message]) => {
@@ -53,6 +54,6 @@ export default function SheetRefusals<Id extends string>({ refusals, tabs, tabOf
           );
         })}
       </ul>
-    </div>
+    </ErrorLine>
   );
 }

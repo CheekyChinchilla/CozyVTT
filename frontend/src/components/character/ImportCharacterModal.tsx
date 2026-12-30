@@ -10,6 +10,7 @@ import { Upload, AlertCircle, CheckCircle, FileText } from 'lucide-react';
 import { fileNamesPackage, GAME_SYSTEMS_UNCHECKED, NOT_A_CHARACTER, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
 import { fetchGameSystemsNow } from '@/hooks/queries';
 import { queryClient } from '@/lib/queryClient';
+import ErrorLine from '@/components/common/ErrorLine';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import type { SystemId } from '@/types';
 import { Button, Modal } from '@/components/ui';
@@ -278,13 +279,13 @@ export default function ImportCharacterModal({
 
         {/* Error Display */}
         {error && (
-          <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">
+          <ErrorLine className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-danger-ink shrink-0 mt-0.5" />
             <div>
               <h4 className="font-semibold text-danger-ink mb-1">Import Error</h4>
               <p className="text-sm text-ink">{error}</p>
             </div>
-          </div>
+          </ErrorLine>
         )}
 
         {/* What the server kept off the sheet it imported. It stays in the page, so that a screen reader reads what comes into it. */}

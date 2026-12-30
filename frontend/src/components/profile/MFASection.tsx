@@ -24,6 +24,7 @@ import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import { useFocusNext, useFocusOnReturn } from '@/hooks/useFocusNext';
+import ErrorLine from '@/components/common/ErrorLine';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
 import SignInAgain from '@/components/common/SignInAgain';
 import { apiErrorMessage } from '@/utils/errors';
@@ -85,9 +86,9 @@ function DisableForm({ submitting, error, success, onSubmit, onClose }: DisableF
   return (
     <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-moss-green/10 pt-4">
       {error && (
-        <div role="alert" className={REFUSED}>
+        <ErrorLine className={REFUSED}>
           {error}<SignInAgain />
-        </div>
+        </ErrorLine>
       )}
       <div>
         <CurrentPasswordLabel htmlFor={`${fieldId}-password`} className="block text-xs font-medium text-stone-gray mb-1">Current Password<span className="sr-only"> to disable MFA</span></CurrentPasswordLabel>
@@ -157,7 +158,7 @@ function RegenerateForm({ submitting, error, onSubmit, onClose }: RegenerateForm
   return (
     <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-moss-green/10 pt-4">
       {error && (
-        <div role="alert" className={REFUSED}>{error}<SignInAgain /></div>
+        <ErrorLine className={REFUSED}>{error}<SignInAgain /></ErrorLine>
       )}
       <div>
         <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password<span className="sr-only"> to make new backup codes</span></CurrentPasswordLabel>
@@ -431,10 +432,10 @@ export default function MFASection() {
       {/* A refusal that came once its form was folded away, or another opened.
           The form opened again shows it too, and folding that away ends it. */}
       {disableError && activeForm !== 'disable' && (
-        <p role="alert" className={REFUSED}>Could not turn off two-factor authentication. {disableError}<SignInAgain /></p>
+        <ErrorLine className={REFUSED}>Could not turn off two-factor authentication. {disableError}<SignInAgain /></ErrorLine>
       )}
       {regenerateError && !regenerateOpen && (
-        <p role="alert" className={REFUSED}>Could not make new backup codes. {regenerateError}<SignInAgain /></p>
+        <ErrorLine className={REFUSED}>Could not make new backup codes. {regenerateError}<SignInAgain /></ErrorLine>
       )}
 
       {/* Expanded forms */}

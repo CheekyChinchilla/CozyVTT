@@ -29,6 +29,7 @@ import CreateMapModal from './CreateMapModal';
 import { mapSizeLine } from './mapFormWords';
 import TokenTransferConfirmation from './TokenTransferConfirmation';
 import EditMapModal from './EditMapModal';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
@@ -612,10 +613,10 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
         {/* Content */}
         <div className="p-6">
           {(error ?? tableSwitch.error) && (
-            <div role="alert" className="mb-4 p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm flex items-start gap-2">
+            <ErrorLine className="mb-4 p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               {error ?? tableSwitch.error}
-            </div>
+            </ErrorLine>
           )}
 
           {notLoaded && <LoadFailed onRetry={fetchMaps} className="mb-4">The maps could not be loaded.</LoadFailed>}

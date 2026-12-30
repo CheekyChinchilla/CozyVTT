@@ -18,6 +18,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ErrorLine from '@/components/common/ErrorLine';
 import Markdown from '@/components/common/Markdown';
 import { NotebookPen, Plus, Trash2, Eye, Pencil, Loader2 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
@@ -344,7 +345,7 @@ export default function PersonalNotes() {
         </div>
 
         {notLoaded !== null && <LoadFailed onRetry={loadList} className="text-xs">{`Your notes could not be loaded. ${notLoaded}`.trim()}</LoadFailed>}
-        {error && <p role="alert" className="text-xs text-danger-ink">{error}</p>}
+        {error && <ErrorLine className="text-xs text-danger-ink">{error}</ErrorLine>}
 
         {!selectedId ? (
           <div className="flex-1 flex flex-col items-center justify-center text-center px-4">

@@ -36,6 +36,7 @@ import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
+import ErrorLine from '@/components/common/ErrorLine';
 import { AboutButton } from '@/components/common/AboutDialog';
 import SignInAgain from '@/components/common/SignInAgain';
 import { cn } from '@/utils/cn';
@@ -919,7 +920,7 @@ export default function ProfilePage() {
             <h3 className="text-sm font-semibold text-brand-ink mb-4">Change Password</h3>
             <form onSubmit={handleChangePassword} className="space-y-3 max-w-sm">
               {pwError && (
-                <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}<SignInAgain /></div>
+                <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}<SignInAgain /></ErrorLine>
               )}
               <div
                 aria-live="polite"
@@ -1031,9 +1032,9 @@ export default function ProfilePage() {
           </div>
 
           {prefsError && (
-            <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
+            <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
               {prefsError}<SignInAgain />
-            </div>
+            </ErrorLine>
           )}
 
           {!prefsLoaded ? (
@@ -1126,7 +1127,7 @@ export default function ProfilePage() {
                 </div>
 
                 {deleteError && (
-                  <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-3">{deleteError}<SignInAgain /></p>
+                  <ErrorLine className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-3">{deleteError}<SignInAgain /></ErrorLine>
                 )}
 
                 <div>

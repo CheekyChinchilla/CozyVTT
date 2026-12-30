@@ -14,6 +14,7 @@ import { Clock, KeyRound, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucid
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignInAgain from '@/components/common/SignInAgain';
 import { api } from '@/services/api';
@@ -193,9 +194,9 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       </div>
 
       {actionError && (
-        <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
+        <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
           {actionError}<SignInAgain />
-        </div>
+        </ErrorLine>
       )}
 
       {loading ? (
@@ -308,9 +309,9 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
         {confirming?.action === 'regenerate' && (
           <div className="space-y-2">
             {confirmError && (
-              <p role="alert" className="text-sm text-danger-ink has-[.notice-target]:py-3">
+              <ErrorLine className="text-sm text-danger-ink has-[.notice-target]:py-3">
                 {confirmError}<SignInAgain />
-              </p>
+              </ErrorLine>
             )}
             <div>
               <CurrentPasswordLabel htmlFor={regeneratePasswordId} className="block text-xs font-medium text-stone-gray mb-1">

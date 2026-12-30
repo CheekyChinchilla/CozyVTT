@@ -73,6 +73,7 @@ import {
 } from '@/themes';
 import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Pager from '@/components/common/Pager';
 import { useShownOnce } from '@/components/common/ShownOnceGuard';
@@ -1245,9 +1246,9 @@ export default function AdminPage() {
             </div>
 
             {statsError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
                 {statsError}
-              </div>
+              </ErrorLine>
             )}
 
             {statsLoading && !stats ? (
@@ -1431,9 +1432,9 @@ export default function AdminPage() {
             )}
 
             {usersError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
                 {usersError}
-              </div>
+              </ErrorLine>
             )}
 
             {/* Search */}
@@ -1720,9 +1721,9 @@ export default function AdminPage() {
             </div>
 
             {adminAssetsError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
                 {adminAssetsError}
-              </div>
+              </ErrorLine>
             )}
 
             <div className="glass-panel overflow-hidden">
@@ -1888,7 +1889,7 @@ export default function AdminPage() {
 
                 <div className="pt-2 border-t border-warm-gray/20 flex items-center gap-3">
                   {settingsError && (
-                    <p role="alert" className="text-sm text-danger-ink flex-1">{settingsError}</p>
+                    <ErrorLine className="text-sm text-danger-ink flex-1">{settingsError}</ErrorLine>
                   )}
                   <Button
                     onClick={handleSaveSettings}
@@ -2117,7 +2118,7 @@ export default function AdminPage() {
                 {/* Save Appearance */}
                 <div className="flex items-center gap-3">
                   {appearanceError && (
-                    <p role="alert" className="text-sm text-danger-ink flex-1">{appearanceError}</p>
+                    <ErrorLine className="text-sm text-danger-ink flex-1">{appearanceError}</ErrorLine>
                   )}
                   <Button
                     onClick={async () => {
@@ -2202,16 +2203,16 @@ export default function AdminPage() {
             </div>
 
             {backupCreateError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
                 <span>{backupCreateError}</span>
-              </div>
+              </ErrorLine>
             )}
 
             {backupsError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm">
                 {backupsError}
-              </div>
+              </ErrorLine>
             )}
 
             <section className="glass-panel overflow-hidden">
@@ -2387,9 +2388,9 @@ export default function AdminPage() {
             </div>
 
             {activityError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
                 {activityError}
-              </div>
+              </ErrorLine>
             )}
 
             {activityLoading && !activity ? (
@@ -2662,9 +2663,9 @@ export default function AdminPage() {
             </p>
 
             {createUserError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
                 {createUserError}
-              </div>
+              </ErrorLine>
             )}
 
             <div>
@@ -2938,10 +2939,10 @@ function SettingSwitch({ id, label, description, checked, onChange }: {
 function SettingsLoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <section className="glass-panel p-6 space-y-3">
-      <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
+      <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
         <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
         <span>{message || 'The settings could not be loaded.'}</span>
-      </div>
+      </ErrorLine>
       <p className="text-xs text-warm-gray">Nothing can be changed here until they load, so nothing is saved over them.</p>
       <Button onClick={onRetry} variant="secondary" className="flex items-center gap-2 text-sm">
         <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />

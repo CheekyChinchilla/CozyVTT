@@ -36,6 +36,7 @@ import MapScaleField from './MapScaleField';
 import MapDiagonalRuleField from './MapDiagonalRuleField';
 import { gridSizeHint, hexLinesLine, mapFormWords } from './mapFormWords';
 import { STARTING_CHOICE } from './mapScaleChoice';
+import ErrorLine from '@/components/common/ErrorLine';
 import { PICKER, PICKER_CHOSEN, SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
 import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
 
@@ -276,9 +277,9 @@ export default function CreateMapModal({
             <div className="flex-1 min-h-0 -m-1 p-1 overflow-y-auto overscroll-contain space-y-6">
               {/* Error */}
               {error && (
-                <div role="alert" className="p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
+                <ErrorLine className="p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
                   {error}
-                </div>
+                </ErrorLine>
               )}
 
               {/* A picture, or a map drawn here. */}

@@ -10,6 +10,7 @@ import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { formatDate } from '@/utils/format';
 import Button from '@/components/ui/Button';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { expiryText, lastUsedText, permissionSummary } from '@/components/profile/apiKeyFormat';
 import type { ApiKey } from '@/types';
@@ -70,7 +71,7 @@ export default function ApiKeysPanel() {
         </Button>
       </div>
 
-      {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
+      {error && <ErrorLine className="text-sm text-danger-ink">{error}</ErrorLine>}
 
       {keys && keys.length === 0 && <p className="text-sm text-warm-gray">No account has an API key.</p>}
 

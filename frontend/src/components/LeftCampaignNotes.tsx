@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Loader2, NotebookPen } from 'lucide-react';
+import ErrorLine from '@/components/common/ErrorLine';
 import Markdown from '@/components/common/Markdown';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
@@ -140,9 +141,9 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
       }
     >
       {(error || downloadError) && (
-        <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg p-3 mb-4">
+        <ErrorLine className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg p-3 mb-4">
           {error || downloadError}
-        </p>
+        </ErrorLine>
       )}
       {/* It stays in the page, so that a screen reader reads what comes into it. */}
       <div role="status" className="empty:no-room">

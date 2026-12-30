@@ -168,8 +168,9 @@ the person is a `SaidError`, and `messageFor` reads either. `src/__tests__/error
 message on its way to a page.
 Our sentence says what failed and what to do next, `Failed to load users. Reload the page to try again.`;
 the same test finds one that stops at the first part.
-Clear it before asking the server again: `src/hooks/useMessageInSight.ts` scrolls a message that comes into
-view, and the same words left standing bring nothing.
+Where the button that asked may be out of sight of it, as under a long list or form, say it with `ErrorLine`
+(`src/components/common/`), which scrolls into view as it comes. Clear it before asking the server again, so
+that the same words come anew.
 
 Something shown once, such as a new API key, has the focus on its Copy as it comes, and the button that puts
 it away does so through `useOnceSeen` (`src/hooks/useOnceSeen.ts`), so a second Enter cannot lose it.

@@ -18,6 +18,7 @@ import { getMessages } from '@/services/message.service';
 import { mergeMessages } from '@/utils/messageMerge';
 import { cursorBefore } from '@/utils/messageHistory';
 import { api } from '@/services/api';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import ChatMessage from './ChatMessage';
 import JumpToNewest from './JumpToNewest';
@@ -931,7 +932,7 @@ export default function ChatPanel() {
 
       {/* Error Display */}
       {error && (
-        <div role="alert" className="mx-4 mt-4 p-3 bg-danger/10 border border-danger/30 rounded-lg flex items-center gap-2">
+        <ErrorLine className="mx-4 mt-4 p-3 bg-danger/10 border border-danger/30 rounded-lg flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-danger-ink shrink-0" />
           <p className="text-sm text-danger-ink flex-1">{error}</p>
           <button
@@ -942,7 +943,7 @@ export default function ChatPanel() {
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
-        </div>
+        </ErrorLine>
       )}
 
       {/* Messages Area */}

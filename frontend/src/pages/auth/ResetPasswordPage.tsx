@@ -12,6 +12,7 @@ import { useState, FormEvent, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { KeyRound, ArrowLeft, CheckCircle, AlertCircle } from 'lucide-react';
 import authService from '@/services/auth.service';
+import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import { PASSWORD_REQUIREMENTS } from '@/utils/validation';
 import { apiErrorMessage } from '@/utils/errors';
@@ -137,10 +138,10 @@ export default function ResetPasswordPage({ invite = false }: ResetPasswordPageP
             </div>
 
             {error && (
-              <div role="alert" className="flex items-start gap-2 bg-danger/10 border border-danger/30 rounded-lg p-3">
+              <ErrorLine className="flex items-start gap-2 bg-danger/10 border border-danger/30 rounded-lg p-3">
                 <AlertCircle className="w-4 h-4 text-danger-ink mt-0.5 shrink-0" />
                 <p className="text-sm text-danger-ink">{error}</p>
-              </div>
+              </ErrorLine>
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4" noValidate>

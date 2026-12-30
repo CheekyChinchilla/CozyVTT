@@ -39,6 +39,7 @@ import { blankStatBlock, statBlockEditing } from './npc-stat-blocks/creatureMode
 import Button from '@/components/ui/Button';
 import SearchIcon from '@/components/ui/SearchIcon';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import WhichOf from '@/components/common/WhichOf';
 import LoadFailed from '@/components/common/LoadFailed';
@@ -359,9 +360,9 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
 
       {/* Error */}
       {error && (
-        <div role="alert" className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
+        <ErrorLine className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
           {error}
-        </div>
+        </ErrorLine>
       )}
       {notLoaded && <LoadFailed onRetry={fetchTemplates} className="mx-4 mt-2 text-xs">The token templates could not be loaded.</LoadFailed>}
       {/* It stays in the page, so that a screen reader reads what comes into it. */}
@@ -895,7 +896,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
       </div>
 
       {formError && (
-        <div role="alert" className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
+        <ErrorLine className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</ErrorLine>
       )}
 
       {/* Name */}

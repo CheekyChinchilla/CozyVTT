@@ -61,6 +61,7 @@ import { isGameSystem, playedGameSystem } from '@/constants/game-systems';
 import { SRD_CREATURES_SYSTEM, systemEntry } from '@/game-systems/registry';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import WhichOf from '@/components/common/WhichOf';
 import LoadFailed from '@/components/common/LoadFailed';
@@ -684,9 +685,9 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
       {/* ── Error ── */}
       {[error, seedError].filter(Boolean).map((message) => (
-        <div key={message} role="alert" className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
+        <ErrorLine key={message} className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
           {message}
-        </div>
+        </ErrorLine>
       ))}
       {/* It stays in the page, so that a screen reader reads what comes into it. */}
       <div role="status" className="empty:no-room">
@@ -1462,7 +1463,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       </div>
 
       {formError && (
-        <div role="alert" className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
+        <ErrorLine className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</ErrorLine>
       )}
 
       {/* Name */}

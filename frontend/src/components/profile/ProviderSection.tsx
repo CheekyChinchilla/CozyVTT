@@ -10,6 +10,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router';
 import { CheckCircle } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import ErrorLine from '@/components/common/ErrorLine';
 import LoadFailed from '@/components/common/LoadFailed';
 import SignInAgain from '@/components/common/SignInAgain';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
@@ -61,7 +62,7 @@ export default function ProviderSection() {
   return (
     <form onSubmit={(e) => void connect(e)} className="space-y-3 max-w-sm">
       <h3 className="text-sm font-semibold text-brand-ink">Sign-in provider</h3>
-      {error && <p role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}<SignInAgain /></p>}
+      {error && <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}<SignInAgain /></ErrorLine>}
       {user?.providerConnected ? (
         <p className="text-sm text-success-ink flex items-center gap-1.5">
           <CheckCircle className="w-4 h-4 shrink-0" aria-hidden="true" /> Connected. You can sign in with it or with your password.

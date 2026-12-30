@@ -15,6 +15,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2, Package, RefreshCw } from 'lucide-react';
+import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import { refetchAfterGameSystemChange, useAdminGameSystemsQuery } from '@/hooks/queries';
 import { apiErrorMessage } from '@/utils/errors';
@@ -69,9 +70,9 @@ export default function GameSystemsTab({ onOpenBackups }: GameSystemsTabProps = 
           <h3 id="game-systems-installed" className="font-semibold text-brand-ink text-sm">Installed game systems</h3>
         </div>
         {error ? (
-          <div role="alert" className="m-4 bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
+          <ErrorLine className="m-4 bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
             {apiErrorMessage(error) || 'Failed to list the game systems. Reload the page to try again.'}
-          </div>
+          </ErrorLine>
         ) : isLoading || !systems ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-6 h-6 text-brand-ink animate-spin" aria-label="Loading" />
