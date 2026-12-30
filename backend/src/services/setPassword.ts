@@ -13,7 +13,7 @@ import { voidOutstandingResetLinks } from './passwordResetTokens';
  * secret of an account that has two-factor sign-in on is never touched.
  *
  * `mustChange` is for a password someone else chose. Ending the sign-ins made
- * with the old password is the caller's, once this is stored.
+ * with the old password is the caller's, in the same transaction.
  */
 export async function setPassword(
   tx: Prisma.TransactionClient,

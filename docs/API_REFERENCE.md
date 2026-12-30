@@ -308,7 +308,8 @@ and ended, as on every route that needs a sign-in.
 ### `POST /api/auth/change-password`
 
 Change the authenticated user's password. Every other sign-in of the account is
-signed out, open game connections included; the session making the change stays.
+signed out with it, open game connections included; the session making the change stays.
+Where they cannot be signed out, the answer is `500` and the password is not changed.
 A reset through the emailed link (`POST /api/auth/reset-password`) signs out
 every sign-in, since nobody is signed in to keep. Either way, the account's
 unused reset and invitation links stop working, and a link sets the password

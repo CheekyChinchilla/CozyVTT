@@ -9,7 +9,7 @@ import { getSignInConfig, ownEmailChangeAllowed } from '../services/signInSettin
 import { rememberMeMaxAge } from '../config/sessionDurations';
 import { validatePasswordStrength } from '../utils/validation';
 import { EMAIL_LIMITS, isSmtpConfigured, sendPasswordResetEmail } from '../services/email';
-import { destroyUserLoginSessions, capLoginSessions } from '../services/sessionStore';
+import { destroyUserLoginSessions, endSignInsMadeMeanwhile, capLoginSessions } from '../services/sessionStore';
 import { accountMayHoldKeys, apiKeysEnabledOnInstance } from '../services/apiKeys';
 import { voidOutstandingResetLinks, issueResetToken, findResetTokenRow, RESET_LINK_TTL_MS } from '../services/passwordResetTokens';
 import { setPassword } from '../services/setPassword';
@@ -102,9 +102,10 @@ interface SignedIn extends Pick<Partial<SessionData>, 'viaOpenid'>, ProvedBy {
  * guards ask the session and not the account, so the session is ended and the
  * caller answers as for a wrong password. It is asked once the session is
  * stored. A deletion, a change of password, a reset and turning two-factor
- * sign-in on commit first and then end the sessions there are, so whichever
- * comes second finds the other: a session stored before they end them is ended
- * by them, and one stored after that finds here what they committed. The
+ * sign-in on end the sessions there are, and once they are committed those
+ * stored meanwhile, so whichever comes second finds the other: a session stored
+ * before that is ended by them, and one stored after it finds here what they
+ * committed. The
  * session is stored once more as the sign-in is answered, which brings back
  * none that was ended since (PgSession in config/session.ts).
  *
@@ -718,7 +719,12 @@ router.post('/reset-password', hashingPerAddress, credentialLimiter, route('rese
     });
     if (claim.count === 0) return false;
 
-    return setPassword(tx, resetToken.userId, passwordHash, { mustChange: false });
+    const changed = await setPassword(tx, resetToken.userId, passwordHash, { mustChange: false });
+    // A reset by link is how someone recovers an account they cannot or will
+    // not sign in to, so every sign-in opened with the old password ends,
+    // live connections included. Nobody is signed in here to keep.
+    await destroyUserLoginSessions(resetToken.userId, undefined, tx);
+    return changed;
   });
 
   if (account === false) {
@@ -747,10 +753,7 @@ router.post('/reset-password', hashingPerAddress, credentialLimiter, route('rese
     });
   }
 
-  // A reset by link is how someone recovers an account they cannot or will
-  // not sign in to, so every sign-in opened with the old password ends,
-  // live connections included. Nobody is signed in here to keep.
-  await destroyUserLoginSessions(resetToken.userId);
+  await endSignInsMadeMeanwhile(resetToken.userId);
   await endLiveSockets(resetToken.userId, 'Your password was reset. Sign in again.');
 
   return res.status(200).json({
@@ -764,7 +767,7 @@ router.post('/reset-password', hashingPerAddress, credentialLimiter, route('rese
  * against passwordCheckLimiter, shared with DELETE /account and an email
  * change: 10 per 15 minutes for the account.
  */
-router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLimiter, route('change your password', 'It may have been changed all the same, with your other devices still signed in. Change it again, giving the new one as the current password if the old one is refused.', async (req, res) => {
+router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLimiter, route('change your password', 'It may have been changed all the same. Change it again, giving the new one as the current password if the old one is refused.', async (req, res) => {
   const body = parseBody(ChangePasswordBodySchema, req.body);
   if (!body.ok) return invalid(res, body.message);
   const { currentPassword, newPassword } = body.data;
@@ -804,6 +807,11 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
   await writeAsSender(req, async (tx) => {
     await holdToPassword(tx, confirmed);
     await setPassword(tx, user.id, passwordHash, { mustChange: false });
+    // Changing a password is how someone recovers an account they think is
+    // compromised, so the sessions opened with the old one have to end. This
+    // one is kept, so the person doing it is not signed out of the device they
+    // are holding.
+    await destroyUserLoginSessions(user.id, req.sessionID, tx);
   });
 
   // Lift the gate for this session immediately (see middleware/passwordChange.ts)
@@ -813,11 +821,7 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
   // old one; a locked account opens with its new password.
   accountLoginLimiter.forget(accountLoginKey(user.email));
 
-  // Changing a password is how someone recovers an account they think is
-  // compromised, so the sessions opened with the old one have to end. This
-  // one is kept, so the person doing it is not signed out of the device they
-  // are holding.
-  await destroyUserLoginSessions(user.id, req.sessionID);
+  await endSignInsMadeMeanwhile(user.id, req.sessionID);
   await endLiveSockets(user.id, 'Your password was changed on another device. Sign in again.', { exceptSessionId: req.sessionID });
 
   return res.status(200).json({
@@ -981,14 +985,16 @@ router.post('/mfa/verify', requireAuth, hashingPerAddress, mfaSetupLimiter, rout
         mfaBackupCodes: hashedCodes,
       },
     });
-    return count > 0 ? 'enabled' : tx.user.findUnique({ where: { id: userId }, select: { mfaEnabled: true } });
+    if (count === 0) return tx.user.findUnique({ where: { id: userId }, select: { mfaEnabled: true } });
+    // Turning the second factor on is a change to how the account is
+    // protected, often made because something looked wrong, so the sessions
+    // opened without it end. This one is kept, as when MFA is turned off.
+    await destroyUserLoginSessions(userId, req.sessionID, tx);
+    return 'enabled';
   });
   if (now !== 'enabled') return now?.mfaEnabled ? res.status(400).json(MFA_ALREADY_ENABLED) : res.status(401).json(WRONG_SETUP_CODE);
 
-  // Turning the second factor on is a change to how the account is
-  // protected, often made because something looked wrong, so the sessions
-  // opened without it end. This one is kept, as when MFA is turned off.
-  await destroyUserLoginSessions(userId, req.sessionID);
+  await endSignInsMadeMeanwhile(userId, req.sessionID);
   await endLiveSockets(userId, 'Two-factor authentication was turned on from another device. Sign in again.', { exceptSessionId: req.sessionID });
 
   return res.status(200).json({
@@ -1186,7 +1192,7 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, r
   // Disable MFA, unless they were made an administrator meanwhile
   const disabled = await changeByCode(req, code, async (tx) => {
     await holdToPassword(tx, confirmed);
-    return tx.user.updateMany({
+    const changed = await tx.user.updateMany({
       where: { id: userId, platformRole: { not: 'ADMIN' } },
       data: {
         mfaEnabled: false,
@@ -1194,14 +1200,16 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, r
         mfaBackupCodes: [],
       },
     });
+    // Turning the second factor off is a change to how the account is
+    // protected, so the sessions opened while it was on end with it. This one
+    // is kept, as with a password change.
+    if (changed.count > 0) await destroyUserLoginSessions(userId, req.sessionID, tx);
+    return changed;
   });
   if (disabled.count === 0) return res.status(403).json(ADMINS_KEEP_MFA);
   forgetTotpSteps(userId);
 
-  // Turning the second factor off is a change to how the account is
-  // protected, so the sessions opened while it was on end with it. This one
-  // is kept, as with a password change.
-  await destroyUserLoginSessions(user.id, req.sessionID);
+  await endSignInsMadeMeanwhile(userId, req.sessionID);
   await endLiveSockets(user.id, 'Two-factor authentication was turned off on another device. Sign in again.', { exceptSessionId: req.sessionID });
 
   return res.status(200).json({ message: 'MFA disabled successfully' });

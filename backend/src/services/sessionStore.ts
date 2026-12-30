@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
+import logger from '../utils/logger';
 
 /**
  * Login-session helpers.
@@ -18,20 +19,21 @@ import { prisma } from '../config/database';
  * End every login session belonging to a user, the sign-ins waiting at the
  * two-factor step included.
  *
- * Used when an admin resets someone's password, when their role or permissions
- * change, and when their account is deleted (inside the deletion's own
- * transaction, through `db`): the guards read the role from the session and
- * nothing re-reads it, so without this the person keeps whatever they had
- * until they happen to sign out.
+ * Used when a password is replaced, two-factor sign-in turned on or off, a
+ * role changed, and an account deleted, each inside the change's own
+ * transaction, through `db`, so that neither is done without the other: the
+ * guards read the role from the session and nothing re-reads it, so without
+ * this the person keeps whatever they had until they happen to sign out.
  *
  * A session that has passed the password step but not the code holds only
  * `mfaPendingUserId`. It goes too: the password it proved is the one being
  * replaced, so it must not be turned into a sign-in afterwards.
  *
  * This ends the sessions there are, and none of them is stored again by a
- * request that was under way (config/session.ts). A new password is committed
- * before it is called, so a sign-in whose session is stored later finds that
- * password and ends itself (signIn in routes/auth.ts).
+ * request that was under way (config/session.ts). One stored before the change
+ * is committed is not seen here, nor sees the change: endSignInsMadeMeanwhile
+ * ends it. One stored later finds what was changed and ends itself (signIn in
+ * routes/auth.ts).
  *
  * `exceptSessionId` keeps one session alive, which is what a self-service
  * password change wants: the other devices are signed out and the person who
@@ -57,6 +59,16 @@ export async function destroyUserLoginSessions(
         DELETE FROM session
         WHERE sess->>'userId' = ${userId} OR sess->>'mfaPendingUserId' = ${userId}
       `;
+}
+
+/**
+ * End what signed in to an account while a change that ended its sign-ins was
+ * made, once that is committed. The change stands whatever becomes of this.
+ */
+export async function endSignInsMadeMeanwhile(userId: string, exceptSessionId?: string): Promise<void> {
+  await destroyUserLoginSessions(userId, exceptSessionId).catch((err: unknown) => {
+    logger.error('A sign-in made while its account was changed may not have ended', { err, userId });
+  });
 }
 
 /**

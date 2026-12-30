@@ -35,7 +35,7 @@ import { prisma } from '../config/database';
 import { FILES_IN_A_LOOK, findUsesOfEach, isAssetInUse, type FoundUse } from './assetUsage';
 import { writeSystemLog } from './systemLog';
 import logger from '../utils/logger';
-import { destroyUserLoginSessions } from './sessionStore';
+import { destroyUserLoginSessions, endSignInsMadeMeanwhile } from './sessionStore';
 import { holdToAdmin, isOnlyAdmin, type Asker } from './platformAdmins';
 import { holdToPassword, type ConfirmedAccount } from './confirmIdentity';
 import { changeThatWaits, theServerFor } from './changeThatWaits';
@@ -275,9 +275,7 @@ export async function deleteAccount(userId: string, by: Asker, confirmed?: Confi
   }, { ...ACCOUNT_DELETION, until, serializable: true }).then(async (result) => {
     if (!result.deleted) return result;
     // They could still sign in while the deletion waited, which it did not see.
-    await destroyUserLoginSessions(userId).catch((error: unknown) => {
-      logger.error('Account deleted, but a sign-in made meanwhile may not have ended', { err: error, userId });
-    });
+    await endSignInsMadeMeanwhile(userId);
     // Written once the deletion has committed: a retried transaction would
     // otherwise write each line again.
     for (const file of result.leftPersonal) {

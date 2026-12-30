@@ -2,8 +2,8 @@
  * A sign-in made with a password that is replaced while it is being made comes
  * to nothing: it is answered and counted as a wrong password is, and leaves no
  * session. One that gave no two-factor code comes to nothing where two-factor
- * sign-in is turned on meanwhile. A change of password ends the sign-ins there are once it has
- * committed, and a sign-in looks at the password once its session is stored,
+ * sign-in is turned on meanwhile. A change of password ends the sign-ins there are, and those
+ * made meanwhile once it has committed, and a sign-in looks at the password once its session is stored,
  * so whichever comes second finds the other. Both orders are here, for a
  * change by its owner and for a reset by link, with and without two-factor
  * sign-in.
@@ -22,7 +22,9 @@ import { createApp } from '../../app';
 import { sessionConfig, sessionPool } from '../../config/session';
 import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { accountLoginKey, accountLoginLimiter } from '../../middleware/authLimiters';
+import { LIVE_CHANGE } from '../../services/changeThatWaits';
 import { issueResetToken } from '../../services/passwordResetTokens';
+import * as sessionStore from '../../services/sessionStore';
 import { hashBackupCodes } from '../../utils/backupCodes';
 import * as session from '../../utils/session';
 import { credentialLimiter } from '../auth';
@@ -71,16 +73,21 @@ async function person(twoFactor: boolean): Promise<Person> {
 const signingIn = (agent: request.Agent, who: Person) => agent.post('/api/auth/login').send({ email: who.email, password: TEST_PASSWORD });
 const sendingCode = (agent: request.Agent, who: Person) => agent.post('/api/auth/mfa/verify-login').send({ token: generateSync({ secret: who.secret }) });
 
+/** Signs in, with a backup code where one is asked for, which is given back. */
+async function signInWhole(agent: request.Agent, who: Person): Promise<void> {
+  const { status, body } = await signingIn(agent, who);
+  expect(status).toBe(200);
+  if (!body.mfaRequired) return;
+  const codes = await prisma.user.findUniqueOrThrow({ where: { id: who.id }, select: { mfaBackupCodes: true } });
+  expect((await agent.post('/api/auth/mfa/verify-login').send({ backupCode: BACKUP_CODE })).status).toBe(200);
+  await prisma.user.update({ where: { id: who.id }, data: codes });
+}
+
 /** How each way of replacing a password is made ready, and then carried out. */
 const WAYS: Record<string, (who: Person) => Promise<() => Promise<number>>> = {
   'its owner changes it': async (who) => {
     const { agent } = visitor();
-    await signingIn(agent, who);
-    if ((await prisma.user.findUniqueOrThrow({ where: { id: who.id } })).mfaEnabled) {
-      const codes = await prisma.user.findUniqueOrThrow({ where: { id: who.id }, select: { mfaBackupCodes: true } });
-      expect((await agent.post('/api/auth/mfa/verify-login').send({ backupCode: BACKUP_CODE })).status).toBe(200);
-      await prisma.user.update({ where: { id: who.id }, data: codes });
-    }
+    await signInWhole(agent, who);
     return async () => (await agent.post('/api/auth/change-password').send({ currentPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD })).status;
   },
   'it is reset by link': async (who) => {
@@ -169,16 +176,69 @@ describe.each(Object.keys(WAYS))('a sign-in made with a password as %s', (way) =
   });
 });
 
-describe('a sign-in made without a code as two-factor sign-in is turned on', () => {
-  /** Turned on by its owner, from a sign-in of theirs. */
-  const turningOn = async (who: Person): Promise<() => Promise<number>> => {
-    const { agent } = visitor();
-    expect((await signingIn(agent, who)).status).toBe(200);
-    const { status, body } = await agent.post('/api/auth/mfa/setup').send({ password: TEST_PASSWORD });
-    expect(status).toBe(200);
-    return async () => (await agent.post('/api/auth/mfa/verify').send({ token: generateSync({ secret: body.secret }) })).status;
-  };
+/** Two-factor sign-in turned on by its owner, from a sign-in of theirs. */
+const turningOn = async (who: Person): Promise<() => Promise<number>> => {
+  const { agent } = visitor();
+  await signInWhole(agent, who);
+  const { status, body } = await agent.post('/api/auth/mfa/setup').send({ password: TEST_PASSWORD });
+  expect(status).toBe(200);
+  return async () => (await agent.post('/api/auth/mfa/verify').send({ token: generateSync({ secret: body.secret }) })).status;
+};
 
+const turningOff = async (who: Person): Promise<() => Promise<number>> => {
+  const { agent } = visitor();
+  await signInWhole(agent, who);
+  return async () => (await agent.post('/api/auth/mfa/disable').send({ password: TEST_PASSWORD, token: generateSync({ secret: who.secret }) })).status;
+};
+
+const byAdministrator = (ask: (agent: request.Agent, who: Person) => request.Test) => async (who: Person): Promise<() => Promise<number>> => {
+  const keeper = await createTestUser({ displayName: 'Keeper', role: 'ADMIN' });
+  created.push(keeper.id);
+  const { agent } = visitor();
+  await signInWhole(agent, { ...keeper, secret: '' });
+  return async () => (await ask(agent, who)).status;
+};
+
+describe.each<[string, (who: Person) => Promise<() => Promise<number>>]>([
+  ...Object.entries(WAYS),
+  ['two-factor sign-in is turned on', turningOn],
+  ['two-factor sign-in is turned off', turningOff],
+  ['an administrator gives a temporary password', byAdministrator((agent, who) => agent.post(`/api/users/${who.id}/reset-password`))],
+  ['an administrator changes the role', byAdministrator((agent, who) => agent.put(`/api/users/${who.id}`).send({ platformRole: 'ADMIN' }))],
+])('an account whose other sign-ins end as %s', (_what, making) => {
+  const isTurnedOff = making === turningOff;
+
+  it('stays as it was where they cannot be ended', async () => {
+    const who = await person(isTurnedOff);
+    const change = await making(who);
+    const { agent } = visitor();
+    await signInWhole(agent, who);
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: who.id } });
+    jest.spyOn(sessionStore, 'destroyUserLoginSessions').mockRejectedValueOnce(new Error('Connection lost'));
+    expect(await change()).toBe(500);
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: who.id } })).toEqual(before);
+    expect((await agent.get('/api/campaigns')).status).toBe(200);
+  });
+
+  // A sign-in with a code waits for the account, so none is made while its two-factor sign-in goes.
+  if (isTurnedOff) return;
+  it('has none left that was made while the change was', async () => {
+    const who = await person(false);
+    const change = await making(who);
+    const { agent } = visitor();
+    jest.replaceProperty(LIVE_CHANGE, 'timeout', 200);
+    const end = sessionStore.destroyUserLoginSessions;
+    jest.spyOn(sessionStore, 'destroyUserLoginSessions').mockImplementationOnce(async (...of) => {
+      const ended = await end(...of);
+      await signInWhole(agent, who);
+      return ended;
+    });
+    expect(await change()).toBe(200);
+    expect((await agent.get('/api/campaigns')).status).toBe(401);
+  });
+});
+
+describe('a sign-in made without a code as two-factor sign-in is turned on', () => {
   it.each(['before it is stored', 'once it is stored'] as const)('ends where that is %s', async (when) => {
     const who = await person(false);
     const turnOn = await turningOn(who);

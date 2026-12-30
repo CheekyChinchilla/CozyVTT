@@ -12,7 +12,7 @@ import { ConfirmedAccount, confirmIdentity, holdToPassword } from '../services/c
 import { getSignInConfig, ownEmailChangeAllowed, OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
 import { validateEmail, sanitizeInput } from '../utils/validation';
 import { LINK_NOT_SENT, beforeAnEmail, isSmtpConfigured, sendPasswordResetEmail, sendEmailChangedNotice } from '../services/email';
-import { destroyUserLoginSessions } from '../services/sessionStore';
+import { destroyUserLoginSessions, endSignInsMadeMeanwhile } from '../services/sessionStore';
 import { voidOutstandingResetLinks, issueResetToken, RESET_LINK_TTL_MS } from '../services/passwordResetTokens';
 import { setPassword } from '../services/setPassword';
 import { changeAsAdmin, isOnlyAdmin } from '../services/platformAdmins';
@@ -334,7 +334,7 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
   // behind a promotion that landed since. What an administrator changes is
   // changed only if they still are one by then.
   type Written =
-    | { kind: 'written'; before: User; row: User }
+    | { kind: 'written'; before: User; row: User; changesRole: boolean }
     | { kind: 'only-admin' }
     | { kind: 'gone' };
   const toUser = updateData.platformRole === 'USER';
@@ -349,7 +349,17 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
     }
     const row = await tx.user.update({ where: { id }, data: updateData });
     if (emailChangedFrom !== null) await voidOutstandingResetLinks(id, tx);
-    return { kind: 'written', before, row };
+    // The session carries platformRole from the moment it was created and
+    // nothing re-reads it, so a demotion would otherwise leave the person
+    // holding admin until they signed out. Compared against what was stored,
+    // so setting the role to what it already was signs nobody out.
+    //
+    // globalAssetManager, templateEditor and apiKeysEnabled are deliberately not session fields
+    // and are read from the database where they are used, so changing one
+    // already takes effect on the next request and needs no sign-out.
+    const changesRole = updateData.platformRole !== undefined && updateData.platformRole !== before.platformRole;
+    if (changesRole) await destroyUserLoginSessions(id, undefined, tx);
+    return { kind: 'written', before, row, changesRole };
   };
   const written = await (isAdmin
     ? changeAsAdmin(whoSent(req), write, toUser ? { serializable: true } : {})
@@ -412,15 +422,7 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
     }
   }
 
-  // The session carries platformRole from the moment it was created and
-  // nothing re-reads it, so a demotion would otherwise leave the person
-  // holding admin until they signed out. Compared against what was stored, so
-  // setting the role to what it already was signs nobody out.
-  //
-  // globalAssetManager, templateEditor and apiKeysEnabled are deliberately not session fields
-  // and are read from the database where they are used, so changing one
-  // already takes effect on the next request and needs no sign-out.
-  if (updateData.platformRole !== undefined && updateData.platformRole !== stored.platformRole) {
+  if (written.changesRole) {
     // A role change goes to the admins' activity log. A promotion's line
     // also starts the account's 7 days to set up MFA (services/adminMfaPolicy).
     if (updateData.platformRole === 'ADMIN') {
@@ -438,7 +440,7 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
         context: { targetUserId: id },
       });
     }
-    await destroyUserLoginSessions(id);
+    await endSignInsMadeMeanwhile(id);
     await endLiveSockets(id, 'Your platform role changed. Sign in again.');
   }
 
@@ -647,15 +649,18 @@ router.post('/:id/reset-password', requireAuth, requireAdmin, hashingPerAddress,
   // Hash the temporary password
   const passwordHash = await hashPassword(temporaryPassword);
 
-  await changeAsAdmin(whoSent(req), (tx) => setPassword(tx, id, passwordHash, { mustChange: true }));
+  // End any sessions the user already has open — otherwise they keep full
+  // access on the old session and the forced-change gate would only take
+  // effect at their next login
+  await changeAsAdmin(whoSent(req), async (tx) => {
+    await setPassword(tx, id, passwordHash, { mustChange: true });
+    await destroyUserLoginSessions(id, undefined, tx);
+  });
   // The wrong passwords counted against the account were guesses at the
   // old one; a locked account opens with the temporary password.
   accountLoginLimiter.forget(accountLoginKey(user.email));
 
-  // End any sessions the user already has open — otherwise they keep full
-  // access on the old session and the forced-change gate would only take
-  // effect at their next login
-  await destroyUserLoginSessions(id);
+  await endSignInsMadeMeanwhile(id);
   await endLiveSockets(id, 'An administrator reset your password. Sign in again.');
 
   await writeSystemLog({
