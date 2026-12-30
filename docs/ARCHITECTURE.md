@@ -358,6 +358,38 @@ sequenceDiagram
     R-->>C: JSON response
 ```
 
+### Writing a route or a socket handler
+
+A request or an event can wait, be refused while it waits, and take much of the
+server's memory. These are the helpers for that, with what each is for. The
+comment above each one in its file says the rest. Paths are under `backend/src/`.
+
+| Helper | File | When to use it |
+|---|---|---|
+| `route(what, handler)` | `middleware/route.ts` | Around every route's handler. It answers what the handler throws and logs what is no `Refused`, so the handler needs no `try` for that. |
+| `Refused` | `utils/refused.ts` | To refuse a request from anywhere under its route: throw it with the status and the message, and the transaction it leaves is undone. A change made for an event returns `{ refused }` before it writes (`EventRefusal` in `websocket/mapAccess.ts`). |
+| `oneAfterAnother(standing, handler)`, `withSheetInHand(standing, handler)` | `middleware/` | For a route that has a whole map or a long list in hand, or a whole character sheet. `standing` is what the route's guards ask. |
+| `mayStill()` | `middleware/stillAllowed.ts` | In a handler that has waited, before it answers. It sends the refusal itself and returns `false`. `oneAfterAnother` hands it to the handler, and any other makes it with `mayStillOf`. |
+| `mayStill.orStop()` | the same | The same question deeper in the work: it throws the refusal. |
+| `mayStill.unanswered()` | the same | The same question once the change is made: it returns `false` and answers nothing. |
+| `holdToSignIn(req, tx)` | the same | In a transaction of your own, last: it throws where the sender's sign-in or API key has ended. Outside one it is given `prisma`. The changes below that ask who sent them do this too. |
+| `refusalNow(req, standing)` | the same | Rarely by itself: it returns what the guards would answer now, and the four above ask it, as the next one does. |
+| `holdRestoreToSignIn` | `routes/admin.ts` | For the restore of a backup alone, whose refusals say that nothing was restored. |
+| `changeThatWaits(sender, change)` | `services/changeThatWaits.ts` | For a change that may need a row someone else has. It does not ask who sent it. An event passes `LIVE_CHANGE`. |
+| `writeAsSender`, `writeAsMember`, `writeAsGm`, `changeCampaignAsGm`, `changeAsAdmin` | `services/gmNow.ts`, `services/platformAdmins.ts` | The same, and they ask who sent it. In order: something of the sender's own, something a member has in the campaign, something of the GM's there, the campaign's own row, and what an administrator changes. Look here before `changeThatWaits`. |
+| `withMapLockedFor`, `withMapsLockedForGm` | `websocket/mapAccess.ts`, `routes/maps.ts` | The map lock, for an event and for a GM's route: any change of a map or of its tokens, walls, lights, fog and drawings. Both go through `withMapsLocked` (`utils/mapTokens.ts`). A route that is not the GM's alone takes `withMapsLockedForRequest`, beside the second, and asks for the role itself (`roleNow`). |
+| `UNDER_WAY` | `utils/underWay.ts` | Nothing to call: a request that brings a body or may change something, and every event, is counted before its handler has it. A change of the caps is held to the heap by `memoryLimits.test.ts`. |
+| `SharedPool` | `config/sharedPool.ts` | Nothing to call: `prisma` takes its connections there, at most half of them for one person's work. |
+
+They nest in this order, from the outside in:
+
+1. The app says whose work it is (`countAsItsSenders`, and `asWorkOf` for an event), which the shared pool goes by, and counts what they have under way (`countChangesUnderWay`, `countMessagesUnderWay`).
+2. The route's guards (`middleware/compose.ts`).
+3. `oneAfterAnother` or `withSheetInHand`, where the route has one.
+4. `route`. An event's handler has a `try` of its own, whose `catch` answers a change that was not made (`toldNotMade`) or whose sender is not the GM any more (`gmEventRefusal`), and logs and refuses the rest.
+5. One change that waits, or the map lock. A route says who sent it with `senderOf(req)` or `whoSent(req)`, and an event with `sentOn(socket, ...)`, before it waits for anything. `changeThatWaits` may run its change again from the start, so the change does only what its transaction undoes.
+6. In a transaction of your own, the locks, then the change, and last who sent it (`askedLast.test.ts`). Every query there goes through `tx`: one through `prisma` would wait for a second connection while the first is held.
+
 ---
 
 ## Frontend Architecture
