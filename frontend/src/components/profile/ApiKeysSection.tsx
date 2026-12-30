@@ -17,6 +17,7 @@ import Button from '@/components/ui/Button';
 import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignInAgain from '@/components/common/SignInAgain';
+import { useFocusAfterRevoke } from '@/hooks/useFocusAfterRevoke';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { cn } from '@/utils/cn';
@@ -50,6 +51,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
   const [regeneratePassword, setRegeneratePassword] = useState('');
   const [confirmError, setConfirmError] = useState('');
   const regeneratePasswordId = useId();
+  const { panelRef, revoked } = useFocusAfterRevoke(keys);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -117,6 +119,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
     try {
       if (action === 'revoke') {
         await api.deleteApiKey(key.id);
+        revoked(key.id);
         setKeys((prev) => prev.filter((k) => k.id !== key.id));
       } else {
         const made = await api.regenerateApiKey(key.id, regeneratePassword);
@@ -162,7 +165,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
   const called = namesApart(keys.map((key) => key.name));
 
   return (
-    <div className="space-y-4">
+    <div ref={panelRef} className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <KeyRound className="w-5 h-5 text-brand-ink shrink-0 mt-0.5" aria-hidden="true" />

@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { KeyRound, Loader2, Trash2 } from 'lucide-react';
+import { useFocusAfterRevoke } from '@/hooks/useFocusAfterRevoke';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { formatDate } from '@/utils/format';
@@ -22,6 +23,7 @@ export default function ApiKeysPanel() {
   const [error, setError] = useState('');
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
   const [working, setWorking] = useState(false);
+  const { panelRef, revoked } = useFocusAfterRevoke(keys);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -45,6 +47,7 @@ export default function ApiKeysPanel() {
     setError('');
     try {
       await api.deleteApiKey(revoking.id);
+      revoked(revoking.id);
       setKeys((prev) => prev?.filter((k) => k.id !== revoking.id) ?? null);
     } catch (err) {
       setError(apiErrorMessage(err) || 'Failed to revoke the API key. Try again.');
@@ -57,7 +60,7 @@ export default function ApiKeysPanel() {
   const called = namesApart((keys ?? []).map((key) => key.name));
 
   return (
-    <div className="space-y-3">
+    <div ref={panelRef} className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-brand-ink flex items-center gap-2">
