@@ -233,3 +233,56 @@ it('keeps an error in sight over a sheet while its time lasts, with the newest m
     style.remove();
   }
 });
+
+/** The rules of index.css for messages over a side panel: those for any width with those of one media query, whose width jsdom would not go by. */
+async function sidePanelRules(width: '>=' | '<') {
+  const css = (await import('@/index.css?raw')).default;
+  const [, query = ''] = css.split(`@media (width ${width} 64rem) {`);
+  const rules = (text: string, rule: RegExp) => (text.match(rule) ?? []).join(' ');
+  return `${rules(css, /^body[^{}]*\[data-slide-over[^{}]*\{[^}]*\}/gm)} ${rules(query.split('\n}')[0], /^ +body[^{}]*\{[^}]*\}/gm)}`;
+}
+
+it('stands messages beside a side panel on a wide screen, each roll in two lines at most', async () => {
+  const style = document.createElement('style');
+  style.textContent = `[data-toasts] { top: 1rem; right: 1rem; } ${await sidePanelRules('>=')}`;
+  document.head.append(style);
+  try {
+    arrive(false);
+    openIt('a panel', false);
+    act(() => { say('Not saved', 'error'); say('Strength Check: 5'); });
+    const place = () => getComputedStyle(screen.getByLabelText('Notifications'));
+    // The widest side panel is 42rem, 672px.
+    expect([place().top, place().right]).toEqual(['16px', '688px']);
+    expect(screen.getByText('Not saved')).toBeVisible();
+    expect(screen.getByText('Strength Check: 5')).toBeVisible();
+    const cut = (text: string) => getComputedStyle(screen.getByText(text)).getPropertyValue('-webkit-line-clamp');
+    expect([cut('Not saved'), cut('Strength Check: 5')]).toEqual(['none', '2']);
+
+    // One from the other edge leaves them their usual place.
+    document.querySelector('[data-slide-over]')?.setAttribute('data-slide-over', 'left');
+    expect(place().right).toBe('16px');
+  } finally {
+    style.remove();
+  }
+});
+
+it('ends a side panel above the message on a narrow screen, where one stands at a time', async () => {
+  const style = document.createElement('style');
+  style.textContent = `[data-toasts] { top: 1rem; } [data-slide-over] { height: 100%; } ${await sidePanelRules('<')}`;
+  document.head.append(style);
+  try {
+    arrive(true);
+    openIt('a panel', true);
+    const panel = () => getComputedStyle(screen.getByRole('dialog', { name: 'Map Library' })).height;
+    expect(panel()).toBe('100%');
+    act(() => { say('Strength Check: 5'); say('Not saved', 'error'); say('Dexterity Check: 9'); });
+    expect(panel()).toBe('calc(100% - 72px)');
+    const place = getComputedStyle(screen.getByLabelText('Notifications'));
+    expect([place.top, place.bottom]).toEqual(['auto', '0px']);
+    expect(screen.getByText('Strength Check: 5')).not.toBeVisible();
+    expect(screen.getByText('Not saved')).toBeVisible();
+    expect(screen.getByText('Dexterity Check: 9')).not.toBeVisible();
+  } finally {
+    style.remove();
+  }
+});

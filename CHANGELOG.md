@@ -367,6 +367,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A roll from a menu, a stat block or a character sheet shows its result when you cannot see the Dice panel.** With the panel closed, only a roll from a sheet gave a message, and none came while a sheet covered the open panel. Your own rolls alone give one. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
 
+- **A message no longer covers a side panel.** It came up over the **Close** button and the controls at the top of **Edit Token**, **Token Manager** and the other panels. It now stands beside the panel, or below it on a phone or a tablet, where the panel is a little shorter meanwhile.
+
 - **A message no longer covers the buttons of a character sheet.** The messages that come up over the page lay on **Save** and **Cancel** on a phone, and on the right-hand roll buttons on a computer. Over a sheet only the newest now shows, at its foot, where a long roll is cut short and an error stays its time while you roll.
 
 - **The notice telling an administrator to set up two-factor authentication goes once it is set up.** It stayed on every page until you reloaded.
