@@ -183,25 +183,27 @@ it("keeps messages clear of the buttons at the top of a character's sheet, and s
   }
 });
 
-it("cuts a long message to the lines the bar at a sheet's foot holds, with the whole of it still there to be read out", async () => {
+it("cuts the message of a roll to the two lines a sheet's bar holds, still whole to be read out, and no other message", async () => {
   const css = await import('@/index.css?raw');
-  const [computer, phone] = [/^body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/gm, /^ {2}body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/gm]
-    .map((rules) => (css.default.match(rules) ?? []).join(' '));
   const style = document.createElement('style');
+  // Those for a computer alone, then with the phone's, which are indented in their media query.
+  const [computer, all] = [/^body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/gm, /^ *body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/gm]
+    .map((rules) => (css.default.match(rules) ?? []).join(' '));
+  style.textContent = computer;
   document.head.append(style);
   try {
     arrive(false);
     const long = `${'Longsword of the Seventh Lantern '.repeat(5)}Attack: 17`;
-    act(() => { say(long); });
-    const lines = () => getComputedStyle(screen.getByText(long)).getPropertyValue('-webkit-line-clamp');
-    style.textContent = computer;
-    expect(lines()).toBe('none');
+    act(() => { say(long); say('Not saved', 'error'); say('Save your changes', 'warning'); say('Saved', 'success'); });
+    const cut = () => screen.getAllByRole('alert', { hidden: true }).map((message) => getComputedStyle(message.querySelector('p') ?? message))
+      .map((text) => [text.getPropertyValue('-webkit-line-clamp'), text.overflow]);
+    const whole = ['none', 'visible'];
+    expect(cut()).toEqual([whole, whole, whole, whole]);
     openIt("a character's sheet", false);
-    expect(lines()).toBe('1');
-    expect(getComputedStyle(screen.getByText(long)).overflow).toBe('hidden');
-    style.textContent = `${computer} ${phone}`;
-    expect(lines()).toBe('2');
-    expect(screen.getByRole('alert')).toHaveTextContent(long);
+    expect(cut()).toEqual([['2', 'hidden'], whole, whole, whole]);
+    style.textContent = all;
+    expect(cut()).toEqual([['2', 'hidden'], whole, whole, whole]);
+    expect(screen.getByText(long).closest('[role="alert"]')).toHaveTextContent(long);
   } finally {
     style.remove();
   }

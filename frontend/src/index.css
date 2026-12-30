@@ -726,13 +726,13 @@
   A character's sheet and its editor have Save, Cancel and Close at their top,
   where messages come up on the other pages, and a sheet has roll buttons down
   to the bar at its foot. While one is open the newest message alone stands in
-  that bar, on the left of its Close, its text cut to one line, or on a phone to
-  the two that fit, so that it never grows up over the rolls. An error stays its
-  time out there while rolls are made, and their newest is next. Under a question
-  or another window over the sheet, whose buttons are at its foot, messages are
-  at the top again. The numbers are the frame's (character/sheetShell.ts): a
-  window 72rem wide and 95 percent of the screen's height at most, or on a
-  phone the whole screen.
+  that bar, on the left of its Close. The message of a roll (info) is cut to the
+  two lines that fit, so that it never grows up over the rolls; any other is
+  shown whole. An error stays its time out there while rolls are made, and their
+  newest is next. Under a question or another window over the sheet, whose
+  buttons are at its foot, messages are at the top again. The numbers are the
+  frame's (character/sheetShell.ts): a window 72rem wide and 95 percent of the
+  screen's height at most, or on a phone the whole screen.
 */
 body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] {
   top: auto;
@@ -753,10 +753,10 @@ body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] [data-notice
   max-width: none;
   padding: 0.75rem;
 }
-body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] [data-notice] p {
+body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] > [data-toast='info'] [data-notice] p {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 2;
   overflow: hidden;
 }
 @media (width < 40rem), (max-height: 499.98px) {
@@ -764,8 +764,5 @@ body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] [data-notice
     bottom: 0;
     left: 0.5rem;
     max-width: calc(100vw - 7.25rem);
-  }
-  body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] [data-notice] p {
-    -webkit-line-clamp: 2;
   }
 }
