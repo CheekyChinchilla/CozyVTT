@@ -6,9 +6,11 @@
 
 import { setFlagsFromString } from 'v8';
 import { runInNewContext } from 'vm';
+import { z } from 'zod';
 import { bytesHeld, bytesOnceStored } from '../bytesHeld';
 import { bytesOnceRead } from '../bytesOnceRead';
 import { UNDER_WAY } from '../underWay';
+import { MAX_FOG_CELLS } from '../../validators/mapLimits';
 
 /** What is in memory once all that nothing holds has been collected. */
 function memoryHeld(): number {
@@ -108,6 +110,18 @@ it.each(SHAPES)('counts %s for no less than it takes, and for no more than %d ti
   expect(bytesOnceRead(sent)).toBeLessThan(bytes * atMost + NOISE);
   // What a request is counted for, which is told by its length alone.
   expect(UNDER_WAY.perByteSent * sent.length).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
+});
+
+it.each<[string, (i: number) => number]>([
+  ['squares', (i) => i], ['one square again and again', () => 1], ['numbers that are no squares', (i) => i + 0.5],
+])('counts %s in a live message for no less than they and their checked copy take', (_what, one) => {
+  const sent = inOnePiece(JSON.stringify(Array.from({ length: MAX_FOG_CELLS }, (_, i) => one(i))));
+  const list = z.array(z.number());
+  const { bytes } = kept(() => {
+    const read = JSON.parse(sent) as unknown;
+    return [read, list.parse(read)];
+  });
+  expect(UNDER_WAY.perSquare * MAX_FOG_CELLS).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
 });
 
 /** Numbers that look random and are the same each time, from 0 up to 1. */

@@ -31,6 +31,14 @@ it('counts one for the most its bytes may take once they are read, and for somet
   expect(bytesUnderWay()).toBe(bytesTaken(1_000));
 });
 
+it('counts each square of a map one names besides', () => {
+  jest.restoreAllMocks();
+  expect(bytesTaken(1_000, 20_000)).toBe(bytesTaken(1_000) + 20_000 * UNDER_WAY.perSquare);
+  const end = beginUnderWay('ash', 1_000, 20_000);
+  expect(bytesUnderWay()).toBe(bytesTaken(1_000, 20_000));
+  end?.();
+});
+
 it('has room for one person’s up to their cap, and for others’ beside it', () => {
   expect([begin('ash', 60 * KB), begin('ash', 60 * KB), begin('ash', 40 * KB), begin('ash', 1)]).toEqual([true, false, true, false]);
   expect(begin('elm', 40 * KB)).toBe(true);

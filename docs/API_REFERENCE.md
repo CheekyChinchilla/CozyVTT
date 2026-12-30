@@ -2419,9 +2419,10 @@ list of creatures (see [Character Endpoints](#character-endpoints)), and so does
 `GET` that comes while too much of what its sender sent is not answered yet:
 "You have too many changes waiting already. This one was not made: try again in
 a moment." Each counts for the most it can take in the server's memory, 28 bytes for
-a byte of its JSON and 40 KB besides. One user may have 32 MB of that under way,
-which is 1.1 MB of JSON, and everybody 48 MB, with 8 MB besides for those who have
-no more than 1 MB. Changes sent one after another
+a byte of its JSON and 40 KB besides; the squares that a live event names in its
+`cells` count 16 bytes each in place of their JSON. One user may have 32 MB of
+that under way, which is 1.1 MB of JSON, and everybody 48 MB, with 8 MB besides
+for those who have no more than 1 MB. Changes sent one after another
 never come to it. JSON is counted once it has arrived, before the server has
 looked at who sent it, so until then it counts as that of the address it comes
 from, and this refusal comes before the sign-in and

@@ -10,12 +10,27 @@ const NOT_COUNTED: ReadonlySet<string> = new Set(['disconnect', 'disconnecting',
 
 type Listener = (...args: unknown[]) => unknown;
 
-/** How long a message was, which nothing says once it is read. One nested too deep to be written out again counts as the longest there may be. */
-function lengthOf(args: unknown[]): number {
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null;
+
+/** The squares of a map a message names (exploration:reveal, fog:operation), or none where its list holds anything but numbers. */
+function squaresOf(message: unknown): readonly unknown[] {
+  const named = isRecord(message) && isRecord(message.operation) ? message.operation : message;
+  const cells = isRecord(named) ? named.cells : undefined;
+  return Array.isArray(cells) && cells.every((cell) => typeof cell === 'number') ? cells : [];
+}
+
+/**
+ * How long a message was without the squares it names, which nothing says once
+ * it is read, and how many those are. One nested too deep to be written out
+ * again counts as the longest there may be.
+ */
+function sizeOf(args: unknown[]): [sent: number, squares: number] {
   try {
-    return Math.min(JSON.stringify(args).length, MAX_SOCKET_MESSAGE_BYTES);
+    const squares = squaresOf(args[0]);
+    const sent = JSON.stringify(args).length - JSON.stringify(squares).length;
+    return [Math.min(sent, MAX_SOCKET_MESSAGE_BYTES), squares.length];
   } catch {
-    return MAX_SOCKET_MESSAGE_BYTES;
+    return [MAX_SOCKET_MESSAGE_BYTES, 0];
   }
 }
 
@@ -29,7 +44,7 @@ function lengthOf(args: unknown[]): number {
 export function countMessagesUnderWay(socket: AuthenticatedSocket): void {
   const on = socket.on;
   const counted = (listener: Listener): Listener => (...args) => {
-    const isOver = beginUnderWay(socket.userId ?? socket.id, lengthOf(args));
+    const isOver = beginUnderWay(socket.userId ?? socket.id, ...sizeOf(args));
     if (!isOver) {
       refuseOncePerNotice(socket, ackFrom(args[args.length - 1]), 'under way', TOO_MANY_WAITING.refused);
       return undefined;

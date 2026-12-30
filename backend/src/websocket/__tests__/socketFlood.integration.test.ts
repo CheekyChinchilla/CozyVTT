@@ -504,6 +504,27 @@ describe('what a person has sent that is not done yet', () => {
     client.disconnect();
   });
 
+  it.each<[string, unknown, number, number]>([
+    ['the squares of a map it names by how many they are', { cells: Array(20_000).fill(123_456) }, 0, 20_000],
+    ['those of its operation too', { operation: { op: 'hide', cells: Array(20_000).fill(123_456) } }, 0, 20_000],
+    ['a list that is not of numbers alone by its length', { cells: [...Array<number>(20_000).fill(123_456), 'x'] }, 140_000, 0],
+    ['any other list by its length', { squares: Array(20_000).fill(123_456) }, 140_000, 0],
+  ])('counts %s', async (_what, message, bytes, squares) => {
+    const user = await newUser('GM');
+    const client = await server.connectAndAuth(user.cookie, campaignId);
+    let done = () => { /* set below */ };
+    serverEnd(client).on('probe-squares', () => new Promise<void>((resolve) => { done = resolve; }));
+    const before = bytesUnderWay();
+    client.emit('probe-squares', message);
+    await settle(() => bytesUnderWay() > before);
+    const counted = bytesUnderWay() - before;
+    expect(counted).toBeGreaterThanOrEqual(bytesTaken(bytes, squares));
+    expect(counted).toBeLessThan(bytesTaken(bytes + 100, squares));
+    done();
+    await settle(() => bytesUnderWay() === before);
+    client.disconnect();
+  });
+
   it('is answered through its acknowledgement where it has one', async () => {
     const user = await newUser('GM');
     const client = await server.connectAndAuth(user.cookie, campaignId);
