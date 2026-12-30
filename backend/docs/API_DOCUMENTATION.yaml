@@ -17243,8 +17243,9 @@ paths:
             stopped without saying how it ended, such as by losing its connection,
             so the database may have been replaced and the backend is to be
             restarted; the message
-            says which, that the API keys are as the backup held them and which
-            backup holds the database as it was), a
+            says which, that the API keys are as the backup held them (after a
+            load that stopped like that, if the database is the backup's) and
+            which backup holds the database as it was), a
             tool is not
             available in the image, or Internal Server Error for a body that is cut
             off or malformed (nothing changed)

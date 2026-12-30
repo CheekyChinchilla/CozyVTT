@@ -677,8 +677,10 @@ describe('POST /api/admin/backups/restore', () => {
 
     const { error, message } = res.body as { error: string; message: string };
     expect({ status: res.status, error }).toEqual({ status: 500, error: 'Restore Incomplete' });
-    expect(message).toMatch(/may have been replaced.*docker compose restart backend.*uploaded files were not copied/);
-    expect(message).toContain(API_KEYS_AFTER_RESTORE);
+    expect(message).toMatch(/may have been replaced.*docker compose restart backend/);
+    // Which database is there is not known, so what came with the backup is said of the backup's only.
+    expect(message).not.toContain(API_KEYS_AFTER_RESTORE);
+    expect(message).toContain("If it is the backup's, its uploaded files were not copied, so restore it again to have them, and its API keys came with it, so review API keys on this instance in the Settings tab.");
     expect(message).toMatch(/The database as it was before is saved as backup-\S+\.zip in the backup list\.$/);
     // What came before the load is refused from here on, and nothing is kept of the database there was.
     expect(restoreState.databaseNow()).toBe(database + 1);

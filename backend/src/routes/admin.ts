@@ -1550,7 +1550,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
       // stderr only: the error's message repeats the command line, database URL and password included.
       logger.error('psql restore error', { stderr: errorStderr(execError), ...programEnd(execError) });
       if (!loadCertainlyFailed(execError)) {
-        restoredUndo = undoOnceReplaced;
+        restoredUndo = undo;
         await leaveTheDatabaseBefore();
         // The server may still be at the load, which has the log's table until it ends.
         await waitAMomentFor('the activity log line of a restore', () =>
@@ -1560,7 +1560,8 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
           message:
             'The load of the backup stopped without saying how it ended, so the database may have been replaced. ' +
             'Restart the backend (docker compose restart backend), then check the server logs and sign in to see which one is there. ' +
-            `If it is the backup's: its uploaded files were not copied, so restore it again to have them. ${restoredUndo}`,
+            "If it is the backup's, its uploaded files were not copied, so restore it again to have them, and its API keys came with it, so review API keys on this instance in the Settings tab. " +
+            undo,
         });
       }
       return res.status(500).json({
