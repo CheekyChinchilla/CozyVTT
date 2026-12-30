@@ -348,7 +348,7 @@ describe('a token over the limits the token routes apply', () => {
 
     expect(result.tokenCount).toBe(1);
     expect(result.skipped).toEqual([
-      { kind: 'token', name: '"Ghost" on "Cellar"', reason: expect.stringContaining('position') },
+      { kind: 'token', name: '"Ghost" on "Cellar"', reason: expect.stringContaining('Position') },
     ]);
   });
 });

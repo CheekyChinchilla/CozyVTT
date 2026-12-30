@@ -151,7 +151,7 @@ describe('a stat block over the limits the creature editor applies', () => {
     const result = await importCampaign(await archive({ creatures: [creature({ statBlock: statBlock({ ac: 150 }) })] }), userId);
 
     expect(result.creatureCount).toBe(0);
-    expect(result.skipped).toEqual([{ kind: 'creature', name: 'Bandit', reason: expect.stringContaining('statBlock.ac') }]);
+    expect(result.skipped).toEqual([{ kind: 'creature', name: 'Bandit', reason: expect.stringContaining('Stat block AC') }]);
   });
 
   it('that cannot be cut down is left off a template or token, which keep the rest', async () => {
