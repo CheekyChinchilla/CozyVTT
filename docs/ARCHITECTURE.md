@@ -1113,7 +1113,9 @@ reconnecting after it, the connection badge shows the reason, and
 `hooks/useAccessRevoked.ts` on the campaign page goes to the dashboard with a
 notice, or to the sign-in page, unless an editor holds unsaved changes. After a
 removal, a leave or a deletion it goes once they are saved or discarded
-(`onUnsavedWorkReleased` in `services/unsavedWork.ts`). The dashboard takes
+(`onUnsavedWorkReleased` in `services/unsavedWork.ts`). What is the campaign's
+alone, such as a note, can be saved no more, so it neither keeps the page nor
+is asked about (`ofCampaign`, `leavePageUnasked`). The dashboard takes
 the campaign's place in the browser's history, once an open sheet's own entry
 is off (`offTheSheetEntry`), as it does for a campaign the server refuses
 (`CampaignContext`). Back to an older entry of the campaign asks the server

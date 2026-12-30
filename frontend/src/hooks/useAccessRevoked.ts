@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import socketClient from '@/services/socket';
 import { useToast } from '@/contexts/ToastContext';
-import { handleUnauthorized, hasWorkOutsideCampaign, onUnsavedWorkReleased } from '@/services/unsavedWork';
+import { handleUnauthorized, hasWorkOutsideCampaign, leavePageUnasked, onUnsavedWorkReleased } from '@/services/unsavedWork';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { loadPage } from '@/services/pageLoad';
 import { signInPath } from '@/utils/returnTo';
@@ -87,8 +87,9 @@ export function useAccessRevoked(): (revoked: AccessRevoked) => void {
     const leave = () => {
       noLongerOpen();
       showToast(revoked.message, revoked.reason === 'left' ? 'success' : 'warning', NOTICE_MS);
-      // In place of the campaign's page, with no open sheet's entry left over it.
-      offTheSheetEntry(() => navigate('/dashboard', { replace: true }));
+      // In place of the campaign's page, with no open sheet's entry left over it. What is
+      // unsaved there still is the campaign's, a note say, so nothing asks whether to stay.
+      offTheSheetEntry(() => leavePageUnasked(() => navigate('/dashboard', { replace: true })));
     };
     stopWaiting.current?.();
     if (hasWorkOutsideCampaign()) {

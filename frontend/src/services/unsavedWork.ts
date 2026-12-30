@@ -35,7 +35,7 @@ interface Hold extends WorkHeld {
 const holds = new Set<Hold>();
 const releaseListeners = new Set<() => void>();
 const heldListeners = new Set<() => void>();
-/** A move already asked about is under way, so the router lets it through. */
+/** A move already asked about, or with nothing to ask, is under way, so the router lets it through. */
 let going = false;
 
 const questions = (): LeaveGuard[] => [...holds].flatMap(({ ask }) => (ask ? [ask] : []));
@@ -116,6 +116,16 @@ export async function mayLeavePage(): Promise<boolean> {
   return true;
 }
 
+/** Leaves the page with `go` and asks nothing: what is on it is lost whether or not it stays. */
+export function leavePageUnasked(go: () => void): void {
+  going = true;
+  try {
+    go();
+  } finally {
+    going = false;
+  }
+}
+
 /** Leaves the page with `go`: at once with nothing to ask, otherwise once every question has let it. */
 export function leavePageWith(go: () => void): void {
   if (going || questions().length === 0) {
@@ -123,13 +133,7 @@ export function leavePageWith(go: () => void): void {
     return;
   }
   void mayLeavePage().then((leave) => {
-    if (!leave) return;
-    going = true;
-    try {
-      go();
-    } finally {
-      going = false;
-    }
+    if (leave) leavePageUnasked(go);
   });
 }
 
