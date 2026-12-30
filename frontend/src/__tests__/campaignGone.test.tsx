@@ -237,7 +237,7 @@ it('keeps an error in sight over a sheet while its time lasts, with the newest m
 /** The rules of index.css for messages over a side panel: those for any width with those of one media query, whose width jsdom would not go by. */
 async function sidePanelRules(width: '>=' | '<') {
   const css = (await import('@/index.css?raw')).default;
-  const [, query = ''] = css.split(`@media (width ${width} 64rem) {`);
+  const [, query = ''] = css.split(`@media (width ${width} theme(--breakpoint-lg)) {`);
   const rules = (text: string, rule: RegExp) => (text.match(rule) ?? []).join(' ');
   return `${rules(css, /^body[^{}]*\[data-slide-over[^{}]*\{[^}]*\}/gm)} ${rules(query.split('\n}')[0], /^ +body[^{}]*\{[^}]*\}/gm)}`;
 }
@@ -289,7 +289,7 @@ it('leaves room for a message at the end of what every side panel scrolls, on a 
   // jsdom has no layout and no ::after: the rule and its places are read.
   const css = (await import('@/index.css?raw')).default;
   const rule = /^ *\[data-panel-end\]::after \{[^}]*\}/gm;
-  const [, narrow = ''] = css.split('@media (width < 64rem) {\n  body:has([data-slide-over])');
+  const [, narrow = ''] = css.split('@media (width < theme(--breakpoint-lg)) {\n  body:has([data-slide-over])');
   expect(css.match(rule)).toHaveLength(1);
   expect(narrow.split('\n}')[0]?.match(rule)?.[0]).toMatch(/content: '';\s+display: block;\s+height: 4\.5rem;/);
 

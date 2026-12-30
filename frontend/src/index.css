@@ -780,13 +780,13 @@ body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] > [data-toast=
   can be scrolled clear of one. Under a question or another window over the panel,
   messages are at the top again.
 */
-@media (width >= 64rem) {
+@media (width >= theme(--breakpoint-lg)) {
   body:has([data-slide-over='right']):not(:has([data-modal])) [data-toasts] {
     right: 43rem;
     max-width: calc(100vw - 44rem);
   }
 }
-@media (width < 64rem) {
+@media (width < theme(--breakpoint-lg)) {
   body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] {
     top: auto;
     right: auto;

@@ -72,8 +72,8 @@ export function useTableRoll(
   const giveResult = useRollMessage();
   // TODO(play): this sends a roll while the table is paused, and the server stores and broadcasts it, though the Dice tab keeps a paused player's roll on their screen; a paused table should treat every roll the same way.
   return useCallback(async (roll: DiceRollEvent) => {
-    const refused = (error: string) => {
-      if (!isNotSent(error)) showToast(`Roll not made: ${error}`, 'error');
+    const refused = (reason: string) => {
+      if (!isNotSent(reason)) showToast(`Roll not made: ${reason}`, 'error');
       return false;
     };
     const problem = diceExpressionProblem(roll.expression);
