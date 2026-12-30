@@ -73,6 +73,7 @@ vi.mock('@/contexts/CampaignContext', () => ({ useCampaign: () => table }));
 import DiceRoller from '../DiceRoller';
 import NpcRollPicker from '../NpcRollPicker';
 import PersonalNotes from '../PersonalNotes';
+import TableRefusals from '../TableRefusals';
 import ConnectionStatus from '@/components/ConnectionStatus';
 import { useWebSocket, WebSocketProvider } from '@/contexts/WebSocketContext';
 import { useAccessRevoked } from '@/hooks/useAccessRevoked';
@@ -223,8 +224,11 @@ describe('a roll typed in a roll menu', () => {
     const { socket } = useWebSocket();
     const tableRoll = useTableRoll(socket);
     return (
-      <NpcRollPicker token={token} gameSystem={null} anchorX={0} anchorY={0} onClose={closed}
-        onRoll={(expression, purpose, characterName) => tableRoll({ expression, purpose, characterName })} />
+      <>
+        <TableRefusals />
+        <NpcRollPicker token={token} gameSystem={null} anchorX={0} anchorY={0} onClose={closed}
+          onRoll={(expression, purpose, characterName) => tableRoll({ expression, purpose, characterName })} />
+      </>
     );
   }
   const formula = () => screen.getByPlaceholderText<HTMLInputElement>('e.g. 2d6+3');
@@ -246,6 +250,9 @@ describe('a roll typed in a roll menu', () => {
     expect(loadPage).not.toHaveBeenCalled();
     expect(formula().value).toBe('3d8+1');
     expect(screen.getByRole('link', { name: 'Sign in in a new tab' })).toBeInTheDocument();
+    // Pressed again, the notice has said why already.
+    roll();
+    await expectOnlyTheNotice(before, toasts.showToast, CONNECTION);
 
     answer = () => ({ ok: true, id: 'r-1' });
     await comeBackSignedIn();

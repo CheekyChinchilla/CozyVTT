@@ -4,6 +4,8 @@ import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { MAX_EXPRESSION_LENGTH } from '@/utils/dice-parser';
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
+import { isSignedOut } from '@/services/signInEnded';
+import socketClient from '@/services/socket';
 
 interface CustomRollFooterProps {
   /**
@@ -48,6 +50,8 @@ export default function CustomRollFooter({ onRoll, onRolled, compact = false }: 
     if (!expr) { setError('Enter a dice expression'); return; }
     const problem = diceExpressionProblem(expr);
     if (problem) { setError(problem); return; }
+    // Not sent, for the reason the notice above gives.
+    if (isSignedOut() && !socketClient.isAtTable()) return;
     const made = onRoll(expr, label.trim() || 'Custom Roll');
     if (!made) {
       onRolled?.();
