@@ -62,6 +62,8 @@ import { createSizePlaces } from './map/sizePlaces';
 import { createTokenChanges } from './map/tokenChanges';
 import { assetNameFrom } from '@/utils/assetName';
 import { extractAssetId } from '@/utils/assetUrl';
+import { CHOICE, PICTURE_CHOSEN } from '@/components/common/choice';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** How long typing in the stat block pauses before it is saved. */
 const STAT_BLOCK_SAVE_DELAY_MS = 750;
@@ -121,8 +123,8 @@ function OfferedCondition({ name, active, onToggle, full }: {
       onClick={() => onToggle(name)}
       className={`min-w-0 wrap-anywhere px-2 py-1 text-xs rounded-cozy border transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
         active
-          ? 'border-warning/50 bg-warning/15 text-warning-ink'
-          : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+          ? 'border-warning-ink bg-warning/15 text-warning-ink'
+          : CHOICE
       }`}
     >
       {name}
@@ -171,7 +173,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     // an earlier release can hold more than the server now accepts (notes
     // past 5,000 characters, a name past 200), and the reason names the field.
     console.error('NpcQuickEditor: failed to update token', errorSummary(err));
-    answered.current.showToast(apiErrorMessage(err) || 'Could not save that change to the token', 'error');
+    answered.current.showToast(apiErrorMessage(err) || 'Could not save that change to the token. Try again.', 'error');
   }, []);
 
   // Each quick control shows the GM's change at once, in place of the
@@ -469,10 +471,6 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setShowImagePicker(true);
   }, []);
 
-  const handlePictureLoadError = useCallback((err: unknown) => {
-    showToast(apiErrorMessage(err) || 'Could not load your token pictures', 'error');
-  }, [showToast]);
-
   const handleSelectImage = useCallback(async (assetId: string) => {
     await saveUpdate({ imageUrl: assetId });
     setShowImagePicker(false);
@@ -503,7 +501,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       await saveUpdate({ imageUrl: asset.id });
       setShowImagePicker(false);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not upload that picture', 'error');
+      showToast(apiErrorMessage(err) || 'Could not upload that picture. Try again.', 'error');
     } finally {
       setIsUploadingImage(false);
     }
@@ -522,7 +520,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       if (status !== 403) {
-        showToast(apiErrorMessage(err) || 'Could not save the picture to the creature', 'error');
+        showToast(apiErrorMessage(err) || 'Could not save the picture to the creature. Try again.', 'error');
         setIsSavingToCreature(false);
         return;
       }
@@ -574,7 +572,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       setDuplicateWarning(null);
       setShowImagePicker(false);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not make a custom copy of the creature', 'error');
+      showToast(apiErrorMessage(err) || 'Could not make a custom copy of the creature. Try again.', 'error');
     } finally {
       setIsSavingToCreature(false);
     }
@@ -659,7 +657,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       await api.deleteToken(campaignId, mapId, token.id);
       onClose();
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to remove the token', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to remove the token. Try again.', 'error');
       setIsRemoving(false);
     }
   }, [campaignId, mapId, token.id, onClose, isRemoving, showToast]);
@@ -740,7 +738,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
           // min-w-0 is load-bearing: a flex child defaults to min-width:auto,
           // and an <input>'s intrinsic minimum is wide enough that a long
           // token name pushed the badge and close button off the panel edge.
-          className="flex-1 min-w-0 text-base font-bold text-brand-ink bg-transparent border-b border-transparent hover:border-moss-green/30 focus:border-moss-green focus:outline-hidden px-0"
+          className="flex-1 min-w-0 text-base font-bold text-brand-ink bg-transparent field-line px-0"
         />
 
         {/* Badge */}
@@ -782,6 +780,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 <span className="text-ink-muted">·</span>
                 <button
                   onClick={() => setShowImagePicker(false)}
+                  aria-label="Cancel choosing a token image"
                   className="text-[10px] text-stone-gray hover:text-ink transition-colors"
                 >
                   Cancel
@@ -801,7 +800,6 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               type={AssetType.TOKEN}
               search={pictureSearch}
               prepend={uploadedPictures}
-              onLoadError={handlePictureLoadError}
               // imageUrl may hold a bare id or a full /api/assets path.
               selectedId={extractAssetId(current.imageUrl)}
               onSelect={(asset) => (asset ? handleSelectImage(asset.id) : handleClearImage())}
@@ -811,12 +809,13 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               leadingItem={
                 <button
                   type="button"
+                  aria-pressed={!current.imageUrl}
                   onClick={handleClearImage}
                   title="Use colored-letter placeholder"
                   className={`relative rounded-cozy overflow-hidden border-2 aspect-square transition-all flex items-center justify-center ${
                     !current.imageUrl
-                      ? 'border-moss-green ring-1 ring-moss-green/30 bg-ink/10'
-                      : 'border-transparent hover:border-moss-green/40 bg-ink/5'
+                      ? `${PICTURE_CHOSEN} bg-ink/10`
+                      : 'border-field-edge hover:border-brand-ink bg-ink/5'
                   }`}
                 >
                   <span className="text-sm font-bold text-ink-secondary">?</span>
@@ -854,8 +853,9 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     </div>
                     <div className="flex gap-2">
                       <button
-                        onClick={handleConfirmDuplicate}
-                        disabled={isSavingToCreature || !duplicateName.trim()}
+                        onClick={unlessBusy(isSavingToCreature, handleConfirmDuplicate)}
+                        aria-disabled={isSavingToCreature}
+                        disabled={!duplicateName.trim()}
                         className="flex-1 py-1.5 text-[10px] rounded-cozy bg-moss-green/10 border border-moss-green/30 hover:bg-moss-green/15 text-brand-ink transition-colors font-medium disabled:opacity-40"
                       >
                         {isSavingToCreature ? (
@@ -868,6 +868,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       </button>
                       <button
                         onClick={() => { setShowDuplicateNamePrompt(false); setDuplicateWarning(null); }}
+                        aria-label="Cancel naming the copy"
                         className="px-3 py-1.5 text-[10px] rounded-cozy border border-moss-green/20 hover:bg-moss-green/5 text-stone-gray transition-colors"
                       >
                         Cancel
@@ -876,8 +877,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   </div>
                 ) : (
                   <button
-                    onClick={handleSaveImageToCreature}
-                    disabled={isSavingToCreature}
+                    onClick={unlessBusy(isSavingToCreature, handleSaveImageToCreature)}
+                    aria-disabled={isSavingToCreature}
                     className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy border border-moss-green/30 hover:bg-moss-green/10 text-brand-ink transition-colors"
                   >
                     {isSavingToCreature ? (
@@ -999,6 +1000,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     </Button>
                     <Button
                       onClick={() => { setEnableHpPrompt(false); setNewHpMax(''); }}
+                      aria-label="Cancel adding hit points"
                       variant="secondary" className="text-xs py-1 px-2"
                     >
                       Cancel
@@ -1038,6 +1040,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   <span className="text-ink-muted">·</span>
                   <button
                     onClick={handleRemoveStatBlock}
+                    aria-label="Remove stat block"
                     className="text-[10px] text-danger-ink hover:text-danger-ink transition-colors"
                   >
                     Remove
@@ -1086,6 +1089,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     </Button>
                     <Button
                       onClick={() => setShowCreateStatBlock(false)}
+                      aria-label="Cancel adding a stat block"
                       variant="secondary" className="text-xs py-1 px-2"
                     >
                       Cancel
@@ -1126,7 +1130,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     disposition === d
                       ? activeClass
-                      : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+                      : CHOICE
                   }`}
                 >
                   {label}
@@ -1341,8 +1345,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
           <div role="group" aria-labelledby={actionsHeadingId} className="flex gap-2">
             <button
-              onClick={toggleVisible}
-              disabled={savingVisibility}
+              onClick={unlessBusy(savingVisibility, toggleVisible)}
+              aria-disabled={savingVisibility}
               className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs rounded-cozy border transition-all ${
                 visible
                   ? 'border-stone-gray/30 hover:border-stone-gray/50 text-stone-gray'
@@ -1354,8 +1358,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             </button>
 
             <button
-              onClick={toggleObscured}
-              disabled={savingVisibility}
+              onClick={unlessBusy(savingVisibility, toggleObscured)}
+              aria-disabled={savingVisibility}
               className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs rounded-cozy border transition-all ${
                 obscured
                   ? 'border-moss-green/40 bg-moss-green/10 text-brand-ink font-semibold'
@@ -1367,8 +1371,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             </button>
 
             <button
-              onClick={() => setConfirmingRemove(true)}
-              disabled={isRemoving}
+              onClick={unlessBusy(isRemoving, () => setConfirmingRemove(true))}
+              aria-disabled={isRemoving}
               className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs rounded-cozy border border-danger/30 hover:bg-danger/10 text-danger-ink transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />

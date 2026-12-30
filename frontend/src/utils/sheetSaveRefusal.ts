@@ -9,7 +9,7 @@
  * words, as "Spellcasting cantrips", and a number's bound as "Can be at most 10".
  */
 
-import type { ApiValidationIssue } from '@/utils/errors';
+import { apiErrorMessage, apiErrorStatus, apiValidationIssues, type ApiValidationIssue } from '@/utils/errors';
 import { findSkill } from '@/utils/rules/fifthEdition';
 
 /** Parts of a stored path a player never sees: the ability or skill under them is named alone. */
@@ -77,4 +77,17 @@ export function refusedSaveMessage(
   });
   const more = issues.length - named.length;
   return `Not saved. ${named.join('; ')}${more > 0 ? ` and ${more} more.` : ''}`;
+}
+
+/** Said after the server's reason when the character is no longer this person's to edit, where another Save cannot help. */
+export const EDIT_TAKEN_AWAY = 'Your role or permissions have changed since you opened this sheet, so it cannot be saved. Copy anything you want to keep before you close it.';
+
+/** Whether a save was refused for who sent it: made a spectator, or no longer the GM, with the editor open. A refused picture is another matter. */
+const isEditTakenAway = (error: unknown): boolean =>
+  apiErrorStatus(error) === 403 && /\bedit\b/.test(apiErrorMessage(error) ?? '');
+
+/** The one message for a sheet that was not saved, said by the window or page the sheet is in. */
+export function sheetNotSaved(error: unknown, fallback: string): string {
+  const reason = refusedSaveMessage(apiValidationIssues(error) ?? [], apiErrorMessage(error), fallback);
+  return isEditTakenAway(error) ? `${reason.replace(/\.$/, '')}. ${EDIT_TAKEN_AWAY}` : reason;
 }

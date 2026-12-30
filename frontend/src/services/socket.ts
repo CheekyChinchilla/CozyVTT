@@ -2,7 +2,7 @@ import { io, Socket } from 'socket.io-client';
 import type { ManagerOptions, SocketOptions } from 'socket.io-client';
 import { socketTarget } from '@/utils/socketTarget';
 import { api } from '@/services/api';
-import { apiErrorStatus, errorMessage } from '@/utils/errors';
+import { apiErrorStatus, errorMessage, SaidError } from '@/utils/errors';
 import type {
   CampaignMap,
   TokenMoveStartEvent,
@@ -263,7 +263,7 @@ class SocketClient {
           this.socket.disconnect();
           this.socket = null;
         }
-        reject(new Error('Connection timeout - server did not respond'));
+        reject(new SaidError('The server did not respond. Click Retry to try again.'));
       }, 10000);
 
       this.connectionTimer = connectionTimeout;
@@ -359,7 +359,7 @@ class SocketClient {
         if (this.joined) return;
         clearTimeout(connectionTimeout);
         this.isConnecting = false;
-        reject(new Error(revoked.message));
+        reject(new SaidError(revoked.message));
       });
 
       // Error events from server

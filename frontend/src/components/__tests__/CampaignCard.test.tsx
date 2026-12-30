@@ -21,7 +21,7 @@ describe('the role on a campaign\'s card', () => {
     [CampaignRole.PLAYER, 'Player', ['bg-spirit-purple/15', 'text-spirit-ink', 'border-spirit-purple/40']],
     [CampaignRole.SPECTATOR, 'Spectator', ['bg-warm-amber/15', 'text-accent-ink', 'border-warm-amber/40']],
   ])('is one pill in the colours of %s, its icon and edge with it', (role, words, classes) => {
-    render(<CampaignCard campaign={campaign} userRole={role} />, { wrapper: MemoryRouter });
+    render(<CampaignCard campaign={campaign} called={campaign.name} userRole={role} />, { wrapper: MemoryRouter });
 
     // Its own words only: "GM:" is on the card as well, for who runs the campaign.
     const word = screen.getByText(words);

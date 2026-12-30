@@ -25,6 +25,11 @@ export const calculateModifier = (value: number): number => {
  */
 export const generateId = (): string => randomId();
 
+const SECTION_NAMES: Record<FlexibleSection['type'], string> = { stats: 'Stats', list: 'List', text: 'Text', table: 'Table' };
+
+/** What a section's controls call it: its title, or its kind where it has none. */
+export const sectionCalled = (section: FlexibleSection): string => section.title.trim() || SECTION_NAMES[section.type];
+
 /** A plain object, or null for anything else. */
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

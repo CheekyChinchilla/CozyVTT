@@ -103,7 +103,7 @@ describe('the session panels on the compact layout', () => {
 
 describe('the unread badge', () => {
   it('shows up to 9, then 9+, and names the count', () => {
-    expect(unreadBadge(1)).toEqual({ text: '1', label: '1 unread messages' });
+    expect(unreadBadge(1)).toEqual({ text: '1', label: '1 unread message' });
     expect(unreadBadge(9)).toEqual({ text: '9', label: '9 unread messages' });
     expect(unreadBadge(10)).toEqual({ text: '9+', label: '10 unread messages' });
   });

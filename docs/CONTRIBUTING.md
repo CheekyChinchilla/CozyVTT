@@ -51,6 +51,12 @@ If you become a collaborator, here's what the codebase expects:
   frontend: every hook lists what it reads. An effect that must fire on only
   part of that reads the rest through `useEffectEvent`, or carries
   `// eslint-disable-next-line react-hooks/exhaustive-deps -- <why>` above its list
+- **Long lists** — a row of a list that can grow long, or that stands beside a
+  box someone types in, is a component of its own in `memo`, given a handler
+  through `useStableHandler` (`frontend/src/hooks/useStableHandler.ts`): a
+  function made at each draw draws every row again. `markup.test.ts` fails
+  on one, and `watchRowDraws` (`frontend/src/test/rowDraws.ts`) counts the rows
+  drawn. A row that names an installed game system calls `useInstalledSystems` itself
 - **Tests** — new features should include tests; bug fixes should include a regression test that fails before the fix. A new HTTP route fails `backend/src/routes/__tests__/routeInventory.test.ts` until it is listed there, with the file of a test that sends a request to it, and `backend/src/routes/__tests__/apiKeyRoutes.e2e.test.ts` until it is placed for API keys: its rule in `backend/src/services/apiKeyPermissions.ts` and its line in that test's `PLACEMENTS`
 - **No new linter warnings** — `npm run lint` must pass cleanly in **both** `backend/` and `frontend/`; both run with `--max-warnings 0`
 - **Run every gate, not a subset** — typecheck, lint, both test suites, the frontend build, and the two documentation checks with their own tests. The full list is in [DEVELOPMENT.md](DEVELOPMENT.md#everything-before-you-call-something-done). CI runs the same commands once for each commit, on a push to `dev`, `main`, a `release/…` branch or a `hotfix/…` branch and on a pull request into `dev`, and also checks the advisories in what an instance runs and builds the production images, starting them for the browser smoke tests. A pull request into `main` starts no run of its own and cannot merge until the CI jobs `main` requires pass on its branch's push; a push to `dev` is reported on, not blocked
@@ -92,6 +98,103 @@ three and `src/__tests__/partStrengthText.test.ts` the last, so breaking one fai
 - **Use a text color whole**: `text-ink-muted` for a hint, not `text-ink-muted/60` or `opacity-60`
   on the words. The themes keep the whole color above WCAG AA, and part of one falls below. What may
   be paler, such as a control that is off, is listed in the test with the reason.
+
+Give a box to type or choose in its edge with one class from `frontend/src/index.css`: `input-cozy`
+for a whole form box, `field-edge` for an outline, or `field-line` for a line to write on. Each
+brings the edge's color, which every theme works out to stand 3:1 from what a box is on
+(`--rgb-field-edge`), with the ring of the focus and the look of a box that is off or refused. Say
+that an entry is refused with `aria-invalid`; no class for it is needed.
+`src/__tests__/fieldEdges.test.ts` finds every box in the app, measures its edge from outside and
+inside in every theme, and lists the few that have an edge of their own, with the reason. What an
+empty box says is slanted and in the softer `--rgb-hint` with no class at all.
+
+Every other control gets the ring of the focus from `index.css` with no class at all. What it needs
+is a hint of where it stands, given once on the box around the controls: `focus-inside` where a menu,
+a list of full rows or a scrolling panel leaves no room for a ring around them, `focus-on-dark` on a
+fill that is dark in every theme, `focus-on-page` on a box of the theme's paper inside one of those,
+and `focus-on-map` on a control that stands straight on a map's picture. A button that deletes takes
+`focus-danger` itself, as `btn-danger` does. A control with a ring of its own takes
+`focus:outline-hidden` with `focus-visible:ring-2 focus-visible:ring-brand-ink`, or it would have two.
+Never `focus:ring-2` on a button or a link: it stays after a click. Only boxes to type or choose in show
+their ring however they were reached.
+
+What a key gives the focus is scrolled into view whole, with its ring, clear of a faded end and of a
+`sticky` header or footer in the same box (`src/utils/focusInView.ts`), so a box that scrolls needs
+nothing of its own for it.
+
+A box that scrolls or clips needs 4 px of padding (`p-1`) around the controls in it, with `-m-1` where
+they should stay in line, or `focus-inside`. `src/__tests__/controlMarks.test.ts` finds a box that cuts
+a ring off in the component it is drawn in. The line of what is chosen lies inside its own edge, so that
+it is told from the ring outside.
+
+Never put a control inside another. A card that opens on a press anywhere is a plain box that takes the
+click and holds a button of its own for the keyboard, laid over the box with `pointer-events-none`,
+beside its other buttons (`components/character/CharacterCard.tsx`).
+Anything a click presses needs a control of its own for the keyboard: a button, a link, or one laid over
+it as on the card.
+
+A button, box, tick or list in a list's row or on a card says which one it is for in its `aria-label`, which
+starts with or holds the words on it or its label: `Set Active: Cave`, `Remove Goblin from map`,
+`Quantity: Rope`. Take a row's name from `namesApart` (`src/utils/namesApart.ts`), which tells rows of one
+name apart by their place, `Goblin (2 of 3)`; `src/__tests__/repeatedRows.test.tsx` draws every list of the
+sheets with each row twice. The name of a group around them does not tell them apart. A button named by what
+is drawn in it adds its place with `WhichOf` (`src/components/common/`).
+Every other control has a name too, in each state it is drawn in: words, a label, an `aria-label` or a
+`title`.
+
+`src/__tests__/markup.test.ts` reads every component's source and holds it to these rules, one list with an
+example of each, and to a main part and a title on every page.
+
+The cross that empties a search box is `ClearSearch` (`src/components/common/`), which puts the focus in
+the box as it goes, and the buttons that turn a list's pages are `Pager` there, which stays drawn while a
+page is read.
+
+A button that works for a moment after its press is `busy` (`<Button busy={saving}>`), or on a plain button
+`aria-disabled` with `unlessBusy` (`src/utils/unlessBusy.ts`), so that it keeps the keyboard. `disabled` is for
+a button that cannot be pressed yet. After a control has gone or turned off with its press,
+`src/hooks/useFocusFallback.ts` puts the focus near it; a component that knows a better place puts it there itself.
+
+Each page has an `h1`, which takes the focus as someone arrives there (`src/hooks/useFocusOnArrival.ts`),
+unless the page puts the focus somewhere itself. What a page shows in its place, a refusal or a thing that is
+gone, has one too.
+
+A word to press in a notice (`role="alert"`, `role="status"`) is 44 by 44 pixels with `notice-target`, which
+runs 12 pixels over its line above and below. Give the notice that much padding (`py-3`, or
+`has-[.notice-target]:py-3` where the word is not always there), or part of the place is off the screen or
+under what comes next.
+
+A failure is told in the server's sentence (`apiErrorMessage` in `src/utils/errors.ts`) or in one of ours,
+never in an error's own message, which a library or the browser worded. An error of ours with a sentence for
+the person is a `SaidError`, and `messageFor` reads either. `src/__tests__/errorWords.test.ts` finds any other
+message on its way to a page.
+Our sentence says what failed and what to do next, `Failed to load users. Reload the page to try again.`;
+the same test finds one that stops at the first part.
+Where the button that asked may be out of sight of it, as under a long list or form, say it with `ErrorLine`
+(`src/components/common/`), which scrolls into view as it comes. Clear it before asking the server again, so
+that the same words come anew.
+
+Something shown once, such as a new API key, has the focus on its Copy as it comes, and the button that puts
+it away does so through `useOnceSeen` (`src/hooks/useOnceSeen.ts`), so a second Enter cannot lose it.
+`src/__tests__/shownOnceKeys.test.tsx` finds every file that shows one and draws each.
+
+A small menu or box that opens over the page beside its button takes its keys from `useSmallMenu`
+(`src/hooks/useSmallMenu.ts`): the arrow keys go through it, Escape and a choice put the focus back on
+the button, and Tab past its end closes it. One drawn on the body with `FloatingLayer` takes them from
+`useMenuOnBody` in the same file.
+
+A window or form that asks before typed work is lost asks on every way out of the page too, through
+`src/hooks/useLeaveQuestion.ts`. A secret shown once has `components/common/ShownOnceGuard.tsx` beside it, and a button that would close it goes through `useShownOnce`
+in the same file.
+`src/__tests__/leaveQuestions.test.ts` finds one of either that does not.
+
+A question whose answers are buttons (`role="radio"`) takes its keys and its one tab stop from
+`components/common/radioKeys.ts`.
+
+A button that offers one of a few choices takes its look from `components/common/choice.ts`, and a
+spot of color to pick from `components/common/swatch.ts`. Ticks and sliders get their color from
+`index.css`. `src/__tests__/controlMarks.test.ts` finds and measures all of these. A button that stays
+pressed needs a sign of it that remains under the pointer, as the ring of
+`components/campaign/map/toolOn.ts` does.
 
 Two areas are deliberately exempt from the first rule and listed in that test: the dark tool panels
 that float over the map, the GM's, the drawing tools and the Mapmaker's, and each character sheet's

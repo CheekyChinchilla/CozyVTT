@@ -17,7 +17,8 @@ vi.mock('@/services/api', () => {
 });
 const showToast = vi.fn();
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
-vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: { smtp: { configured: true } } }) }));
+const config = vi.hoisted(() => ({ now: {} as Record<string, unknown> }));
+vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => config.now }));
 
 import { api } from '@/services/api';
 const listInvitableUsers = api.listInvitableUsers as ReturnType<typeof vi.fn>;
@@ -37,6 +38,7 @@ const searchBox = () => screen.getByLabelText('Search by display name');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  config.now = { data: { smtp: { configured: true } } };
   listInvitableUsers.mockResolvedValue({ users: [alice, alicia], hasMore: false });
   inviteUserToCampaign.mockResolvedValue({ message: 'Invitation sent successfully', emailSent: false });
 });
@@ -118,4 +120,15 @@ describe('closing', () => {
     expect(screen.getByRole('dialog', { name: 'Invite Player' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Invite Player' })).toBeNull());
   });
+});
+
+// It said the server had no email, which was not known.
+it('says so when it cannot be told whether the server sends email, and asks again', () => {
+  const refetch = vi.fn();
+  config.now = { data: undefined, isError: true, refetch };
+  open();
+  expect(screen.getByRole('alert')).toHaveTextContent('Whether this server sends email could not be read.');
+  expect(screen.queryByText(/Email is not set up/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
+  expect(refetch).toHaveBeenCalled();
 });

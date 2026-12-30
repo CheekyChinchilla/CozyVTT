@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { holdUnsavedWork, isSignedOut, subscribeSignedOut } from '@/services/unsavedWork';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { isSignedOut, subscribeSignedOut } from '@/services/signInEnded';
+import { holdUnsavedWork } from '@/services/unsavedWork';
 import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
 
 /**
@@ -9,11 +10,10 @@ import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAl
  * been signed out meanwhile.
  */
 export function useUnsavedWorkGuard(hasUnsavedChanges: boolean): boolean {
-  const [signedOut, setSignedOut] = useState(isSignedOut);
+  const signedOut = useSyncExternalStore(subscribeSignedOut, isSignedOut);
 
-  useEffect(() => subscribeSignedOut(setSignedOut), []);
-
-  useEffect(() => {
+  // As the first change is drawn, before anything can close the editor.
+  useLayoutEffect(() => {
     if (!hasUnsavedChanges) return undefined;
     const release = holdUnsavedWork();
     // At once as well: the sheet may have sat open for most of the hour.
@@ -25,5 +25,5 @@ export function useUnsavedWorkGuard(hasUnsavedChanges: boolean): boolean {
     };
   }, [hasUnsavedChanges]);
 
-  return signedOut;
+  return signedOut && hasUnsavedChanges;
 }

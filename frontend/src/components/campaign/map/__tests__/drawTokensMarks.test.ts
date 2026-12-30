@@ -23,7 +23,7 @@ function token(id: string, x: number, y: number, side = 4, more: Partial<Token> 
   } as Token;
 }
 
-function draw(tokens: Token[], more: Partial<TokenDrawState> = {}): Call[] {
+function draw(tokens: Token[], more: Partial<TokenDrawState> = {}, gridType: Viewport['gridType'] = viewport.gridType): Call[] {
   const { ctx, calls } = recordingContext(document.createElement('canvas'));
   drawTokens(ctx, {
     tokens, tokenImages: new Map(), animatingTokens: new Map(), heldAt: {}, now: 1000,
@@ -31,7 +31,7 @@ function draw(tokens: Token[], more: Partial<TokenDrawState> = {}): Call[] {
     gmShowSpiritTokens: false, gmViewBothPlanes: false, spiritAccentColor: '#9370DB', characterHpCache: {},
     isOwnToken: () => false, currentTurnTokenId: null, pulsePhase: 0.5, peekTokenId: null, selectedTokenId: null,
     ...more,
-  }, viewport);
+  }, { ...viewport, gridType });
   return calls;
 }
 
@@ -40,15 +40,15 @@ const written = (calls: Call[]) => calls.filter(({ method }) => method === 'fill
 /** The left edge of each hit point bar and badge, in the order drawn, with the letters between them. */
 const inOrder = (calls: Call[]) => calls.flatMap(({ method, args }) => {
   if (method === 'fillText' && args[0] !== 'PO') return [String(args[0])];
-  // A bar's track is 5 pixels high and as wide as its token.
-  return method === 'roundRect' && args[3] === 5 && Number(args[2]) % 50 === 0 ? [`bar at ${String(args[0])}`] : [];
+  // A bar's track is 5 pixels high and as wide as its token, or as the room beside it on hexes; what fills it here is no quarter of a cell.
+  return method === 'roundRect' && args[3] === 5 && Number(args[2]) % 25 === 0 ? [`bar at ${String(args[0])}`] : [];
 });
 
 describe("a token's bar and badges", () => {
   it.each([
-    ['beside it on hexes, its picture over the rim', [token('A', 4, 8), token('B', 7.5, 8)], ['bar at 200', 'bar at 375']],
+    ['beside it on hexes, its picture over the rim', [token('A', 4, 8), token('B', 7.5, 8)], ['bar at 212.5', 'bar at 387.5']],
     ['right below it, where its bar is', [token('A', 4, 8, 1), token('B', 4, 7, 1)], ['bar at 200', 'bar at 200']],
-    ['in the notch of a wider one', [token('A', 4, 8, 2), token('B', 5.75, 7.5, 1)], ['bar at 200', 'bar at 287.5']],
+    ['in the notch of a wider one', [token('A', 4, 8, 2), token('B', 5.75, 7.5, 1)], ['bar at 212.5', 'bar at 287.5']],
   ])('lie over the picture of a token %s', (_where, tokens, bars) => {
     const calls = draw(tokens);
     expect(inOrder(calls)).toEqual(['A', 'B', ...bars]);
@@ -75,7 +75,7 @@ describe("a token's bar and badges", () => {
   // The picture of a Full Art token is a rectangle that turns with it, and is
   // what covers: a long one stood on end is over other squares than its own.
   const long = (rotation: number, x: number, y: number) =>
-    token('B', x, y, 5, { displayMode: 'full-art', imageUrl: '/b.png', rotation, size: { width: 5, height: 1 }, showHpBar: false, conditions: [] });
+    token('B', x, y, 5, { displayMode: 'full-art', imageUrl: '/b.png', rotation, size: { width: 5, height: 1 }, hp: null, conditions: [] });
   const images = new Map([['B', document.createElement('img')]]);
   /** The letter, bar and badge of A and the picture of B, in the order drawn. */
   const aAndB = (calls: Call[]) => calls.flatMap(({ method, args }) => {
@@ -147,13 +147,13 @@ describe("a token's bar and badges", () => {
   });
 
   // The order alone: a player is shown the bars, badges and tokens there were.
-  it('are the same ones as with each token drawn alone', () => {
+  it('are the same ones on squares as with each token drawn alone', () => {
     const tokens = [
       token('A', 4, 8), token('B', 7.5, 8), token('C', 5, 9, 1), token('D', 9, 4, 2, { showHpBar: false }),
       token('E', 10, 5, 2, { visible: false }), token('F', 11, 5, 2, { conditions: [] }),
     ];
     const sorted = (calls: Call[]) => calls.map((call) => JSON.stringify(call)).sort();
-    expect(sorted(draw(tokens))).toEqual(sorted(tokens.flatMap((one) => draw([one]))));
+    expect(sorted(draw(tokens, {}, 'square'))).toEqual(sorted(tokens.flatMap((one) => draw([one], {}, 'square'))));
     expect(written(draw(tokens))).not.toContain('E');
     expect(inOrder(draw(tokens)).filter((what) => what.startsWith('bar'))).toHaveLength(4);
   });

@@ -9,8 +9,9 @@
  * with the creature's stats copied into the token's statBlock field.
  */
 
+import { useFocusFirstLoaded } from '@/hooks/useFocusFirstLoaded';
 import { DISPOSITION_PICKED, tokenPlaceholder } from '@/utils/tokenColours';
-import { useState, useEffect, useEffectEvent, useCallback, useId, useRef, type RefObject } from 'react';
+import { memo, useState, useEffect, useEffectEvent, useCallback, useId, useRef, type RefObject } from 'react';
 import {
   X,
   Loader2,
@@ -52,6 +53,7 @@ import { refetchGameSystems } from '@/hooks/queries';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
 import StatBlockNotHeld from './npc-stat-blocks/StatBlockNotHeld';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import NumberField from '@/components/ui/NumberField';
 import SearchIcon from '@/components/ui/SearchIcon';
 import { SCORE_BOX_CLASS } from './npc-stat-blocks/scoreBox';
@@ -60,7 +62,10 @@ import { isGameSystem, playedGameSystem } from '@/constants/game-systems';
 import { SRD_CREATURES_SYSTEM, systemEntry } from '@/game-systems/registry';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import WhichOf from '@/components/common/WhichOf';
+import LoadFailed from '@/components/common/LoadFailed';
 import NoticeText from '@/components/common/NoticeText';
 import { SRD_ATTRIBUTION, SRD_MODIFIED } from '@/constants/gameContentNotices';
 import AssetPicker from '@/components/assets/AssetPicker';
@@ -73,6 +78,9 @@ import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from '.
 import TokenDisplayModeField from './TokenDisplayModeField';
 import TokenSizeField from './TokenSizeField';
 import { autoPlacement } from './map/viewCentre';
+import { CHOICE } from '@/components/common/choice';
+import { namesApart, namesApartAcross } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Constants
@@ -235,6 +243,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const searchedFor = useRef(searchQuery);
 
   // ── Fetch creatures ──
+  const [notLoaded, setNotLoaded] = useState(false);
   const fetchCreatures = useCallback(async (resetOffset = false) => {
     if (!campaign) return;
     setIsLoading(true);
@@ -261,30 +270,41 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         setCreatures((prev) => newOffset === 0 ? read : [...prev, ...read]);
       }
       setTotal(result.total);
+      setNotLoaded(false);
     } catch {
-      setError('Failed to load creature library');
+      setNotLoaded(true);
     } finally {
       setIsLoading(false);
     }
   }, [campaign, campaignSystem, searchQuery, sourceFilter, crFilter, offersCr, matchGameSystem, offset]);
+
+  // What stands around the list: whether the SRD creatures are imported, and
+  // the favourites.
+  const [extrasFailed, setExtrasFailed] = useState<string | null>(null);
+  const loadExtras = async () => {
+    if (!campaign) return;
+    setIsLoadingFavorites(true);
+    const [seeds, favorites] = await Promise.allSettled([api.getSeedStatus(campaign.id), api.listCreatureFavorites(campaign.id)]);
+    setIsLoadingFavorites(false);
+    if (seeds.status === 'fulfilled') {
+      setSrdCount(seeds.value.srdCount);
+      setCanSeed(seeds.value.canSeed === true);
+    }
+    if (favorites.status === 'fulfilled') {
+      setFavoriteIds(new Set(favorites.value.favoriteIds));
+      setFavoriteCreatures(readListed(favorites.value.creatures));
+    }
+    setExtrasFailed(favorites.status === 'rejected'
+      ? 'Your favorites could not be loaded.'
+      : seeds.status === 'rejected' ? 'Whether the SRD creatures are imported could not be read.' : null);
+  };
 
   // Fetch on open and when filters change
   useEffect(() => {
     if (!isOpen || !campaign) return;
     searchedFor.current = searchQuery;
     fetchCreatures(true);
-    // Also check seed status and load favorites
-    api.getSeedStatus(campaign.id)
-      .then((s) => { setSrdCount(s.srdCount); setCanSeed(s.canSeed === true); })
-      .catch(() => {}); // non-critical
-    setIsLoadingFavorites(true);
-    api.listCreatureFavorites(campaign.id)
-      .then((res) => {
-        setFavoriteIds(new Set(res.favoriteIds));
-        setFavoriteCreatures(readListed(res.creatures));
-      })
-      .catch(() => {})
-      .finally(() => setIsLoadingFavorites(false));
+    void loadExtras();
     // matchGameSystem belongs here with the other filters: without it, toggling
     // between this campaign's system and all systems changed the dropdown but
     // never refetched the list. campaignSystem too: a package campaign's
@@ -333,6 +353,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     if (!campaign || !viewedMap) return;
     setPlacingId(creature.id);
     setPlaceNotice(null);
+    setError(null);
 
     // HP from the creature's stat block; creatures saved before HP was tracked
     // fall back to 10, which the GM can adjust via NpcQuickEditor
@@ -381,7 +402,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         setPlaceNotice(LIST_REFRESHED);
         return;
       }
-      setError(apiErrorMessage(err) || 'Failed to place creature on map');
+      setError(apiErrorMessage(err) || 'Failed to place creature on map. Try again.');
     } finally {
       setPlacingId(null);
     }
@@ -390,12 +411,13 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // ── Duplicate creature ──
   const handleDuplicate = useCallback(async (creatureId: string) => {
     if (!campaign) return;
+    setError(null);
     try {
       const duplicate = await api.duplicateCreature(campaign.id, creatureId);
       setCreatures((prev) => [duplicate, ...prev]);
       setTotal((prev) => prev + 1);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to duplicate creature');
+      setError(apiErrorMessage(err) || 'Failed to duplicate creature. Try again.');
     }
   }, [campaign]);
 
@@ -403,6 +425,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const handleDelete = useCallback(async (creatureId: string) => {
     if (!campaign) return;
     setCreatureToDelete(null);
+    setError(null);
     try {
       await api.deleteCreature(campaign.id, creatureId);
       setCreatures((prev) => prev.filter((c) => c.id !== creatureId));
@@ -416,7 +439,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       setTotal((prev) => prev - 1);
       if (expandedId === creatureId) setExpandedId(null);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to delete creature');
+      setError(apiErrorMessage(err) || 'Failed to delete creature. Try again.');
     }
   }, [campaign, expandedId]);
 
@@ -452,6 +475,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // ── Toggle favorite ──
   const handleToggleFavorite = useCallback(async (creatureId: string) => {
     if (!campaign) return;
+    setError(null);
     try {
       const { favorited } = await api.toggleCreatureFavorite(campaign.id, creatureId);
       setFavoriteIds((prev) => {
@@ -479,12 +503,23 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         setFavoriteCreatures((prev) => prev.filter((c) => c.id !== creatureId));
       }
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Could not change your favourites');
+      setError(apiErrorMessage(err) || 'Could not change your favourites. Try again.');
     }
   }, [campaign, creatures]);
 
+  // The same functions at each draw, so a row is drawn again only for its own
+  // creature: the list can be hundreds long, and every letter typed in the
+  // search box draws the panel.
+  const toggleRow = useStableHandler((creature: CreatureTemplate) => setExpandedId(expandedId === creature.id ? null : creature.id));
+  const placeRow = useStableHandler(handlePlace);
+  const duplicateRow = useStableHandler((creature: CreatureTemplate) => handleDuplicate(creature.id));
+  const favoriteRow = useStableHandler((creature: CreatureTemplate) => handleToggleFavorite(creature.id));
+  const editRow = useStableHandler(openForm);
+
   // ── Load more ──
+  const { listRef: rowsRef, loadingMore } = useFocusFirstLoaded(creatures.length);
   const handleLoadMore = () => {
+    loadingMore();
     const newOffset = offset + LIMIT;
     setOffset(newOffset);
   };
@@ -502,6 +537,9 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // says where it came from.
   const listed = [...creatures, ...favoriteCreatures];
   const mayListSrdCreature = listed.some((c) => c.source === 'srd') || ((srdCount ?? 0) > 0 && listed.length > 0);
+
+  // A favorite is in the list under them too.
+  const [favoriteNames, creatureNames] = namesApartAcross([showFavorites ? favoriteCreatures : [], creatures].map((rows) => rows.map((creature) => creature.name)));
 
   return (
     <>
@@ -627,8 +665,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
               obvious from a bare "Import SRD Creatures". */}
           {srdCount === 0 && canSeed && (
             <button
-              onClick={handleSeedSrd}
-              disabled={isSeeding}
+              onClick={unlessBusy(isSeeding, handleSeedSrd)}
+              aria-disabled={isSeeding}
               className="flex items-center gap-1 text-xs text-info-ink hover:text-info-ink transition-colors"
             >
               {isSeeding ? (
@@ -651,9 +689,9 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
       {/* ── Error ── */}
       {[error, seedError].filter(Boolean).map((message) => (
-        <div key={message} role="alert" className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
+        <ErrorLine key={message} className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
           {message}
-        </div>
+        </ErrorLine>
       ))}
       {/* It stays in the page, so that a screen reader reads what comes into it. */}
       <div role="status" className="empty:no-room">
@@ -664,8 +702,13 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         )}
       </div>
 
-      <div ref={listRef} style={listStyle} className="flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
+      <div ref={listRef} style={listStyle} className="focus-inside flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
       {/* ── Favorites Section ── */}
+      {extrasFailed && (
+        <LoadFailed onRetry={loadExtras} className="px-4 py-2 border-b border-moss-green/20">
+          {extrasFailed}
+        </LoadFailed>
+      )}
       {favoriteCreatures.length > 0 && (
         <div className="border-b border-moss-green/20">
           <button
@@ -696,20 +739,21 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                   Loading favorites...
                 </div>
               ) : (
-                favoriteCreatures.map((creature) => (
+                favoriteCreatures.map((creature, index) => (
                   <CreatureRow
                     key={`fav-${creature.id}`}
                     creature={creature}
+                    called={favoriteNames[index]}
                     isExpanded={expandedId === creature.id}
                     isPlacing={placingId === creature.id}
                     isFavorite={true}
                     gameSystem={creatureSystem}
-                    onToggle={() => setExpandedId(expandedId === creature.id ? null : creature.id)}
-                    onPlace={() => handlePlace(creature)}
-                    onDuplicate={() => handleDuplicate(creature.id)}
-                    onDelete={() => setCreatureToDelete(creature)}
-                    onToggleFavorite={() => handleToggleFavorite(creature.id)}
-                    onEdit={(opener) => openForm(creature, opener)}
+                    onToggle={toggleRow}
+                    onPlace={placeRow}
+                    onDuplicate={duplicateRow}
+                    onDelete={setCreatureToDelete}
+                    onToggleFavorite={favoriteRow}
+                    onEdit={editRow}
                     openerName={`fav-${creature.id}`}
                   />
                 ))
@@ -724,12 +768,13 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
       {/* ── Creature List ── */}
       <div>
+        {notLoaded && <LoadFailed onRetry={() => fetchCreatures(creatures.length === 0)} className="px-4 py-2">The creatures could not be loaded.</LoadFailed>}
         {isLoading && creatures.length === 0 ? (
           <div className="flex items-center justify-center py-12 text-stone-gray">
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
             Loading creatures...
           </div>
-        ) : creatures.length === 0 ? (
+        ) : creatures.length === 0 ? !notLoaded && (
           <div className="text-center py-12 px-6">
             <Skull className="w-8 h-8 text-brand-ink/30 mx-auto mb-2" />
             <p className="text-sm text-stone-gray">
@@ -764,7 +809,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 </p>
                 <Button
                   onClick={handleSeedSrd}
-                  disabled={isSeeding}
+                  busy={isSeeding}
                   className="text-xs py-2 px-4"
                 >
                   {isSeeding ? (
@@ -783,21 +828,22 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             )}
           </div>
         ) : (
-          <div className="divide-y divide-moss-green/10">
-            {creatures.map((creature) => (
+          <div ref={rowsRef} className="divide-y divide-moss-green/10">
+            {creatures.map((creature, index) => (
               <CreatureRow
                 key={creature.id}
                 creature={creature}
+                called={creatureNames[index]}
                 isExpanded={expandedId === creature.id}
                 isPlacing={placingId === creature.id}
                 isFavorite={favoriteIds.has(creature.id)}
                 gameSystem={creatureSystem}
-                onToggle={() => setExpandedId(expandedId === creature.id ? null : creature.id)}
-                onPlace={() => handlePlace(creature)}
-                onDuplicate={() => handleDuplicate(creature.id)}
-                onDelete={() => setCreatureToDelete(creature)}
-                onToggleFavorite={() => handleToggleFavorite(creature.id)}
-                onEdit={(opener) => openForm(creature, opener)}
+                onToggle={toggleRow}
+                onPlace={placeRow}
+                onDuplicate={duplicateRow}
+                onDelete={setCreatureToDelete}
+                onToggleFavorite={favoriteRow}
+                onEdit={editRow}
                 openerName={creature.id}
               />
             ))}
@@ -807,7 +853,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
               <div className="p-4 text-center">
                 <Button
                   onClick={handleLoadMore}
-                  disabled={isLoading}
+                  busy={isLoading}
                   variant="secondary" className="text-xs"
                 >
                   {isLoading ? (
@@ -879,24 +925,28 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
 interface CreatureRowProps {
   creature: CreatureTemplate;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   isExpanded: boolean;
   isPlacing: boolean;
   isFavorite: boolean;
   /** The campaign's own system. */
   gameSystem: string | null;
-  onToggle: () => void;
-  onPlace: () => void;
-  onDuplicate: () => void;
-  onDelete: () => void;
-  onToggleFavorite: () => void;
+  onToggle: (creature: CreatureTemplate) => void;
+  onPlace: (creature: CreatureTemplate) => void;
+  onDuplicate: (creature: CreatureTemplate) => void;
+  onDelete: (creature: CreatureTemplate) => void;
+  onToggleFavorite: (creature: CreatureTemplate) => void;
   /** Called with the Edit button, which takes focus back when the form closes. */
-  onEdit: (opener: HTMLElement) => void;
+  onEdit: (creature: CreatureTemplate, opener: HTMLElement) => void;
   /** Names this row's Edit button among all listed; a favorite is listed twice. */
   openerName: string;
 }
 
-function CreatureRow({
+/** Drawn again only when something of its own changes. */
+const CreatureRow = memo(function CreatureRow({
   creature,
+  called,
   isExpanded,
   isPlacing,
   isFavorite,
@@ -911,6 +961,8 @@ function CreatureRow({
 }: CreatureRowProps) {
   const statBlock = creature.statBlock as NpcStatBlock;
   const detailsId = useId();
+  // An installed package decides whether a rating is shown, and its definition may come later.
+  useInstalledSystems();
 
   return (
     <div>
@@ -920,7 +972,7 @@ function CreatureRow({
       <div className="relative hover:bg-moss-green/5 transition-colors">
         <button
           type="button"
-          onClick={onToggle}
+          onClick={() => onToggle(creature)}
           aria-expanded={isExpanded}
           aria-controls={detailsId}
           className="w-full text-left px-4 py-2.5 flex items-center gap-3"
@@ -941,7 +993,7 @@ function CreatureRow({
           )}
 
           <div className="flex-1 min-w-0">
-            <div className="text-sm font-medium text-ink-black truncate">{creature.name}</div>
+            <div className="text-sm font-medium text-ink-black truncate">{creature.name}<WhichOf name={creature.name} called={called} /></div>
             <div className="text-[10px] text-stone-gray flex gap-2">
               {/* A rating kept from before on a creature of a system with none (creatureModel) stays stored, unshown. */}
               {creature.challengeRating && creatureModel(creature.gameSystem) !== 'printed' && <span className="shrink-0 whitespace-nowrap">CR {creature.challengeRating}</span>}
@@ -973,10 +1025,10 @@ function CreatureRow({
             the chevron and the gap before it come to 2.75rem. */}
         <button
           type="button"
-          onClick={onToggleFavorite}
+          onClick={() => onToggleFavorite(creature)}
           className="touch-target absolute top-1/2 right-11 -translate-y-1/2 inline-flex items-center justify-center p-0.5 rounded-sm hover:bg-warning/10 transition-colors"
           title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-          aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+          aria-label={isFavorite ? `Remove ${called} from favorites` : `Add ${called} to favorites`}
         >
           <Star className={`w-3.5 h-3.5 transition-colors ${
             isFavorite
@@ -992,8 +1044,9 @@ function CreatureRow({
           {/* Action buttons */}
           <div className="flex gap-2">
             <button
-              onClick={onPlace}
-              disabled={isPlacing}
+              onClick={unlessBusy(isPlacing, () => onPlace(creature))}
+              aria-disabled={isPlacing}
+              aria-label={`${isPlacing ? 'Placing...' : 'Place on Map'}: ${called}`}
               className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy bg-moss-green/10 text-brand-ink border border-moss-green/30 hover:bg-moss-green/15 transition-colors font-medium"
             >
               {isPlacing ? (
@@ -1006,24 +1059,26 @@ function CreatureRow({
             {creature.source !== 'srd' && (
               <button
                 data-form-opener={openerName}
-                onClick={(e) => onEdit(e.currentTarget)}
+                onClick={(e) => onEdit(creature, e.currentTarget)}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-brand-ink hover:bg-moss-green/10 transition-colors"
                 title="Edit creature"
+                aria-label={`Edit ${called}`}
               >
                 <Pencil className="w-3 h-3" /> Edit
               </button>
             )}
             <button
-              onClick={onDuplicate}
+              onClick={() => onDuplicate(creature)}
               className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-stone-gray hover:border-moss-green/40 transition-colors"
               title="Duplicate as custom creature"
+              aria-label={`Duplicate ${called}`}
             >
               <Copy className="w-3 h-3" /> Duplicate
             </button>
             {creature.source !== 'srd' && (
               <button
-                onClick={onDelete}
-                aria-label={`Delete ${creature.name}`}
+                onClick={() => onDelete(creature)}
+                aria-label={`Delete ${called}`}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-danger/20 text-danger-ink hover:bg-danger/10 transition-colors"
               >
                 <Trash2 className="w-3 h-3" /> Delete
@@ -1043,7 +1098,7 @@ function CreatureRow({
       )}
     </div>
   );
-}
+});
 
 // ============================================
 // Name/Description pair list — reusable for traits, actions, etc.
@@ -1059,6 +1114,7 @@ function NameDescriptionList({
   onChange: (items: Array<{ name: string; description: string }>) => void;
 }) {
   const labelId = useId();
+  const called = namesApart(items.map((item, i) => item.name.trim() || `entry ${i + 1}`));
   return (
     <div role="group" aria-labelledby={labelId} className="space-y-1.5">
       <div className="flex items-center justify-between">
@@ -1067,6 +1123,7 @@ function NameDescriptionList({
           type="button"
           onClick={() => onChange([...items, { name: '', description: '' }])}
           disabled={items.length >= STAT_BLOCK_LIMITS.maxListEntries}
+          aria-label={`Add entry: ${label}`}
           className="text-[10px] text-brand-ink hover:text-ink flex items-center gap-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Plus className="w-2.5 h-2.5" /> Add
@@ -1078,6 +1135,7 @@ function NameDescriptionList({
             <input
               type="text"
               value={item.name}
+              aria-label={`${label} ${i + 1}, name`}
               onChange={(e) => {
                 const updated = [...items];
                 updated[i] = { ...updated[i], name: e.target.value };
@@ -1089,6 +1147,7 @@ function NameDescriptionList({
             />
             <textarea
               value={item.description}
+              aria-label={`${label} ${i + 1}, description`}
               onChange={(e) => {
                 const updated = [...items];
                 updated[i] = { ...updated[i], description: e.target.value };
@@ -1105,7 +1164,7 @@ function NameDescriptionList({
             onClick={() => onChange(items.filter((_, idx) => idx !== i))}
             className="p-1 text-danger-ink hover:text-danger-ink shrink-0 mt-0.5"
             title="Remove"
-            aria-label="Remove"
+            aria-label={`Remove ${called[i]} from ${label}`}
           >
             <Trash2 className="w-3 h-3" />
           </button>
@@ -1359,7 +1418,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           setDrawnWith(statBlockListedWith(stored));
           setReloads((count) => count + 1);
         } catch (readErr) {
-          setFormError(apiErrorMessage(readErr) || 'Failed to read the creature again');
+          setFormError(apiErrorMessage(readErr) || 'Failed to read the creature. Try again.');
         }
         return;
       }
@@ -1378,11 +1437,11 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           setReloadedLines(lines);
           setReloads((count) => count + 1);
         } catch (readErr) {
-          setFormError(apiErrorMessage(readErr) || 'Failed to read the game system again');
+          setFormError(apiErrorMessage(readErr) || 'Failed to read the game system. Try again.');
         }
         return;
       }
-      setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update creature' : 'Failed to create creature'));
+      setFormError(apiErrorMessage(err) || (isEdit ? 'Failed to update creature. Try again.' : 'Failed to create creature. Try again.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -1408,7 +1467,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       </div>
 
       {formError && (
-        <div role="alert" className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
+        <ErrorLine className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</ErrorLine>
       )}
 
       {/* Name */}
@@ -1666,7 +1725,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
                   ? color === 'teal'  ? DISPOSITION_PICKED.friendly
                   : color === 'amber' ? DISPOSITION_PICKED.neutral
                   :                    DISPOSITION_PICKED.hostile
-                  : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+                  : CHOICE
               }`}
             >
               {label}
@@ -1740,7 +1799,8 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       <div className="flex gap-2 pt-1">
         <Button
           onClick={handleSubmit}
-          disabled={isSubmitting || !name.trim()}
+          busy={isSubmitting}
+          disabled={!name.trim()}
           className="flex-1 text-xs py-2"
         >
           {isSubmitting ? (

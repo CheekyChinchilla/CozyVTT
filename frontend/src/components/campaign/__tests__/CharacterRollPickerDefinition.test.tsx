@@ -67,7 +67,7 @@ describe('the roll picker of a character whose game system is not held yet', () 
     expect(await screen.findByText("This game system could not be loaded, so its rolls can't be listed.")).toBeInTheDocument();
     expect(screen.queryByText('Loading game system…')).toBeNull();
     definitionReply.fetch = (id) => Promise.resolve({ id, checksum: EXAMPLE_CHECKSUM, definition: examplePackage() });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Try again/ })); });
     expect(await screen.findByRole('button', { name: 'Grit (1d100, target: 41)' })).toBeInTheDocument();
   });
 
@@ -75,7 +75,7 @@ describe('the roll picker of a character whose game system is not held yet', () 
     definitionReply.fetch = () => Promise.reject({ response: { status: 404 } });
     open();
     expect(await screen.findByText("This game system isn't available here, so its rolls can't be listed.")).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Try again/ })).toBeNull();
     expect(screen.queryByText('Loading game system…')).toBeNull();
   });
 });

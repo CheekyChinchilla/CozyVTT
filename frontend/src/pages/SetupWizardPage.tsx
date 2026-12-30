@@ -18,6 +18,7 @@ import {
   getPasswordStrength,
   type PasswordStrength,
 } from '@/utils/validation';
+import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import PasswordStrengthIndicator from '@/components/PasswordStrengthIndicator';
 import { apiErrorMessage, apiErrorStatus, apiErrorText, errorSummary } from '@/utils/errors';
@@ -221,8 +222,8 @@ export default function SetupWizardPage() {
       // used to hit the route guard and bounce the new admin to the login page.
       adoptSession(user);
 
-      // Redirect to dashboard
-      navigate('/dashboard');
+      // In place of the wizard, which sends anyone who comes back to it on.
+      navigate('/dashboard', { replace: true });
     } catch (err) {
       console.error('Setup error:', errorSummary(err));
 
@@ -280,19 +281,20 @@ export default function SetupWizardPage() {
   // Don't flash the wizard while we confirm this is actually a fresh install.
   if (checkingStatus) {
     return (
-      <div
+      <main
+        id="main-content"
         className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20"
         aria-live="polite"
         aria-label="Checking setup status"
       >
         <Loader2 className="w-8 h-8 text-brand-ink animate-spin" aria-hidden="true" />
-      </div>
+      </main>
     );
   }
 
   return (
     <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4 py-8">
-      <div className="glass-panel max-w-3xl w-full p-8 space-y-6">
+      <main id="main-content" className="glass-panel max-w-3xl w-full p-8 space-y-6">
         {/* Header */}
         <div className="text-center">
           <div className="flex justify-center mb-4">
@@ -324,9 +326,9 @@ export default function SetupWizardPage() {
 
         {/* Error Alert */}
         {error && (
-          <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
+          <ErrorLine className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
             <p className="text-sm text-danger-ink font-medium">{error}</p>
-          </div>
+          </ErrorLine>
         )}
 
         {/* Step Content */}
@@ -360,7 +362,7 @@ export default function SetupWizardPage() {
             <Button
               type="button"
               onClick={handleNext}
-              disabled={loading}
+              busy={loading}
               className="flex items-center gap-2"
             >
               Next
@@ -370,7 +372,7 @@ export default function SetupWizardPage() {
             <form onSubmit={handleSubmit} className="inline">
               <Button
                 type="submit"
-                disabled={loading}
+                busy={loading}
                 className="flex items-center gap-2"
               >
                 {loading ? (
@@ -407,7 +409,7 @@ export default function SetupWizardPage() {
             </form>
           )}
         </div>
-      </div>
+      </main>
     </div>
   );
 }
@@ -497,9 +499,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             type="text"
             value={setupToken}
             onChange={(e) => setSetupToken(e.target.value)}
-            className={`input-cozy w-full font-mono ${
-              fieldErrors.setupToken ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full font-mono"
             placeholder="Paste the token from the backend log"
             autoComplete="off"
             spellCheck={false}
@@ -526,9 +526,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             type="text"
             value={data.displayName}
             onChange={(e) => setData({ ...data, displayName: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.displayName ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="Your name"
             maxLength={DISPLAY_NAME_MAX_LENGTH}
           />
@@ -549,9 +547,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             type="email"
             value={data.email}
             onChange={(e) => setData({ ...data, email: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.email ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="admin@example.com"
           />
           {fieldErrors.email && (
@@ -571,9 +567,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             type="password"
             value={data.password}
             onChange={(e) => setData({ ...data, password: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.password ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="At least 12 characters"
           />
           {fieldErrors.password && (
@@ -598,9 +592,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             type="password"
             value={data.confirmPassword}
             onChange={(e) => setData({ ...data, confirmPassword: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.confirmPassword ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="Re-enter your password"
           />
           {fieldErrors.confirmPassword && (
@@ -650,9 +642,7 @@ function Step3SystemConfig({ data, setData, fieldErrors }: Step3Props) {
             type="text"
             value={data.instanceName}
             onChange={(e) => setData({ ...data, instanceName: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.instanceName ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="CozyVTT"
           />
           <p className="mt-1 text-xs text-warm-gray">
@@ -673,7 +663,7 @@ function Step3SystemConfig({ data, setData, fieldErrors }: Step3Props) {
               onChange={(e) =>
                 setData({ ...data, enableRegistration: e.target.checked })
               }
-              className="mt-1 h-4 w-4 text-accent-ink focus:ring-warm-amber border-warm-gray/30 rounded-sm"
+              className="mt-1 h-4 w-4 text-accent-ink border-warm-gray/30 rounded-sm"
             />
             <div className="flex-1">
               <label

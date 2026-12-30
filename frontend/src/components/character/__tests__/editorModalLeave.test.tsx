@@ -5,8 +5,8 @@
  * every time, straight after opening and with nothing typed, which teaches
  * people to click through the one prompt that guards their edits.
  */
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Character } from '@/types';
 import CharacterSheetEditorModal from '../CharacterSheetEditorModal';
@@ -27,6 +27,12 @@ const flexible = {
   id: 'flex-1', userId: 'u1', name: 'Freeform', gameSystem: null, data: { sections: [] },
   updatedAt: '2026-01-01T00:00:00.000Z',
 } as unknown as Character;
+
+// What a window with something unsaved held on the history comes off after it goes.
+afterEach(async () => {
+  cleanup();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+});
 
 describe('leaving the in-page editor', () => {
   it('closes at once when nothing was changed', async () => {
@@ -87,4 +93,24 @@ describe('leaving the in-page editor', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('asks when the page is left under it with something unsaved, by Back or a reload', async () => {
+    const reload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    window.history.pushState({}, '', '/before');
+    window.history.pushState({}, '', '/characters');
+    render(<CharacterSheetEditorModal character={fantasyD20Character()} onClose={vi.fn()} />);
+    await waitForDialogFocus();
+    expect(reload()).toBe(false);
+
+    await userEvent.type(screen.getByPlaceholderText('Deity'), 'The Quiet Forge');
+    expect(reload()).toBe(true);
+    act(() => { window.history.back(); });
+    expect(await screen.findByText('Discard Changes?')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Keep Editing' }));
+    expect(window.location.pathname).toBe('/characters');
+    expect(screen.getByPlaceholderText('Deity')).toHaveValue('The Quiet Forge');
+  });
 });

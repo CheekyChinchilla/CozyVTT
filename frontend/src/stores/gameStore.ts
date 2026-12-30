@@ -202,7 +202,7 @@ interface GameState {
   patchToken: (tokenId: string, patch: Partial<Token>, mapId?: string) => void;
   /** Full-object replace after an editor save (NpcQuickEditor). `mapId` as for addToken. */
   replaceToken: (token: Token, mapId?: string) => void;
-  /** `initiative.state` — wholesale replace of the combat snapshot. */
+  /** `initiative.state` — replaces the combat snapshot; a combatant that is unchanged stays the same object. */
   setCombatState: (combat: CombatState) => void;
   /** Point at a token from either side; pass null to clear. */
   setPeekToken: (tokenId: string | null, source: 'tracker' | 'map') => void;
@@ -365,7 +365,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({ tokens: { ...get().tokens, [token.id]: withReadableSize(token) } });
   },
 
-  setCombatState: (combat) => set({ combat }),
+  setCombatState: (combat) => set((s) => {
+    // The snapshot is a new object for every combatant, whatever changed. One
+    // whose data is the same stays the object it was, so its row is not drawn again.
+    const before = new Map(s.combat.combatants.map((entry) => [entry.tokenId, entry]));
+    return {
+      combat: {
+        ...combat,
+        combatants: combat.combatants.map((entry) => {
+          const kept = before.get(entry.tokenId);
+          return kept && JSON.stringify(kept) === JSON.stringify(entry) ? kept : entry;
+        }),
+      },
+    };
+  }),
 
   setPeekToken: (tokenId, source) => {
     const s = get();

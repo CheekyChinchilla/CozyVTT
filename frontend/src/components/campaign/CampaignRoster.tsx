@@ -5,7 +5,7 @@
  */
 
 import { HP_HUES, TEMP_HP_FILL, hpTier, hueColour } from '@/utils/tokenColours';
-import { useState, useEffect, useEffectEvent, useRef } from 'react';
+import { memo, useState, useEffect, useEffectEvent, useMemo, useRef } from 'react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useGameStore, useCharacterHp, useOnlineUserIds } from '@/stores/gameStore';
@@ -14,6 +14,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
 import { useOnRejoin } from '@/hooks/useOnRejoin';
 import { secretRoll } from '@/utils/secretRolls';
+import { isAnyTrapOpen } from '@/hooks/useFocusTrap';
 import { useCoarsePointer } from '@/hooks/useMediaQuery';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useLongPress, type LongPressPoint } from '@/hooks/useLongPress';
@@ -22,12 +23,12 @@ import { api } from '@/services/api';
 import { UNSUPPORTED_SYSTEM_LABEL } from '@/constants/game-systems';
 import { isKnownSystem, systemEntry } from '@/game-systems/registry';
 import { characterHitPointWords, shownWord, temporaryItem } from '@/game-systems/hitPointWords';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { canRollAsCharacter, canEditCharacter, canRemoveCharacterFromCampaign } from '@/services/permissions';
 import { Users, Crown, Gamepad2, Eye, Edit, X, Minus, Plus, Dices, MapPin, GripVertical, ShieldPlus } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { CharacterHpInfo } from '@/utils/characterHp';
 import CharacterSheetViewerModal from '../character/CharacterSheetViewerModal';
 import CharacterSheetEditorModal from '../character/CharacterSheetEditorModal';
 import CharacterContextMenu from './CharacterContextMenu';
@@ -42,10 +43,15 @@ import type { FlatMenuItem } from '@/components/ui/menu';
 import { CampaignRole, TokenLayer } from '@/types';
 import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
 import { titleWhenCut } from '@/utils/titleWhenCut';
+import { isMenuKey, menuPoint, pointUnder } from '@/utils/menuKey';
 import { autoPlacement } from './map/viewCentre';
+import { namesApart } from '@/utils/namesApart';
+
+/** Where a character's menu opens, and whether a key opened it, which puts the keyboard in it. */
+type CharacterMenuPoint = LongPressPoint & { byKeyboard?: boolean };
 
 /** A character's menu, open at a point. */
-interface CharacterMenu { x: number; y: number; characterId: string; characterUserId: string; opening: number }
+interface CharacterMenu { x: number; y: number; byKeyboard: boolean; characterId: string; characterUserId: string; opening: number }
 
 export default function CampaignRoster() {
   const { campaign, viewedMap, userRole } = useCampaign();
@@ -103,7 +109,7 @@ export default function CampaignRoster() {
     } catch (error) {
       if (seq !== rosterSeq.current) return;
       setLoadFailed(true);
-      showToast(apiErrorMessage(error) || 'Could not load the roster', 'error');
+      showToast(apiErrorMessage(error) || 'Could not load the roster. Reload the page to try again.', 'error');
     } finally {
       if (seq === rosterSeq.current) setLoading(false);
     }
@@ -148,7 +154,7 @@ export default function CampaignRoster() {
       const { character } = await api.getCharacter(characterId);
       setSelectedCharacter(character);
     } catch (error) {
-      showToast(apiErrorMessage(error) || 'Could not open that character sheet', 'error');
+      showToast(apiErrorMessage(error) || 'Could not open that character sheet. Try again.', 'error');
     } finally {
       setViewerLoading(false);
     }
@@ -163,11 +169,12 @@ export default function CampaignRoster() {
   const userMembership = campaign?.memberships?.find(m => m.userId === user?.id);
 
   // A character's menu, opened at a point by a right-click or a long-press
-  const handleCharacterMenu = (at: LongPressPoint, characterId: string, characterUserId: string) => {
+  const handleCharacterMenu = (at: CharacterMenuPoint, characterId: string, characterUserId: string) => {
     menuOpenings.current += 1;
     setContextMenu({
       x: at.clientX,
       y: at.clientY,
+      byKeyboard: at.byKeyboard === true,
       characterId,
       characterUserId,
       opening: menuOpenings.current,
@@ -196,7 +203,7 @@ export default function CampaignRoster() {
         const { character } = await api.getCharacter(contextMenu.characterId);
         setEditorCharacter(character);
       } catch (error) {
-        showToast(apiErrorMessage(error) || 'Failed to load character for editing', 'error');
+        showToast(apiErrorMessage(error) || 'Failed to load character for editing. Try again.', 'error');
       }
     }
   };
@@ -252,7 +259,7 @@ export default function CampaignRoster() {
       useGameStore.getState().addToken(result.token, viewedMap.id);
       showToast(`${character.name} placed on the map`, 'success');
     } catch (error) {
-      showToast(apiErrorMessage(error) || 'Could not place that character on the map', 'error');
+      showToast(apiErrorMessage(error) || 'Could not place that character on the map. Try again.', 'error');
     }
   };
 
@@ -317,30 +324,39 @@ export default function CampaignRoster() {
 
   const removingName = roster.flatMap((m) => m.characters).find((c) => c.id === confirmRemove)?.name ?? 'this character';
 
+  // Where the keyboard goes once a character removed here has left the list.
+  // The question gives it back to the character's row, which then goes. With
+  // the mouse no row had it: it is on the question's own button until that
+  // has faded out, and then on nothing.
+  const panelRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const leaving = useRef<{ characterId: string; near: string[] } | null>(null);
+  useEffect(() => {
+    const left = leaving.current;
+    if (left === null || roster.some((member) => member.characters.some(({ id }) => id === left.characterId))) return;
+    leaving.current = null;
+    const active = document.activeElement;
+    const inTheQuestion = !isAnyTrapOpen() && active?.closest('[aria-modal="true"]');
+    if (active !== null && active !== document.body && !inTheQuestion) return;
+    const rows = left.near.map((id) => panelRef.current?.querySelector<HTMLElement>(`[data-character-row="${CSS.escape(id)}"]`));
+    (rows.find((row) => row) ?? headingRef.current)?.focus();
+  }, [roster]);
+
   const handleConfirmRemove = async () => {
     const characterId = confirmRemove;
     setConfirmRemove(null);
     if (!characterId || !campaign) return;
+    const listed = [...panelRef.current?.querySelectorAll<HTMLElement>('[data-character-row]') ?? []].flatMap((row) => row.dataset.characterRow ?? []);
+    const at = listed.indexOf(characterId);
+    // The next characters in order, then the ones before, from the nearest.
+    leaving.current = { characterId, near: [...listed.slice(at + 1), ...listed.slice(0, Math.max(at, 0)).reverse()] };
     try {
       await api.assignCharacterToCampaign(characterId, null);
       await fetchRoster();
     } catch (error) {
+      leaving.current = null;
       console.error('Error removing character from campaign:', errorSummary(error));
-      showToast(apiErrorMessage(error) || 'Failed to remove character from campaign', 'error');
-    }
-  };
-
-  // Get role icon
-  const getRoleIcon = (role: CampaignRole) => {
-    switch (role) {
-      case 'GM':
-        return Crown;
-      case 'PLAYER':
-        return Gamepad2;
-      case 'SPECTATOR':
-        return Eye;
-      default:
-        return Users;
+      showToast(apiErrorMessage(error) || 'Failed to remove character from campaign. Try again.', 'error');
     }
   };
 
@@ -356,17 +372,29 @@ export default function CampaignRoster() {
     SPECTATOR: others.filter((m) => m.role === 'SPECTATOR'),
   };
 
+  // The same functions at each draw, so a member is drawn again only for a change of their own.
+  const openCharacter = useStableHandler(handleCharacterClick);
+  const openCharacterMenu = useStableHandler(handleCharacterMenu);
+  const changeHp = useStableHandler(handleHpDelta);
+
+  // Two characters of one name may be two members'.
+  const called = useMemo(() => {
+    const characters = roster.flatMap((member) => member.characters);
+    const names = namesApart(characters.map((character) => character.name));
+    return new Map(characters.map(({ id }, index) => [id, names[index]]));
+  }, [roster]);
+
   const memberCard = (member: RosterMember) => (
-    <MemberCard key={member.userId} member={member} getRoleIcon={getRoleIcon} onCharacterClick={handleCharacterClick} onCharacterMenu={handleCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} characterHpCache={characterHpCache} onHpDelta={handleHpDelta} isOnline={onlineUserIds.has(member.userId)} />
+    <MemberCard key={member.userId} member={member} called={called} onCharacterClick={openCharacter} onCharacterMenu={openCharacterMenu} coarsePointer={coarsePointer} isGM={userRole === 'GM'} currentUserId={user?.id ?? ''} canAdjustOwn={userMembership?.role === 'PLAYER'} onHpDelta={changeHp} isOnline={onlineUserIds.has(member.userId)} />
   );
 
   return (
     <>
-    <div className="glass-panel p-4 space-y-4">
+    <div ref={panelRef} className="glass-panel p-4 space-y-4">
       {/* Header */}
       <div className="flex items-center gap-2 pb-2 border-b border-moss-green/20">
         <Users className="w-5 h-5 text-brand-ink" />
-        <h3 className="text-lg font-semibold text-brand-ink">Campaign Roster</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-brand-ink">Campaign Roster</h3>
       </div>
 
       {loading ? (
@@ -457,6 +485,7 @@ export default function CampaignRoster() {
           key={contextMenu.opening}
           x={contextMenu.x}
           y={contextMenu.y}
+          autoFocus={contextMenu.byKeyboard}
           items={characterMenuItems(contextMenu, user, userMembership)}
           onClose={handleCloseContextMenu}
           title={roster.flatMap((member) => member.characters).find((c) => c.id === contextMenu.characterId)?.name}
@@ -523,25 +552,39 @@ export default function CampaignRoster() {
   );
 }
 
+function getRoleIcon(role: CampaignRole): LucideIcon {
+  switch (role) {
+    case 'GM':
+      return Crown;
+    case 'PLAYER':
+      return Gamepad2;
+    case 'SPECTATOR':
+      return Eye;
+    default:
+      return Users;
+  }
+}
+
 interface MemberCardProps {
   member: RosterMember;
-  getRoleIcon: (role: CampaignRole) => LucideIcon;
+  /** Each character's name for its controls, by id, told apart from another of the same name. */
+  called: ReadonlyMap<string, string>;
   onCharacterClick: (characterId: string) => void;
   /** Open a character's menu at a point: a right-click, or a finger's long-press. */
-  onCharacterMenu: (at: LongPressPoint, characterId: string, characterUserId: string) => void;
+  onCharacterMenu: (at: CharacterMenuPoint, characterId: string, characterUserId: string) => void;
   /** The primary pointer is a finger: a character drags by its grip only. */
   coarsePointer: boolean;
   isGM: boolean;
   currentUserId: string;
   /** The viewer is a player, so may adjust their own characters' hit points; a spectator may not. */
   canAdjustOwn: boolean;
-  characterHpCache: Record<string, CharacterHpInfo>;
   onHpDelta: (characterId: string, delta: number) => void;
   /** Has at least one live connection to this campaign right now. */
   isOnline: boolean;
 }
 
-function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, coarsePointer, isGM, currentUserId, canAdjustOwn, characterHpCache, onHpDelta, isOnline }: MemberCardProps) {
+/** Drawn again only when something of its own changes. */
+const MemberCard = memo(function MemberCard({ member, called, onCharacterClick, onCharacterMenu, coarsePointer, isGM, currentUserId, canAdjustOwn, onHpDelta, isOnline }: MemberCardProps) {
   const RoleIcon = getRoleIcon(member.role);
 
   return (
@@ -609,90 +652,114 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
             >
               <CharacterRow
                 character={character}
+                called={called.get(character.id) ?? ''}
                 canDrag={canDrag}
                 coarsePointer={coarsePointer}
                 onClick={() => onCharacterClick(character.id)}
                 onMenu={(at) => onCharacterMenu(at, character.id, character.userId)}
               />
 
-            {/* HP bar + controls — shown when character has HP data and user can edit */}
-            {(() => {
-              const hp = characterHpCache[character.id] ?? character.hp;
-              const canAdjust = isGM || (canAdjustOwn && character.userId === currentUserId);
-              if (!hp || hp.max === 0) return null;
-              const hpLabel = shownWord(characterHitPointWords(character.gameSystem).short);
-              const pct = Math.max(0, Math.min(1, hp.current / hp.max));
-              // The tiers and colours of the map's HP bars.
-              const barColor = hueColour(HP_HUES[hpTier(pct)]);
-              return (
-                <div className="mt-1 space-y-1" onClick={(e) => e.stopPropagation()}>
-                  {/* HP progress bar */}
-                  <div className="h-1.5 w-full rounded-full bg-black/20 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{ width: `${pct * 100}%`, backgroundColor: barColor }}
-                    />
-                    {hp.temp > 0 && (
-                      <div
-                        className="h-full rounded-full -mt-1.5 ml-auto"
-                        style={{ width: `${Math.min(1, hp.temp / hp.max) * 100}%`, backgroundColor: TEMP_HP_FILL }}
-                      />
-                    )}
-                  </div>
-                  {/* HP controls row */}
-                  {/* On a touch screen the buttons are 44 pixels each, and four
-                      of them do not fit one line of a narrow panel: the row
-                      wraps, keeping each pair together, the plus pair on the
-                      right. */}
-                  {canAdjust && (
-                    <div className="flex items-center gap-1 pointer-coarse:flex-wrap">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => onHpDelta(character.id, -5)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
-                          title={`−5 ${hpLabel}`}
-                        >−5</button>
-                        <button
-                          onClick={() => onHpDelta(character.id, -1)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
-                          title={`−1 ${hpLabel}`}
-                        ><Minus className="w-3 h-3" /></button>
-                      </div>
-                      <span className="flex-1 text-center text-xs font-semibold text-stone-gray">
-                        {hp.current}<span className="font-normal text-warm-gray">/{hp.max}</span>
-                        {hp.temp > 0 && <span className="text-info-ink ml-0.5">+{hp.temp}</span>}
-                      </span>
-                      <div className="flex items-center gap-1 pointer-coarse:ml-auto">
-                        <button
-                          onClick={() => onHpDelta(character.id, 1)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
-                          title={`+1 ${hpLabel}`}
-                        ><Plus className="w-3 h-3" /></button>
-                        <button
-                          onClick={() => onHpDelta(character.id, 5)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
-                          title={`+5 ${hpLabel}`}
-                        >+5</button>
-                      </div>
-                    </div>
-                  )}
-                  {/* A typed amount, sent as the buttons' change is */}
-                  {canAdjust && (
-                    <HpAmountBox label={character.name} words={characterHitPointWords(character.gameSystem)} onApply={(delta) => onHpDelta(character.id, delta)} className="justify-end" />
-                  )}
-                  {/* Read-only HP display for spectators/others who can't adjust */}
-                  {!canAdjust && (
-                    <p className="text-center text-xs font-semibold text-stone-gray">
-                      {hp.current}<span className="font-normal text-warm-gray">/{hp.max}</span>
-                      {hp.temp > 0 && <span className="text-info-ink ml-0.5">+{hp.temp}</span>}
-                    </p>
-                  )}
-                </div>
-              );
-            })()}
+              {/* HP bar + controls, shown when the character has HP data */}
+              <CharacterHitPoints
+                character={character}
+                called={called.get(character.id) ?? ''}
+                canAdjust={isGM || (canAdjustOwn && character.userId === currentUserId)}
+                onHpDelta={onHpDelta}
+              />
           </div>
           ); })}
         </div>
+      )}
+    </div>
+  );
+});
+
+interface CharacterHitPointsProps {
+  character: RosterMember['characters'][number];
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
+  /** The viewer may change them. */
+  canAdjust: boolean;
+  onHpDelta: (characterId: string, delta: number) => void;
+}
+
+/** A character's hit points, as last heard at the table: its own component, so a change to one draws no other. */
+function CharacterHitPoints({ character, called, canAdjust, onHpDelta }: CharacterHitPointsProps) {
+  const heard = useGameStore((state) => state.characterHp[character.id]);
+  // They are called as an installed package calls them, once its definition has come.
+  useInstalledSystems();
+  const hp = heard ?? character.hp;
+  if (!hp || hp.max === 0) return null;
+  const hpLabel = shownWord(characterHitPointWords(character.gameSystem).short);
+  const pct = Math.max(0, Math.min(1, hp.current / hp.max));
+  // The tiers and colours of the map's HP bars.
+  const barColor = hueColour(HP_HUES[hpTier(pct)]);
+  return (
+    <div className="mt-1 space-y-1" onClick={(e) => e.stopPropagation()}>
+      {/* HP progress bar */}
+      <div className="h-1.5 w-full rounded-full bg-black/20 overflow-hidden">
+        <div
+          className="h-full rounded-full transition-all duration-300"
+          style={{ width: `${pct * 100}%`, backgroundColor: barColor }}
+        />
+        {hp.temp > 0 && (
+          <div
+            className="h-full rounded-full -mt-1.5 ml-auto"
+            style={{ width: `${Math.min(1, hp.temp / hp.max) * 100}%`, backgroundColor: TEMP_HP_FILL }}
+          />
+        )}
+      </div>
+      {/* HP controls row */}
+      {/* On a touch screen the buttons are 44 pixels each, and four
+          of them do not fit one line of a narrow panel: the row
+          wraps, keeping each pair together, the plus pair on the
+          right. */}
+      {canAdjust && (
+        <div className="flex items-center gap-1 pointer-coarse:flex-wrap">
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => onHpDelta(character.id, -5)}
+              className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
+              title={`−5 ${hpLabel}`}
+              aria-label={`−5 ${hpLabel}: ${called}`}
+            >−5</button>
+            <button
+              onClick={() => onHpDelta(character.id, -1)}
+              className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
+              title={`−1 ${hpLabel}`}
+              aria-label={`−1 ${hpLabel}: ${called}`}
+            ><Minus className="w-3 h-3" /></button>
+          </div>
+          <span className="flex-1 text-center text-xs font-semibold text-stone-gray">
+            {hp.current}<span className="font-normal text-warm-gray">/{hp.max}</span>
+            {hp.temp > 0 && <span className="text-info-ink ml-0.5">+{hp.temp}</span>}
+          </span>
+          <div className="flex items-center gap-1 pointer-coarse:ml-auto">
+            <button
+              onClick={() => onHpDelta(character.id, 1)}
+              className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
+              title={`+1 ${hpLabel}`}
+              aria-label={`+1 ${hpLabel}: ${called}`}
+            ><Plus className="w-3 h-3" /></button>
+            <button
+              onClick={() => onHpDelta(character.id, 5)}
+              className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
+              title={`+5 ${hpLabel}`}
+              aria-label={`+5 ${hpLabel}: ${called}`}
+            >+5</button>
+          </div>
+        </div>
+      )}
+      {/* A typed amount, sent as the buttons' change is */}
+      {canAdjust && (
+        <HpAmountBox label={called} words={characterHitPointWords(character.gameSystem)} onApply={(delta) => onHpDelta(character.id, delta)} className="justify-end" />
+      )}
+      {/* Read-only HP display for spectators/others who can't adjust */}
+      {!canAdjust && (
+        <p className="text-center text-xs font-semibold text-stone-gray">
+          {hp.current}<span className="font-normal text-warm-gray">/{hp.max}</span>
+          {hp.temp > 0 && <span className="text-info-ink ml-0.5">+{hp.temp}</span>}
+        </p>
       )}
     </div>
   );
@@ -700,22 +767,25 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
 
 interface CharacterRowProps {
   character: RosterMember['characters'][number];
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   /** The viewer is the GM, who may drag the character onto the map. */
   canDrag: boolean;
   coarsePointer: boolean;
   onClick: () => void;
-  onMenu: (at: LongPressPoint) => void;
+  onMenu: (at: CharacterMenuPoint) => void;
 }
 
 /**
  * A character's line in the roster: a click or a tap opens the sheet, and a
- * right-click or a finger's long-press the character's menu. The GM drags it
+ * right-click or a finger's long-press the character's menu. From the
+ * keyboard the button in it does both, the menu by the menu key. The GM drags it
  * onto the map, with a mouse from anywhere on the line and on a touch screen
  * from the grip at its start only, which never long-presses: an iPad's own
  * drag would otherwise lift the line at about the time the menu opens.
  */
-function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: CharacterRowProps) {
-  const longPress = useLongPress(onMenu);
+function CharacterRow({ character, called, canDrag, coarsePointer, onClick, onMenu }: CharacterRowProps) {
+  const longPress = useLongPress((at) => onMenu(at));
   const dragTitle = `Drag ${character.name} onto the map`;
   // An installed package is shown by its own label and tint once the page
   // holds it; a code it cannot answer for as Unsupported system, untinted.
@@ -737,7 +807,12 @@ function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: Ch
       onContextMenu={(e) => {
         if (longPress.takeContextMenu(e)) return;
         e.preventDefault();
-        onMenu({ clientX: e.clientX, clientY: e.clientY });
+        onMenu(menuPoint(e));
+      }}
+      onKeyDown={(e) => {
+        if (!isMenuKey(e)) return;
+        e.preventDefault();
+        onMenu({ ...pointUnder(e.currentTarget), byKeyboard: true });
       }}
       draggable={rowDrags}
       onDragStart={canDrag ? (e) => {
@@ -751,8 +826,12 @@ function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: Ch
         })));
       } : undefined}
       title={rowDrags ? dragTitle : undefined}
-      className={`flex items-center gap-2 p-1.5 cursor-pointer select-none [-webkit-touch-callout:none] ${rowDrags ? 'active:cursor-grabbing' : ''}`}
+      className={`relative flex items-center gap-2 p-1.5 cursor-pointer select-none [-webkit-touch-callout:none] ${rowDrags ? 'active:cursor-grabbing' : ''}`}
     >
+      {/* A key on it is a click, which the row around it answers. Pointers go
+          straight through it, so the row is dragged as before. */}
+      <button type="button" data-character-row={character.id} aria-label={called} className="focus-inside pointer-events-none absolute inset-0 rounded-sm" />
+
       {/* 44 pixels square to a finger, but 24 of the row's width: its
           target reaches 10 pixels into the padding and the gap either side,
           which leaves the name room in a narrow panel. */}

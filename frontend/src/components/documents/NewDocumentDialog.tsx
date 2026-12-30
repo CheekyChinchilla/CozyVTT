@@ -15,13 +15,18 @@
 import { useEffect, useState } from 'react';
 import { FilePlus, Loader2 } from 'lucide-react';
 import { Modal, Button, Input, Textarea } from '@/components/ui';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCompactLayout } from '@/contexts/LayoutContext';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 import { PlatformRole, AssetScope, type Asset } from '@/types';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { MAX_DOCUMENT_NAME_LENGTH, MAX_TYPED_DOCUMENT_BYTES } from '@/utils/documentLimits';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
+import { radioKeys, radioTabIndex } from '@/components/common/radioKeys';
 
 interface NewDocumentDialogProps {
   isOpen: boolean;
@@ -60,7 +65,7 @@ export default function NewDocumentDialog({
     setError(null);
   }, [isOpen, lockedScope]);
 
-  const canSave = name.trim().length > 0 && !saving;
+  const canSave = name.trim().length > 0;
 
   // Closing from Escape, the X or Cancel throws away what was typed, so once
   // there is any, ask first. Saving closes through onClose directly.
@@ -69,6 +74,9 @@ export default function NewDocumentDialog({
     if (hasText) setConfirmingDiscard(true);
     else onClose();
   };
+  // Leaving the page throws it away too. On the compact layout the browser's
+  // Back closes the window, which asks as it does.
+  const leaving = useLeaveQuestion(isOpen && hasText, { holdBack: !useCompactLayout() });
 
   const handleSave = async () => {
     setSaving(true);
@@ -84,7 +92,7 @@ export default function NewDocumentDialog({
       onCreated(asset);
       onClose();
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not create the document.');
+      setError(apiErrorMessage(err) ?? 'Could not create the document. Try again.');
     } finally {
       setSaving(false);
     }
@@ -104,7 +112,7 @@ export default function NewDocumentDialog({
           <Button type="button" variant="secondary" onClick={requestClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="button" onClick={handleSave} disabled={!canSave} className="flex items-center gap-2">
+          <Button type="button" onClick={handleSave} busy={saving} disabled={!canSave} className="flex items-center gap-2">
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <FilePlus className="w-4 h-4" />}
             Create
           </Button>
@@ -113,9 +121,9 @@ export default function NewDocumentDialog({
     >
       <div className="space-y-4">
         {error && (
-          <p className="text-xs text-danger-ink" role="alert">
+          <ErrorLine className="text-xs text-danger-ink">
             {error}
-          </p>
+          </ErrorLine>
         )}
 
         <div className="flex flex-col sm:flex-row gap-3">
@@ -127,15 +135,16 @@ export default function NewDocumentDialog({
             className="flex-1"
             maxLength={MAX_DOCUMENT_NAME_LENGTH}
           />
-          <div className="flex rounded-lg border border-moss-green/30 overflow-hidden shrink-0" role="radiogroup" aria-label="Format">
+          <div className="flex gap-2 shrink-0" role="radiogroup" aria-label="Format" onKeyDown={radioKeys}>
             {(['md', 'txt'] as const).map((f) => (
               <button
                 key={f}
                 type="button"
                 role="radio"
                 aria-checked={format === f}
+                tabIndex={radioTabIndex(format === f)}
                 onClick={() => setFormat(f)}
-                className={`px-3 py-2 text-sm ${format === f ? 'bg-moss-green/15 text-brand-ink font-medium' : 'text-ink-secondary hover:bg-surface'}`}
+                className={`px-3 py-2 rounded-lg border text-sm ${format === f ? `${CHOICE_ON} font-medium` : `${CHOICE} hover:bg-surface`}`}
               >
                 {f === 'md' ? 'Markdown' : 'Plain text'}
               </button>
@@ -146,7 +155,7 @@ export default function NewDocumentDialog({
         {!lockedScope && (
           <div className="space-y-1">
             <span className="text-xs text-ink-secondary">Who can read it</span>
-            <div className="flex flex-wrap gap-2 mt-1" role="radiogroup" aria-label="Scope">
+            <div className="flex flex-wrap gap-2 mt-1" role="radiogroup" aria-label="Scope" onKeyDown={radioKeys}>
               {(
                 [
                   { value: AssetScope.USER, label: assetScopeLabel(AssetScope.USER), help: 'Yours alone until a GM shares it' },
@@ -159,12 +168,13 @@ export default function NewDocumentDialog({
                   type="button"
                   role="radio"
                   aria-checked={scope === opt.value}
+                  tabIndex={radioTabIndex(scope === opt.value)}
                   onClick={() => setScope(opt.value)}
                   title={opt.help}
                   className={`px-3 py-1.5 rounded-lg border text-sm ${
                     scope === opt.value
-                      ? 'border-moss-green bg-moss-green/10 text-brand-ink font-medium'
-                      : 'border-moss-green/30 text-ink-secondary hover:bg-surface'
+                      ? `${CHOICE_ON} font-medium`
+                      : `${CHOICE} hover:bg-surface`
                   }`}
                 >
                   {opt.label}
@@ -188,17 +198,21 @@ export default function NewDocumentDialog({
       </div>
     </Modal>
     <ConfirmDialog
-      isOpen={confirmingDiscard}
+      isOpen={confirmingDiscard || leaving.asking}
       title="Discard this document?"
-      message={`What you have written${name.trim() ? ` in "${name.trim()}"` : ''} has not been saved. If you close now, it is lost.`}
+      message={`What you have written${name.trim() ? ` in "${name.trim()}"` : ''} has not been saved. If you ${leaving.asking ? 'leave' : 'close'} now, it is lost.`}
       confirmLabel="Discard"
       cancelLabel="Keep writing"
       variant="danger"
       onConfirm={() => {
         setConfirmingDiscard(false);
-        onClose();
+        if (leaving.asking) leaving.answer(true);
+        else onClose();
       }}
-      onCancel={() => setConfirmingDiscard(false)}
+      onCancel={() => {
+        setConfirmingDiscard(false);
+        leaving.answer(false);
+      }}
     />
     </>
   );

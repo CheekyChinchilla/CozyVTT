@@ -59,6 +59,10 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **You choose a custom creature's size and display mode.** The Creature Library's form has **Size** and **Display Mode**, which tokens placed from the creature take. One made from scratch was always 1×1 and Pog before. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
 
+- **The Token Manager opens the token editor.** The pencil on each token in its list does what **Edit Token** on the map does, and the keyboard reaches it. See [Token Roster](docs/GM_GUIDE.md#token-roster).
+
+- **A key opens a door's menu.** **D** on the map opens the menu of the door nearest the selected token, and **D** again goes on to the next, with the menu open or once **Esc** has closed it. See [Keyboard Shortcuts](docs/PLAYER_GUIDE.md#keyboard-shortcuts).
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
@@ -91,6 +95,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token's hit point bar and badges stay in view beside other tokens.** A token put on the map later, right below it or reaching over its edge, covered part of them. They now lie over the pictures of the tokens beside it; a token standing on another still covers what is under it.
 
+- **The hit point bar of a long picture turned on end stays over the picture.** It kept the width the picture has lying down, and reached over the tokens at both sides.
+
 - **Players see nothing of a creature that stands under a Full Art picture.** Parts of its ring, hit point bar and badges showed past the edges of the picture. You still see it, and so does the player who controls it. To keep a creature secret, use **Hide from Players**: covering it does not. See [The Campaign Roster](docs/GM_GUIDE.md#the-campaign-roster).
 
 - **A token's condition badges stay inside the token.** They stood over the square above it, and zoomed out they ran several squares to each side. They are now in its lower half, with those that have no room counted in the grey **+N** badge. Zoomed far out there are none: zoom in, or hover the token.
@@ -117,7 +123,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Token Templates keeps at least two templates in sight beside its form.** In a low window the form left the list room for one. Where the two do not fit together, the form takes the list's place.
 
-- **The creature and token template forms ask before throwing away what you typed.** **Cancel**, the ✕, closing the panel, **Edit** on another row and the button for a new one each dropped it at once. A slow save no longer closes the form opened after it. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
+- **The creature and token template forms ask before throwing away what you typed.** **Cancel**, the ✕, closing the panel, **Edit** on another row, the button for a new one, the browser's Back and a reload each dropped it at once. A slow save no longer closes the form opened after it. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
 
 - **Closing a creature or token template form takes you back to where you were.** Keyboard focus was lost; it now returns to the button that opened the form. A panel closed with its form up opens on its list the next time, where it showed the form again.
 
@@ -131,7 +137,33 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Small text is easier to read, in every theme.** Hints, labels, times, counts and the words in an empty box were too faint, more so on dark themes' panels and the map's tool panels. On a sheet's coloured header the words are clearer, boxes have an edge you can see, a refused box is marked in the colour of an error, and **Amber Gold** and **Golden** end in a lighter gold.
 
-- **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes.
+- **The boxes you type and choose in have an edge you can see, in every theme.** Their outline was so faint that a box on a form or a character sheet was hard to find. The box you are in now has a clear ring, and one whose entry is refused a double red line. Switches, on or off, and the boxes to tick on a Horror d100 sheet's skills show too.
+
+- **An empty box looks empty.** The hint in it was as strong as something you had typed. It is now slanted and softer, and still easy to read. On a sheet's coloured header the boxes are darker or lighter where it takes that to tell the two apart.
+
+- **The words in a dropdown are easy to read in dark themes.** The lists of a character sheet's editor, most of all Fantasy d20's, stood on a grey that took the words away.
+
+- **You can see where the keyboard is in every theme.** The ring round a button, a tick box or a link was faint, or lost on a sheet's header and the map's dark tool panels. Every control now has a clear one, whole at the edge of a list that scrolls, and a mouse click leaves none on a button. Sliders, ticks and the colours you can pick show as well.
+
+- **What you reach with Tab comes wholly into view.** In a row that scrolls, as the drawing tools on a phone, the Admin Panel's tabs or its list of users, it could stay half past the edge or under the fade there, and in the **Map Library** and the side panels under the heading at the top. On a phone the Admin Panel's tabs have no scrollbar to lie over them.
+
+- **The token editor opens to the keyboard.** The focus stayed on the button behind it, and **Tab** did nothing. **Tab** also stays inside a window whose last control is hidden or is an option you have not picked.
+
+- **A button's tip no longer makes the page scroll.** The one of **Hide session panel** ran past the window's edge, and the whole campaign page moved.
+
+- **The box you type a map's label in shows on any picture.** An empty one was a faint dashed line. It now has a black and a white ring, in the drawing tools and **Mapmaker**.
+
+- **Outlined buttons and those that offer a choice have an edge you can see.** The ones not chosen were barely outlined, and a sheet's **Roll mode**, a new document's format and a user's rights showed the chosen one by a pale tint. It now has a line inside its edge, and a screen reader says which it is in **Atmosphere**, the **Vibe Tracker**, **Campaign Settings**, the Asset Library and the picture lists too.
+
+- **The buttons in the dark tool panels over the map have an edge you can see.** In the GM's fog, light and wall panels, the drawing tools and **Mapmaker** they were hard to tell from the panel. The one you chose now has a double line, and in the GM's panels a screen reader says which it is.
+
+- **The open tab beside the map stands out in dark themes.** The icons of the other tabs were as light as its own. They are softer now, on the bar at the foot of a phone's screen too, and the line under the open tab is clearer.
+
+- **The line under a character sheet's open tab shows on every header colour.** It was drawn in the header's colour alone, which a white or an amber one hid. It is now in the theme's colour, with the header's over it.
+
+- **The box that picks a light's own colour is whole.** In the GM's **Lights** panel it was a sliver beside the colour's code.
+
+- **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes. A tool that is on now has a ring, so you can tell it from one that is off with the pointer on it. A screen reader says whether spirit tokens are shown.
 
 - **The label for your role on a campaign's card is filled with its colour.** On the dashboard the colour lay behind the word **GM** or **Player** alone, inside a grey outline.
 
@@ -139,11 +171,19 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The dashboard fits the narrowest phones.** On a screen 320 pixels wide it scrolled sideways. **Import** and **Create Campaign** now go under the heading where there is no room beside it.
 
-- **Mapmaker's Done button is whole on a small laptop screen.** At 1280 pixels wide it was cut off at the panel's edge.
+- **Mapmaker and the GM's tool panels are whole on a small laptop screen.** Where they were taller than the map their scrollbar took part of their width, so they scrolled sideways, and Mapmaker's heading or its **Done** button was cut off.
 
 - **A character sheet's name and experience no longer touch.** In the 5E and Fantasy d20 editors the two boxes met on a screen 1280 pixels wide.
 
-- **The Asset Library's search box shows all of its hint.** The words were cut off, and now read "Name or tag".
+- **The Horror d100 editor asks for a character's name.** **Save** with the box empty was refused by the server and marked nothing. The box is now marked with what is missing, as in the other editors. A line in **Possessions** that begins with a dash no longer has the whole sheet refused.
+
+- **A sheet no longer drops the description of a feature that has no name.** In the 5E and Fantasy d20 editors, saving with a feature's name empty removed the whole feature and said nothing. **Save** now asks you to name it or remove it. A row left wholly blank is still left out.
+
+- **A sheet shows an entry that has no name, and its editor says at once which one needs one.** A feature, a 5E skill of your own and the allies of a Fantasy d20 character were left out of the sheet without a name, text and all. The editor asked for a name only once you pressed **Save**. Its red box now shows as it opens, and each line in it goes to the box to fill in. See [The Character Editor](docs/USER_GUIDE.md#the-character-editor).
+
+- **A box Save asked you to fill in is no longer marked once you have.** In the Fantasy d20 editor it stayed red, and in the list above the sheet, until you pressed **Save** again.
+
+- **The Asset Library's search box shows all of its hint.** The words were cut off, and now read "Name or tag". On a window 1024 to 1240 pixels wide the box had shrunk to its magnifying glass; the lists beside it now go on a second row there.
 
 - **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
 
@@ -187,7 +227,102 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader says whether a folding heading is open.** **Filters**, **Favorites** and **Advanced Stats** in the Creature Library, a row and **Stat Block** in Token Templates, the headings of a creature's stat block, the Token Roster and the Initiative Tracker showed it by an arrow alone.
 
-- **A screen reader says whether more menus and sections are open, and which roll mode or theme colour is picked.** This covers **Backup Codes**, **Disable**, **Roll mode**, **Copy** in Token Templates, **Character actions**, **Add Section** and **Change theme color**. A Flexible sheet's section buttons now name their sections.
+- **A sheet asks before it drops a change you made with the keyboard.** A colour chosen, a skill ticked or an entry added with **Enter** or **Space** did not count as unsaved, so **Esc** closed the editor and the change was lost.
+
+- **Cancel and the browser's Back ask before a sheet's changes are dropped.** In the Character Editor, **Cancel** went back to the sheet and Back left the page, and what you had changed was lost. The page's heading and the keyboard also follow once the editor closes.
+
+- **Passing through a box no longer counts as a change.** Clicking into an empty number box of a sheet and out again put a default in it, and closing the editor then asked about changes nobody had made. The spirit realm's custom hue was saved again in the same way.
+
+- **Edit Template asks before it drops a name or description you typed.** Only changes to its sheet made it ask.
+- **Editing another session's notes, or another saved roll, keeps what you typed in the first.** The first closed at once and its words were gone. Both stay open now, each until you save or cancel it. See [Editing or clearing a past session's notes](docs/GM_GUIDE.md#editing-or-clearing-a-past-sessions-notes).
+
+- **The browser's Back and a reload ask before a document you are writing is lost.** Only closing its window did.
+
+- **CozyVTT asks before something shown once is lost.** A new API key, new backup codes and a user's temporary password went at once when you signed out, left or reloaded the page, or pressed a button there that closes them, such as **Disable** or **Pwd**. What is shown also stays on the page when your sign-in ends meanwhile. The page that sets up two-factor authentication asked on a reload alone, and now on Back too.
+
+- **New backup codes always show once they are made.** Folding the form away on your profile while they were being made lost them, and the old ones had already stopped working. They now show whatever you pressed meanwhile, until you click **Done**.
+
+- **A character card's menu opens from the keyboard.** **Enter** or **Space** on its three dots opened the character's sheet instead of the menu. A screen reader now finds two buttons, the card's and its menu's, where it could read the whole card as one.
+
+- **The roster's characters and the dashboard's cards can be reached with Tab.** **Enter** on a character in the **Campaign Roster** opens its sheet and the menu key its menu, and a card on the dashboard opens its page. They answered only a click or a tap.
+
+- **Ctrl + Shift + Z redoes a wall change.** The list of shortcuts named it, and only **Ctrl + Y** did it. Both, and **Ctrl + Z**, now work with Caps Lock on too.
+
+- **The menu key puts the keyboard in a combatant's menu.** The menu key or **Shift+F10** on a name in the initiative tracker opened the menu and left the keyboard on the name.
+
+- **The arrow keys choose a new document's format and who can read it, and what an API key may do.** Each answer took a press of **Tab** of its own, and the arrows did nothing.
+
+- **A screen reader says which row or card a button or a box is for.** Buttons such as **Set Active**, **Edit** and **Read**, and boxes such as **Equip**, **Expertise** and **Attack Bonus** on a sheet, had the same name on every one, or none. Of several with one name, each says its place, such as "Goblin (2 of 3)". This covers a sheet to edit and to view, down to a weapon's properties and its rolls, the campaign's panels and windows, notifications, every **Cancel** on the Profile page, the dashboard, documents, templates and the Admin Panel.
+
+- **A button that works for a moment keeps the keyboard.** **Duplicate** in the **Token Roster**, **Roll** in the **Dice** panel and others turned off while they worked, and a browser may take the keyboard off a button that is off. Each now keeps it, does nothing more until it is done, and tells a screen reader that it is off meanwhile.
+
+- **The keyboard stays near a row or a panel that goes away.** After you removed a row or an entry of a sheet, deleted a map or a document, or pressed another button that goes away or turns off with its press, such as **Zoom In** at its nearest, the focus was on nothing, and a screen reader lost its place. It is now on the row beside it, the list, the group of buttons, the window or the page.
+
+- **The keyboard starts on a page's title when you go to another page.** A link, a button or being sent somewhere, such as to the dashboard from a campaign you are not in, left it on nothing. A screen reader said nothing of the new page.
+
+- **A character or a campaign that cannot be opened has a title on its page.** Its page had no main heading, so a screen reader's list of headings did not say where you were.
+
+- **Clear search leaves the keyboard in the search box.** Pressed with **Enter**, the cross in the box of the **Asset Library**, **Character Templates** and the Admin Panel's **Assets** tab left it on nothing.
+
+- **A page that stays after you were signed out offers the way back in.** **Profile**, the two-factor set-up and the sign-in settings said only that you must be logged in, and the Admin Panel, with a temporary password on it, did not say why nothing worked. Each now has **Sign in**, which asks first if something on the page would be lost.
+
+- **A page that could not load something says so in plain words.** The Admin Panel, the chat, a character's page, **Create Character**, **Import Character** and the connection to a campaign could show a technical line with a status code instead. They show what the server answered, or what failed.
+
+- **A message about something that failed says what to do next.** Many said only that it had failed. They now say whether to try again, reload the page or choose another file, and **Settings** in the Admin Panel has **Try again** where the server's own configuration could not be read. Choosing a file that holds no character, in **Import Character**, says so in plain words.
+
+- **A message that something failed is brought into view.** In a list you had scrolled, such as the Map Library after a map could not be deleted, it came up at the top, out of sight on a phone, and the button seemed to do nothing. The list or page now scrolls to it, unless you have gone on typing or scrolling since.
+
+- **Something too large for your server says so.** When the web proxy in front of CozyVTT refused a picture or another file for its size, the message said only that it had failed. It now says that it is larger than the server takes, and that the server's administrator can raise the limit.
+
+- **Load more keeps the keyboard in its list.** It stayed on the button, below everything that had come, and with the last of the list the button went and the keyboard was on nothing. It now goes to the first of what came each time, and in the chat to the oldest message that came.
+
+- **A second press of Enter no longer loses a new API key.** The keyboard started on **Done** as the key showed, so holding **Enter** on **Create key** or **Regenerate**, or pressing it twice, closed the window before anyone had read it. It now starts on **Copy**. The button that puts away a key, a temporary password or backup codes does nothing in the first moment.
+
+- **The keyboard is on Copy as a temporary password or new backup codes show.** After **Create User** and at the end of a two-factor set-up it was on nothing. Back on your profile after the set-up, it is on **Backup Codes**.
+
+- **A screen reader names the scope list and the page arrows of the Admin Panel's Assets tab.** The button that clears the search there has a name too.
+
+- **What opens under a row of the Admin Panel fits a phone.** A temporary password and its **Copy** button, the reset and delete panels of a user and the list of campaigns to move a file to ran off to the right. They now stay in the screen while the table scrolls sideways.
+
+- **The panel you asked for last is the one that opens under a user in the Admin Panel.** After **Delete** on one user, **Pwd** or **MFA** on another could leave both panels open, or the wrong one.
+
+- **Typing and new messages stay quick in a long chat.** Each letter typed in the chat box, and each message that arrived, drew every message on screen again, up to 800 of them. Only what changed is drawn now.
+
+- **Typing stays quick beside a long list.** Each letter typed in the Creature Library, the token templates, the Token Manager, the Dice panel, a past session's notes or the Admin Panel's **Users** and **Assets** tabs drew everything listed there again. With many tokens on a map, a change to one drew the whole Token Roster, and a change to one combatant the whole initiative order. Only what changed is drawn now.
+
+- **One week, one month and one unread message are written as one.** Campaign and character cards and the Chat tab's badge used the plural for them.
+
+- **Back from your profile no longer returns to a two-factor set-up that is over.** One press goes to the page you were on before, after **Done** and after **Cancel**.
+
+- **A player removed from the campaign while editing a character goes to the dashboard once the changes are saved or discarded.** The page stayed on a table that no longer answered. The notice that the changes are still open goes with the page. The first character typed counts at once: a removal in the moment after it closed the editor.
+
+- **The browser's Back no longer returns to a campaign you are not in any more.** After you were removed with a panel open on a phone, or opened a campaign that was gone, Back opened it again, was refused and sent you to the dashboard a second time. The dashboard now takes the campaign's place.
+
+- **Back works at once after you sign in again where a sign-in ended.** The page was in the browser's history twice, so the first press seemed to do nothing.
+
+- **Esc puts away the ruler and the two fog box tools.** The list of shortcuts said it lets go of the tool you have up, and it did for every other one. A start you clicked for the ruler, or a box you are dragging, is dropped first. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
+
+- **A sheet that could not be saved says so once, and says when you may no longer edit it.** The 5E, Fantasy d20 and Horror d100 editors added a second message that asked you to try again. If your role changed while the sheet was open, such as to spectator, the message now says that saving will not work and to copy what you want to keep.
+
+- **What you can press in a notice is large enough to hit.** **Retry** and **Discard** under a chat message that was not sent, and **Dismiss** and the links in the lines at the top of a page, were as small as their words. The lines at the top are a little taller for it.
+
+- **Shift and a click adds a short wall to the selection when you are zoomed out.** With every part of the wall close to one of its ends, the click took the end and dropped the walls you had selected. Where several walls are that close, the nearest one is taken.
+
+- **A page or window says when something it needs could not be loaded.** When your campaigns could not be loaded, **Upload** in **Documents** left **Campaign** out of the choices and said nothing. The same went for the tokens of the map, saved rolls, favorite creatures, the campaigns to move a file to and others. Each now has a line saying so, with **Try again**, and no longer says beside it that there are none yet.
+
+- **Skip to main content works on every page.** The link that comes first with **Tab** led nowhere at the table, in **Documents** and on a character's page, and after it the browser's Back had to be pressed once more on any page. Every page now has a main part a screen reader can go to.
+
+- **A message no longer covers the buttons at the top of a character sheet.** The messages that come up over the page lay on **Save** and **Cancel** on a phone, and on the right-hand roll buttons on a computer. Over a sheet they now stand at the foot of the screen.
+
+- **The notice telling an administrator to set up two-factor authentication goes once it is set up.** It stayed on every page until you reloaded.
+
+- **The notice that few backup codes are left goes once you make new ones.** After a sign-in with a backup code it stayed on every page, with the old count, until you clicked **Dismiss**.
+
+- **A refusal to turn off two-factor authentication, or to make new backup codes, is shown with its form folded away too.** It was lost if you had folded the form away while the server was answering.
+
+- **A small menu closes when Tab leaves it.** **Copy** in Token Templates, **Add Section**, a sheet's colours and the menus of character cards, the map, the roster and the initiative tracker stayed open over the page. The arrow keys now go through each, and **Esc** closes it with the keyboard back where you opened it from.
+
+- **A screen reader says whether more menus and sections are open, and which roll mode or theme colour is picked.** This covers **Backup Codes**, **Disable**, **Roll mode**, **Copy** in Token Templates, a character card's menu, **Add Section** and **Change theme color**. A Flexible sheet's section buttons now name their sections, and the list in **Assign to Campaign** has its name.
 
 - **A screen reader reads more notices as they come up.** A failed **Copy**, what **Profile** or the sign-in settings saved, a moved asset, a full list on a sheet, a drawn map too large to make and the outcome of importing a map, creatures or a character file were often passed over. A moved asset's note could also disappear unseen.
 
@@ -282,6 +417,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, was removed from the campaign or lost their right to the token, file or campaign it changed or deleted went through all the same. It is now refused, and nothing is changed.
 
 - **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.
+
+- **A temporary password shows only under the user it was made for.** In the Admin Panel, one still being made when you opened another user's row showed there, as if it were theirs. It now waits under its own user, and a message says when it is ready. A sent reset link and a refusal name the right user too.
 
 - **What someone does at one table cannot land in another.** A connection that joined a second campaign while its last action was still waiting could put a roll, a combatant or a change of vibe in that campaign, without being its GM. Every action now stays in the campaign it was made in.
 

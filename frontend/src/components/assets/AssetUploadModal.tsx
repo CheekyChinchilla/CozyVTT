@@ -8,11 +8,14 @@ import campaignService from '../../services/campaign.service';
 import { Button, Modal } from '@/components/ui';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
 import { ASSET_LIMITS, DRAWN_MAP_TAG, DRAWN_MAP_TAG_REFUSAL } from '@/constants/assetLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { UPLOAD_EXTENSIONS } from '@/constants/uploadTypes';
+import ErrorLine from '@/components/common/ErrorLine';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
+import LoadFailed from '@/components/common/LoadFailed';
 
 /** A file name's extension, lower case and with its dot, or '' for none. */
 function extensionOf(fileName: string): string {
@@ -101,18 +104,26 @@ export default function AssetUploadModal({
     }
   }, [assetType]);
 
+  const [campaignsFailed, setCampaignsFailed] = useState(false);
+
   // Fetch all campaigns the user belongs to (used for scope availability + dropdown)
-  useEffect(() => {
-    if (isOpen && !defaultCampaignId && !campaignOption) {
-      campaignService.getCampaigns().then((data) => {
-        setAllCampaigns(data);
-        // Auto-select first campaign if only one and scope is CAMPAIGN
-        if (data.length === 1) {
-          setSelectedCampaignId(data[0].id);
-        }
-      });
+  const loadCampaigns = useCallback(async () => {
+    try {
+      const data = await campaignService.getCampaigns();
+      setAllCampaigns(data);
+      setCampaignsFailed(false);
+      // Auto-select first campaign if only one and scope is CAMPAIGN
+      if (data.length === 1) {
+        setSelectedCampaignId(data[0].id);
+      }
+    } catch (err) {
+      console.error('Failed to load the campaigns to upload to:', errorSummary(err));
+      setCampaignsFailed(true);
     }
-  }, [isOpen, defaultCampaignId, campaignOption]);
+  }, []);
+  useEffect(() => {
+    if (isOpen && !defaultCampaignId && !campaignOption) void loadCampaigns();
+  }, [isOpen, defaultCampaignId, campaignOption, loadCampaigns]);
 
   // Campaigns shown in dropdown: those the server lets this user put this
   // kind of asset into (the GM's for anything, a player's for token art).
@@ -297,7 +308,7 @@ export default function AssetUploadModal({
         onClose();
       }, 500);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to upload asset');
+      setError(apiErrorMessage(err) || 'Failed to upload asset. Try again.');
       setUploadProgress(0);
     } finally {
       setUploading(false);
@@ -378,8 +389,8 @@ export default function AssetUploadModal({
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all ${
                         assetType === type
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Icon className="w-6 h-6 mx-auto mb-2" />
@@ -406,8 +417,8 @@ export default function AssetUploadModal({
                       aria-pressed={assetScope === scope}
                       className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 text-center ${
                         assetScope === scope
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Icon className="w-5 h-5" />
@@ -433,8 +444,8 @@ export default function AssetUploadModal({
                     disabled={uploading}
                     className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                       assetScope === AssetScope.USER
-                        ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                        : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                        ? CHOICE_ON
+                        : CHOICE
                     } disabled:opacity-50`}
                   >
                     <User className="w-5 h-5" />
@@ -449,8 +460,8 @@ export default function AssetUploadModal({
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                         assetScope === AssetScope.CAMPAIGN
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Users className="w-5 h-5" />
@@ -466,8 +477,8 @@ export default function AssetUploadModal({
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                         assetScope === AssetScope.GLOBAL
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Globe className="w-5 h-5" />
@@ -478,6 +489,11 @@ export default function AssetUploadModal({
                 <p className="mt-2 text-xs text-stone-gray">
                   {scopeDescriptions[assetScope]}
                 </p>
+                {campaignsFailed && (
+                  <LoadFailed onRetry={loadCampaigns} className="mt-2">
+                    Your campaigns could not be loaded, so none is offered to upload to.
+                  </LoadFailed>
+                )}
               </div>
             )}
 
@@ -500,7 +516,7 @@ export default function AssetUploadModal({
                   value={selectedCampaignId}
                   onChange={(e) => setSelectedCampaignId(e.target.value)}
                   disabled={uploading}
-                  className="w-full px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-warm-amber text-ink disabled:opacity-50"
+                  className="w-full px-4 py-2 bg-paper-white field-edge rounded-lg text-ink disabled:opacity-50"
                 >
                   <option value="">-- Select a campaign --</option>
                   {dropdownCampaigns.map((campaign) => (
@@ -557,7 +573,7 @@ export default function AssetUploadModal({
                   type="button"
                   disabled={uploading}
                   aria-describedby={selectedFile ? `${fieldId}-chosen` : undefined}
-                  className="pointer-events-none absolute inset-0 rounded-lg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+                  className="pointer-events-none absolute inset-0 rounded-lg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                 >
                   <span className="sr-only">Choose a file</span>
                 </button>
@@ -591,7 +607,7 @@ export default function AssetUploadModal({
                 disabled={uploading}
                 maxLength={ASSET_LIMITS.maxNameLength}
                 placeholder="Enter asset name..."
-                className="w-full px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-ink disabled:opacity-50"
+                className="w-full px-4 py-2 bg-paper-white field-edge rounded-lg text-ink disabled:opacity-50"
               />
             </div>
 
@@ -608,7 +624,7 @@ export default function AssetUploadModal({
                 maxLength={ASSET_LIMITS.maxDescriptionLength}
                 placeholder="Enter asset description..."
                 rows={3}
-                className="w-full px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-ink resize-none disabled:opacity-50"
+                className="w-full px-4 py-2 bg-paper-white field-edge rounded-lg text-ink resize-none disabled:opacity-50"
               />
             </div>
 
@@ -626,7 +642,7 @@ export default function AssetUploadModal({
                 disabled={uploading}
                 maxLength={ASSET_LIMITS.maxTagLength}
                 placeholder="Type a tag and press Enter..."
-                className="w-full px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-ink disabled:opacity-50"
+                className="w-full px-4 py-2 bg-paper-white field-edge rounded-lg text-ink disabled:opacity-50"
               />
               {tagKept && (
                 <p className="text-xs text-warm-gray mt-1">
@@ -680,9 +696,9 @@ export default function AssetUploadModal({
 
             {/* Error Message */}
             {error && (
-              <div role="alert" className="p-4 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
+              <ErrorLine className="p-4 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
                 {error}
-              </div>
+              </ErrorLine>
             )}
           </div>
 
@@ -697,7 +713,8 @@ export default function AssetUploadModal({
             </Button>
             <Button
               onClick={handleUpload}
-              disabled={!selectedFile || !name.trim() || uploading}
+              busy={uploading}
+              disabled={!selectedFile || !name.trim()}
               className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {uploading ? (

@@ -7,6 +7,7 @@ import { COLOR_PRESETS as FANTASY_D20 } from '@/components/character-sheets/fant
 import { COLOR_PRESETS as HORROR_D100 } from '@/components/character-sheets/horror-d100/colorPresets';
 import { colourNamed } from '@/test/classColours';
 import { PRESET_THEMES, themeVariables } from '@/themes';
+import indexCss from '../../index.css?raw';
 
 describe('shouldUseWhiteText', () => {
   it('puts white text on a dark header and dark text on a light one', () => {
@@ -57,6 +58,15 @@ describe('headerInk fills', () => {
     }
   });
 
+  // The browser's own ring was pale blue, 1.3:1 on a header of a middling colour.
+  it('come with a ring round what has the keyboard in the colour of the text', () => {
+    for (const hex of headers) {
+      expect(headerInk(hex).ring, hex).toBe(headerInk(hex).text === 'text-white' ? 'focus-on-dark' : 'focus-on-light');
+    }
+    expect(indexCss).toMatch(/@utility focus-on-dark \{[^}]*--focus-ring: rgb\(255 255 255\);/);
+    expect(indexCss).toMatch(/@utility focus-on-light \{[^}]*--focus-ring: rgb\(0 0 0\);/);
+  });
+
   // On the bare header even nine tenths of white falls to 4.39:1 on Forest Green.
   it('come with no colour for words but the whole one', () => {
     for (const hex of headers) {
@@ -74,8 +84,11 @@ describe('headerInk fills', () => {
   const inPart = (label: [number, number, number], ground: [number, number, number], part: number) =>
     label.map((c, i) => (c * part + ground[i] * (100 - part)) / 100) as [number, number, number];
 
-  // An empty box says what it is for in its placeholder alone.
-  it('keep a box readable on any header, and the name it shows while empty', () => {
+  // An empty box says what it is for in its placeholder alone. At four fifths
+  // of the text's colour it looked typed: 12.5:1 on a cream header.
+  // On a header of a middling colour the text itself is little over 4.5:1: the
+  // two were 1.15 times apart on a grey one, so a box there has a stronger fill.
+  it('keep a box readable on any header, and the name it shows while empty softer than one typed there', () => {
     for (const hex of any) {
       const { box } = headerInk(hex);
       const label = labelOf(hex);
@@ -85,6 +98,8 @@ describe('headerInk fills', () => {
       expect(contrastRatio(label, ground), hex).toBeGreaterThanOrEqual(AA_TEXT);
       const name = inPart(label, ground, Number(/placeholder-current\/(\d+)/.exec(box)?.[1]));
       expect(contrastRatio(name, ground), `${hex} placeholder`).toBeGreaterThanOrEqual(AA_TEXT);
+      expect(contrastRatio(name, ground), `${hex} placeholder`).toBeLessThan(6.6);
+      expect(contrastRatio(label, ground) / contrastRatio(name, ground), `${hex} placeholder`).toBeGreaterThanOrEqual(1.49);
     }
   });
 
@@ -112,12 +127,13 @@ describe('headerInk fills', () => {
     const [paper, ink, danger] = ['paper', 'ink', 'danger-ink'].map((name) => variables[`--rgb-${name}`]);
     expect(contrastRatioChannels(danger, paper), 'its edge').toBeGreaterThanOrEqual(AA_LARGE);
     expect(contrastRatioChannels(ink, paper), 'its words').toBeGreaterThanOrEqual(AA_TEXT);
-    expect(contrastRatioChannels(over(ink, paper, 0.8), paper), 'the name it shows while empty').toBeGreaterThanOrEqual(AA_TEXT);
+    expect(contrastRatioChannels(variables['--rgb-hint'], paper), 'the name it shows while empty').toBeGreaterThanOrEqual(AA_TEXT);
     for (const hex of any) {
       const { box, boxEdge, boxRefused } = headerInk(hex);
       const refused = boxRefused.split(' ');
-      expect(refused).toEqual(expect.arrayContaining(['bg-paper', 'text-ink', 'border-2', 'border-danger-ink', 'placeholder-current/80']));
+      expect(refused).toEqual(expect.arrayContaining(['bg-paper', 'text-ink', 'border-2', 'border-danger-ink']));
       expect(refused).not.toContain(boxEdge);
+      expect(boxRefused).not.toContain('placeholder');
       expect(refused.filter((name) => /^(?:bg|focus:border|focus:ring-current)/.test(name) && box.split(' ').includes(name))).toEqual([]);
       // `ring-current` would be the theme's ink here, which a dark header hides.
       const ring = /focus:ring-(white|black)\/(\d+)/.exec(boxRefused);
@@ -139,8 +155,15 @@ describe('the text on a header', () => {
   ])('reads all along the %s colour %s', (_system, _name, preset) => {
     const stops = [preset.from, 'via' in preset ? preset.via : null, preset.to].flatMap((stop) => (stop ? [stop.replace(/^(?:from|via|to)-/, '')] : []));
     for (const stop of stops) {
-      const ratio = contrastRatioChannels(labelChannels(preset.hex), colourNamed(stop, PRESET_THEMES[0].colors));
+      const [label, header] = [labelChannels(preset.hex), colourNamed(stop, PRESET_THEMES[0].colors)];
+      const ratio = contrastRatioChannels(label, header);
       expect(ratio, `${preset.name} at ${stop}: ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(AA_TEXT);
+      // An empty box's name too, on the box's own fill.
+      const { box } = headerInk(preset.hex);
+      const [, tone, part] = /bg-(white|black)\/(\d+)/.exec(box) ?? [];
+      const inBox = over(tone === 'white' ? '255 255 255' : '0 0 0', header, Number(part) / 100);
+      const name = over(label, inBox, Number(/placeholder-current\/(\d+)/.exec(box)?.[1]) / 100);
+      expect(contrastRatioChannels(name, inBox), `the name in an empty box on ${preset.name} at ${stop}`).toBeGreaterThanOrEqual(AA_TEXT);
     }
   });
 

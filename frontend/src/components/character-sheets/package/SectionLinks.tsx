@@ -50,7 +50,7 @@ export const SectionLinks: React.FC<SectionLinksProps> = ({ sections, prefix }) 
           key={index}
           type="button"
           onClick={() => scrollToAnchor(anchorId(prefix, index))}
-          className="touch-target max-w-full px-3 py-1 text-sm wrap-anywhere text-left rounded-lg bg-moss-green/10 text-brand-ink hover:bg-moss-green/15 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+          className="touch-target max-w-full px-3 py-1 text-sm wrap-anywhere text-left rounded-lg bg-moss-green/10 text-brand-ink hover:bg-moss-green/15 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
         >
           {section.title}
         </button>

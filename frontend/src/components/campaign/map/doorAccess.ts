@@ -50,3 +50,23 @@ export function offeredDoorAt(
 ): WallSegment | undefined {
   return walls.find((s) => isDoor(s) && distToSegment(x, y, s) <= threshold && doorOffered(s, viewer));
 }
+
+/**
+ * The doors the map offers this viewer, each with its middle, in the order a
+ * key steps through them: the nearest to `from` first, or with nowhere to
+ * measure from by row from the top of the map, then from the left. A door
+ * with no place on the map is left out: there is nowhere to open its menu.
+ */
+export function offeredDoorsInOrder(
+  walls: readonly WallSegment[],
+  viewer: DoorViewer,
+  from: { x: number; y: number } | null
+): Array<{ door: WallSegment; middle: { x: number; y: number } }> {
+  const doors: Array<{ door: WallSegment; middle: { x: number; y: number } }> = [];
+  for (const door of walls) {
+    const middle = isDoor(door) ? wallMiddle(door) : null;
+    if (middle && doorOffered(door, viewer)) doors.push({ door, middle });
+  }
+  const away = (p: { x: number; y: number }) => (from ? Math.hypot(p.x - from.x, p.y - from.y) : 0);
+  return doors.sort((a, b) => away(a.middle) - away(b.middle) || a.middle.y - b.middle.y || a.middle.x - b.middle.x);
+}

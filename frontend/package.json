@@ -15,6 +15,7 @@
     "test": "vitest",
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:walks": "vitest run --mode walks",
     "test:e2e": "playwright test"
   },
   "dependencies": {

@@ -61,8 +61,7 @@ import {
   FANTASY_D20_ATTRIBUTE_NAMES,
 } from '@/utils/rules/fantasyD20';
 import { readFeatureEntries, readFeatureEntriesForEditing } from '@/utils/featureEntries';
-import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
-import { toStoredHexColor, HEX_COLOUR_HINT, headerInk, headerGradient } from '@/utils/themeColor';
+import { openedColour, toStoredHexColor, HEX_COLOUR_HINT, headerInk, headerGradient } from '@/utils/themeColor';
 import {
   readFantasyD20SpellSlots,
   readFantasyD20Cantrips,
@@ -86,6 +85,12 @@ import {
 } from '@/constants/sheetLimits';
 import { COLOR_PRESETS } from './colorPresets';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
+import SheetRefusals from '../SheetRefusals';
+import { askedAsItOpens, askedBox, isNamelessText, stillAsked, type Refusals } from '../refusals';
+import { useSheetChanges } from '../useSheetChanges';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
+import { namesApart, namesApartAcross } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /**
  * The sheet as this editor holds it.
@@ -137,7 +142,7 @@ function tabOfError(key: string): TabId | null {
   if (key.startsWith('strikes.')) return 'combat';
   if (key.startsWith('spellcasting.')) return 'spells';
   if (key.startsWith('inventory.')) return 'inventory';
-  if (key.startsWith('feats.')) return 'feats';
+  if (/^(feats|classFeatures)\./.test(key)) return 'feats';
   return null;
 }
 
@@ -146,7 +151,46 @@ function tabOfError(key: string): TabId | null {
  * picture are not about a box, and the colour's is shown in the colour picker,
  * which Save opens.
  */
-const NOT_IN_SUMMARY = new Set(['submit', 'tokenImage', 'themeColor']);
+const NOT_IN_SUMMARY = new Set(['tokenImage', 'themeColor']);
+
+/** What Save refuses in the sheet as it stands, by the box it is about, with what to say of it. */
+function refusedIn(form: FantasyD20FormData): Refusals {
+  const refused: Refusals = {};
+  const blank = (value: string | undefined) => (value ?? '').trim() === '';
+  if (!form.characterName || form.characterName.trim() === '') {
+    refused.characterName = 'Character name is required';
+  }
+  if (!form.level || form.level < 1 || form.level > 20) {
+    refused.level = 'Level must be between 1 and 20';
+  }
+  if (blank(form.ancestry)) refused.ancestry = 'Ancestry is required';
+  if (blank(form.heritage)) refused.heritage = 'Heritage is required';
+  if (blank(form.class)) refused.class = 'Class is required';
+
+  // Each row starts named; one whose name was cleared is the player's to
+  // name again or remove.
+  const named = (rows: { name?: string }[] | undefined, path: string, what: string) => {
+    (rows ?? []).forEach((row, i) => {
+      if (blank(row.name)) refused[`${path}.${i}.name`] = `Name this ${what}, or remove it`;
+    });
+  };
+  named(form.loreSkills, 'loreSkills', 'lore');
+  named(form.strikes, 'strikes', 'strike');
+  named(form.inventory, 'inventory', 'item');
+  named(form.spellcasting?.cantrips, 'spellcasting.cantrips', 'cantrip');
+  named(form.spellcasting?.spells, 'spellcasting.spells', 'spell');
+  named(form.spellcasting?.focusSpells?.spells, 'spellcasting.focusSpells.spells', 'focus spell');
+  named(form.spellcasting?.innateSpells, 'spellcasting.innateSpells', 'innate spell');
+  named(form.spellcasting?.rituals, 'spellcasting.rituals', 'ritual');
+  for (const [key, feats] of Object.entries(form.feats ?? {})) {
+    named(feats as { name?: string }[] | undefined, `feats.${key}`, 'feat');
+  }
+  // A class feature starts with no name, and one left wholly blank is left out of the save.
+  readFeatureEntriesForEditing(form.classFeatures).forEach((row, i) => {
+    if (isNamelessText(row)) refused[`classFeatures.${i}.name`] = 'Name this class feature, or remove it';
+  });
+  return refused;
+}
 
 const TABS: SheetTab<TabId>[] = [
   { id: 'stats', label: 'Stats & Skills', icon: Target },
@@ -399,14 +443,18 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
   const [isSaving, setIsSaving] = useState(false);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const colorPickerId = useId();
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const colorPickerRef = useRef<HTMLDivElement>(null);
+  const colorButtonRef = useRef<HTMLButtonElement>(null);
+  useSmallMenu({ open: showColorPicker, menuRef: colorPickerRef, openerRef: colorButtonRef, onClose: () => setShowColorPicker(false) });
   const { data: serverConfig } = useServerConfigQuery();
 
   const data = character.data as FantasyD20FormData;
   // Said once, above the sheet, for as long as it is open.
   const [openingChanges] = useState(() => changedOnOpen(data ?? ({} as FantasyD20FormData)));
 
-  const [formData, setFormData] = useState<FantasyD20FormData>(() => ({
+  // With every number worked out from it already, so what the sheet opens as
+  // is what its changes are measured against (useSheetChanges).
+  const [formData, setFormData] = useState<FantasyD20FormData>(() => withScoreTotals({
     ...data,
     attributes: data.attributes || {
       strength: { score: 10, modifier: 0 },
@@ -501,6 +549,8 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
     notes: data.notes || '',
     treasure: data.treasure || '',
   }));
+  const [said, setErrors] = useState<Refusals>(() => askedAsItOpens(refusedIn(formData)));
+  const errors = stillAsked(said, refusedIn(formData), (key) => !NOT_IN_SUMMARY.has(key));
 
   /**
    * Class features as editable rows, whatever shape the sheet holds them in.
@@ -517,94 +567,21 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
     [formData.classFeatures]
   );
 
-  // Report the first edit up to whoever is hosting this sheet, so leaving with
-  // unsaved work can be caught. One effect on the whole form rather than a call
-  // in each of the ~40 field handlers: it cannot be forgotten when a field is
-  // added, and it catches changes made any way at all. The initial render is
-  // skipped, and the flag is reset after a successful save.
-  // Two conditions, both required, because either alone gets it wrong.
-  //
-  // The AC, bulk and max-HP effects below call `setFormData` unconditionally
-  // while the sheet is mounting, so `formData` changes identity — and often
-  // value — before anyone has touched anything. Reporting on identity alone
-  // marked every sheet dirty on open, and comparing values alone still did,
-  // because those effects genuinely write different numbers to a sheet whose
-  // stored values had drifted.
-  //
-  // So: until the first real interaction the baseline simply follows the form,
-  // absorbing that settling. From the first interaction onwards the baseline is
-  // frozen and edits are measured against it — which also means typing a value
-  // and putting it back reads as clean, as it should.
-  const dirtyRef = useRef(false);
-  const hasInteractedRef = useRef(false);
-  const cleanSnapshotRef = useRef<string | null>(null);
-
-  // Capture-phase, so it runs before the field's own handler updates state.
-  // Pointer events are included because plenty of edits here are button
-  // presses (add an item, adjust a track) rather than typing.
-  const noteInteraction = () => { hasInteractedRef.current = true; };
-
   const [tokenImageFile, setTokenImageFile] = useState<File | null>(null);
   const [tokenImagePreview, setTokenImagePreview] = useState<string | null>(character.tokenImageUrl);
-  const [selectedColor, setSelectedColor] = useState(COLOR_PRESETS[0]);
-  const [customColorHex, setCustomColorHex] = useState('');
-  const [isCustomColor, setIsCustomColor] = useState(false);
-  // A saved preset name the list no longer has (an earlier name of one of its
-  // colours). It is drawn as the first preset and saved back as it was, until
-  // another colour is picked, so opening and saving a sheet leaves it alone.
-  const [unlistedColor, setUnlistedColor] = useState<string | null>(null);
-
-  // The header colour and a newly chosen token picture are kept outside the
-  // form, and are unsaved changes too.
-  const snapshotOf = (form: typeof formData, theme: string, picture: File | null) => JSON.stringify({
-    formData: form,
-    themeColor: theme,
-    tokenImage: picture ? `${picture.name}:${picture.size}:${picture.lastModified}` : null,
-  });
-  const themeChoice = isCustomColor ? customColorHex : (unlistedColor ?? selectedColor.name);
-  const sheetSnapshot = snapshotOf(formData, themeChoice, tokenImageFile);
-  if (cleanSnapshotRef.current === null) {
-    cleanSnapshotRef.current = sheetSnapshot;
-  }
-  // Always the current state, for reading inside async callbacks.
-  const latestSnapshotRef = useRef(sheetSnapshot);
-  latestSnapshotRef.current = sheetSnapshot;
-
-  useEffect(() => {
-    if (!hasInteractedRef.current) {
-      cleanSnapshotRef.current = sheetSnapshot;
-      return;
-    }
-    const dirty = sheetSnapshot !== cleanSnapshotRef.current;
-    if (dirty !== dirtyRef.current) {
-      dirtyRef.current = dirty;
-      onDirtyChange?.(dirty);
-    }
-  }, [sheetSnapshot, onDirtyChange]);
-
   // The sheet's saved colour, read once as the editor opens. The character
   // handed in is refreshed while the editor is open, and following it put a
   // colour saved elsewhere over the one the user had picked.
-  useEffect(() => {
-    if (data.themeColor) {
-      const savedColor = COLOR_PRESETS.find(c => c.name === data.themeColor);
-      if (savedColor) {
-        setSelectedColor(savedColor);
-        setIsCustomColor(false);
-      } else {
-        // A three-digit colour is expanded, so it opens as itself rather than
-        // as the default preset.
-        const hex = toStoredHexColor(data.themeColor);
-        if (hex) {
-          setCustomColorHex(hex);
-          setIsCustomColor(true);
-        } else if (THEME_COLOR_PATTERN.test(data.themeColor)) {
-          setUnlistedColor(data.themeColor);
-        }
-      }
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the saved colour once, as the editor opens
-  }, []);
+  const [savedColour] = useState(() => openedColour(COLOR_PRESETS, data.themeColor));
+  const [selectedColor, setSelectedColor] = useState(savedColour.preset);
+  const [customColorHex, setCustomColorHex] = useState(savedColour.custom);
+  const [isCustomColor, setIsCustomColor] = useState(savedColour.custom !== '');
+  const [unlistedColor, setUnlistedColor] = useState(savedColour.unlisted);
+
+  const themeChoice = isCustomColor ? customColorHex : (unlistedColor ?? selectedColor.name);
+  const saving = useSheetChanges({
+    form: formData, colour: themeChoice, picture: tokenImageFile, setPicture: setTokenImageFile, onDirtyChange, onDone,
+  });
 
   const handleCustomColorChange = (hex: string) => {
     setCustomColorHex(hex);
@@ -851,37 +828,8 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
     });
   };
 
-  const validateForm = (): Record<string, string> => {
-    const newErrors: Record<string, string> = {};
-    const blank = (value: string | undefined) => (value ?? '').trim() === '';
-    if (!formData.characterName || formData.characterName.trim() === '') {
-      newErrors.characterName = 'Character name is required';
-    }
-    if (!formData.level || formData.level < 1 || formData.level > 20) {
-      newErrors.level = 'Level must be between 1 and 20';
-    }
-    if (blank(formData.ancestry)) newErrors.ancestry = 'Ancestry is required';
-    if (blank(formData.heritage)) newErrors.heritage = 'Heritage is required';
-    if (blank(formData.class)) newErrors.class = 'Class is required';
-
-    // Each row starts named; one whose name was cleared is the player's to
-    // name again or remove.
-    const named = (rows: { name?: string }[] | undefined, path: string, what: string) => {
-      (rows ?? []).forEach((row, i) => {
-        if (blank(row.name)) newErrors[`${path}.${i}.name`] = `Name this ${what}, or remove it`;
-      });
-    };
-    named(formData.loreSkills, 'loreSkills', 'lore');
-    named(formData.strikes, 'strikes', 'strike');
-    named(formData.inventory, 'inventory', 'item');
-    named(formData.spellcasting?.cantrips, 'spellcasting.cantrips', 'cantrip');
-    named(formData.spellcasting?.spells, 'spellcasting.spells', 'spell');
-    named(formData.spellcasting?.focusSpells?.spells, 'spellcasting.focusSpells.spells', 'focus spell');
-    named(formData.spellcasting?.innateSpells, 'spellcasting.innateSpells', 'innate spell');
-    named(formData.spellcasting?.rituals, 'spellcasting.rituals', 'ritual');
-    for (const [key, feats] of Object.entries(formData.feats ?? {})) {
-      named(feats as { name?: string }[] | undefined, `feats.${key}`, 'feat');
-    }
+  const validateForm = (): Refusals => {
+    const newErrors = refusedIn(formData);
     // The server refuses a colour it cannot read, and the whole save with it.
     if (isCustomColor && customColorHex !== '' && !toStoredHexColor(customColorHex)) {
       newErrors.themeColor = HEX_COLOUR_HINT;
@@ -892,28 +840,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
   };
 
   const handleSubmit = async () => {
-    // A completed save means nothing is pending any more.
-    // Unless the sheet was edited again while the save was in flight, which the
-    // recheck preserves.
-    const savedSnapshot = sheetSnapshot;
-    const savedForm = formData;
-    const savedTheme = themeChoice;
-    const uploadedPicture = tokenImageFile;
-    const markClean = () => {
-      const stillDirty = latestSnapshotRef.current !== savedSnapshot;
-      // A picture that went up with this save is on the character now, so the
-      // next save must not upload it again. One chosen while saving stays.
-      if (uploadedPicture) {
-        setTokenImageFile((current) => (current === uploadedPicture ? null : current));
-        cleanSnapshotRef.current = snapshotOf(savedForm, savedTheme, null);
-      } else {
-        cleanSnapshotRef.current = savedSnapshot;
-      }
-      dirtyRef.current = stillDirty;
-      onDirtyChange?.(stillDirty);
-      // Typed while the save was in flight: the editor keeps it, unsaved.
-      if (!stillDirty) onDone?.();
-    };
+    const saved = saving();
     const refused = Object.keys(validateForm());
     if (refused.length > 0) {
       // The first refused box that is on a tab, so the player sees it.
@@ -929,7 +856,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
       const updatedData = {
         ...formData,
         // Drop class-feature rows left blank. The editor keeps them while you
-        // type; storage should not.
+        // type; storage should not. One with text and no name was refused above.
         classFeatures: readFeatureEntries(formData.classFeatures),
         themeColor: isCustomColor ? (toStoredHexColor(customColorHex) ?? '') : (unlistedColor ?? selectedColor.name),
       } as CharacterData;
@@ -941,7 +868,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
           newTokenImageUrl = await uploadTokenPicture(tokenImageFile, formData.characterName || 'Character', character.campaignId);
         } catch (uploadError: unknown) {
           console.error('Error uploading token image:', errorSummary(uploadError));
-          setErrors({ ...errors, tokenImage: apiErrorMessage(uploadError) || 'Failed to upload token image' });
+          setErrors({ ...errors, tokenImage: apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.' });
           setIsSaving(false);
           return;
         }
@@ -949,10 +876,10 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
 
       // Pass the tokenImageUrl as a separate parameter if it was uploaded
       await onSave(updatedData, true, newTokenImageUrl);
-      markClean();
+      saved();
     } catch (error) {
+      // The window or page around the sheet has said why.
       console.error('Error saving character:', errorSummary(error));
-      setErrors({ ...errors, submit: 'Failed to save character. Please try again.' });
     } finally {
       setIsSaving(false);
     }
@@ -982,7 +909,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
       value={currentRank}
       disabled={disabled}
       onChange={(e) => updateField(path, e.target.value as ProficiencyRank)}
-      className="px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand disabled:opacity-50 disabled:cursor-not-allowed"
+      className="px-2 py-1 field-edge rounded-sm text-sm disabled:opacity-50 disabled:cursor-not-allowed"
     >
       {PROFICIENCY_RANKS.map((rank) => (
         <option key={rank} value={rank}>
@@ -992,12 +919,24 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
     </select>
   );
 
+  // What the controls of each list's rows are named for.
+  const loreNames = namesApart((formData.loreSkills || []).map((row, index) => row.name || `lore skill ${index + 1}`));
+  const strikeNames = namesApart((formData.strikes || []).map((row, index) => row.name || `strike ${index + 1}`));
+  const itemNames = namesApart((formData.inventory || []).map((row, index) => row.name || `item ${index + 1}`));
+  const [cantripNames, spellNames, focusSpellNames, innateSpellNames, ritualNames] = namesApartAcross([
+    (formData.spellcasting?.cantrips || []).map((row, index) => row.name || `cantrip ${index + 1}`),
+    (formData.spellcasting?.spells || []).map((row, index) => row.name || `spell ${index + 1}`),
+    (formData.spellcasting?.focusSpells?.spells || []).map((row, index) => row.name || `focus spell ${index + 1}`),
+    (formData.spellcasting?.innateSpells || []).map((row, index) => row.name || `innate spell ${index + 1}`),
+    (formData.spellcasting?.rituals || []).map((row, index) => row.name || `ritual ${index + 1}`),
+  ]);
+
   const renderHeader = () => {
     const headerStyle = isCustomColor ? { background: headerGradient(customColorHex) } : {};
     // Text and buttons on the header follow its colour.
     const ink = headerInk(isCustomColor ? customColorHex : selectedColor.hex);
     const headerTextColor = ink.text;
-    const headerClasses = isCustomColor ? `${headerTextColor} p-3 sm:p-6 rounded-t-lg relative` : `bg-linear-to-r/srgb ${selectedColor.from} ${selectedColor.to} ${headerTextColor} p-3 sm:p-6 rounded-t-lg relative`;
+    const headerClasses = isCustomColor ? `${headerTextColor} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative` : `bg-linear-to-r/srgb ${selectedColor.from} ${selectedColor.to} ${headerTextColor} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative`;
 
     return (
       <div data-sheet-header className={headerClasses} style={headerStyle}>
@@ -1006,8 +945,8 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
           {/* Fixed colours: the header is the player's colour, not the theme's. */}
           <button
             type="button"
-            onClick={handleSubmit}
-            disabled={isSaving}
+            onClick={unlessBusy(isSaving, handleSubmit)}
+            aria-disabled={isSaving}
             className="px-4 py-2 bg-white text-black hover:bg-white/90 rounded-lg transition-colors flex items-center space-x-2 font-medium shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Save className="w-4 h-4" />
@@ -1023,17 +962,17 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
           </button>
         </div>
 
-        <button onClick={() => setShowColorPicker(!showColorPicker)} className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`} title="Change theme color" aria-expanded={showColorPicker} aria-controls={colorPickerId}>
+        <button ref={colorButtonRef} onClick={() => setShowColorPicker(!showColorPicker)} className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`} title="Change theme color" aria-expanded={showColorPicker} aria-controls={colorPickerId}>
           <Palette className="w-5 h-5" />
         </button>
 
         {showColorPicker && (
-          <div id={colorPickerId} className="absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
+          <div ref={colorPickerRef} id={colorPickerId} className="focus-on-page absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
             <h4 className="font-semibold mb-3">Theme Color</h4>
             <div className="grid grid-cols-3 gap-2 mb-4">
               {COLOR_PRESETS.map((color) => (
-                <button key={color.name} onClick={() => handlePresetColorSelect(color)} aria-pressed={!isCustomColor && selectedColor.name === color.name} className={`px-2 py-2 rounded-lg text-sm font-medium transition-all ${!isCustomColor && selectedColor.name === color.name ? 'ring-2 ring-brand bg-ink/10' : 'hover:bg-ink/5'}`}>
-                  <div className={`w-full h-6 rounded-sm mb-1 bg-linear-to-r/srgb ${color.from} ${color.to}`} />
+                <button key={color.name} onClick={() => handlePresetColorSelect(color)} aria-pressed={!isCustomColor && selectedColor.name === color.name} className={`px-2 py-2 rounded-lg text-sm font-medium transition-all ${!isCustomColor && selectedColor.name === color.name ? 'inset-ring-2 inset-ring-brand-ink bg-ink/10' : 'hover:bg-ink/5'}`}>
+                  <div className={`w-full h-6 rounded-sm mb-1 border border-field-edge bg-linear-to-r/srgb ${color.from} ${color.to}`} />
                   <div className="text-xs">{color.name}</div>
                 </button>
               ))}
@@ -1041,9 +980,9 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
             <div className="border-t border-ink/10 pt-4 space-y-3">
               <h5 className="text-sm font-semibold text-ink-secondary">Custom Color</h5>
               <div className="flex items-center space-x-2">
-                <input type="color" value={customColorHex || '#1d4ed8'} onChange={(e) => handleCustomColorChange(e.target.value)} className="w-12 h-12 rounded-sm cursor-pointer border-2 border-ink/20" title="Pick a custom color" />
+                <input type="color" value={customColorHex || '#1d4ed8'} onChange={(e) => handleCustomColorChange(e.target.value)} className="w-12 h-12 rounded-sm cursor-pointer border-2 border-field-edge" title="Pick a custom color" />
                 <div className="flex-1">
-                  <input type="text" value={customColorHex} onChange={(e) => { const hex = e.target.value; if (hex === '' || /^#[0-9A-Fa-f]{0,6}$/.test(hex)) handleCustomColorChange(hex); }} placeholder="#1d4ed8" aria-label="Custom colour hex code" aria-invalid={!!errors.themeColor} aria-describedby={errors.themeColor ? `${colorPickerId}-error` : undefined} className="w-full px-3 py-2 border border-ink/20 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+                  <input type="text" value={customColorHex} onChange={(e) => { const hex = e.target.value; if (hex === '' || /^#[0-9A-Fa-f]{0,6}$/.test(hex)) handleCustomColorChange(hex); }} placeholder="#1d4ed8" aria-label="Custom colour hex code" aria-invalid={!!errors.themeColor} aria-describedby={errors.themeColor ? `${colorPickerId}-error` : undefined} className="w-full px-3 py-2 field-edge rounded-lg text-sm" />
                   <div className="text-xs text-ink-muted mt-1">Enter hex code</div>
                   {errors.themeColor && <div id={`${colorPickerId}-error`} role="alert" className="text-xs text-danger-ink mt-1">{errors.themeColor}</div>}
                 </div>
@@ -1083,7 +1022,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
             )}
 
             <div className="space-y-2 min-w-0">
-              <input type="text" value={formData.characterName || ''} onChange={(e) => updateField('characterName', e.target.value)} maxLength={SHEET_NAME_MAX} aria-label="Character name" placeholder="Character Name" aria-invalid={!!errors.characterName} className={`w-full text-3xl font-bold ${errors.characterName ? ink.boxRefused : `${ink.box} border-2 ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-3 py-1`} />
+              <input type="text" value={formData.characterName || ''} onChange={(e) => updateField('characterName', e.target.value)} maxLength={SHEET_NAME_MAX} aria-label="Character name" placeholder="Character Name" {...askedBox(errors, 'characterName')} className={`w-full text-3xl font-bold ${errors.characterName ? ink.boxRefused : `${ink.box} border-2 ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-3 py-1`} />
               <div className="flex items-center flex-wrap gap-2">
                 {/* Read-only: the player name is whoever owns the character,
                     filled from their display name at creation. */}
@@ -1093,11 +1032,11 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
                 <div className="flex items-center space-x-2">
                   <label htmlFor="fantasy-d20-level" className="text-xs">Level</label>
                   <NumberField
-id="fantasy-d20-level" min={1} max={20} value={formData.level} onChange={(v: number) => updateField('level', v)} aria-invalid={!!errors.level} className={`w-16 ${errors.level ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} fallback={1} />
+id="fantasy-d20-level" min={1} max={20} value={formData.level} onChange={(v: number) => updateField('level', v)} {...askedBox(errors, 'level')} className={`w-16 ${errors.level ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} fallback={1} />
                 </div>
-                <input type="text" value={formData.class || ''} onChange={(e) => updateField('class', e.target.value)} aria-label="Class" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Class" aria-invalid={!!errors.class} className={`${errors.class ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
-                <input type="text" value={formData.ancestry || ''} onChange={(e) => updateField('ancestry', e.target.value)} aria-label="Ancestry" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Ancestry" aria-invalid={!!errors.ancestry} className={`${errors.ancestry ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
-                <input type="text" value={formData.heritage || ''} onChange={(e) => updateField('heritage', e.target.value)} aria-label="Heritage" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Heritage" aria-invalid={!!errors.heritage} className={`${errors.heritage ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
+                <input type="text" value={formData.class || ''} onChange={(e) => updateField('class', e.target.value)} aria-label="Class" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Class" {...askedBox(errors, 'class')} className={`${errors.class ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
+                <input type="text" value={formData.ancestry || ''} onChange={(e) => updateField('ancestry', e.target.value)} aria-label="Ancestry" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Ancestry" {...askedBox(errors, 'ancestry')} className={`${errors.ancestry ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
+                <input type="text" value={formData.heritage || ''} onChange={(e) => updateField('heritage', e.target.value)} aria-label="Heritage" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Heritage" {...askedBox(errors, 'heritage')} className={`${errors.heritage ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${headerTextColor}`} rounded-sm px-2 py-0.5 text-sm`} />
                 <input type="text" value={formData.background || ''} onChange={(e) => updateField('background', e.target.value)} aria-label="Background" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Background" className={`${ink.box} border ${ink.boxEdge} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
                 {/* Deity and alignment are part of the sheet the schema
                     describes, and matter for a cleric, champion or oracle, but
@@ -1136,7 +1075,7 @@ id="fantasy-d20-hero-points" min={0} max={3} value={formData.heroPoints} onChang
                   <span className="text-2xl font-bold text-accent-text">{formatModifier(abilityData.modifier)}</span>
                 </div>
                 <NumberField
-aria-label={`${ability.charAt(0).toUpperCase()}${ability.slice(1)} score`} min={SHEET_ABILITY_SCORE_MIN} max={SHEET_ABILITY_SCORE_MAX} value={abilityData.score} onChange={(v: number) => setAttributeScore(ability, v)} className="w-16 px-2 py-1 text-center font-semibold border-2 border-ink/20 rounded-sm mt-2 focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={10} />
+aria-label={`${ability.charAt(0).toUpperCase()}${ability.slice(1)} score`} min={SHEET_ABILITY_SCORE_MIN} max={SHEET_ABILITY_SCORE_MAX} value={abilityData.score} onChange={(v: number) => setAttributeScore(ability, v)} className="w-16 px-2 py-1 text-center font-semibold border-2 field-edge rounded-sm mt-2" fallback={10} />
               </div>
             );
           })}
@@ -1161,7 +1100,7 @@ aria-label={`${ability.charAt(0).toUpperCase()}${ability.slice(1)} score`} min={
                   <div className="flex items-center space-x-2">
                     <label className="text-xs text-ink-secondary">Item:</label>
                     <NumberField
-aria-label={`Item bonus to ${save.charAt(0).toUpperCase()}${save.slice(1)} saves`} min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={saveData.itemBonus} onChange={(v: number) => updateField(`savingThrows.${save}.itemBonus`, v)} className="w-16 px-2 py-1 border border-ink/20 rounded-sm text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+aria-label={`Item bonus to ${save.charAt(0).toUpperCase()}${save.slice(1)} saves`} min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={saveData.itemBonus} onChange={(v: number) => updateField(`savingThrows.${save}.itemBonus`, v)} className="w-16 px-2 py-1 field-edge rounded-sm text-sm text-center" fallback={0} />
                   </div>
                 </div>
                 <span className="col-start-2 row-start-1 justify-self-end text-2xl font-bold text-accent-ink">{formatModifier(saveData.bonus)}</span>
@@ -1180,14 +1119,14 @@ aria-label={`Item bonus to ${save.charAt(0).toUpperCase()}${save.slice(1)} saves
             <div className="flex items-center space-x-2">
               <label className="text-xs text-ink-secondary">Item:</label>
               <NumberField
-aria-label="Item bonus to Perception" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={formData.perception?.itemBonus} onChange={(v: number) => updateField('perception.itemBonus', v)} className="w-16 px-2 py-1 border border-ink/20 rounded-sm text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+aria-label="Item bonus to Perception" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={formData.perception?.itemBonus} onChange={(v: number) => updateField('perception.itemBonus', v)} className="w-16 px-2 py-1 field-edge rounded-sm text-sm text-center" fallback={0} />
             </div>
           </div>
           <span className="text-2xl font-bold text-accent-ink">{formatModifier(formData.perception?.bonus || 0)}</span>
         </div>
         <div>
           <label className="text-sm font-semibold text-ink-secondary mb-2 block">Senses (comma-separated)</label>
-          <ListField max={SHEET_LIST_MAX} aria-label="Senses" value={formData.perception?.senses || []} onChange={(items) => updateField('perception.senses', items)} parse={parseCommaList} format={formatCommaList} placeholder="low-light vision, darkvision 60 ft." className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand" />
+          <ListField max={SHEET_LIST_MAX} aria-label="Senses" value={formData.perception?.senses || []} onChange={(items) => updateField('perception.senses', items)} parse={parseCommaList} format={formatCommaList} placeholder="low-light vision, darkvision 60 ft." className="w-full px-3 py-2 field-edge rounded-lg" />
         </div>
       </div>
 
@@ -1207,7 +1146,7 @@ aria-label="Item bonus to Perception" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANT
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                   {renderProficiencySelector(`skills.${skillName}.proficiencyRank`, skillData.proficiencyRank as ProficiencyRank, `Proficiency in ${displayName}`)}
                   <NumberField
-aria-label={`Item bonus to ${displayName}`} min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={skillData.itemBonus} onChange={(v: number) => updateField(`skills.${skillName}.itemBonus`, v)} placeholder="Item" className="w-16 px-2 py-1 border border-ink/20 rounded-sm text-xs text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+aria-label={`Item bonus to ${displayName}`} min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={skillData.itemBonus} onChange={(v: number) => updateField(`skills.${skillName}.itemBonus`, v)} placeholder="Item" className="w-16 px-2 py-1 field-edge rounded-sm text-xs text-center" fallback={0} />
                   {/* A penalty, so 0 or below, as armor prints it (-1 to -3). */}
                   <NumberField
                     aria-label={`Check penalty for ${displayName}`}
@@ -1217,7 +1156,7 @@ aria-label={`Item bonus to ${displayName}`} min={FANTASY_D20_ITEM_BONUS_MIN} max
                     value={skillData.armorPenalty}
                     onChange={(v: number) => updateField(`skills.${skillName}.armorPenalty`, fantasyD20CheckPenalty(v))}
                     placeholder="Penalty"
-                    className="w-16 px-2 py-1 border border-ink/20 rounded-sm text-xs text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-16 px-2 py-1 field-edge rounded-sm text-xs text-center"
                     fallback={0}
                   />
                 </div>
@@ -1241,15 +1180,15 @@ aria-label={`Item bonus to ${displayName}`} min={FANTASY_D20_ITEM_BONUS_MIN} max
           {(formData.loreSkills || []).map((lore, index) => (
             <div key={index} className="bg-paper border border-ink/10 rounded-lg p-2">
               <div className="flex items-center justify-between mb-2">
-                <input type="text" aria-label={`Name of lore skill ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={lore.name} onChange={(e) => updateField(`loreSkills.${index}.name`, e.target.value)} placeholder="Lore Name" className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand" />
-                <button onClick={() => { const newLoreSkills = formData.loreSkills!.filter((_, i) => i !== index); updateField('loreSkills', newLoreSkills); }} aria-label={`Remove ${lore.name || 'lore skill'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10 font-bold">
+                <input type="text" aria-label={`Name of lore skill ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={lore.name} onChange={(e) => updateField(`loreSkills.${index}.name`, e.target.value)} {...askedBox(errors, `loreSkills.${index}.name`)} placeholder="Lore Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
+                <button onClick={() => { const newLoreSkills = formData.loreSkills!.filter((_, i) => i !== index); updateField('loreSkills', newLoreSkills); }} aria-label={`Remove ${loreNames[index]}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10 font-bold">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
               <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                 {renderProficiencySelector(`loreSkills.${index}.proficiencyRank`, lore.proficiencyRank as ProficiencyRank, `Proficiency in lore skill ${index + 1}`)}
                 <NumberField
-aria-label={`Item bonus to lore skill ${index + 1}`} min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={lore.itemBonus} onChange={(v: number) => updateField(`loreSkills.${index}.itemBonus`, v)} placeholder="Item" className="w-16 px-2 py-1 border border-ink/20 rounded-sm text-xs text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+aria-label={`Item bonus to lore skill ${index + 1}`} min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={lore.itemBonus} onChange={(v: number) => updateField(`loreSkills.${index}.itemBonus`, v)} placeholder="Item" className="w-16 px-2 py-1 field-edge rounded-sm text-xs text-center" fallback={0} />
                 <span className="text-lg font-bold text-accent-ink">{formatModifier(lore.bonus)}</span>
               </div>
             </div>
@@ -1272,12 +1211,12 @@ aria-label={`Item bonus to lore skill ${index + 1}`} min={FANTASY_D20_ITEM_BONUS
             {renderProficiencySelector('armorClass.proficiencyRank', formData.armorClass?.proficiencyRank as ProficiencyRank || 'untrained', 'Proficiency in armor')}
             <div className="flex items-center space-x-2">
               <label className="text-sm text-ink-secondary sm:w-24">DEX Cap:</label>
-              <input type="number" aria-label="DEX Cap" min="-1" value={formData.armorClass?.capDex === null ? '' : formData.armorClass?.capDex} onChange={(e) => updateField('armorClass.capDex', e.target.value === '' ? null : parseInt(e.target.value))} placeholder="null" className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" />
+              <input type="number" aria-label="DEX Cap" min="-1" value={formData.armorClass?.capDex === null ? '' : formData.armorClass?.capDex} onChange={(e) => updateField('armorClass.capDex', e.target.value === '' ? null : parseInt(e.target.value))} placeholder="null" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm text-center" />
             </div>
             <div className="flex items-center space-x-2">
               <label className="text-sm text-ink-secondary sm:w-24">Item Bonus:</label>
               <NumberField
-aria-label="Armor item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={formData.armorClass?.itemBonus} onChange={(v: number) => updateField('armorClass.itemBonus', v)} className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+aria-label="Armor item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={formData.armorClass?.itemBonus} onChange={(v: number) => updateField('armorClass.itemBonus', v)} className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm text-center" fallback={0} />
             </div>
             <div className="text-center pt-2 border-t border-ink/20">
               <div className="text-xs text-ink-secondary mb-1">Total AC</div>
@@ -1291,7 +1230,7 @@ aria-label="Armor item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_
           <div className="space-y-2">
             <div className="flex items-center space-x-2">
               <label className="text-sm text-ink-secondary sm:w-32">Key Attribute:</label>
-              <select aria-label="Key Attribute" value={formData.classDC?.keyAttribute ?? ''} onChange={(e) => chooseClassKeyAttribute(e.target.value)} className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand">
+              <select aria-label="Key Attribute" value={formData.classDC?.keyAttribute ?? ''} onChange={(e) => chooseClassKeyAttribute(e.target.value)} className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm text-sm">
                 {/* Offered only while nothing is chosen; a key attribute once chosen can be changed but not cleared. */}
                 {!formData.classDC && <option value="" disabled>Choose one</option>}
                 {FANTASY_D20_ATTRIBUTE_NAMES.map((attr) => (
@@ -1313,7 +1252,7 @@ aria-label="Armor item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_
           <div className="space-y-2">
             <div className="flex items-center space-x-2">
               <label className="text-sm text-ink-secondary sm:w-24">Uses:</label>
-              <select aria-label="Initiative uses" value={formData.initiative?.usedStat || 'perception'} onChange={(e) => updateField('initiative.usedStat', e.target.value)} className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand">
+              <select aria-label="Initiative uses" value={formData.initiative?.usedStat || 'perception'} onChange={(e) => updateField('initiative.usedStat', e.target.value)} className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm text-sm">
                 <option value="perception">Perception</option>
                 <option value="stealth">Stealth</option>
               </select>
@@ -1331,11 +1270,11 @@ aria-label="Armor item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_
             <div className="flex items-center space-x-2">
               <label className="text-sm text-ink-secondary sm:w-24">Land (ft):</label>
               <NumberField
-min={0} aria-label="Land speed (ft)" value={formData.speed?.land} onChange={(v: number) => updateField('speed.land', v)} className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={30} />
+min={0} aria-label="Land speed (ft)" value={formData.speed?.land} onChange={(v: number) => updateField('speed.land', v)} className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm text-center" fallback={30} />
             </div>
             <div>
               <label className="text-sm text-ink-secondary mb-1 block">Other (comma-separated):</label>
-              <ListField max={SHEET_LIST_MAX} aria-label="Other speeds" value={formData.speed?.other || []} onChange={(items) => updateField('speed.other', items)} parse={parseCommaList} format={formatCommaList} placeholder="fly 30 ft., swim 20 ft." className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+              <ListField max={SHEET_LIST_MAX} aria-label="Other speeds" value={formData.speed?.other || []} onChange={(items) => updateField('speed.other', items)} parse={parseCommaList} format={formatCommaList} placeholder="fly 30 ft., swim 20 ft." className="w-full px-2 py-1 field-edge rounded-sm text-sm" />
             </div>
           </div>
         </div>
@@ -1348,12 +1287,12 @@ min={0} aria-label="Land speed (ft)" value={formData.speed?.land} onChange={(v: 
           <div>
             <label className="text-xs font-semibold text-ink-secondary mb-1 block">Ancestry HP</label>
             <NumberField
-min={0} aria-label="Ancestry HP" value={formData.hp?.ancestryHp} onChange={(v: number) => updateField('hp.ancestryHp', v)} className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={6} />
+min={0} aria-label="Ancestry HP" value={formData.hp?.ancestryHp} onChange={(v: number) => updateField('hp.ancestryHp', v)} className="w-full px-2 py-1 field-edge rounded-sm text-center" fallback={6} />
           </div>
           <div>
             <label className="text-xs font-semibold text-ink-secondary mb-1 block">Class HP/Level</label>
             <NumberField
-min={0} aria-label="Class HP per level" value={formData.hp?.classHpPerLevel} onChange={(v: number) => updateField('hp.classHpPerLevel', v)} className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={6} />
+min={0} aria-label="Class HP per level" value={formData.hp?.classHpPerLevel} onChange={(v: number) => updateField('hp.classHpPerLevel', v)} className="w-full px-2 py-1 field-edge rounded-sm text-center" fallback={6} />
           </div>
           <div>
             <label className="text-xs font-semibold text-ink-secondary mb-1 block">Maximum</label>
@@ -1362,26 +1301,26 @@ min={0} aria-label="Class HP per level" value={formData.hp?.classHpPerLevel} onC
           <div>
             <label className="text-xs font-semibold text-ink-secondary mb-1 block">Current</label>
             <NumberField
-min={0} aria-label="Current HP" value={formData.hp?.current} onChange={(v: number) => updateField('hp.current', v)} className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center text-danger-ink font-bold focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+min={0} aria-label="Current HP" value={formData.hp?.current} onChange={(v: number) => updateField('hp.current', v)} className="w-full px-2 py-1 field-edge rounded-sm text-center text-danger-ink font-bold" fallback={0} />
           </div>
           <div>
             <label className="text-xs font-semibold text-ink-secondary mb-1 block">Temporary</label>
             <NumberField
-min={0} aria-label="Temporary HP" value={formData.hp?.temporary} onChange={(v: number) => updateField('hp.temporary', v)} className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center text-info-ink font-bold focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+min={0} aria-label="Temporary HP" value={formData.hp?.temporary} onChange={(v: number) => updateField('hp.temporary', v)} className="w-full px-2 py-1 field-edge rounded-sm text-center text-info-ink font-bold" fallback={0} />
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <div>
             <label className="text-xs font-semibold text-ink-secondary mb-1 block">Resistances (comma-sep)</label>
-            <ListField max={SHEET_LIST_MAX} aria-label="Resistances" value={formData.hp?.resistances || []} onChange={(items) => updateField('hp.resistances', items)} parse={parseCommaList} format={formatCommaList} placeholder="fire 5" className="w-full px-2 py-1 border border-ink/20 rounded-sm text-xs focus:outline-hidden focus:ring-2 focus:ring-brand" />
+            <ListField max={SHEET_LIST_MAX} aria-label="Resistances" value={formData.hp?.resistances || []} onChange={(items) => updateField('hp.resistances', items)} parse={parseCommaList} format={formatCommaList} placeholder="fire 5" className="w-full px-2 py-1 field-edge rounded-sm text-xs" />
           </div>
           <div>
             <label className="text-xs font-semibold text-ink-secondary mb-1 block">Immunities (comma-sep)</label>
-            <ListField max={SHEET_LIST_MAX} aria-label="Immunities" value={formData.hp?.immunities || []} onChange={(items) => updateField('hp.immunities', items)} parse={parseCommaList} format={formatCommaList} placeholder="poison" className="w-full px-2 py-1 border border-ink/20 rounded-sm text-xs focus:outline-hidden focus:ring-2 focus:ring-brand" />
+            <ListField max={SHEET_LIST_MAX} aria-label="Immunities" value={formData.hp?.immunities || []} onChange={(items) => updateField('hp.immunities', items)} parse={parseCommaList} format={formatCommaList} placeholder="poison" className="w-full px-2 py-1 field-edge rounded-sm text-xs" />
           </div>
           <div>
             <label className="text-xs font-semibold text-ink-secondary mb-1 block">Weaknesses (comma-sep)</label>
-            <ListField max={SHEET_LIST_MAX} aria-label="Weaknesses" value={formData.hp?.weaknesses || []} onChange={(items) => updateField('hp.weaknesses', items)} parse={parseCommaList} format={formatCommaList} placeholder="cold 5" className="w-full px-2 py-1 border border-ink/20 rounded-sm text-xs focus:outline-hidden focus:ring-2 focus:ring-brand" />
+            <ListField max={SHEET_LIST_MAX} aria-label="Weaknesses" value={formData.hp?.weaknesses || []} onChange={(items) => updateField('hp.weaknesses', items)} parse={parseCommaList} format={formatCommaList} placeholder="cold 5" className="w-full px-2 py-1 field-edge rounded-sm text-xs" />
           </div>
         </div>
       </div>
@@ -1393,17 +1332,17 @@ min={0} aria-label="Temporary HP" value={formData.hp?.temporary} onChange={(v: n
           <div>
             <label className="text-sm font-semibold text-danger-ink mb-1 block">Dying (0-4)</label>
             <NumberField
-min={0} max={4} aria-label="Dying" value={formData.deathAndDying?.dying} onChange={(v: number) => updateField('deathAndDying.dying', Math.min(v, 4))} className="w-full px-3 py-2 border border-ink/20 rounded-sm text-center text-xl font-bold text-danger-ink focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+min={0} max={4} aria-label="Dying" value={formData.deathAndDying?.dying} onChange={(v: number) => updateField('deathAndDying.dying', Math.min(v, 4))} className="w-full px-3 py-2 field-edge rounded-sm text-center text-xl font-bold text-danger-ink" fallback={0} />
           </div>
           <div>
             <label className="text-sm font-semibold text-warning-ink mb-1 block">Wounded (0+)</label>
             <NumberField
-min={0} aria-label="Wounded" value={formData.deathAndDying?.wounded} onChange={(v: number) => updateField('deathAndDying.wounded', v)} className="w-full px-3 py-2 border border-ink/20 rounded-sm text-center text-xl font-bold text-warning-ink focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+min={0} aria-label="Wounded" value={formData.deathAndDying?.wounded} onChange={(v: number) => updateField('deathAndDying.wounded', v)} className="w-full px-3 py-2 field-edge rounded-sm text-center text-xl font-bold text-warning-ink" fallback={0} />
           </div>
           <div>
             <label className="text-sm font-semibold text-spirit-ink mb-1 block">Doomed (0+)</label>
             <NumberField
-min={0} aria-label="Doomed" value={formData.deathAndDying?.doomed} onChange={(v: number) => updateField('deathAndDying.doomed', v)} className="w-full px-3 py-2 border border-ink/20 rounded-sm text-center text-xl font-bold text-spirit-ink focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+min={0} aria-label="Doomed" value={formData.deathAndDying?.doomed} onChange={(v: number) => updateField('deathAndDying.doomed', v)} className="w-full px-3 py-2 field-edge rounded-sm text-center text-xl font-bold text-spirit-ink" fallback={0} />
           </div>
         </div>
       </div>
@@ -1411,7 +1350,7 @@ min={0} aria-label="Doomed" value={formData.deathAndDying?.doomed} onChange={(v:
       {/* Conditions */}
       <div className="bg-ink/5 border-2 border-ink/10 rounded-lg p-4">
         <h3 className="text-lg font-bold text-ink mb-3">Conditions (comma-separated)</h3>
-        <ListField max={SHEET_LIST_MAX} aria-label="Conditions" value={formData.conditions || []} onChange={(items) => updateField('conditions', items)} parse={parseCommaList} format={formatCommaList} placeholder="frightened, sickened, etc." className="w-full px-3 py-2 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+        <ListField max={SHEET_LIST_MAX} aria-label="Conditions" value={formData.conditions || []} onChange={(items) => updateField('conditions', items)} parse={parseCommaList} format={formatCommaList} placeholder="frightened, sickened, etc." className="w-full px-3 py-2 field-edge rounded-sm" />
       </div>
 
       {/* Proficiencies */}
@@ -1455,13 +1394,13 @@ min={0} aria-label="Doomed" value={formData.deathAndDying?.doomed} onChange={(v:
           {(formData.strikes || []).map((strike, index) => (
             <div key={index} className="bg-paper border border-ink/10 rounded-lg p-3">
               <div className="flex items-center justify-between mb-2">
-                <input type="text" aria-label={`Name of strike ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={strike.name} onChange={(e) => updateField(`strikes.${index}.name`, e.target.value)} placeholder="Attack Name" className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand" />
-                <button onClick={() => { const newStrikes = formData.strikes!.filter((_, i) => i !== index); updateField('strikes', newStrikes); }} aria-label={`Remove ${strike.name || 'strike'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
+                <input type="text" aria-label={`Name of strike ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={strike.name} onChange={(e) => updateField(`strikes.${index}.name`, e.target.value)} {...askedBox(errors, `strikes.${index}.name`)} placeholder="Attack Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
+                <button onClick={() => { const newStrikes = formData.strikes!.filter((_, i) => i !== index); updateField('strikes', newStrikes); }} aria-label={`Remove ${strikeNames[index]}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <select aria-label={`Type of strike ${index + 1}`} value={strike.type} onChange={(e) => updateField(`strikes.${index}.type`, e.target.value)} className="px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand">
+                <select aria-label={`Type of strike ${index + 1}`} value={strike.type} onChange={(e) => updateField(`strikes.${index}.type`, e.target.value)} className="px-2 py-1 field-edge rounded-sm text-sm">
                   <option value="melee">Melee</option>
                   <option value="ranged">Ranged</option>
                 </select>
@@ -1472,19 +1411,19 @@ min={0} aria-label="Doomed" value={formData.deathAndDying?.doomed} onChange={(v:
                      value={strike.attackBonus}
                     onChange={(v: number) => updateField(`strikes.${index}.attackBonus`, v)}
                     placeholder="Attack Bonus"
-                    className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-2 py-1 field-edge rounded-sm text-sm text-center"
                     fallback={0}
                   />
                   {/* The bonus stays as typed; this says what the rank gives
                       with the strike's attribute and item bonus, to check it. */}
                   <p className="mt-0.5 text-xs text-ink-muted">Rank, attribute and item give {formatModifier(strikeFromRank(strike))}</p>
                 </div>
-                <input type="text" aria-label={`Damage roll of strike ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={strike.damageRoll} onChange={(e) => updateField(`strikes.${index}.damageRoll`, e.target.value)} placeholder="1d6" className="px-2 py-1 border border-ink/20 rounded-sm text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" />
-                <input type="text" aria-label={`Damage type of strike ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={strike.damageType} onChange={(e) => updateField(`strikes.${index}.damageType`, e.target.value)} placeholder="Damage Type" className="px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
-                <input type="number" min="0" aria-label={`Range of strike ${index + 1}`} value={strike.range ?? ''} onChange={(e) => updateField(`strikes.${index}.range`, e.target.value === '' ? null : parseInt(e.target.value))} placeholder="Range (ft)" className="px-2 py-1 border border-ink/20 rounded-sm text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" />
+                <input type="text" aria-label={`Damage roll of strike ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={strike.damageRoll} onChange={(e) => updateField(`strikes.${index}.damageRoll`, e.target.value)} placeholder="1d6" className="px-2 py-1 field-edge rounded-sm text-sm text-center" />
+                <input type="text" aria-label={`Damage type of strike ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={strike.damageType} onChange={(e) => updateField(`strikes.${index}.damageType`, e.target.value)} placeholder="Damage Type" className="px-2 py-1 field-edge rounded-sm text-sm" />
+                <input type="number" min="0" aria-label={`Range of strike ${index + 1}`} value={strike.range ?? ''} onChange={(e) => updateField(`strikes.${index}.range`, e.target.value === '' ? null : parseInt(e.target.value))} placeholder="Range (ft)" className="px-2 py-1 field-edge rounded-sm text-sm text-center" />
               </div>
-              <ListField max={SHEET_ROW_TAGS_MAX} aria-label={`Traits of strike ${index + 1}`} value={strike.traits || []} onChange={(items) => updateField(`strikes.${index}.traits`, items)} parse={parseCommaList} format={formatCommaList} placeholder="Traits (comma-separated)" className="w-full px-2 py-1 mt-2 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
-              <input type="text" aria-label={`Notes for strike ${index + 1}`} maxLength={SHEET_LONG_TEXT_MAX} value={strike.notes || ''} onChange={(e) => updateField(`strikes.${index}.notes`, e.target.value)} placeholder="Notes" className="w-full px-2 py-1 mt-2 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+              <ListField max={SHEET_ROW_TAGS_MAX} aria-label={`Traits of strike ${index + 1}`} value={strike.traits || []} onChange={(items) => updateField(`strikes.${index}.traits`, items)} parse={parseCommaList} format={formatCommaList} placeholder="Traits (comma-separated)" className="w-full px-2 py-1 mt-2 field-edge rounded-sm text-sm" />
+              <input type="text" aria-label={`Notes for strike ${index + 1}`} maxLength={SHEET_LONG_TEXT_MAX} value={strike.notes || ''} onChange={(e) => updateField(`strikes.${index}.notes`, e.target.value)} placeholder="Notes" className="w-full px-2 py-1 mt-2 field-edge rounded-sm text-sm" />
             </div>
           ))}
           {(!formData.strikes || formData.strikes.length === 0) && (
@@ -1516,7 +1455,7 @@ min={0} aria-label="Doomed" value={formData.deathAndDying?.doomed} onChange={(v:
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div>
               <label className="text-sm font-semibold text-ink-secondary mb-1 block">Tradition</label>
-              <select aria-label="Tradition" value={formData.spellcasting!.tradition} onChange={(e) => updateField('spellcasting.tradition', e.target.value)} className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand">
+              <select aria-label="Tradition" value={formData.spellcasting!.tradition} onChange={(e) => updateField('spellcasting.tradition', e.target.value)} className="w-full px-2 py-1 field-edge rounded-sm">
                 {['arcane', 'divine', 'primal', 'occult'].map((t) => (
                   <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>
                 ))}
@@ -1524,14 +1463,14 @@ min={0} aria-label="Doomed" value={formData.deathAndDying?.doomed} onChange={(v:
             </div>
             <div>
               <label className="text-sm font-semibold text-ink-secondary mb-1 block">Type</label>
-              <select aria-label="Type" value={formData.spellcasting!.type} onChange={(e) => updateField('spellcasting.type', e.target.value)} className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand">
+              <select aria-label="Type" value={formData.spellcasting!.type} onChange={(e) => updateField('spellcasting.type', e.target.value)} className="w-full px-2 py-1 field-edge rounded-sm">
                 <option value="prepared">Prepared</option>
                 <option value="spontaneous">Spontaneous</option>
               </select>
             </div>
             <div>
               <label className="text-sm font-semibold text-ink-secondary mb-1 block">Key Attribute</label>
-              <select aria-label="Spellcasting Key Attribute" value={formData.spellcasting!.keyAttribute} onChange={(e) => updateField('spellcasting.keyAttribute', e.target.value)} className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand">
+              <select aria-label="Spellcasting Key Attribute" value={formData.spellcasting!.keyAttribute} onChange={(e) => updateField('spellcasting.keyAttribute', e.target.value)} className="w-full px-2 py-1 field-edge rounded-sm">
                 {['intelligence', 'wisdom', 'charisma'].map((attr) => (
                   <option key={attr} value={attr}>{attr.charAt(0).toUpperCase() + attr.slice(1)}</option>
                 ))}
@@ -1545,7 +1484,7 @@ min={0} aria-label="Doomed" value={formData.deathAndDying?.doomed} onChange={(v:
                 id="fantasy-d20-spellcasting-rank"
                 value={formData.spellcasting!.spellAttackBonus?.proficiencyRank || 'untrained'}
                 onChange={(e) => updateField('spellcasting.spellAttackBonus.proficiencyRank', e.target.value as ProficiencyRank)}
-                className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="w-full px-2 py-1 field-edge rounded-sm"
               >
                 {PROFICIENCY_RANKS.map((rank) => (
                   <option key={rank} value={rank}>{rank.charAt(0).toUpperCase() + rank.slice(1)}</option>
@@ -1563,7 +1502,7 @@ min={0} aria-label="Doomed" value={formData.deathAndDying?.doomed} onChange={(v:
               <div className="flex items-center space-x-2">
                 <label className="text-sm text-ink-secondary">Item Bonus:</label>
                 <NumberField
-aria-label="Spell attack item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={formData.spellcasting!.spellAttackBonus?.itemBonus} onChange={(v: number) => updateField('spellcasting.spellAttackBonus.itemBonus', v)} className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+aria-label="Spell attack item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={formData.spellcasting!.spellAttackBonus?.itemBonus} onChange={(v: number) => updateField('spellcasting.spellAttackBonus.itemBonus', v)} className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm text-center" fallback={0} />
               </div>
               <div className="text-center pt-2 border-t border-ink/20">
                 <div className="text-xs text-ink-secondary mb-1">Total Attack</div>
@@ -1578,7 +1517,7 @@ aria-label="Spell attack item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTA
               <div className="flex items-center space-x-2">
                 <label className="text-sm text-ink-secondary">Item Bonus:</label>
                 <NumberField
-aria-label="Spell DC item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={formData.spellcasting!.spellDC?.itemBonus} onChange={(v: number) => updateField('spellcasting.spellDC.itemBonus', v)} className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+aria-label="Spell DC item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D20_ITEM_BONUS_MAX} value={formData.spellcasting!.spellDC?.itemBonus} onChange={(v: number) => updateField('spellcasting.spellDC.itemBonus', v)} className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm text-center" fallback={0} />
               </div>
               <div className="text-center pt-2 border-t border-ink/20">
                 <div className="text-xs text-ink-secondary mb-1">Total DC</div>
@@ -1601,8 +1540,8 @@ aria-label="Spell DC item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D
           <div className="space-y-2">
             {(formData.spellcasting!.cantrips || []).map((cantrip, index) => (
               <div key={index} className="flex items-center justify-between bg-paper border border-ink/10 rounded-lg p-2">
-                <input type="text" aria-label={`Name of cantrip ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={cantrip.name} onChange={(e) => updateField(`spellcasting.cantrips.${index}.name`, e.target.value)} placeholder="Cantrip Name" className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
-                <button onClick={() => { const newCantrips = formData.spellcasting!.cantrips!.filter((_, i) => i !== index); updateField('spellcasting.cantrips', newCantrips); }} aria-label={`Remove ${cantrip.name || 'cantrip'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
+                <input type="text" aria-label={`Name of cantrip ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={cantrip.name} onChange={(e) => updateField(`spellcasting.cantrips.${index}.name`, e.target.value)} {...askedBox(errors, `spellcasting.cantrips.${index}.name`)} placeholder="Cantrip Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm" />
+                <button onClick={() => { const newCantrips = formData.spellcasting!.cantrips!.filter((_, i) => i !== index); updateField('spellcasting.cantrips', newCantrips); }} aria-label={`Remove ${cantripNames[index]}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -1624,9 +1563,9 @@ aria-label="Spell DC item bonus" min={FANTASY_D20_ITEM_BONUS_MIN} max={FANTASY_D
                   <div className="text-xs font-semibold text-center text-ink-secondary mb-1">Rank {rank}</div>
                   <div className="flex flex-col space-y-1">
                     <NumberField
-aria-label={`Rank ${rank} slots`} min={0} max={SPELL_SLOTS_MAX} value={slots.total} onChange={(v: number) => updateField(`spellcasting.slots.${rank}`, { total: v, expended: Math.min(slots.expended, Math.max(0, v)) })} placeholder="Total" className="w-full px-1 py-0.5 border border-ink/20 rounded-sm text-xs text-center focus:outline-hidden focus:ring-1 focus:ring-brand" fallback={0} />
+aria-label={`Rank ${rank} slots`} min={0} max={SPELL_SLOTS_MAX} value={slots.total} onChange={(v: number) => updateField(`spellcasting.slots.${rank}`, { total: v, expended: Math.min(slots.expended, Math.max(0, v)) })} placeholder="Total" className="w-full px-1 py-0.5 field-edge rounded-sm text-xs text-center" fallback={0} />
                     <NumberField
-aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slots.expended} onChange={(v: number) => updateField(`spellcasting.slots.${rank}.expended`, Math.min(v, slots.total || 0))} placeholder="Used" className="w-full px-1 py-0.5 border border-spirit/30 rounded-sm text-xs text-center text-spirit-ink focus:outline-hidden focus:ring-1 focus:ring-brand" fallback={0} />
+aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slots.expended} onChange={(v: number) => updateField(`spellcasting.slots.${rank}.expended`, Math.min(v, slots.total || 0))} placeholder="Used" className="w-full px-1 py-0.5 field-edge rounded-sm text-xs text-center text-spirit-ink" fallback={0} />
                   </div>
                 </div>
               );
@@ -1648,20 +1587,20 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
             {(formData.spellcasting!.spells || []).map((spell, index) => (
               <div key={index} className="bg-paper border border-ink/10 rounded-lg p-2">
                 <div className="flex items-center justify-between mb-2">
-                  <input type="text" aria-label={`Name of spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.spells.${index}.name`, e.target.value)} placeholder="Spell Name" className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand" />
-                  <button onClick={() => { const newSpells = (formData.spellcasting?.spells ?? []).filter((_, i) => i !== index); updateField('spellcasting.spells', newSpells); }} aria-label={`Remove ${spell.name || 'spell'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
+                  <input type="text" aria-label={`Name of spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.spells.${index}.name`, e.target.value)} {...askedBox(errors, `spellcasting.spells.${index}.name`)} placeholder="Spell Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
+                  <button onClick={() => { const newSpells = (formData.spellcasting?.spells ?? []).filter((_, i) => i !== index); updateField('spellcasting.spells', newSpells); }} aria-label={`Remove ${spellNames[index]}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
                 <div className="flex items-center space-x-2">
-                  <select aria-label={`Rank of spell ${index + 1}`} value={spell.rank} onChange={(e) => updateField(`spellcasting.spells.${index}.rank`, parseInt(e.target.value))} className="px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand">
+                  <select aria-label={`Rank of spell ${index + 1}`} value={spell.rank} onChange={(e) => updateField(`spellcasting.spells.${index}.rank`, parseInt(e.target.value))} className="px-2 py-1 field-edge rounded-sm text-sm">
                     {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((r) => (
                       <option key={r} value={r}>Rank {r}</option>
                     ))}
                   </select>
                   {formData.spellcasting!.type === 'prepared' && (
                     <label className="flex items-center text-sm">
-                      <input type="checkbox" checked={spell.prepared || false} onChange={(e) => updateField(`spellcasting.spells.${index}.prepared`, e.target.checked)} className="mr-1" />
+                      <input type="checkbox" aria-label={`Prepared: ${spellNames[index]}`} checked={spell.prepared || false} onChange={(e) => updateField(`spellcasting.spells.${index}.prepared`, e.target.checked)} className="mr-1" />
                       Prepared
                     </label>
                   )}
@@ -1691,7 +1630,7 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
                   max={focusPool}
                   value={formData.spellcasting!.focusSpells?.focusPoints?.current}
                   onChange={(v: number) => updateField('spellcasting.focusSpells.focusPoints.current', Math.min(v, focusPool))}
-                  className="w-12 px-2 py-1 border border-ink/20 rounded-sm text-center font-bold focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="w-12 px-2 py-1 field-edge rounded-sm text-center font-bold"
                   fallback={0}
                 />
                 <span className="text-sm text-ink-secondary">/</span>
@@ -1707,7 +1646,7 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
                       current: Math.min(formData.spellcasting!.focusSpells?.focusPoints?.current ?? 0, total),
                     });
                   }}
-                  className="w-12 px-2 py-1 border border-ink/20 rounded-sm text-center font-bold focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="w-12 px-2 py-1 field-edge rounded-sm text-center font-bold"
                   fallback={0}
                 />
               </div>
@@ -1721,8 +1660,8 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
           <div className="space-y-2">
             {(formData.spellcasting!.focusSpells?.spells || []).map((spell, index) => (
               <div key={index} className="flex items-center justify-between bg-paper border border-ink/10 rounded-lg p-2">
-                <input type="text" aria-label={`Name of focus spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.focusSpells.spells.${index}.name`, e.target.value)} placeholder="Focus Spell Name" className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
-                <button onClick={() => { const newFocusSpells = (formData.spellcasting?.focusSpells?.spells ?? []).filter((_, i) => i !== index); updateField('spellcasting.focusSpells.spells', newFocusSpells); }} aria-label={`Remove ${spell.name || 'focus spell'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
+                <input type="text" aria-label={`Name of focus spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.focusSpells.spells.${index}.name`, e.target.value)} {...askedBox(errors, `spellcasting.focusSpells.spells.${index}.name`)} placeholder="Focus Spell Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm" />
+                <button onClick={() => { const newFocusSpells = (formData.spellcasting?.focusSpells?.spells ?? []).filter((_, i) => i !== index); updateField('spellcasting.focusSpells.spells', newFocusSpells); }} aria-label={`Remove ${focusSpellNames[index]}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -1747,13 +1686,13 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
             {(formData.spellcasting!.innateSpells || []).map((spell, index) => (
               <div key={index} className="bg-paper border border-ink/10 rounded-lg p-2">
                 <div className="flex items-center justify-between mb-2">
-                  <input type="text" aria-label={`Name of innate spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.innateSpells.${index}.name`, e.target.value)} placeholder="Innate Spell Name" className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand" />
-                  <button onClick={() => { const newInnateSpells = (formData.spellcasting?.innateSpells ?? []).filter((_, i) => i !== index); updateField('spellcasting.innateSpells', newInnateSpells); }} aria-label={`Remove ${spell.name || 'innate spell'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
+                  <input type="text" aria-label={`Name of innate spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.name} onChange={(e) => updateField(`spellcasting.innateSpells.${index}.name`, e.target.value)} {...askedBox(errors, `spellcasting.innateSpells.${index}.name`)} placeholder="Innate Spell Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
+                  <button onClick={() => { const newInnateSpells = (formData.spellcasting?.innateSpells ?? []).filter((_, i) => i !== index); updateField('spellcasting.innateSpells', newInnateSpells); }} aria-label={`Remove ${innateSpellNames[index]}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
-                <input type="text" aria-label={`Frequency of innate spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.frequency} onChange={(e) => updateField(`spellcasting.innateSpells.${index}.frequency`, e.target.value)} placeholder="Frequency (e.g., at will, 1/day)" className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
-                <textarea maxLength={SHEET_LONG_TEXT_MAX} value={spell.notes || ''} onChange={(e) => updateField(`spellcasting.innateSpells.${index}.notes`, e.target.value)} placeholder="Notes (e.g., where it comes from)" aria-label={`Notes for innate spell ${index + 1}`} rows={2} className="w-full px-2 py-1 mt-2 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+                <input type="text" aria-label={`Frequency of innate spell ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={spell.frequency} onChange={(e) => updateField(`spellcasting.innateSpells.${index}.frequency`, e.target.value)} placeholder="Frequency (e.g., at will, 1/day)" className="w-full px-2 py-1 field-edge rounded-sm text-sm" />
+                <textarea maxLength={SHEET_LONG_TEXT_MAX} value={spell.notes || ''} onChange={(e) => updateField(`spellcasting.innateSpells.${index}.notes`, e.target.value)} placeholder="Notes (e.g., where it comes from)" aria-label={`Notes for innate spell ${index + 1}`} rows={2} className="w-full px-2 py-1 mt-2 field-edge rounded-sm text-sm" />
               </div>
             ))}
             {(!formData.spellcasting!.innateSpells || formData.spellcasting!.innateSpells.length === 0) && (
@@ -1775,13 +1714,13 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
           <div className="space-y-2">
             {(formData.spellcasting!.rituals || []).map((ritual, index) => (
               <div key={index} className="flex items-center justify-between bg-paper border border-ink/10 rounded-lg p-2">
-                <input type="text" aria-label={`Name of ritual ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={ritual.name} onChange={(e) => updateField(`spellcasting.rituals.${index}.name`, e.target.value)} placeholder="Ritual Name" className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
-                <select aria-label={`Rank of ritual ${index + 1}`} value={ritual.rank} onChange={(e) => updateField(`spellcasting.rituals.${index}.rank`, parseInt(e.target.value))} className="ml-2 px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand">
+                <input type="text" aria-label={`Name of ritual ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={ritual.name} onChange={(e) => updateField(`spellcasting.rituals.${index}.name`, e.target.value)} {...askedBox(errors, `spellcasting.rituals.${index}.name`)} placeholder="Ritual Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm" />
+                <select aria-label={`Rank of ritual ${index + 1}`} value={ritual.rank} onChange={(e) => updateField(`spellcasting.rituals.${index}.rank`, parseInt(e.target.value))} className="ml-2 px-2 py-1 field-edge rounded-sm text-sm">
                   {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((r) => (
                     <option key={r} value={r}>Rank {r}</option>
                   ))}
                 </select>
-                <button onClick={() => { const newRituals = formData.spellcasting!.rituals!.filter((_, i) => i !== index); updateField('spellcasting.rituals', newRituals); }} aria-label={`Remove ${ritual.name || 'ritual'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
+                <button onClick={() => { const newRituals = formData.spellcasting!.rituals!.filter((_, i) => i !== index); updateField('spellcasting.rituals', newRituals); }} aria-label={`Remove ${ritualNames[index]}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -1805,7 +1744,7 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
             <div key={currency.key}>
               <label className="text-sm font-semibold text-ink-secondary mb-1 block">{currency.label}</label>
               <NumberField
-min={0} aria-label={currency.label} value={formData.currency?.[currency.key]} onChange={(v: number) => updateField(`currency.${currency.key}`, v)} className="w-full px-2 py-2 border border-ink/20 rounded-sm text-center font-bold focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+min={0} aria-label={currency.label} value={formData.currency?.[currency.key]} onChange={(v: number) => updateField(`currency.${currency.key}`, v)} className="w-full px-2 py-2 field-edge rounded-sm text-center font-bold" fallback={0} />
             </div>
           ))}
         </div>
@@ -1835,30 +1774,30 @@ min={0} aria-label={currency.label} value={formData.currency?.[currency.key]} on
           {(formData.inventory || []).map((item, index) => (
             <div key={index} className="bg-paper border border-ink/10 rounded-lg p-3">
               <div className="flex items-center justify-between mb-2">
-                <input type="text" aria-label={`Name of item ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={item.name} onChange={(e) => updateField(`inventory.${index}.name`, e.target.value)} placeholder="Item Name" className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand" />
-                <button onClick={() => { const newInventory = formData.inventory!.filter((_, i) => i !== index); updateField('inventory', newInventory); }} aria-label={`Remove ${item.name || 'item'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
+                <input type="text" aria-label={`Name of item ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={item.name} onChange={(e) => updateField(`inventory.${index}.name`, e.target.value)} {...askedBox(errors, `inventory.${index}.name`)} placeholder="Item Name" className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold" />
+                <button onClick={() => { const newInventory = formData.inventory!.filter((_, i) => i !== index); updateField('inventory', newInventory); }} aria-label={`Remove ${itemNames[index]}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <NumberField
-min={0} aria-label={`Quantity of item ${index + 1}`} value={item.quantity} onChange={(v: number) => updateField(`inventory.${index}.quantity`, v)} placeholder="Qty" className="px-2 py-1 border border-ink/20 rounded-sm text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={1} />
-                <input type="text" aria-label={`Bulk of item ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={item.bulk} onChange={(e) => updateField(`inventory.${index}.bulk`, e.target.value)} placeholder="Bulk" className="px-2 py-1 border border-ink/20 rounded-sm text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" />
+min={0} aria-label={`Quantity of item ${index + 1}`} value={item.quantity} onChange={(v: number) => updateField(`inventory.${index}.quantity`, v)} placeholder="Qty" className="px-2 py-1 field-edge rounded-sm text-sm text-center" fallback={1} />
+                <input type="text" aria-label={`Bulk of item ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={item.bulk} onChange={(e) => updateField(`inventory.${index}.bulk`, e.target.value)} placeholder="Bulk" className="px-2 py-1 field-edge rounded-sm text-sm text-center" />
                 {/* Prices run to silver and copper: 5 sp is 0.5 gp. */}
                 <NumberField
-min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} value={item.value} onChange={(v: number) => updateField(`inventory.${index}.value`, v)} placeholder="Value" className="px-2 py-1 border border-ink/20 rounded-sm text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={0} />
+min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} value={item.value} onChange={(v: number) => updateField(`inventory.${index}.value`, v)} placeholder="Value" className="px-2 py-1 field-edge rounded-sm text-sm text-center" fallback={0} />
                 <div className="flex items-center space-x-1 text-xs">
                   <label className="flex items-center">
-                    <input type="checkbox" checked={item.equipped || false} onChange={(e) => updateField(`inventory.${index}.equipped`, e.target.checked)} className="mr-1" />
+                    <input type="checkbox" aria-label={`Equip ${itemNames[index]}`} checked={item.equipped || false} onChange={(e) => updateField(`inventory.${index}.equipped`, e.target.checked)} className="mr-1" />
                     Equip
                   </label>
                   <label className="flex items-center">
-                    <input type="checkbox" checked={item.invested || false} onChange={(e) => updateField(`inventory.${index}.invested`, e.target.checked)} className="mr-1" />
+                    <input type="checkbox" aria-label={`Invest ${itemNames[index]}`} checked={item.invested || false} onChange={(e) => updateField(`inventory.${index}.invested`, e.target.checked)} className="mr-1" />
                     Invest
                   </label>
                 </div>
               </div>
-              <input type="text" aria-label={`Notes for item ${index + 1}`} maxLength={SHEET_LONG_TEXT_MAX} value={item.notes || ''} onChange={(e) => updateField(`inventory.${index}.notes`, e.target.value)} placeholder="Notes" className="w-full px-2 py-1 mt-2 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+              <input type="text" aria-label={`Notes for item ${index + 1}`} maxLength={SHEET_LONG_TEXT_MAX} value={item.notes || ''} onChange={(e) => updateField(`inventory.${index}.notes`, e.target.value)} placeholder="Notes" className="w-full px-2 py-1 mt-2 field-edge rounded-sm text-sm" />
             </div>
           ))}
           {(!formData.inventory || formData.inventory.length === 0) && (
@@ -1878,6 +1817,10 @@ min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} va
       { key: 'bonus', word: 'bonus', label: 'Bonus Feats' },
     ];
 
+    const [featureNames, ...featNames] = namesApartAcross([
+      classFeatureRows.map((feature, index) => feature.name || `class feature ${index + 1}`),
+      ...featCategories.map(({ key, word }) => (formData.feats?.[key] || []).map((feat, index) => feat.name || `${word} feat ${index + 1}`)),
+    ]);
     return (
       <div className="space-y-6">
         {/* Class Features */}
@@ -1904,9 +1847,10 @@ min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} va
                     maxLength={SHEET_SHORT_TEXT_MAX}
                      placeholder="Class Feature Name"
                     aria-label={`Class feature ${index + 1} name`}
-                    className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    {...askedBox(errors, `classFeatures.${index}.name`)}
+                    className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm"
                   />
-                  <button onClick={() => updateField('classFeatures', classFeatureRows.filter((_, i) => i !== index))} aria-label={`Remove ${feature.name || 'class feature'}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
+                  <button onClick={() => updateField('classFeatures', classFeatureRows.filter((_, i) => i !== index))} aria-label={`Remove ${featureNames[index]}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
@@ -1917,7 +1861,7 @@ min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} va
                    placeholder="Description (optional)"
                   aria-label={`Class feature ${index + 1} description`}
                   rows={2}
-                  className="w-full px-2 py-1 text-sm border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="w-full px-2 py-1 text-sm field-edge rounded-sm"
                 />
               </div>
             ))}
@@ -1928,11 +1872,11 @@ min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} va
         </div>
 
         {/* Feats by Category */}
-        {featCategories.map(({ key, word, label }) => (
+        {featCategories.map(({ key, word, label }, category) => (
           <div key={key} className="bg-ink/5 border-2 border-ink/10 rounded-lg p-4">
             <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 mb-3">
               <h3 className="text-lg font-bold text-ink">{label}</h3>
-              <Button variant="primary" size="sm" onClick={() => { const currentFeats = formData.feats?.[key] || []; const newFeats = [...currentFeats, { name: 'New Feat', level: formData.level || 1, description: '' }]; updateField(`feats.${key}`, newFeats); }} disabled={listIsFull(formData.feats?.[key])} className="flex items-center space-x-1">
+              <Button variant="primary" size="sm" aria-label={`Add Feat: ${label}`} onClick={() => { const currentFeats = formData.feats?.[key] || []; const newFeats = [...currentFeats, { name: 'New Feat', level: formData.level || 1, description: '' }]; updateField(`feats.${key}`, newFeats); }} disabled={listIsFull(formData.feats?.[key])} className="flex items-center space-x-1">
                 <Plus className="w-4 h-4" />
                 <span>Add Feat</span>
               </Button>
@@ -1942,17 +1886,17 @@ min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} va
               {(formData.feats?.[key] || []).map((feat, index) => (
                 <div key={index} className="bg-paper border border-ink/10 rounded-lg p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2 sm:flex-nowrap sm:gap-0">
-                    <input type="text" aria-label={`Name of ${word} feat ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={feat.name} onChange={(e) => updateField(`feats.${key}.${index}.name`, e.target.value)} placeholder="Feat Name" className="min-w-0 flex-1 basis-full sm:basis-0 px-2 py-1 border border-ink/20 rounded-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand" />
+                    <input type="text" aria-label={`Name of ${word} feat ${index + 1}`} maxLength={SHEET_SHORT_TEXT_MAX} value={feat.name} onChange={(e) => updateField(`feats.${key}.${index}.name`, e.target.value)} {...askedBox(errors, `feats.${key}.${index}.name`)} placeholder="Feat Name" className="min-w-0 flex-1 basis-full sm:basis-0 px-2 py-1 field-edge rounded-sm font-semibold" />
                     <div className="flex items-center space-x-2 sm:ml-2">
                       <label className="text-xs text-ink-secondary">Level:</label>
                       <NumberField
-aria-label={`Level of ${word} feat ${index + 1}`} min={1} max={20} value={feat.level} onChange={(v: number) => updateField(`feats.${key}.${index}.level`, v)} className="w-16 px-2 py-1 border border-ink/20 rounded-sm text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand" fallback={1} />
+aria-label={`Level of ${word} feat ${index + 1}`} min={1} max={20} value={feat.level} onChange={(v: number) => updateField(`feats.${key}.${index}.level`, v)} className="w-16 px-2 py-1 field-edge rounded-sm text-sm text-center" fallback={1} />
                     </div>
-                    <button onClick={() => { const newFeats = formData.feats![key].filter((_, i) => i !== index); updateField(`feats.${key}`, newFeats); }} aria-label={`Remove ${feat.name || `${word} feat`}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
+                    <button onClick={() => { const newFeats = formData.feats![key].filter((_, i) => i !== index); updateField(`feats.${key}`, newFeats); }} aria-label={`Remove ${featNames[category][index]}`} className="touch-target inline-flex items-center justify-center ml-2 px-2 py-1 rounded-sm text-danger-ink hover:bg-danger/10">
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                  <textarea aria-label={`Description of ${word} feat ${index + 1}`} maxLength={SHEET_LONG_TEXT_MAX} value={feat.description || ''} onChange={(e) => updateField(`feats.${key}.${index}.description`, e.target.value)} placeholder="Feat description or benefits..." rows={2} className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+                  <textarea aria-label={`Description of ${word} feat ${index + 1}`} maxLength={SHEET_LONG_TEXT_MAX} value={feat.description || ''} onChange={(e) => updateField(`feats.${key}.${index}.description`, e.target.value)} placeholder="Feat description or benefits..." rows={2} className="w-full px-2 py-1 field-edge rounded-sm text-sm" />
                 </div>
               ))}
               {(!formData.feats?.[key] || formData.feats![key].length === 0) && (
@@ -1973,12 +1917,12 @@ aria-label={`Level of ${word} feat ${index + 1}`} min={1} max={20} value={feat.l
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           <div>
             <label className="text-xs font-semibold text-ink-secondary mb-1 block">Age</label>
-            <input type="text" aria-label="Age" maxLength={SHEET_SHORT_TEXT_MAX} value={formData.appearance?.age || ''} onChange={(e) => updateField('appearance.age', e.target.value)} className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+            <input type="text" aria-label="Age" maxLength={SHEET_SHORT_TEXT_MAX} value={formData.appearance?.age || ''} onChange={(e) => updateField('appearance.age', e.target.value)} className="w-full px-2 py-1 field-edge rounded-sm" />
           </div>
           {(['height', 'weight', 'eyes', 'skin', 'hair'] as const).map((field) => (
             <div key={field}>
               <label className="text-xs font-semibold text-ink-secondary mb-1 block capitalize">{field}</label>
-              <input type="text" aria-label={field.charAt(0).toUpperCase() + field.slice(1)} maxLength={SHEET_SHORT_TEXT_MAX} value={formData.appearance?.[field] || ''} onChange={(e) => updateField(`appearance.${field}`, e.target.value)} className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+              <input type="text" aria-label={field.charAt(0).toUpperCase() + field.slice(1)} maxLength={SHEET_SHORT_TEXT_MAX} value={formData.appearance?.[field] || ''} onChange={(e) => updateField(`appearance.${field}`, e.target.value)} className="w-full px-2 py-1 field-edge rounded-sm" />
             </div>
           ))}
         </div>
@@ -1991,7 +1935,7 @@ aria-label={`Level of ${word} feat ${index + 1}`} min={1} max={20} value={feat.l
           {(['traits', 'ideals', 'bonds', 'flaws'] as const).map((field) => (
             <div key={field}>
               <label className="text-sm font-semibold text-ink-secondary mb-1 block capitalize">{field}</label>
-              <textarea aria-label={field.charAt(0).toUpperCase() + field.slice(1)} maxLength={SHEET_LONG_TEXT_MAX} value={formData.personality?.[field] || ''} onChange={(e) => updateField(`personality.${field}`, e.target.value)} rows={2} className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand" />
+              <textarea aria-label={field.charAt(0).toUpperCase() + field.slice(1)} maxLength={SHEET_LONG_TEXT_MAX} value={formData.personality?.[field] || ''} onChange={(e) => updateField(`personality.${field}`, e.target.value)} rows={2} className="w-full px-3 py-2 field-edge rounded-lg" />
             </div>
           ))}
         </div>
@@ -2000,21 +1944,21 @@ aria-label={`Level of ${word} feat ${index + 1}`} min={1} max={20} value={feat.l
       {/* Languages */}
       <div className="bg-ink/5 border-2 border-ink/10 rounded-lg p-4">
         <h3 className="text-lg font-bold text-ink mb-3">Languages (comma-separated)</h3>
-        <ListField max={SHEET_LIST_MAX} aria-label="Languages" value={formData.languages || []} onChange={(items) => updateField('languages', items)} parse={parseCommaList} format={formatCommaList} placeholder="Common, Elven, Draconic" className="w-full px-3 py-2 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+        <ListField max={SHEET_LIST_MAX} aria-label="Languages" value={formData.languages || []} onChange={(items) => updateField('languages', items)} parse={parseCommaList} format={formatCommaList} placeholder="Common, Elven, Draconic" className="w-full px-3 py-2 field-edge rounded-sm" />
       </div>
 
       {/* Backstory */}
       <div className="bg-ink/5 border-2 border-ink/10 rounded-lg p-4">
         <h3 className="text-lg font-bold text-ink mb-3">Backstory</h3>
-        <textarea aria-label="Backstory" maxLength={SHEET_LONG_TEXT_MAX} value={formData.backstory || ''} onChange={(e) => updateField('backstory', e.target.value)} rows={6} placeholder="Tell your character's story..." className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand" />
+        <textarea aria-label="Backstory" maxLength={SHEET_LONG_TEXT_MAX} value={formData.backstory || ''} onChange={(e) => updateField('backstory', e.target.value)} rows={6} placeholder="Tell your character's story..." className="w-full px-3 py-2 field-edge rounded-lg" />
       </div>
 
       {/* Allies & Organizations */}
       <div className="bg-ink/5 border-2 border-ink/10 rounded-lg p-4">
         <h3 className="text-lg font-bold text-ink mb-3">Allies & Organizations</h3>
         <div className="space-y-2">
-          <input type="text" aria-label="Organization" maxLength={SHEET_LONG_TEXT_MAX} value={formData.alliesAndOrganizations?.name || ''} onChange={(e) => updateField('alliesAndOrganizations.name', e.target.value)} placeholder="Organization Name" className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
-          <textarea aria-label="Organization description" maxLength={SHEET_LONG_TEXT_MAX} value={formData.alliesAndOrganizations?.description || ''} onChange={(e) => updateField('alliesAndOrganizations.description', e.target.value)} rows={3} placeholder="Description" className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+          <input type="text" aria-label="Organization" maxLength={SHEET_LONG_TEXT_MAX} value={formData.alliesAndOrganizations?.name || ''} onChange={(e) => updateField('alliesAndOrganizations.name', e.target.value)} placeholder="Organization Name" className="w-full px-2 py-1 field-edge rounded-sm" />
+          <textarea aria-label="Organization description" maxLength={SHEET_LONG_TEXT_MAX} value={formData.alliesAndOrganizations?.description || ''} onChange={(e) => updateField('alliesAndOrganizations.description', e.target.value)} rows={3} placeholder="Description" className="w-full px-2 py-1 field-edge rounded-sm" />
         </div>
       </div>
 
@@ -2022,37 +1966,23 @@ aria-label={`Level of ${word} feat ${index + 1}`} min={1} max={20} value={feat.l
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-ink/5 border border-ink/10 rounded-lg p-4">
           <h3 className="text-md font-bold text-ink mb-2">Notes</h3>
-          <textarea aria-label="Notes" maxLength={SHEET_LONG_TEXT_MAX} value={formData.notes || ''} onChange={(e) => updateField('notes', e.target.value)} rows={4} className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand" />
+          <textarea aria-label="Notes" maxLength={SHEET_LONG_TEXT_MAX} value={formData.notes || ''} onChange={(e) => updateField('notes', e.target.value)} rows={4} className="w-full px-3 py-2 field-edge rounded-lg" />
         </div>
         <div className="bg-ink/5 border border-ink/10 rounded-lg p-4">
           <h3 className="text-md font-bold text-ink mb-2">Treasure</h3>
-          <textarea aria-label="Treasure" maxLength={SHEET_LONG_TEXT_MAX} value={formData.treasure || ''} onChange={(e) => updateField('treasure', e.target.value)} rows={4} className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand" />
+          <textarea aria-label="Treasure" maxLength={SHEET_LONG_TEXT_MAX} value={formData.treasure || ''} onChange={(e) => updateField('treasure', e.target.value)} rows={4} className="w-full px-3 py-2 field-edge rounded-lg" />
         </div>
       </div>
     </div>
   );
 
-  const refusals = [...new Set(Object.entries(errors).filter(([key, message]) => message && !NOT_IN_SUMMARY.has(key)).map(([, message]) => message))];
+  const refusals = Object.fromEntries(Object.entries(errors).filter(([key]) => !NOT_IN_SUMMARY.has(key)));
 
   return (
-    <div
-      className="bg-paper border-2 border-ink/10 rounded-lg overflow-hidden shadow-lg"
-      onInputCapture={noteInteraction}
-      onChangeCapture={noteInteraction}
-      onPointerDownCapture={noteInteraction}
-    >
+    <div className="bg-paper border-2 border-ink/10 rounded-lg overflow-hidden shadow-lg">
       {renderHeader()}
       <SheetTabs id={sheetTabsId} tabs={TABS} active={activeTab} onSelect={setActiveTab} underline={isCustomColor ? customColorHex : selectedColor.hex} />
-      {refusals.length > 0 && (
-        <div role="alert" className="mx-3 sm:mx-6 mt-4 px-3 py-2 text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg">
-          <p className="font-semibold">This sheet can&apos;t be saved yet:</p>
-          <ul className="list-disc pl-5">
-            {refusals.map((message) => (
-              <li key={message}>{message}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <SheetRefusals refusals={refusals} tabs={TABS} tabOf={tabOfError} onOpenTab={setActiveTab} />
       {openingChanges.length > 0 && (
         <p role="status" className="mx-3 sm:mx-6 mt-4 px-3 py-2 text-sm text-warning-ink bg-warning/10 border border-warning/30 rounded-lg">
           Some numbers on this sheet changed to follow the rules as it opened: {openingChanges.join(', ')}. Saving
@@ -2067,9 +1997,6 @@ aria-label={`Level of ${word} feat ${index + 1}`} min={1} max={20} value={feat.l
         {activeTab === 'feats' && renderFeatsTab()}
         {activeTab === 'bio' && renderBioTab()}
       </div>
-      {errors.submit && (
-        <div className="px-3 sm:px-6 pb-4 text-sm text-danger-ink">{errors.submit}</div>
-      )}
     </div>
   );
 };

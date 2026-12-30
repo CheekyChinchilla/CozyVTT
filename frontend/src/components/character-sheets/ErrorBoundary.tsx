@@ -19,17 +19,16 @@ interface Props {
 
 interface State {
   hasError: boolean;
-  error: Error | null;
 }
 
 export class CharacterSheetErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false };
   }
 
-  static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, error };
+  static getDerivedStateFromError(): State {
+    return { hasError: true };
   }
 
   override componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
@@ -39,7 +38,7 @@ export class CharacterSheetErrorBoundary extends Component<Props, State> {
 
   override componentDidUpdate(prevProps: Props) {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false, error: null });
+      this.setState({ hasError: false });
     }
   }
 
@@ -59,9 +58,9 @@ export class CharacterSheetErrorBoundary extends Component<Props, State> {
               Error Loading Character Sheet
             </h3>
             <p className="text-sm text-stone-gray text-center max-w-md">
-              {this.state.error?.message || 'An unexpected error occurred while loading the character sheet.'}
+              An unexpected error occurred while loading the character sheet.
             </p>
-            <Button onClick={() => this.setState({ hasError: false, error: null })}>
+            <Button onClick={() => this.setState({ hasError: false })}>
               Try Again
             </Button>
           </div>

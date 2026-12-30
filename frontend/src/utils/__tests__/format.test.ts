@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+  counted,
   formatDate,
+  formatDaysAgo,
   formatDateTime,
   formatRelativeTime,
   formatFileSize,
@@ -175,6 +177,26 @@ describe('formatDuration', () => {
     expect([-5000, ...lengths].map((ms) => formatDuration(ms, 'words'))).toEqual([
       '0 minutes', '0 minutes', '0 minutes', '0 minutes', '1 minute', '1 minute',
       '1 hour 0 minutes', '1 hour 1 minute', '2 hours 1 minute', '24 hours 0 minutes',
+    ]);
+  });
+});
+
+describe('a number with its noun', () => {
+  it('uses the one form for 1 alone', () => {
+    expect([0, 1, 2, 1500].map((n) => counted(n, 'file'))).toEqual(['0 files', '1 file', '2 files', '1,500 files']);
+    expect([1, 2].map((n) => counted(n, 'entry', 'entries'))).toEqual(['1 entry', '2 entries']);
+  });
+});
+
+describe('formatDaysAgo', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2024-06-15T12:00:00Z')); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('names the days, weeks, months and years, one of each in the singular', () => {
+    const ago = (days: number) => formatDaysAgo(new Date(Date.now() - days * 24 * 60 * 60 * 1000));
+    expect([-1, 0, 1, 2, 6, 7, 13, 14, 29, 30, 59, 60, 364, 365, 800].map(ago)).toEqual([
+      'Today', 'Today', 'Yesterday', '2 days ago', '6 days ago', '1 week ago', '1 week ago', '2 weeks ago', '4 weeks ago',
+      '1 month ago', '1 month ago', '2 months ago', '12 months ago', '1 year ago', '2 years ago',
     ]);
   });
 });

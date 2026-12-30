@@ -4,6 +4,8 @@
  */
 
 import { useState, FormEvent, useEffect, useRef } from 'react';
+import ErrorLine from '@/components/common/ErrorLine';
+import GameSystemsNotLoaded from '@/components/common/GameSystemsNotLoaded';
 import { Loader2, User, Sparkles } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/ui';
@@ -15,7 +17,8 @@ import { SHEET_NAME_MAX } from '@/constants/sheetLimits';
 import api from '@/services/api';
 import { refetchGameSystemsAfterRefusal } from '@/hooks/queries';
 import Button from '@/components/ui/Button';
-import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
+import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
+import LoadFailed from '@/components/common/LoadFailed';
 
 /** Set when the character was made and publishing it as a template was not. */
 export interface TemplatePublishFailure {
@@ -58,6 +61,7 @@ export default function NewCharacterModal({
   const [availableCampaigns, setAvailableCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingCampaigns, setLoadingCampaigns] = useState(false);
+  const [campaignsFailed, setCampaignsFailed] = useState(false);
   const [error, setError] = useState('');
 
   // Fetch user's campaigns when modal opens
@@ -88,8 +92,10 @@ export default function NewCharacterModal({
     try {
       const response = await api.listCampaigns();
       setAvailableCampaigns(response.campaigns);
+      setCampaignsFailed(false);
     } catch (err) {
       console.error('Failed to fetch campaigns:', errorSummary(err));
+      setCampaignsFailed(true);
     } finally {
       setLoadingCampaigns(false);
     }
@@ -217,10 +223,10 @@ export default function NewCharacterModal({
         const errorList = issues
           .map((e) => `• ${e.path}: ${e.message}`)
           .join('\n');
-        setError(`${apiErrorMessage(err)}\n\n${errorList}`);
+        setError(`${apiErrorMessage(err) || 'Failed to create character. Change what is listed here and try again.'}\n\n${errorList}`);
         console.error('Validation errors:', issues);
       } else {
-        setError(apiErrorMessage(err) || errorMessage(err) || 'Failed to create character');
+        setError(apiErrorMessage(err) || 'Failed to create character. Try again.');
       }
       // A package disabled or updated meanwhile: the list is fetched again,
       // and outside a campaign a package it no longer offers is no longer
@@ -254,11 +260,11 @@ export default function NewCharacterModal({
     <Modal open={isOpen} onClose={handleClose} title="Create New Character" icon={User} size="lg" closeDisabled={loading}>
       {/* Error Alert */}
       {error && (
-                <div role="alert" className="mb-4 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 max-h-60 overflow-y-auto">
+                <ErrorLine className="mb-4 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 max-h-60 overflow-y-auto">
                   <p className="text-sm text-danger-ink font-medium whitespace-pre-wrap font-mono">
                     {error}
                   </p>
-                </div>
+                </ErrorLine>
               )}
 
               {/* Form */}
@@ -315,6 +321,11 @@ export default function NewCharacterModal({
                     <p className="mt-1 text-xs text-ink-muted">
                       Assign to a campaign now, or leave unassigned for later
                     </p>
+                    {campaignsFailed && (
+                      <LoadFailed onRetry={fetchUserCampaigns} className="mt-2">
+                        Your campaigns could not be loaded, so none is offered here.
+                      </LoadFailed>
+                    )}
                   </div>
                 )}
 
@@ -358,6 +369,7 @@ export default function NewCharacterModal({
                       ? 'Game system is inherited from the selected campaign'
                       : 'Select a game system to use pre-built templates'}
                   </p>
+                  <GameSystemsNotLoaded className="mt-2" />
                 </div>
 
                 {/* It stays in the page, so that a screen reader reads what comes into it. */}
@@ -371,7 +383,7 @@ export default function NewCharacterModal({
                 </p>
 
                 {gameSystem && systemUnavailable && (
-                  <div role="alert" className="rounded-lg p-4 bg-danger/10 border border-danger/30 space-y-2">
+                  <ErrorLine className="rounded-lg p-4 bg-danger/10 border border-danger/30 space-y-2">
                     <p className="text-sm text-danger-ink font-medium">
                       {isGameSystemLocked()
                         ? 'The game system of this campaign could not be loaded, so no character can be made in it here.'
@@ -382,7 +394,7 @@ export default function NewCharacterModal({
                         Try again
                       </Button>
                     )}
-                  </div>
+                  </ErrorLine>
                 )}
 
                 {/* Template Selection (only if game system is selected) */}
@@ -400,8 +412,8 @@ export default function NewCharacterModal({
                           key={template.value}
                           className={`flex items-start p-4 rounded-lg border-2 cursor-pointer transition-all ${
                             selectedTemplate === template.value
-                              ? 'border-moss-green bg-moss-green/5'
-                              : 'border-ink/10 hover:border-moss-green/50'
+                              ? 'border-brand-ink bg-moss-green/5'
+                              : 'border-field-edge hover:border-brand-ink'
                           } ${loading ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           <input
@@ -458,7 +470,8 @@ export default function NewCharacterModal({
 
                   <Button
                     type="submit"
-                    disabled={loading || !isFormValid}
+                    busy={loading}
+                    disabled={!isFormValid}
                     className="flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {loading ? (
@@ -480,7 +493,8 @@ export default function NewCharacterModal({
                   <Button
                     type="submit"
                     variant="secondary"
-                    disabled={loading || !isFormValid}
+                    busy={loading}
+                    disabled={!isFormValid}
                     onClick={() => { alsoPublishTemplate.current = true; }}
                     title="Create this character and also publish it as a template others can copy"
                     className="w-full disabled:opacity-50 disabled:cursor-not-allowed"

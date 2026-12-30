@@ -28,7 +28,7 @@
  *   or a button's name; none of it is markup, a class, a style or a link.
  */
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Save, Upload, User, X } from 'lucide-react';
 import type { Character } from '@/types';
 import type { SheetSave } from '../types';
@@ -142,7 +142,8 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
   const dirtyRef = useRef(false);
   const onDirtyChangeRef = useRef(onDirtyChange);
   onDirtyChangeRef.current = onDirtyChange;
-  useEffect(() => {
+  // As the change is drawn, as in useSheetChanges.
+  useLayoutEffect(() => {
     const dirty = tokenImageFile !== null || !sameValue(sheet, cleanSheet);
     if (dirty !== dirtyRef.current) {
       dirtyRef.current = dirty;
@@ -197,6 +198,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
     if (missing) return;
     const uploadedPicture = tokenImageFile;
     setIsSaving(true);
+    setTokenError('');
     try {
       let newTokenImageUrl: string | undefined;
       if (uploadedPicture) {
@@ -204,7 +206,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
           newTokenImageUrl = await uploadTokenPicture(uploadedPicture, typedName || character.name, character.campaignId);
         } catch (uploadError: unknown) {
           console.error('Error uploading token image:', errorSummary(uploadError));
-          setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image');
+          setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.');
           return;
         }
       }
@@ -255,7 +257,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
           </div>
         </div>
         <div className="flex gap-2">
-          <Button onClick={handleSave} disabled={isSaving} icon={Save}>
+          <Button onClick={handleSave} busy={isSaving} icon={Save}>
             {isSaving ? 'Saving...' : 'Save'}
           </Button>
           <button type="button" onClick={onCancel} className={CANCEL}>

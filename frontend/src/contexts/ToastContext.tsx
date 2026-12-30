@@ -20,7 +20,8 @@ export interface ToastItem {
 
 interface ToastContextValue {
   toasts: ToastItem[];
-  showToast: (message: string, type?: ToastType, duration?: number) => void;
+  /** Shows a message, and answers with its id for `dismissToast`. */
+  showToast: (message: string, type?: ToastType, duration?: number) => string;
   dismissToast: (id: string) => void;
 }
 
@@ -44,6 +45,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   ) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setToasts((prev) => [...prev, { id, message, type, duration }]);
+    return id;
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -69,12 +71,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
  * showToast('Campaign created!', 'success');
  * showToast('Something went wrong', 'error');
  */
-export function useToast(): Pick<ToastContextValue, 'showToast'> {
+export function useToast(): Pick<ToastContextValue, 'showToast' | 'dismissToast'> {
   const ctx = useContext(ToastContext);
   if (!ctx) {
     throw new Error('useToast must be used inside <ToastProvider>');
   }
-  return { showToast: ctx.showToast };
+  return { showToast: ctx.showToast, dismissToast: ctx.dismissToast };
 }
 
 /** Internal hook used only by ToastContainer */

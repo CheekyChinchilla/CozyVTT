@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import ApiKeysSection from '../ApiKeysSection';
 import type { ApiKey, ApiKeyPermission } from '@/types';
+import { aMomentLater } from '@/test/leavingAPage';
 
 const listApiKeys = vi.fn();
 const listApiKeyPermissions = vi.fn();
@@ -81,7 +82,7 @@ describe('ApiKeysSection', () => {
     render(<ApiKeysSection />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable');
     expect(screen.getByRole('button', { name: 'New key' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
     expect(await screen.findByText('Party dashboard')).toBeInTheDocument();
   });
 
@@ -121,7 +122,7 @@ describe('ApiKeysSection', () => {
     // Escape does not throw the key away; Done does.
     fireEvent.keyDown(reveal, { key: 'Escape' });
     expect(screen.getByRole('dialog', { name: 'Your API key' })).toBeInTheDocument();
-    fireEvent.click(within(reveal).getByRole('button', { name: 'Done' }));
+    aMomentLater(() => fireEvent.click(within(reveal).getByRole('button', { name: 'Done' })));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Your API key' })).not.toBeInTheDocument());
     expect(screen.queryByDisplayValue('cozy_new0000secret')).not.toBeInTheDocument();
     expect(screen.getByText('Importer')).toBeInTheDocument();
@@ -321,5 +322,28 @@ describe('ApiKeysSection', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(deleteApiKey).toHaveBeenCalledWith('k1'));
     expect(await screen.findByText('You have no API keys yet.')).toBeInTheDocument();
+  });
+
+  it('keeps the keyboard in the list after a key is revoked, and on its heading after the last', async () => {
+    listApiKeys.mockResolvedValue({ apiKeys: [KEY, { ...KEY, id: 'k2', name: 'Dice log' }, { ...KEY, id: 'k3', name: 'Map backup' }] });
+    deleteApiKey.mockResolvedValue(undefined);
+    render(<ApiKeysSection />);
+    const revoke = async (name: string) => {
+      const opener = await screen.findByRole('button', { name: `Revoke ${name}` });
+      opener.focus();
+      fireEvent.click(opener);
+      const answer = await screen.findByRole('button', { name: 'Revoke' });
+      answer.focus();
+      fireEvent.click(answer);
+      await waitFor(() => expect(opener).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    };
+    const rowOf = (name: string) => screen.getByText(name).closest('li');
+    await revoke('Dice log');
+    expect(rowOf('Map backup')).toHaveFocus();
+    await revoke('Map backup');
+    expect(rowOf('Party dashboard')).toHaveFocus();
+    await revoke('Party dashboard');
+    expect(screen.getByRole('heading', { name: 'API Keys' })).toHaveFocus();
   });
 });

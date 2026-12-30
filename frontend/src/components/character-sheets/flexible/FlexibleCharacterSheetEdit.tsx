@@ -2,12 +2,12 @@
  * Flexible Character Sheet Edit
  */
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Save, X, Plus, User, Upload } from 'lucide-react';
 import { Reorder } from 'framer-motion';
 import type { Character } from '../../../types';
 import type { FlexibleSection, SectionTemplate } from '../../../types/flexible-character-sheet';
-import { initializeFlexibleData } from './utils/section-helpers';
+import { initializeFlexibleData, sectionCalled } from './utils/section-helpers';
 import { SectionEditor } from './components/SectionEditor';
 import { DragEntry, type DragGrip } from './components/DragEntry';
 import { AddSectionMenu } from './components/AddSectionMenu';
@@ -24,6 +24,7 @@ import { FLEXIBLE_MAX_SECTIONS } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
 import PortraitPicker from '../PortraitPicker';
+import { namesApart } from '@/utils/namesApart';
 
 interface FlexibleCharacterSheetEditProps {
   character: Character;
@@ -84,7 +85,8 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
   const dirtyRef = useRef(false);
   const onDirtyChangeRef = useRef(onDirtyChange);
   onDirtyChangeRef.current = onDirtyChange;
-  useEffect(() => {
+  // As the change is drawn, as in useSheetChanges.
+  useLayoutEffect(() => {
     const dirty = tokenImageFile !== null || JSON.stringify(sections) !== cleanSections;
     if (dirty !== dirtyRef.current) {
       dirtyRef.current = dirty;
@@ -120,6 +122,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
     const savedSections = sections;
     const uploadedPicture = tokenImageFile;
     setIsSaving(true);
+    setTokenError('');
     try {
       // Upload token image if a new one was selected
       let newTokenImageUrl: string | undefined = undefined;
@@ -128,7 +131,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
           newTokenImageUrl = await uploadTokenPicture(tokenImageFile, character.name, character.campaignId);
         } catch (uploadError: unknown) {
           console.error('Error uploading token image:', errorSummary(uploadError));
-          setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image');
+          setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.');
           setIsSaving(false);
           return;
         }
@@ -175,21 +178,22 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
     );
   };
 
-  const renderSectionEditor = (section: FlexibleSection, grip: DragGrip) => {
+  const sectionNames = namesApart(sections.map(sectionCalled));
+  const renderSectionEditor = (section: FlexibleSection, place: number, grip: DragGrip) => {
     let editor: React.ReactNode;
 
     switch (section.type) {
       case 'stats':
-        editor = <StatsEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <StatsEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
       case 'list':
-        editor = <ListEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <ListEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
       case 'text':
-        editor = <TextEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <TextEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
       case 'table':
-        editor = <TableEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <TableEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
     }
 
@@ -197,6 +201,8 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
       <SectionEditor
         key={section.id}
         section={section}
+        called={sectionNames[place - 1]}
+        place={place}
         onUpdate={(updates) => updateSection(section.id, updates)}
         onRemove={() => removeSection(section.id)}
         grip={grip}
@@ -246,7 +252,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
           </div>
         </div>
         <div className="flex gap-2">
-          <Button onClick={handleSave} disabled={isSaving} icon={Save}>
+          <Button onClick={handleSave} busy={isSaving} icon={Save}>
             {isSaving ? 'Saving...' : 'Save'}
           </Button>
           <button
@@ -262,9 +268,9 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
       {/* Reorderable Sections */}
       {sections.length > 0 ? (
         <Reorder.Group axis="y" values={sections} onReorder={setSections} className="space-y-4 mb-4">
-          {sections.map((section) => (
+          {sections.map((section, index) => (
             <DragEntry key={section.id} value={section}>
-              {(grip) => renderSectionEditor(section, grip)}
+              {(grip) => renderSectionEditor(section, index + 1, grip)}
             </DragEntry>
           ))}
         </Reorder.Group>

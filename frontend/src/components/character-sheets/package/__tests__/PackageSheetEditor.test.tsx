@@ -169,7 +169,7 @@ describe('the editor of an installed game system\'s sheet', () => {
     const cargo = within(region('Cargo'));
     fireEvent.click(cargo.getByRole('button', { name: /Add Item/ }));
     type(textbox('Cargo, entry 1'), 'Tar');
-    fireEvent.click(cargo.getByRole('button', { name: 'Tar done' }));
+    fireEvent.click(cargo.getByRole('button', { name: 'Tar done in Cargo' }));
     fireEvent.click(cargo.getByRole('button', { name: /Add Item/ }));
     type(textbox('Cargo, entry 2'), 'Oakum');
 
@@ -514,7 +514,7 @@ describe('each kind of box', () => {
   it('edits a list\'s entries, and adds one without a tick to a list that has none', async () => {
     const { onSave } = edit({ ...FILLED, cargo: [{ id: 'c1', text: 'Tar' }] }, {}, changed(withoutTicks));
     const cargo = within(region('Cargo'));
-    expect(cargo.queryByRole('button', { name: 'Tar done' })).toBeNull();
+    expect(cargo.queryByRole('button', { name: /^Tar done/ })).toBeNull();
     type(textbox('Cargo, entry 1'), 'Tar, two barrels');
     fireEvent.click(cargo.getByRole('button', { name: /Add Item/ }));
     expect((await saved(onSave)).cargo).toEqual([{ id: 'c1', text: 'Tar, two barrels' }, { id: 'id-1', text: '' }]);

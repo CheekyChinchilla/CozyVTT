@@ -15,7 +15,6 @@ import {
   User,
   Home,
   AlertCircle,
-  X,
   Tag,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -27,6 +26,12 @@ import AssetDetailPanel from '../components/assets/AssetDetailPanel';
 import Toast from '../components/Toast';
 import AssetCardSkeleton from '../components/skeletons/AssetCardSkeleton';
 import Button from '@/components/ui/Button';
+import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
+import ClearSearch from '@/components/common/ClearSearch';
+import Pager from '@/components/common/Pager';
+import { useStableHandler } from '@/hooks/useStableHandler';
+import { counted } from '@/utils/format';
+import { namesApart } from '@/utils/namesApart';
 
 type ViewMode = 'grid' | 'list';
 type FolderScope = 'all' | 'global' | 'user' | 'campaign';
@@ -79,13 +84,12 @@ export default function AssetLibraryPage() {
   const assetsQuery = useAssetsQuery(assetParams);
 
   const assets = assetsQuery.data?.assets ?? NO_ASSETS;
-  const totalPages = assetsQuery.data?.pagination.totalPages ?? 1;
   const totalCount = assetsQuery.data?.pagination.total ?? 0;
   const loading = assetsQuery.isPending;
 
   useEffect(() => {
     if (assetsQuery.isError) {
-      setToast({ message: 'Failed to load assets', type: 'error' });
+      setToast({ message: 'Failed to load assets. Check your connection and try again.', type: 'error' });
     }
   }, [assetsQuery.isError]);
 
@@ -134,7 +138,8 @@ export default function AssetLibraryPage() {
     },
     onError: (message) => setToast({ message, type: 'error' }),
   });
-  const handleDeleteAsset = assetDelete.deleteAsset;
+  // The same function at each draw, so a card is drawn again only for its own asset.
+  const handleDeleteAsset = useStableHandler(assetDelete.deleteAsset);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -151,6 +156,8 @@ export default function AssetLibraryPage() {
     { key: 'user', label: 'Personal', icon: <User className="w-4 h-4" /> },
     { key: 'campaign', label: 'Campaign', icon: <Users className="w-4 h-4" /> },
   ];
+
+  const called = namesApart(filteredAssets.map((asset) => asset.name));
 
   return (
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
@@ -194,9 +201,11 @@ export default function AssetLibraryPage() {
       <main id="main-content" className="max-w-7xl mx-auto px-6 py-8">
         {/* Toolbar */}
         <div className="bg-parchment/50 border border-moss-green/20 rounded-xl p-4 mb-4">
-          <div className="flex flex-col lg:flex-row gap-4">
+          {/* In a row, what does not fit beside the search box goes under it.
+              The box keeps the width its hint needs. */}
+          <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-4">
             {/* Search */}
-            <div className="flex-1 relative">
+            <div className="relative lg:grow lg:basis-56">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-gray" />
               <input
                 type="search"
@@ -204,27 +213,22 @@ export default function AssetLibraryPage() {
                 placeholder="Name or tag"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-9 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-ink placeholder-stone-gray"
+                className="w-full pl-10 pr-9 py-2 bg-paper-white field-edge rounded-lg text-ink"
               />
               {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray hover:text-ink transition-colors"
-                  aria-label="Clear search"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <ClearSearch onClear={() => setSearchQuery('')} />
               )}
             </div>
 
             {/* Folder Scope */}
-            <div className="flex gap-2 flex-wrap">
+            <div role="group" aria-label="Whose assets" className="flex gap-2 flex-wrap">
               {folderButtons.map(({ key, label, icon }) => (
                 <Button
                   key={key}
                   onClick={() => setFolderScope(key)}
+                  aria-pressed={folderScope === key}
                   variant={folderScope === key ? 'primary' : 'secondary'}
-                  className="flex items-center gap-2 rounded-lg!"
+                  className={`flex items-center gap-2 rounded-lg! ${folderScope === key ? 'border border-brand-ink' : ''}`}
                 >
                   {icon}
                   <span className="max-sm:sr-only">{label}</span>
@@ -232,58 +236,61 @@ export default function AssetLibraryPage() {
               ))}
             </div>
 
-            {/* Type Filter */}
-            <select
-              aria-label="Type filter"
-              value={selectedType}
-              onChange={(e) => setSelectedType(e.target.value as AssetType | 'all')}
-              className="px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-stone-gray"
-            >
-              <option value="all">All Types</option>
-              <option value={AssetType.MAP}>Maps</option>
-              <option value={AssetType.TOKEN}>Tokens</option>
-              <option value={AssetType.AUDIO}>Audio</option>
-              <option value={AssetType.AVATAR}>Avatars</option>
-            </select>
-
-            {/* Sort */}
-            <select
-              aria-label="Sort order"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'name' | 'date' | 'size')}
-              className="px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-stone-gray"
-            >
-              <option value="date">Sort by Date</option>
-              <option value="name">Sort by Name</option>
-              <option value="size">Sort by Size</option>
-            </select>
-
-            {/* View Mode Toggle */}
-            <div role="group" aria-label="View mode" className="flex gap-2">
-              <button
-                onClick={() => setViewMode('grid')}
-                className={`p-2 rounded-lg transition-colors ${
-                  viewMode === 'grid'
-                    ? 'bg-moss-green text-brand-text'
-                    : 'bg-paper-white text-stone-gray hover:bg-moss-green/10 border border-moss-green/20'
-                }`}
-                aria-label="Grid view"
-                aria-pressed={viewMode === 'grid'}
+            {/* These stay together when they go under it. */}
+            <div className="flex flex-col lg:flex-row lg:items-center gap-4">
+              {/* Type Filter */}
+              <select
+                aria-label="Type filter"
+                value={selectedType}
+                onChange={(e) => setSelectedType(e.target.value as AssetType | 'all')}
+                className="px-4 py-2 bg-paper-white field-edge rounded-lg text-stone-gray"
               >
-                <Grid3x3 className="w-5 h-5" aria-hidden="true" />
-              </button>
-              <button
-                onClick={() => setViewMode('list')}
-                className={`p-2 rounded-lg transition-colors ${
-                  viewMode === 'list'
-                    ? 'bg-moss-green text-brand-text'
-                    : 'bg-paper-white text-stone-gray hover:bg-moss-green/10 border border-moss-green/20'
-                }`}
-                aria-label="List view"
-                aria-pressed={viewMode === 'list'}
+                <option value="all">All Types</option>
+                <option value={AssetType.MAP}>Maps</option>
+                <option value={AssetType.TOKEN}>Tokens</option>
+                <option value={AssetType.AUDIO}>Audio</option>
+                <option value={AssetType.AVATAR}>Avatars</option>
+              </select>
+
+              {/* Sort */}
+              <select
+                aria-label="Sort order"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'name' | 'date' | 'size')}
+                className="px-4 py-2 bg-paper-white field-edge rounded-lg text-stone-gray"
               >
-                <List className="w-5 h-5" aria-hidden="true" />
-              </button>
+                <option value="date">Sort by Date</option>
+                <option value="name">Sort by Name</option>
+                <option value="size">Sort by Size</option>
+              </select>
+
+              {/* View Mode Toggle */}
+              <div role="group" aria-label="View mode" className="flex gap-2">
+                <button
+                  onClick={() => setViewMode('grid')}
+                  className={`p-2 rounded-lg border transition-colors ${
+                    viewMode === 'grid'
+                      ? CHOICE_FILLED
+                      : `${CHOICE} bg-paper-white hover:bg-moss-green/10`
+                  }`}
+                  aria-label="Grid view"
+                  aria-pressed={viewMode === 'grid'}
+                >
+                  <Grid3x3 className="w-5 h-5" aria-hidden="true" />
+                </button>
+                <button
+                  onClick={() => setViewMode('list')}
+                  className={`p-2 rounded-lg border transition-colors ${
+                    viewMode === 'list'
+                      ? CHOICE_FILLED
+                      : `${CHOICE} bg-paper-white hover:bg-moss-green/10`
+                  }`}
+                  aria-label="List view"
+                  aria-pressed={viewMode === 'list'}
+                >
+                  <List className="w-5 h-5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -293,11 +300,13 @@ export default function AssetLibraryPage() {
           <div className="flex flex-col gap-2 mb-6">
             {/* Result count */}
             <p className="text-sm text-stone-gray">
-              {filteredAssets.length === 0
+              {assetsQuery.isError && filteredAssets.length === 0
+                ? 'Not loaded'
+                : filteredAssets.length === 0
                 ? 'No assets found'
                 : filteredAssets.length === totalCount
-                ? `Showing ${filteredAssets.length} asset${filteredAssets.length !== 1 ? 's' : ''}`
-                : `Showing ${filteredAssets.length} of ${totalCount} assets`}
+                ? `Showing ${counted(filteredAssets.length, 'asset')}`
+                : `Showing ${filteredAssets.length} of ${counted(totalCount, 'asset')}`}
             </p>
 
             {/* Tag chips */}
@@ -312,8 +321,8 @@ export default function AssetLibraryPage() {
                     aria-pressed={selectedTags.includes(tag)}
                     className={`px-2 py-0.5 rounded-full text-xs font-medium border transition-colors ${
                       selectedTags.includes(tag)
-                        ? 'bg-moss-green text-brand-text border-moss-green'
-                        : 'bg-parchment/50 text-stone-gray border-moss-green/20 hover:border-moss-green/50'
+                        ? CHOICE_FILLED
+                        : `${CHOICE} bg-parchment/50`
                     }`}
                   >
                     {tag}
@@ -345,7 +354,7 @@ export default function AssetLibraryPage() {
               <AssetCardSkeleton key={i} viewMode={viewMode} />
             ))}
           </div>
-        ) : toast?.type === 'error' && filteredAssets.length === 0 ? (
+        ) : assetsQuery.isError && filteredAssets.length === 0 ? (
           <div className="bg-parchment/50 border border-danger/20 rounded-xl p-12 text-center">
             <AlertCircle className="w-12 h-12 mx-auto mb-4 text-danger-ink" />
             <h2 className="text-lg font-semibold text-brand-ink mb-2">Failed to load assets</h2>
@@ -372,52 +381,30 @@ export default function AssetLibraryPage() {
             )}
           </div>
         ) : (
-          <>
-            <motion.div
-              layout
-              className={
-                viewMode === 'grid'
-                  ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6'
-                  : 'space-y-4'
-              }
-            >
-              <AnimatePresence>
-                {filteredAssets.map((asset) => (
-                  <AssetCard
-                    key={asset.id}
-                    asset={asset}
-                    viewMode={viewMode}
-                    onView={() => setSelectedAsset(asset)}
-                    onDelete={handleDeleteAsset}
-                  />
-                ))}
-              </AnimatePresence>
-            </motion.div>
-
-            {/* Pagination */}
-            {totalPages > 1 && (
-              <div className="flex items-center justify-center gap-2 mt-8">
-                <Button
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  variant="secondary" className="disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Previous
-                </Button>
-                <span className="px-4 py-2 text-stone-gray">
-                  Page {currentPage} of {totalPages}
-                </span>
-                <Button
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={currentPage === totalPages}
-                  variant="secondary" className="disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Next
-                </Button>
-              </div>
-            )}
-          </>
+          <motion.div
+            layout
+            className={
+              viewMode === 'grid'
+                ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6'
+                : 'space-y-4'
+            }
+          >
+            <AnimatePresence>
+              {filteredAssets.map((asset, index) => (
+                <AssetCard
+                  key={asset.id}
+                  asset={asset}
+                  called={called[index]}
+                  viewMode={viewMode}
+                  onView={setSelectedAsset}
+                  onDelete={handleDeleteAsset}
+                />
+              ))}
+            </AnimatePresence>
+          </motion.div>
         )}
+
+        <Pager page={currentPage} totalPages={assetsQuery.data?.pagination.totalPages} onPage={setCurrentPage} className="mt-8 justify-center" />
       </main>
 
       {/* Upload Modal */}

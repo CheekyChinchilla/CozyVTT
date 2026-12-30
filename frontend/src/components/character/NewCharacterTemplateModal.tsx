@@ -8,6 +8,7 @@
  */
 
 import { useState } from 'react';
+import GameSystemsNotLoaded from '@/components/common/GameSystemsNotLoaded';
 import { FileText } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
@@ -22,6 +23,7 @@ import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import { Input, Textarea, Select } from '@/components/ui/Input';
 import { pictureForTemplate, TEMPLATE_PUBLISHED_WITHOUT_PICTURE } from '@/utils/templatePicture';
+import { apiErrorMessage } from '@/utils/errors';
 
 interface NewCharacterTemplateModalProps {
   onClose: () => void;
@@ -98,8 +100,8 @@ export default function NewCharacterTemplateModal({
       onCreated();
     } catch (err) {
       const message =
-        (err as { response?: { data?: { message?: string } } }).response?.data?.message ??
-        'Failed to create the template';
+        apiErrorMessage(err) ??
+        'Failed to create the template. Try again.';
       setError(message);
       // A package disabled or updated meanwhile: the list is fetched again,
       // and a package it no longer offers is no longer chosen, unless the
@@ -195,6 +197,7 @@ export default function NewCharacterTemplateModal({
             </Select>
           )}
         </Field>
+        {!systemLocked && <GameSystemsNotLoaded />}
       </div>
     </Modal>
   );

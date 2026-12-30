@@ -313,7 +313,7 @@ describe('the Game Systems tab', () => {
     await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
     const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
     choose(panel, packageFile());
-    await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview: Brine & Bellows' }));
 
     const changes = await within(panel).findByRole('region', { name: 'What this file changes' });
     expect(changes).toHaveTextContent('Spite is added, as a number.');
@@ -349,7 +349,7 @@ describe('the Game Systems tab', () => {
       await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
       const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
       choose(panel, packageFile());
-      await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+      await userEvent.click(within(panel).getByRole('button', { name: 'Preview: Brine & Bellows' }));
       const shown = await within(panel).findByRole('region', { name: 'What this file changes' });
       expect(shown).toHaveTextContent(expected);
       expect(shown).not.toHaveTextContent(unexpected);
@@ -386,7 +386,7 @@ describe('the Game Systems tab', () => {
     await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
     const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
     choose(panel, packageFile());
-    await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview: Brine & Bellows' }));
 
     const changes = await within(panel).findByRole('region', { name: 'What this file changes' });
     expect(changes).toHaveTextContent('On creaturesKnacks is removed; what creatures hold there is written into their notes.');
@@ -422,7 +422,7 @@ describe('the Game Systems tab', () => {
     await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
     const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
     choose(panel, packageFile());
-    await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview: Brine & Bellows' }));
     expect(await within(panel).findByText('Nothing this sheet or its creatures store is added, taken away or changed.')).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole('button', { name: 'Update' }));
     expect(await within(panel).findByRole('status')).toHaveTextContent('This is the package already installed. Nothing was changed.');
@@ -634,7 +634,7 @@ describe('the Game Systems tab, sending a file', () => {
 
   async function previewIn(panel: HTMLElement, file: File) {
     choose(panel, file);
-    await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+    await userEvent.click(within(panel).getByRole('button', { name: /^Preview(?:: |$)/ }));
   }
 
   // The page never reads more than the server would: past the limit it sends one byte more, and the server answers its own issue.
@@ -793,7 +793,7 @@ describe('the Game Systems tab, sending a file', () => {
     await rowOf('Brine & Bellows');
     await previewIn(importPanel(), packageFile());
     expect(within(importPanel()).getByRole('button', { name: 'Change File' })).toBeDisabled();
-    expect(within(importPanel()).getByRole('button', { name: 'Preview' })).toBeDisabled();
+    expect(within(importPanel()).getByRole('button', { name: 'Preview' })).toHaveAttribute('aria-disabled', 'true');
     answer({ ok: true, summary: summary() });
     expect(await within(importPanel()).findByRole('button', { name: 'Import' })).toBeInTheDocument();
     expect(within(importPanel()).getByRole('button', { name: 'Change File' })).toBeEnabled();
@@ -974,7 +974,7 @@ describe('restoring the version an update replaced', () => {
     expect(within(panel).getByText(/^Restoring puts back version 0\.9\.0,/)).toBeInTheDocument();
     expect(adminService.restoreGameSystem).not.toHaveBeenCalled();
 
-    await userEvent.click(within(panel).getByRole('button', { name: 'Restore' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Restore Brine & Bellows' }));
     expect(adminService.restoreGameSystem).toHaveBeenCalledWith(EXAMPLE_ID);
     const status = await within(panel).findByRole('status');
     expect(status).toHaveTextContent('Game system restored');
@@ -1050,7 +1050,7 @@ describe('restoring the version an update replaced', () => {
     await userEvent.click(within(row).getByRole('button', { name: 'Update Brine & Bellows' }));
     const panel = within(row).getByRole('region', { name: 'Update Brine & Bellows' });
     choose(panel, packageFile());
-    await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview: Brine & Bellows' }));
     expect(await within(panel).findByRole('region', { name: 'What this file changes' })).not.toHaveTextContent('stay in their notes');
   });
 
@@ -1066,11 +1066,11 @@ describe('restoring the version an update replaced', () => {
     const panel = within(row).getByRole('region', { name: 'Restore Brine & Bellows' });
     expect(await within(panel).findByText(/the server would refuse this restore/))
       .toHaveTextContent('the server would refuse this restore: 2 characters and character templates already keep as many values no longer on the sheet as a sheet can.');
-    await userEvent.click(within(panel).getByRole('button', { name: 'Restore' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Restore Brine & Bellows' }));
     expect(await within(panel).findByRole('alert')).toHaveTextContent(message);
 
     adminService.previewGameSystemRestore.mockRejectedValue(refusal(409, { error: 'Conflict', message: 'This game system has no earlier version to restore. Nothing was changed.' }));
-    await userEvent.click(within(row).getByRole('button', { name: 'Close' }));
+    await userEvent.click(within(row).getByRole('button', { name: 'Close the restore of Brine & Bellows' }));
     await userEvent.click(within(row).getByRole('button', { name: 'Restore version 0.9.0 of Brine & Bellows' }));
     expect(await within(within(row).getByRole('region', { name: 'Restore Brine & Bellows' })).findByRole('alert'))
       .toHaveTextContent('This game system has no earlier version to restore. Nothing was changed.');

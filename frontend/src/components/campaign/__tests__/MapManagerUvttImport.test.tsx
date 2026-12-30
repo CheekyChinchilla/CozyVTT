@@ -175,7 +175,7 @@ describe('importing a Universal VTT file in the Map Library', () => {
       reply = { afterMs: 100, status: 201, data: { map, wallCount: 0, portalCount: 0, totalSegments: 0, lightCount: 0, warnings } };
     };
     const status = () => screen.getByRole('status');
-    const press = (name: string, inside: HTMLElement = document.body) => act(async () => {
+    const press = (name: string | RegExp, inside: HTMLElement = document.body) => act(async () => {
       fireEvent.click(within(inside).getByRole('button', { name }));
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -217,18 +217,18 @@ describe('importing a Universal VTT file in the Map Library', () => {
 
     it('goes when the map is saved in Edit Map', async () => {
       await importAndWait(100);
-      await press('Edit map');
+      await press(/^Edit map /);
       await press('Save map');
       expect(status()).toBeEmptyDOMElement();
     });
 
     it('goes with the map when it is deleted, and stays when the question is cancelled', async () => {
       await importAndWait(100);
-      await press('Delete map');
+      await press(/^Delete map /);
       await press('Cancel', screen.getByRole('dialog', { name: 'Delete Map' }));
       expect(status()).toHaveTextContent(WHY);
       reply = { afterMs: 0, status: 200, data: {} };
-      await press('Delete map');
+      await press(/^Delete map /);
       await press('Delete', screen.getByRole('dialog', { name: 'Delete Map' }));
       await act(() => vi.advanceTimersByTimeAsync(10));
       expect(status()).toBeEmptyDOMElement();

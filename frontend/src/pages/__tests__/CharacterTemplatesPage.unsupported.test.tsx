@@ -63,7 +63,7 @@ it('offers no Use on a template of an unsupported system, and keeps its other co
   renderPage();
   const old = await card('Old Ranger');
   expect(within(old).getByText(/Unsupported system/)).toBeInTheDocument();
-  expect(within(old).queryByRole('button', { name: /^Use$/ })).toBeNull();
+  expect(within(old).queryByRole('button', { name: /^Use / })).toBeNull();
   expect(within(old).getByRole('button', { name: 'Edit Old Ranger' })).toBeInTheDocument();
   expect(within(old).getByRole('button', { name: 'Delete Old Ranger' })).toBeInTheDocument();
 });
@@ -71,7 +71,7 @@ it('offers no Use on a template of an unsupported system, and keeps its other co
 it('still offers Use on a template of a supported system', async () => {
   renderPage();
   const fighter = await card('Level 1 Fighter');
-  expect(within(fighter).getByRole('button', { name: /^Use$/ })).toBeInTheDocument();
+  expect(within(fighter).getByRole('button', { name: /^Use / })).toBeInTheDocument();
 });
 
 afterEach(() => clearInstalledSystems());
@@ -83,12 +83,12 @@ it('names an installed package on its template\'s card and offers Use', async ()
   const pilot = await card('Harbour pilot');
   expect(within(pilot).getByText(/B&B/)).toBeInTheDocument();
   expect(within(pilot).queryByText(/Unsupported system/)).toBeNull();
-  expect(within(pilot).getByRole('button', { name: /^Use$/ })).toBeInTheDocument();
+  expect(within(pilot).getByRole('button', { name: /^Use / })).toBeInTheDocument();
 });
 
 it('offers no Use on a template of a package the page does not hold, and names it Unsupported system', async () => {
   renderPage();
   const pilot = await card('Harbour pilot');
   expect(within(pilot).getByText(/Unsupported system/)).toBeInTheDocument();
-  expect(within(pilot).queryByRole('button', { name: /^Use$/ })).toBeNull();
+  expect(within(pilot).queryByRole('button', { name: /^Use / })).toBeNull();
 });

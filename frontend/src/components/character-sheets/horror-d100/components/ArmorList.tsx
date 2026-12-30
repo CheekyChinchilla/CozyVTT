@@ -16,6 +16,7 @@ import ListLimitNote, { listIsFull } from '../../ListLimitNote';
 import { LIMIT_NOTE_CLASS } from '../limitNoteClass';
 import { HORROR_D100_VALUE_MAX, SHEET_LONG_TEXT_MAX, SHEET_SHORT_TEXT_MAX } from '@/constants/sheetLimits';
 import type { HorrorD100SheetArmor } from '@/types/game-systems/horrorD100Sheet';
+import { namesApart } from '@/utils/namesApart';
 
 interface ArmorListProps {
   /** The pieces of armor from character data */
@@ -39,6 +40,7 @@ export const ArmorList: React.FC<ArmorListProps> = ({ armor, editable = false, o
     onChange?.(armor.map((piece, i) => (i === index ? { ...piece, [field]: value } : piece)));
 
   const full = listIsFull(armor);
+  const called = namesApart(armor.map((piece, index) => piece.name || `armor ${index + 1}`));
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
@@ -75,9 +77,10 @@ export const ArmorList: React.FC<ArmorListProps> = ({ armor, editable = false, o
                     onChange={(e) => set(index, 'name', e.target.value)}
                     aria-label={`Name of armor ${index + 1}`}
                     aria-invalid={nameErrors[index] ? true : undefined}
+                    data-asked={`armor.${index}.name`}
                     placeholder="Name"
                     maxLength={SHEET_SHORT_TEXT_MAX}
-                    className={`min-w-0 flex-1 px-2 py-1 rounded-sm text-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand ${nameErrors[index] ? 'border-2 border-danger' : 'border border-ink/20'}`}
+                    className="min-w-0 flex-1 px-2 py-1 rounded-sm text-sm font-semibold field-edge"
                   />
                   <label className="order-last w-full sm:order-none sm:w-auto flex items-center gap-2 text-xs text-ink-secondary uppercase">
                     Armor value
@@ -88,13 +91,13 @@ export const ArmorList: React.FC<ArmorListProps> = ({ armor, editable = false, o
                       min={0}
                       max={HORROR_D100_VALUE_MAX}
                       fallback={piece.armorValue === undefined ? null : 0}
-                      className="w-16 px-2 py-1 border border-ink/20 rounded-sm text-sm text-center text-ink bg-paper focus:outline-hidden focus:ring-2 focus:ring-brand"
+                      className="w-16 px-2 py-1 field-edge rounded-sm text-sm text-center text-ink bg-paper"
                     />
                   </label>
                   <button
                     type="button"
                     onClick={() => onChange?.(armor.filter((_, i) => i !== index))}
-                    aria-label={`Remove ${piece.name || `armor ${index + 1}`}`}
+                    aria-label={`Remove ${called[index]}`}
                     title="Remove"
                     className="touch-target inline-flex items-center justify-center p-1 rounded-sm text-danger-ink hover:bg-danger/10"
                   >
@@ -108,7 +111,7 @@ export const ArmorList: React.FC<ArmorListProps> = ({ armor, editable = false, o
                   placeholder="Notes"
                   rows={2}
                   maxLength={SHEET_LONG_TEXT_MAX}
-                  className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="w-full px-2 py-1 field-edge rounded-sm text-sm"
                 />
               </div>
             ) : (

@@ -173,14 +173,14 @@ describe('the labels of a vibe period', () => {
     render(<ConfigureVibeModal onClose={vi.fn()} />);
     await waitFor(() => expect(listAssets).toHaveBeenCalled());
 
-    const names = screen.getAllByRole('textbox', { name: 'Period Name' });
+    const names = screen.getAllByRole('textbox', { name: /^Period Name, period [12]$/ });
     expect(names.map((box) => (box as HTMLInputElement).value)).toEqual(['Day', 'Night']);
     const hues = screen.getAllByRole('group', { name: 'Hue Color' });
     expect(hues).toHaveLength(2);
-    expect(within(hues[1]).getByLabelText('Color picker')).toHaveValue('#1a1a2e');
-    expect(within(hues[1]).getByRole('textbox', { name: 'Hex code' })).toHaveValue('#1A1A2E');
+    expect(within(hues[1]).getByLabelText('Color picker: Night')).toHaveValue('#1a1a2e');
+    expect(within(hues[1]).getByRole('textbox', { name: 'Hex code: Night' })).toHaveValue('#1A1A2E');
     for (const name of ['Brightness', 'Saturation', 'Contrast', 'Hue Shift']) {
-      expect(screen.getAllByRole('slider', { name })).toHaveLength(2);
+      for (const period of ['Day', 'Night']) expect(screen.getByRole('slider', { name: `${name}: ${period}` })).toBeInTheDocument();
     }
   });
 

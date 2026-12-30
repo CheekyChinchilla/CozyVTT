@@ -12,6 +12,8 @@ import { Settings, Sun, Moon, Sunset, Sunrise, Clock } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import ConfigureVibeModal from '@/components/campaign/ConfigureVibeModal';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Period icon helper
@@ -90,7 +92,7 @@ export default function VibeTracker() {
           {activePeriod ? (
             <>
               <div
-                className="w-4 h-4 rounded-full shrink-0 ring-1 ring-black/10"
+                className="w-4 h-4 rounded-full shrink-0 border border-field-edge"
                 style={{ backgroundColor: activePeriod.hue }}
               />
               <div className="flex items-center gap-1.5 text-stone-gray">
@@ -122,21 +124,22 @@ export default function VibeTracker() {
               return (
                 <button
                   key={period.name}
-                  onClick={() => handleChangePeriod(period.name)}
-                  disabled={isSwitching}
+                  aria-pressed={isActive}
+                  onClick={unlessBusy(isSwitching, () => handleChangePeriod(period.name))}
+                  aria-disabled={isSwitching}
                   title={`Set vibe to ${period.name}`}
                   className={`
                     flex items-center gap-2 px-3 py-2 rounded-lg border text-left
                     transition-all duration-200 text-sm
                     ${isActive
-                      ? 'border-moss-green bg-moss-green/10 text-brand-ink font-semibold ring-1 ring-moss-green/30'
-                      : 'border-moss-green/20 bg-parchment/40 text-stone-gray hover:bg-parchment/80 hover:border-moss-green/40'
+                      ? `${CHOICE_ON} font-semibold`
+                      : `${CHOICE} bg-parchment/40 hover:bg-parchment/80`
                     }
                     disabled:opacity-50 disabled:cursor-not-allowed
                   `}
                 >
                   <div
-                    className="w-3.5 h-3.5 rounded-full shrink-0 ring-1 ring-black/10"
+                    className="w-3.5 h-3.5 rounded-full shrink-0 border border-field-edge"
                     style={{ backgroundColor: period.hue }}
                   />
                   <span className="capitalize truncate">{period.name}</span>

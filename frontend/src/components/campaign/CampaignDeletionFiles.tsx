@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/services/api';
 import { AssetType, type CampaignDeletionFiles as Files } from '@/types';
+import { counted as count } from '@/utils/format';
 
 const KIND: Record<AssetType, string> = {
   [AssetType.MAP]: 'Map',
@@ -16,8 +17,6 @@ const KIND: Record<AssetType, string> = {
   [AssetType.DOCUMENT]: 'Document',
   [AssetType.OTHER]: 'Other',
 };
-
-const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 /** What becomes of the files that are not offered. */
 function keptSentence(kept: number, othersOffered: boolean): string {

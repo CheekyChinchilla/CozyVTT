@@ -6,6 +6,10 @@
  * rounded corners, so a phone gets every pixel of its width for the sheet.
  * From `sm` up it is the window it always was: a 16 px margin, a 2 px border,
  * rounded corners and at most 95 percent of the screen's height.
+ *
+ * Its Save, Cancel and Close are at its top, so the messages that come up
+ * there on other pages stand at the foot of the screen while it is open
+ * (`data-sheet-window`, index.css).
  */
 
 /** The dimmed overlay the dialog is centred in. */

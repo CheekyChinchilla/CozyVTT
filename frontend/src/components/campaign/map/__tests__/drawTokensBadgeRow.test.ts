@@ -3,7 +3,8 @@
  * wider than it, at any zoom and on every kind of map, so it covers nothing of
  * the tokens around it. As many codes show as fit at the smallest size they
  * can be read at, and the rest are counted in the last badge; where not one
- * badge can be read there is none.
+ * badge can be read there is none. The hit point bar under it is as wide as
+ * the token, and on hexes neither reaches under the one of a token beside it.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -186,5 +187,94 @@ describe('the badge rows of tokens side by side', () => {
       expect(row[0].left).toBeGreaterThanOrEqual(6 * CELL);
       expect(row[row.length - 1].right).toBeLessThanOrEqual(7 * CELL);
     }
+  });
+});
+
+/** The rows and the bars of two tokens drawn together. The second one's conditions start at PRONE, so that the first of its badges can be told. */
+function pair(one: Partial<Token>, other: Partial<Token>, zoom: number, gridType: Viewport['gridType'], count = 5) {
+  const { ctx, calls } = recordingContext(document.createElement('canvas'));
+  const hp = { hp: { current: 9, max: 10, temp: 0 }, showHpBar: true };
+  const tokens = [
+    token(CONDITIONS.slice(0, count), { ...hp, ...one, id: 't1' }),
+    token([...CONDITIONS].reverse().slice(0, count), { ...hp, ...other, id: 't2' }),
+  ];
+  drawTokens(ctx, {
+    tokens, tokenImages: new Map(), animatingTokens: new Map(), heldAt: {}, now: 0, draggedToken: null, heldDrawnAt: null,
+    hoverTokenId: null, revealedCells: null, isGM: false, gmShowSpiritTokens: false, gmViewBothPlanes: false, spiritAccentColor: '#000',
+    characterHpCache: {}, isOwnToken: () => false, currentTurnTokenId: null, pulsePhase: 0.5, peekTokenId: null, selectedTokenId: null,
+  }, mapAt(zoom, gridType));
+  const boxes = calls.filter(({ method }) => method === 'roundRect').map(({ args }) => args.map(Number))
+    .map(([x, y, width, height]): Badge => ({ label: '', left: x, right: x + width, top: y, bottom: y + height, height }));
+  const labels = calls.filter(({ method }) => method === 'fillText').slice(2).map(({ args }) => String(args[0]));
+  const rows = labels.map((label, i) => ({ ...boxes[i], label }));
+  const second = labels.lastIndexOf('PR');
+  const start = second === -1 ? rows.findIndex(({ label }, i) => i > 0 && label.startsWith('+')) : second;
+  // Each bar is its track and what fills it.
+  const [firstBar, , secondBar] = boxes.slice(labels.length);
+  return { rows: [rows.slice(0, start), rows.slice(start)], bars: [firstBar, secondBar] };
+}
+
+const across = (row: Badge[]) => row[row.length - 1].right - row[0].left;
+
+describe('the marks of large tokens on touching hexes', () => {
+  const side = (cells: number) => ({ width: cells, height: cells });
+  const BESIDE: [NonNullable<Viewport['gridType']>, string, number, number, number, number][] = [
+    ['hex-columns', 'level', 2, 2, 2 * LINE_APART, 0],
+    ['hex-columns', 'half a hex down', 2, 2, 5 / (2 * Math.sqrt(3)), -0.5],
+    ['hex-columns', 'level, one of one hex', 2, 1, 1.943, 0],
+    ['hex-rows', 'a little up', 2, 2, 1.5, 0.289],
+    ['hex-rows', 'a little down', 2, 2, 1.5, -0.289],
+    ['hex-rows', 'level, one of one hex', 2, 1, 1.5, -0.077],
+    ['hex-rows', 'level, one of three', 3, 2, 2.5, -0.077],
+    ['hex-rows', 'a little up, of four', 4, 4, 3.5, 0.289],
+  ];
+
+  // Both put where their boxes overlap though no hex is under both.
+  it.each(BESIDE)('stay apart on %s, one %s (%d and %d across)', (gridType, _where, a, b, right, up) => {
+    for (const zoom of [0.45, 0.6, 0.75, 1, 1.5, 2]) {
+      for (const count of [2, 5]) {
+        const { rows, bars } = pair({ position: { x: 5, y: 6 }, size: side(a) }, { position: { x: 5 + right, y: 6 + up }, size: side(b) }, zoom, gridType, count);
+        const what = `${count} at ${zoom}`;
+        expect(rows[0].length, what).toBeGreaterThan(0);
+        expect(meet(rows[0], rows[1]), `${what}, the rows`).toBe(false);
+        expect(meet([bars[0]], [bars[1]]), `${what}, the bars`).toBe(false);
+        expect(meet(rows[0], [bars[1]]), `${what}, the first row and the second bar`).toBe(false);
+        expect(meet([bars[0]], rows[1]), `${what}, the first bar and the second row`).toBe(false);
+      }
+    }
+  });
+
+  it('are as wide as the token where none is beside it, and one hex keeps its own', () => {
+    const [far, near] = [9, 1.5].map((right) => pair({ position: { x: 5, y: 6 }, size: side(2) }, { position: { x: 5 + right, y: 6 }, size: side(1) }, 1, 'hex-rows'));
+    expect(far.bars.map((bar) => across([bar]))).toEqual([2 * CELL, CELL]);
+    expect(far.rows.map(said)).toEqual([['BL', 'CH', 'DF', 'FR', '+1'], ['PR', '+4']]);
+    expect(near.bars.map((bar) => across([bar]))).toEqual([CELL, CELL]);
+    expect(near.rows.map(said)).toEqual([['BL', '+4'], ['PR', '+4']]);
+  });
+
+  it('are not drawn in for a token without any', () => {
+    const { bars } = pair({ position: { x: 5, y: 6 }, size: side(2) }, { position: { x: 6.5, y: 6.289 }, size: side(2), hp: null }, 1, 'hex-rows', 0);
+    expect(across([bars[0]])).toBe(2 * CELL);
+  });
+});
+
+describe('the hit point bar of a long picture', () => {
+  /** The bar's track, of a picture of 5 by 1 cells whose middle is 7.5 cells across. */
+  const barOf = (rotation: number, size = { width: 5, height: 1 }): Badge => {
+    const { ctx, calls } = recordingContext(document.createElement('canvas'));
+    drawTokens(ctx, {
+      tokens: [token([], { size, position: { x: 5, y: 6 }, displayMode: 'full-art', imageUrl: '/a.png', rotation, hp: { current: 9, max: 10, temp: 0 }, showHpBar: true })],
+      tokenImages: new Map([['t1', document.createElement('img')]]), animatingTokens: new Map(), heldAt: {}, now: 0, draggedToken: null, heldDrawnAt: null,
+      hoverTokenId: null, revealedCells: null, isGM: false, gmShowSpiritTokens: false, gmViewBothPlanes: false, spiritAccentColor: '#000',
+      characterHpCache: {}, isOwnToken: () => false, currentTurnTokenId: null, pulsePhase: 0.5, peekTokenId: null, selectedTokenId: null,
+    }, mapAt(1, 'square'));
+    const [left, top, width, height] = calls.filter(({ method }) => method === 'roundRect')[1].args.map(Number);
+    return { label: '', left, right: left + width, top, bottom: top + height, height };
+  };
+
+  it('is as wide as the picture facing up or down, and as its shorter side turned any other way', () => {
+    for (const rotation of [0, 180]) expect(barOf(rotation)).toMatchObject({ left: 5 * CELL, right: 10 * CELL });
+    for (const rotation of [45, 90, 135, 270]) expect(barOf(rotation), `${rotation}`).toMatchObject({ left: 7 * CELL, right: 8 * CELL });
+    expect(barOf(90, { width: 3, height: 3 })).toMatchObject({ left: 5 * CELL, right: 8 * CELL });
   });
 });

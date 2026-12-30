@@ -27,6 +27,7 @@ export interface ToastProps {
   show: boolean;
 }
 
+// TODO(ui): each component that draws one of these puts it at the same corner, over any other and over ToastContainer's; have them all call the context's showToast, whose messages stack.
 export default function Toast({
   message,
   type = 'info',
@@ -83,19 +84,18 @@ export default function Toast({
           className="fixed top-4 right-[calc(1rem_+_var(--scroll-lock-gap,0px))] z-9998 max-w-[min(28rem,calc(100vw-2rem))]"
         >
           <div
-            role="alert"
-            aria-live="assertive"
-            aria-atomic="true"
+            data-notice=""
             className={`border-2 ${TOAST_TONE[type]} shadow-lg rounded-lg p-4 flex items-start gap-3`}
           >
-            <div className="shrink-0 mt-0.5">{getIcon()}</div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium wrap-break-word">{message}</p>
+            {/* The button stands outside what is announced: its name says the message too. */}
+            <div role="alert" aria-live="assertive" aria-atomic="true" className="flex-1 min-w-0 flex items-start gap-3">
+              <div className="shrink-0 mt-0.5">{getIcon()}</div>
+              <p className="flex-1 min-w-0 text-sm font-medium wrap-break-word">{message}</p>
             </div>
             <button
               onClick={onClose}
-              className="shrink-0 ml-2 touch-target inline-flex items-center justify-center hover:opacity-70 transition-opacity"
-              aria-label="Close notification"
+              className="shrink-0 -mr-2 notice-target hover:opacity-70 transition-opacity"
+              aria-label={`Close notification: ${message}`}
             >
               <X className="w-4 h-4" />
             </button>

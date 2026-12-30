@@ -18,10 +18,11 @@ import {
 } from 'lucide-react';
 import api from '@/services/api';
 import type { CampaignImportPreview, CampaignImportResult, CampaignImportSkipped } from '@/types';
+import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import Modal from '@/components/ui/Modal';
-import { apiErrorMessage, apiErrorStatus, errorMessage as thrownMessage } from '@/utils/errors';
+import { apiErrorMessage, isTooLargeForProxy, errorMessage as thrownMessage } from '@/utils/errors';
 import { readArchiveManifest, readArchivePackageVersion } from '@/utils/archiveManifest';
 import { formatFileSize } from '@/utils/format';
 
@@ -65,10 +66,8 @@ async function systemRefusal(file: Blob, gameSystem: string): Promise<string | n
 
 /** What to tell the user about a refused preview or import. */
 function refusalMessage(err: unknown, fallback: string): string {
-  const message = apiErrorMessage(err);
-  if (message) return message;
-  if (apiErrorStatus(err) === 413) return TOO_LARGE_FOR_SERVER;
-  return thrownMessage(err) || fallback;
+  if (isTooLargeForProxy(err)) return TOO_LARGE_FOR_SERVER;
+  return apiErrorMessage(err) || thrownMessage(err) || fallback;
 }
 
 export default function CampaignImportDialog({
@@ -129,7 +128,7 @@ export default function CampaignImportDialog({
       setCampaignName(previewData.campaignName);
       setStep('preview');
     } catch (err) {
-      setErrorMessage(refusalMessage(err, 'Failed to read archive.'));
+      setErrorMessage(refusalMessage(err, 'Failed to read archive. Choose it again, or another one.'));
       setStep('error');
     } finally {
       setLoading(false);
@@ -161,7 +160,7 @@ export default function CampaignImportDialog({
       setStep('done');
       onSuccess?.();
     } catch (err) {
-      setErrorMessage(refusalMessage(err, 'Import failed.'));
+      setErrorMessage(refusalMessage(err, 'Failed to import the campaign. Try again.'));
       setStep('error');
     }
   };
@@ -188,8 +187,7 @@ export default function CampaignImportDialog({
               tabIndex={0}
               aria-label="Choose a campaign archive"
               className="border-2 border-dashed border-moss-green/30 rounded-xl p-8 text-center
-                         hover:border-moss-green/50 hover:bg-moss-green/5 transition-colors cursor-pointer
-                         focus:outline-hidden focus:ring-2 focus:ring-brand"
+                         hover:border-moss-green/50 hover:bg-moss-green/5 transition-colors cursor-pointer"
               onClick={() => fileInputRef.current?.click()}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -356,10 +354,10 @@ export default function CampaignImportDialog({
         {step === 'error' && (
           <div className="text-center py-6 space-y-4">
             <AlertCircle className="w-12 h-12 text-danger-ink mx-auto" />
-            <div role="alert">
+            <ErrorLine>
               <p className="text-lg font-bold text-danger-ink mb-1">Import Failed</p>
               <p className="text-sm text-stone-gray">{errorMessage}</p>
-            </div>
+            </ErrorLine>
             <div className="flex items-center gap-3 pt-2">
               <Button onClick={handleClose} variant="secondary" className="flex-1">
                 Close

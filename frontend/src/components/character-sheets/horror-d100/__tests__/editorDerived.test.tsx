@@ -39,7 +39,7 @@ const derived = (label: string) => screen.getByText(label).parentElement?.textCo
 describe('a characteristic\'s roll', () => {
   it('is shown under it at five times its value, Luck under POW, and none under SIZ', () => {
     open({ characteristics: { STR: 12, CON: 13, SIZ: 11, INT: 15, POW: 14, DEX: 16, CHA: 9, EDU: 17 } });
-    const block = (name: string) => characteristic(name).parentElement!.parentElement!;
+    const block = (name: string) => characteristic(name).parentElement!;
     expect(block('STR')).toHaveTextContent('Effort60%');
     expect(block('CON')).toHaveTextContent('Stamina65%');
     expect(block('INT')).toHaveTextContent('Idea75%');
@@ -53,7 +53,7 @@ describe('a characteristic\'s roll', () => {
   it('follows the characteristic as it is typed', () => {
     open();
     type(characteristic('POW'), '17');
-    expect(characteristic('POW').parentElement!.parentElement!).toHaveTextContent('Luck85%');
+    expect(characteristic('POW').parentElement!).toHaveTextContent('Luck85%');
   });
 });
 

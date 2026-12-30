@@ -40,6 +40,6 @@ describe('color-scheme', () => {
   });
 });
 
-it('gives checkboxes, radios and sliders the brand colour', () => {
-  expect(indexCss).toMatch(/input\[type='checkbox'\],\s*input\[type='radio'\],\s*input\[type='range'\]\s*\{\s*accent-color: rgb\(var\(--rgb-brand\)\);/);
+it('gives checkboxes, radios and sliders the brand\'s readable shade', () => {
+  expect(indexCss).toMatch(/input\[type='checkbox'\],\s*input\[type='radio'\],\s*input\[type='range'\]\s*\{\s*accent-color: rgb\(var\(--rgb-brand-ink\)\);/);
 });

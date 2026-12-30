@@ -27,7 +27,8 @@
  * What someone who may not change their own email address is told: the
  * server refuses with it and Profile shows it in place of Change Email. And
  * the fields the server adds to the signed-in user, which the frontend's
- * User declares.
+ * User declares. And what a refusal for want of a sign-in is called, by which
+ * a form tells it from a wrong password.
  *
  * The combat state. The server sends it and the client reads it, and each
  * package declares it; the first field added to it after the split already
@@ -502,6 +503,18 @@ describe('what someone who may not change their own email address is told', () =
   it('is one sentence on the Profile page and in the server\'s refusal', () => {
     const shown = /const OWN_EMAIL_HELD_BY_PROVIDER = '([^']*)';/.exec(read('frontend/src/components/profile/ChangeEmailForm.tsx'))?.[1];
     expect(shown).toBe(OWN_EMAIL_HELD_BY_PROVIDER);
+  });
+});
+
+describe('a refusal for want of a sign-in', () => {
+  // A form that checks the password shows every 401 itself, and offers the
+  // way to sign in for this one alone.
+  const errors = (file: string) => [...read(file).matchAll(/error: '([^']*)'/g)].map((m) => m[1]);
+  it('goes by the name the frontend knows it by, which no wrong password has', () => {
+    const known = /const NOT_SIGNED_IN = '([^']*)';/.exec(read('frontend/src/services/signInEnded.ts'))?.[1];
+    expect(errors('backend/src/middleware/auth.ts')).toContain(known);
+    expect(errors('backend/src/services/confirmIdentity.ts')).toContain('Authentication Failed');
+    expect(errors('backend/src/services/confirmIdentity.ts')).not.toContain(known);
   });
 });
 

@@ -42,7 +42,7 @@ export default function MapDiagonalRuleField({ value, onChange, scale }: MapDiag
                 value={rule}
                 checked={value === rule}
                 onChange={() => onChange(rule)}
-                className="mt-0.5 accent-moss-green"
+                className="mt-0.5"
               />
               <div>
                 <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">{meaning}</span>

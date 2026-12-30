@@ -375,8 +375,23 @@ describe('who stands in whose way', () => {
   });
 
   it('says so in one sentence, since a hex is taken or it is not', () => {
-    expect(standingThereNote('Mara', 'hex-rows')).toBe('Mara is already standing there.');
-    expect(standingThereNote('Mara', 'none')).toBe('Mara is already standing there. Leave a little more room.');
+    const [mara, mover] = [{ name: 'Mara', size: sized(1) }, { size: sized(2) }];
+    expect(standingThereNote(mara, mover, 'hex-rows')).toBe('Mara is already standing there.');
+    expect(standingThereNote(mara, mover, 'none')).toBe('Mara is already standing there. Leave a little more room.');
+  });
+
+  // Two rows off a picture five hexes long and one wide the ground is its own.
+  it.each(LAYOUTS)('says whose ground it is where a long token takes more than its picture shows (%s)', (type) => {
+    const [barge, small] = [{ name: 'Barge', size: { width: 5, height: 1 } }, { size: sized(1) }];
+    const stands = { position: standPosition(hexMapOf(type), hexCentre(hexMapOf(type), { col: 7, row: 7 }), barge.size), size: barge.size };
+    const twoLinesOff = type === 'hex-rows' ? { col: 7, row: 9 } : { col: 9, row: 7 };
+    expect(meet(type, stands, { position: on(type, twoLinesOff), size: small.size })).toBe(true);
+    expect(standingThereNote(barge, small, type)).toBe("Barge's ground reaches there. A long token takes a round area on hexes.");
+    expect(standingThereNote({ name: 'Mara', ...small }, barge, type)).toBe("Your token's ground reaches Mara. A long token takes a round area on hexes.");
+    // One not drawn is said to be there and no more, and squares and open ground are taken as the picture shows.
+    expect(standingThereNote(null, small, type)).toBe('Someone is already standing there.');
+    expect(standingThereNote(barge, small, 'square')).toBe('Barge is already standing there.');
+    expect(standingThereNote(barge, small, 'none')).toBe('Barge is already standing there. Leave a little more room.');
   });
 });
 

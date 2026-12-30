@@ -16,9 +16,8 @@ vi.mock('@/services/api', () => ({
 }));
 
 type Hook = typeof import('../useUnsavedWorkGuard');
-type Work = typeof import('@/services/unsavedWork');
 let useUnsavedWorkGuard: Hook['useUnsavedWorkGuard'];
-let work: Work;
+let signIn: typeof import('@/services/signInEnded');
 
 function Editor({ unsaved }: { unsaved: boolean }) {
   const signedOut = useUnsavedWorkGuard(unsaved);
@@ -32,7 +31,7 @@ beforeEach(async () => {
   vi.resetModules();
   pingSession.mockReset().mockResolvedValue(undefined);
   ({ useUnsavedWorkGuard } = await import('../useUnsavedWorkGuard'));
-  work = await import('@/services/unsavedWork');
+  signIn = await import('@/services/signInEnded');
 });
 
 afterEach(() => {
@@ -76,16 +75,11 @@ describe('the session keepalive in an editor', () => {
     expect(pingSession).toHaveBeenCalledTimes(1);
   });
 
-  it('a ping that succeeds clears a signed-out notice', async () => {
-    const { container } = render(<Editor unsaved />);
-    await vi.advanceTimersByTimeAsync(0);
-    act(() => work.reportSignedOut());
+  it('says the browser is signed out only while something is unsaved', () => {
+    const { container, rerender } = render(<Editor unsaved />);
+    act(() => signIn.reportSignedOut());
     expect(container.textContent).toBe('signed out');
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(10 * MINUTE);
-    });
-
+    rerender(<Editor unsaved={false} />);
     expect(container.textContent).toBe('signed in');
   });
 });

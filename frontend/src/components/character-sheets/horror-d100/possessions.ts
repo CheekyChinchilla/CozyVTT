@@ -8,12 +8,14 @@ import type { HorrorD100SheetPossession } from '@/types/game-systems/horrorD100S
 /**
  * The possessions a box says. A line is split at its first " - " only, since
  * the notes may hold one too ("sharp - old"). Blank lines are dropped and each
- * part is trimmed.
+ * part is trimmed; one that begins with a dash is all name, since an item
+ * without a name is not one the sheet can hold.
  */
 export function parsePossessions(text: string): HorrorD100SheetPossession[] {
   return text
     .split('\n')
     .filter((line) => line.trim())
+    .map((line) => line.trimStart())
     .map((line) => {
       const at = line.indexOf(' - ');
       return at > 0
@@ -21,6 +23,13 @@ export function parsePossessions(text: string): HorrorD100SheetPossession[] {
         : { name: line.trim(), notes: '' };
     });
 }
+
+/**
+ * The possessions as the server takes them: one stored with no name, from an
+ * older sheet, becomes what its line in the box says.
+ */
+export const namedPossessions = (items: readonly HorrorD100SheetPossession[]): HorrorD100SheetPossession[] =>
+  items.flatMap((item) => (item.name.trim() ? [item] : parsePossessions(formatPossessions([item]))));
 
 /** The box's text for a list of possessions; an item with no notes has no " - ". */
 export function formatPossessions(items: readonly HorrorD100SheetPossession[]): string {

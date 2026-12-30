@@ -39,6 +39,7 @@ vi.mock('@/services/character.service', () => ({
 }));
 
 import characterService from '@/services/character.service';
+import campaignService from '@/services/campaign.service';
 
 const getCharacter = characterService.getCharacter as ReturnType<typeof vi.fn>;
 const updateCharacter = characterService.updateCharacter as ReturnType<typeof vi.fn>;
@@ -109,7 +110,7 @@ describe('a character that cannot be edited here', () => {
     getCharacter.mockRejectedValue(new Error('Server unreachable'));
     renderPage();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load character');
   });
 
   it('has a refusal of permission read out', async () => {
@@ -117,5 +118,29 @@ describe('a character that cannot be edited here', () => {
     renderPage();
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Permission Denied');
+  });
+});
+
+// Its campaign decides who may edit it. When that could not be loaded the GM
+// was told the character was not theirs to edit, and the owner nothing.
+describe('a character whose campaign cannot be loaded', () => {
+  const failing = () => vi.spyOn(campaignService, 'getCampaign').mockRejectedValue(new Error('no answer'));
+
+  it('opens for its owner, and says what is left out', async () => {
+    const asked = failing();
+    getCharacter.mockResolvedValue({ ...fantasyD20Character(), userId: 'user-1', campaignId: 'c1' });
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('campaign could not be loaded');
+    expect(screen.getByPlaceholderText('Character Name')).toBeInTheDocument();
+    asked.mockRestore();
+  });
+
+  it('is not said to be refused to anyone else', async () => {
+    const asked = failing();
+    getCharacter.mockResolvedValue({ ...fantasyD20Character(), userId: 'someone-else', campaignId: 'c1' });
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load character');
+    expect(screen.queryByText('Permission Denied')).not.toBeInTheDocument();
+    asked.mockRestore();
   });
 });

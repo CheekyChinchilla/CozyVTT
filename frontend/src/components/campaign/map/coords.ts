@@ -202,6 +202,33 @@ export function tokenRectPx(grid: MapGrid, position: Position, size: Size): PxRe
   };
 }
 
+/** Where a token's bar and badges are drawn: across its foot, in map pixels, `half` its width to either side of its middle. */
+export interface Foot { middleX: number; bottomY: number; half: number }
+
+/** What a position's rounding, to a thousandth of a cell, may put two tokens nearer or farther, with room to spare. In cells. */
+const FOOT_ROUNDING = 0.01;
+
+/**
+ * Half the width a token's foot has on a map of hexes among those of the
+ * others, so that what is drawn along one is not over another. The hexes of
+ * two large tokens fit into each other, so their boxes overlap though they
+ * share no hex: two of 2 by 2 cells stand 1.5 cells apart on rows. The wider
+ * of two feet gives way, down to the other's width, and from there both do.
+ * None is drawn in to less than one cell: what is nearer than that stands
+ * above or below, or on the token.
+ */
+export function footBeside(foot: Foot, others: readonly Foot[], cellPx: number): number {
+  if (foot.half <= cellPx / 2) return foot.half;
+  const least = (0.5 - FOOT_ROUNDING) * cellPx;
+  const level = (0.5 + FOOT_ROUNDING) * cellPx;
+  return others.reduce((half, other) => {
+    if (Math.abs(other.bottomY - foot.bottomY) > level) return half;
+    const apart = Math.abs(other.middleX - foot.middleX);
+    const room = Math.max(apart - other.half, apart / 2);
+    return room >= least ? Math.min(half, room) : half;
+  }, foot.half);
+}
+
 /**
  * The middle of the cell at a position. A token's own centre is
  * `tokenCentre` (utils/tokenCentre.ts), which the server shares.

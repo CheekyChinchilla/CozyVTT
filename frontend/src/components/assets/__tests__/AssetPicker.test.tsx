@@ -44,12 +44,12 @@ it('keeps naming the chosen asset after a search that leaves it out', async () =
   }));
   let chosen: string | null = null;
   const { rerender } = render(<AssetPicker label="Map picture" type={AssetType.MAP} selectedAssetId={chosen} onSelect={(a) => { chosen = a?.id ?? null; }} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Browse Assets' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Browse Assets: / }));
   fireEvent.click(await screen.findByTitle('Cavern'));
   rerender(<AssetPicker label="Map picture" type={AssetType.MAP} selectedAssetId={chosen} onSelect={(a) => { chosen = a?.id ?? null; }} />);
   expect(screen.getByText('Cavern')).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Browse Assets' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Browse Assets: / }));
   await userEvent.type(screen.getByPlaceholderText('Search assets...'), 'des');
   // The grid now shows the search's results, which leave Cavern out.
   await waitFor(() => expect(screen.queryByTitle('Cavern')).not.toBeInTheDocument());
@@ -65,7 +65,7 @@ it('names its buttons by its heading, and its search box', () => {
   render(<AssetPicker label="Map picture" type={AssetType.MAP} selectedAssetId={null} onSelect={vi.fn()} />);
   const picker = within(screen.getByRole('group', { name: 'Map picture' }));
 
-  fireEvent.click(picker.getByRole('button', { name: 'Browse Assets' }));
+  fireEvent.click(picker.getByRole('button', { name: /^Browse Assets: / }));
 
   expect(picker.getByRole('textbox', { name: 'Search assets' })).toHaveValue('');
 });

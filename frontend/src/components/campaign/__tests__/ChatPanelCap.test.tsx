@@ -95,9 +95,9 @@ function arrive(names: string[]) {
 
 /** The messages on screen, top to bottom. */
 const shown = () => {
-  // Read straight from the log: the text query's walk of up to 850 messages' accessibility
-  // and ignore rules was most of this file's time.
-  const log = screen.queryByRole('log', { name: 'Chat messages' });
+  // Read straight from the log: a query by text or role walks up to 850 messages'
+  // accessibility rules each time. scrollLog finds the log by its role and name.
+  const log = document.querySelector('[role="log"]');
   return Array.from(log?.querySelectorAll('*') ?? [], (el) => el)
     .filter((el) => el.childElementCount === 0 && /^(Old|Live|New) \d+$/.test(el.textContent ?? ''))
     .map((el) => el.textContent);
@@ -156,6 +156,8 @@ it('lets the oldest go as new ones arrive, and Load More brings them back, then 
   // Exactly the 50 that left, back above the rest.
   await pressLoadMore();
   expect(shown()).toEqual([...range('Old', 71, 120), ...range('Live', 1, 400)]);
+  // The keyboard goes on from the oldest that came.
+  expect(document.activeElement).toHaveAttribute('data-message-id', 'old-0071');
 
   // Reading them, the reader is scrolled up: a new message leaves them be.
   scrollLog('top');
@@ -187,6 +189,32 @@ it('lets go once the reader is back at the newest, and Load More then reaches ba
   await pressLoadMore();
   expect(shown()).toEqual(range('Live', 1, 421));
   expect(loadMore()).toBeNull();
+});
+
+it('draws only the message that changed: not the others as one arrives, or as someone types', async () => {
+  stored = range('Old', 1, 50).map(said);
+  await openPanel();
+  // Each draw of a message writes its time out in full once.
+  const drawn = vi.spyOn(Date.prototype, 'toLocaleString');
+  arrive(['Live 1']);
+  expect(drawn).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Chat message' }), { target: { value: 'Hello' } });
+  expect(drawn).toHaveBeenCalledTimes(1);
+  drawn.mockRestore();
+});
+
+it('draws a message that was not sent once, and not again as the next is typed', async () => {
+  sendChatMessage.mockResolvedValue({ ok: false, error: 'Not connected' });
+  await openPanel();
+  const box = screen.getByRole('textbox', { name: 'Chat message' });
+  fireEvent.change(box, { target: { value: 'Mine' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+  await screen.findByText(/Not sent: Not connected/);
+
+  const drawn = vi.spyOn(Date.prototype, 'toLocaleString');
+  fireEvent.change(box, { target: { value: 'Hello' } });
+  expect(drawn).toHaveBeenCalledTimes(0);
+  drawn.mockRestore();
 });
 
 it('holds at most twice as many while the reader stays scrolled up', async () => {
@@ -322,18 +350,18 @@ it('drops a page that lands as a rejoin starts the list again', async () => {
   expect(shown()).toEqual(range('New', 51, 600));
 });
 
-// This one draws over 1,300 messages (the list grows to 850 over 16 pages of 50,
-// the real sizes), which takes about 4 s with coverage here and about 2.7 times
-// as long on CI's runner, past the default 5 s, so it has 30 s.
+// The list grows past the 800 held for a reader scrolled up, to 850: 350 at the
+// newest message, then 10 pages of 50.
 it('keeps what a reader scrolled up brought back while people chat, until they are back at the newest', async () => {
-  stored = range('Old', 1, 1000).map(said);
+  stored = range('Old', 1, 700).map(said);
   await openPanel();
+  arrive(range('Live', 1, 300));
   scrollLog('top');
-  for (let i = 0; i < 16; i++) await pressLoadMore();
+  for (let i = 0; i < 10; i++) await pressLoadMore();
   expect(shown()[0]).toBe('Old 151');
   expect(shown()).toHaveLength(850);
 
-  arrive(['Live 1']);
+  arrive(['Live 301']);
   expect(shown()).toHaveLength(851);
   expect(shown()[0]).toBe('Old 151');
 
@@ -344,23 +372,23 @@ it('keeps what a reader scrolled up brought back while people chat, until they a
   expect(shown()[0]).toBe('Old 101');
 
   // 400 more may arrive before what the reader brought back starts to leave.
-  arrive(range('Live', 2, 401));
+  arrive(range('Live', 302, 701));
   expect(shown()[0]).toBe('Old 101');
-  arrive(['Live 402']);
+  arrive(['Live 702']);
   expect(shown()[0]).toBe('Old 102');
 
   // Back at the newest the chat holds 400, and scrolled up again, 800.
   scrollLog('bottom');
-  arrive(['Live 403']);
-  expect(shown()).toEqual(range('Live', 4, 403));
+  arrive(['Live 703']);
+  expect(shown()).toEqual(range('Live', 304, 703));
   scrollLog('top');
-  arrive(range('Live', 404, 804));
-  expect(shown()).toEqual(range('Live', 5, 804));
-}, 30_000);
+  arrive(range('Live', 704, 1104));
+  expect(shown()).toEqual(range('Live', 305, 1104));
+});
 
 it('has a chat that does not load read out', async () => {
   getMessages.mockRejectedValue(new Error('The chat is unreachable'));
   render(<ChatPanel />);
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('The chat is unreachable');
+  expect(await screen.findByRole('alert')).toHaveTextContent('The messages could not be loaded.');
 });

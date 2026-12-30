@@ -36,6 +36,8 @@ import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/Slide
 import { apiErrorMessage } from '@/utils/errors';
 import { CAMPAIGN_ROLE_LABEL, isCampaignOwner } from '@/utils/campaignRoles';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
+import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface CampaignSettingsModalProps {
   isOpen: boolean;
@@ -153,7 +155,7 @@ export default function CampaignSettingsModal({
     try {
       setInvitations((await api.listCampaignInvitations(campaign.id)).invitations);
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Could not load the pending invitations', 'error');
+      showToast(apiErrorMessage(err) ?? 'Could not load the pending invitations. Reload the page to try again.', 'error');
     }
   }, [campaign?.id, showToast]);
 
@@ -202,7 +204,7 @@ export default function CampaignSettingsModal({
       setInvitations((prev) => prev.filter((i) => i.id !== invitation.id));
       showToast(`Withdrew the invitation to ${invitation.user.displayName}`, 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to withdraw the invitation', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to withdraw the invitation. Try again.', 'error');
     } finally {
       setWithdrawingId(null);
     }
@@ -226,7 +228,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast('Campaign settings saved', 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to save settings', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to save settings. Try again.', 'error');
     } finally {
       setSavingGeneral(false);
     }
@@ -240,7 +242,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast(next ? 'Players may draw on the map now' : 'Only you can draw on the map now', 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Could not change who may draw on the map', 'error');
+      showToast(apiErrorMessage(err) ?? 'Could not change who may draw on the map. Try again.', 'error');
     } finally {
       setPlayersMayDrawShown(null);
     }
@@ -256,7 +258,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast('Chat settings saved', 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to save chat settings', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to save chat settings. Try again.', 'error');
     } finally {
       setSavingChat(false);
     }
@@ -279,7 +281,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast(`${CAMPAIGN_ROLE_LABEL[memberToRemove.role]} removed from campaign`, 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to remove member', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to remove member. Try again.', 'error');
     } finally {
       setRemovingMemberId(null);
     }
@@ -300,7 +302,7 @@ export default function CampaignSettingsModal({
       await refreshCampaign();
       showToast(`${membership.user?.displayName ?? 'The member'} is now a ${CAMPAIGN_ROLE_LABEL[role].toLowerCase()}`, 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to change the role', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to change the role. Try again.', 'error');
     } finally {
       setPendingRoles((prev) => {
         const next = { ...prev };
@@ -327,7 +329,7 @@ export default function CampaignSettingsModal({
       // This panel is GM-only, and the caller has just stopped being the GM.
       onClose();
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to transfer the GM role', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to transfer the GM role. Try again.', 'error');
     } finally {
       setPromotingMemberId(null);
     }
@@ -342,7 +344,7 @@ export default function CampaignSettingsModal({
       await campaignService.deleteCampaign(campaign.id, filesToDelete);
       onDeleted({ campaignId: campaign.id, reason: 'campaign-deleted', message: `${campaign.name} was deleted.` });
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to delete campaign', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to delete campaign. Try again.', 'error');
       setDeletingCampaign(false);
     }
   };
@@ -358,7 +360,7 @@ export default function CampaignSettingsModal({
       );
       if (outcome === 'saved') showToast('Campaign exported successfully', 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) ?? 'Failed to export campaign', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to export campaign. Try again.', 'error');
     } finally {
       setExporting(false);
     }
@@ -372,6 +374,9 @@ export default function CampaignSettingsModal({
   const deleteNameMatches = deleteConfirmName.trim() === campaign.name;
 
   // ── Render ───────────────────────────────────
+
+  const memberNames = namesApart(memberships.map((membership) => membership.user?.displayName ?? 'this member'));
+  const invitedNames = namesApart(invitations.map((invitation) => invitation.user.displayName));
 
   return (
     <>
@@ -397,7 +402,7 @@ export default function CampaignSettingsModal({
           </div>
 
           {/* ── Tabs ── */}
-          <div className="flex gap-1 mt-4">
+          <div role="group" aria-label="Settings" className="flex gap-1 mt-4">
             {(
               [
                 ...(isGmViewer
@@ -415,11 +420,12 @@ export default function CampaignSettingsModal({
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
+                aria-pressed={activeTab === tab.id}
                 className={`touch-target px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
                   activeTab === tab.id
                     ? tab.id === 'danger'
-                      ? 'bg-danger/10 text-danger-ink border border-danger/20'
-                      : 'bg-moss-green/15 text-brand-ink border border-moss-green/20'
+                      ? 'bg-danger/10 text-danger-ink border border-danger-ink'
+                      : 'bg-moss-green/15 text-brand-ink border border-brand-ink'
                     : 'text-stone-gray hover:bg-warm-gray/10'
                 }`}
               >
@@ -478,7 +484,8 @@ export default function CampaignSettingsModal({
                 <Button
                   type="button"
                   onClick={handleSaveGeneral}
-                  disabled={savingGeneral || !name.trim()}
+                  busy={savingGeneral}
+                  disabled={!name.trim()}
                   className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {savingGeneral ? (
@@ -532,7 +539,7 @@ export default function CampaignSettingsModal({
                 <Button
                   type="button"
                   onClick={handleExport}
-                  disabled={exporting}
+                  busy={exporting}
                   variant="secondary" className="w-full flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {exporting ? (
@@ -608,7 +615,7 @@ export default function CampaignSettingsModal({
                 <Button
                   type="button"
                   onClick={handleSaveChat}
-                  disabled={savingChat}
+                  busy={savingChat}
                   className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {savingChat ? (
@@ -651,12 +658,12 @@ export default function CampaignSettingsModal({
 
               {/* Member list */}
               <div ref={memberListRef} className="space-y-2">
-                {memberships.map((membership) => {
+                {memberships.map((membership, index) => {
                   const isSelf = membership.userId === user?.id;
                   const isGm = membership.role === 'GM';
                   const isRemoving = removingMemberId === membership.userId;
                   const pendingRole = pendingRoles[membership.userId];
-                  const memberName = membership.user?.displayName ?? 'this member';
+                  const memberName = memberNames[index];
 
                   // The controls go under the name when they do not fit beside it.
                   return (
@@ -701,7 +708,7 @@ export default function CampaignSettingsModal({
                               const role = roleChoice(e.target.value);
                               if (role) void handleChangeRole(membership, role);
                             }}
-                            className="touch-target rounded-cozy border border-ink-muted/30 bg-paper/80 px-2 py-1 text-xs font-medium text-ink focus:outline-hidden focus:ring-2 focus:ring-brand aria-disabled:opacity-60"
+                            className="touch-target rounded-cozy field-edge bg-paper/80 px-2 py-1 text-xs font-medium text-ink aria-disabled:opacity-60"
                           >
                             {ROLE_CHOICES.map((role) => (
                               <option key={role} value={role}>{CAMPAIGN_ROLE_LABEL[role]}</option>
@@ -733,11 +740,11 @@ export default function CampaignSettingsModal({
                         {!isGm && (
                           <button
                             type="button"
-                            onClick={() => setMemberToPromote(membership)}
-                            disabled={promotingMemberId === membership.userId}
-                            title={`Make ${membership.user?.displayName ?? 'this player'} the GM`}
+                            onClick={unlessBusy(promotingMemberId === membership.userId, () => setMemberToPromote(membership))}
+                            aria-disabled={promotingMemberId === membership.userId}
+                            title={`Make ${memberName} the GM`}
                             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-spirit-ink hover:bg-spirit-purple/10 transition-colors disabled:opacity-40"
-                            aria-label={`Make ${membership.user?.displayName} the GM`}
+                            aria-label={`Make ${memberName} the GM`}
                           >
                             {promotingMemberId === membership.userId ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
@@ -751,11 +758,11 @@ export default function CampaignSettingsModal({
                         {isGmViewer && mayRemove(membership) && (
                           <button
                             type="button"
-                            onClick={() => handleRemoveMemberClick(membership)}
-                            disabled={isRemoving}
+                            onClick={unlessBusy(isRemoving, () => handleRemoveMemberClick(membership))}
+                            aria-disabled={isRemoving}
                             data-remove-member
                             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-40"
-                            aria-label={`Remove ${membership.user?.displayName} from campaign`}
+                            aria-label={`Remove ${memberName} from campaign`}
                           >
                             {isRemoving ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
@@ -774,7 +781,7 @@ export default function CampaignSettingsModal({
               {isGmViewer && invitations.length > 0 && (
                 <div className="space-y-2">
                   <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide">Invited</h3>
-                  {invitations.map((invitation) => (
+                  {invitations.map((invitation, index) => (
                     <div
                       key={invitation.id}
                       className="flex items-center justify-between p-3 rounded-lg bg-parchment/30 border border-dashed border-moss-green/20"
@@ -789,10 +796,10 @@ export default function CampaignSettingsModal({
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleWithdrawInvitation(invitation)}
-                        disabled={withdrawingId === invitation.id}
+                        onClick={unlessBusy(withdrawingId === invitation.id, () => handleWithdrawInvitation(invitation))}
+                        aria-disabled={withdrawingId === invitation.id}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-40"
-                        aria-label={`Withdraw the invitation to ${invitation.user.displayName}`}
+                        aria-label={`Withdraw the invitation to ${invitedNames[index]}`}
                         title="Withdraw the invitation"
                       >
                         {withdrawingId === invitation.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}
@@ -838,7 +845,7 @@ export default function CampaignSettingsModal({
                       type="text"
                       value={deleteConfirmName}
                       onChange={(e) => setDeleteConfirmName(e.target.value)}
-                      className="input-cozy w-full border-danger/30 focus:border-danger/60 focus:ring-danger/20"
+                      className="input-cozy w-full"
                       placeholder={campaign.name}
                       autoComplete="off"
                     />
@@ -847,7 +854,8 @@ export default function CampaignSettingsModal({
                   <Button
                     type="button"
                     onClick={() => { setFilesToDelete([]); setShowDeleteConfirm(true); }}
-                    disabled={!deleteNameMatches || deletingCampaign}
+                    busy={deletingCampaign}
+                    disabled={!deleteNameMatches}
                     variant="danger" className="w-full flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {deletingCampaign ? (

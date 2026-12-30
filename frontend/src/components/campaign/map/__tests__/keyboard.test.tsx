@@ -183,6 +183,15 @@ describe('what a key asks the map for', () => {
     expect(mapKeyAction(key('Enter', { shiftKey: true }))).toBeNull();
   });
 
+  it("opens a door's menu with D alone, Caps Lock on or off", () => {
+    expect(mapKeyAction(key('d'))).toEqual({ kind: 'door' });
+    expect(mapKeyAction(key('D'))).toEqual({ kind: 'door' });
+    expect(mapKeyAction(key('d', { ctrlKey: true }))).toBeNull();
+    expect(mapKeyAction(key('d', { metaKey: true }))).toBeNull();
+    expect(mapKeyAction(key('d', { altKey: true }))).toBeNull();
+    expect(mapKeyAction(key('D', { shiftKey: true }))).toBeNull();
+  });
+
   it('shows the shortcuts with ?, however the layout types it', () => {
     // Shift+/ on a US keyboard, Shift+, on a French one: either way the key is ?.
     expect(mapKeyAction(key('?', { shiftKey: true }))).toEqual({ kind: 'shortcuts' });

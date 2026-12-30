@@ -30,7 +30,6 @@ export default function MapGridTypeField({ value, onChange }: { value: GridType;
               value={gridType}
               checked={value === gridType}
               onChange={() => onChange(gridType)}
-              className="accent-moss-green"
             />
             <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">{CHOICES[gridType].name}</span>
           </label>

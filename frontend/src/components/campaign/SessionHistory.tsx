@@ -15,13 +15,16 @@
  * Editing is the way to take that back.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ScrollText, ChevronDown, ChevronRight, RefreshCw, Pencil, Check, X } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { formatDuration } from '@/utils/format';
+import { useStableHandler } from '@/hooks/useStableHandler';
+import ErrorLine from '@/components/common/ErrorLine';
 import type { SessionSummary } from '@/types';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** Matches the server's cap on a session recap. */
 const MAX_SESSION_NOTES = 2000;
@@ -48,6 +51,117 @@ function sessionLength(startedAt: string, endedAt: string | null): string | null
   return formatDuration(ms, 'hoursMinutes');
 }
 
+/** `ids` with `id` in it, or without it. */
+const withOrWithout = (ids: ReadonlySet<string>, id: string, isIn: boolean): ReadonlySet<string> => new Set(isIn ? [...ids, id] : [...ids].filter((one) => one !== id));
+
+/** The notes being typed, held here so that a letter draws this box and not the list. */
+function NotesEditor({ session, typed, saving, onCancel, onSave }: {
+  session: SessionSummary;
+  /** What was typed for each session, for its box to open on again once the panel was folded away. */
+  typed: RefObject<Map<string, string>>;
+  saving: boolean;
+  onCancel: () => void;
+  onSave: (notes: string) => void;
+}) {
+  const [draft, setDraft] = useState(() => typed.current.get(session.id) ?? session.notes ?? '');
+  return (
+    <div className="space-y-2">
+      <textarea
+        value={draft}
+        onChange={(e) => { typed.current.set(session.id, e.target.value); setDraft(e.target.value); }}
+        maxLength={MAX_SESSION_NOTES}
+        rows={5}
+        aria-label={`Notes for session ${session.sessionNumber}`}
+        placeholder="What happened this session? Leave empty to clear these notes."
+        className="w-full px-2 py-1.5 text-xs field-edge rounded-cozy bg-parchment/60 resize-y"
+      />
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] text-warm-gray">
+          {draft.trim()
+            ? `${draft.length.toLocaleString()} / ${MAX_SESSION_NOTES.toLocaleString()}`
+            : 'Saving empty will clear these notes.'}
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={onCancel}
+            disabled={saving}
+            className="p-1 rounded-sm border border-warm-amber/30 text-stone-gray hover:text-brand-ink disabled:opacity-50"
+            title="Cancel"
+            aria-label={`Cancel editing the notes for session ${session.sessionNumber}`}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={unlessBusy(saving, () => onSave(draft))}
+            aria-disabled={saving}
+            className="p-1 rounded-sm border border-moss-green/40 bg-moss-green/10 text-brand-ink hover:bg-moss-green/15 disabled:opacity-50"
+            title="Save"
+            aria-label={`Save notes for session ${session.sessionNumber}`}
+          >
+            <Check className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface SessionEntryProps {
+  session: SessionSummary;
+  isGM: boolean;
+  /** Its notes are open to be edited. */
+  editing: boolean;
+  typed: RefObject<Map<string, string>>;
+  saving: boolean;
+  /** Opens its notes, or closes them without saving. */
+  onEdit: (sessionId: string, open: boolean) => void;
+  onSave: (sessionId: string, notes: string) => void;
+}
+
+/** One finished session, drawn again only when something of its own changes. */
+const SessionEntry = memo(function SessionEntry({ session, isGM, editing, typed, saving, onEdit, onSave }: SessionEntryProps) {
+  const duration = sessionLength(session.startedAt, session.endedAt);
+  return (
+    <article
+      className="rounded-cozy border border-warm-amber/30 bg-parchment/40 p-3"
+    >
+      <header className="flex items-baseline justify-between gap-2 mb-1">
+        <h4 className="text-xs font-semibold text-brand-ink">
+          Session {session.sessionNumber}
+        </h4>
+        <div className="flex items-baseline gap-2 shrink-0">
+          <span className="text-[11px] text-stone-gray">
+            {formatDate(session.startedAt)}
+            {duration && ` · ${duration}`}
+          </span>
+          {isGM && !editing && (
+            <button
+              onClick={() => onEdit(session.id, true)}
+              className="p-1 rounded-sm hover:bg-moss-green/10 text-stone-gray hover:text-brand-ink"
+              title="Edit these notes"
+              aria-label={`Edit notes for session ${session.sessionNumber}`}
+            >
+              <Pencil className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </header>
+
+      {editing ? (
+        <NotesEditor session={session} typed={typed} saving={saving} onCancel={() => onEdit(session.id, false)} onSave={(notes) => onSave(session.id, notes)} />
+      ) : session.notes ? (
+        // `whitespace-pre-wrap` so the GM's own line breaks survive —
+        // these are usually written as a short list of what happened.
+        <p className="text-xs text-brand-ink whitespace-pre-wrap wrap-break-word">
+          {session.notes}
+        </p>
+      ) : (
+        <p className="text-xs text-warm-gray italic">No notes were written.</p>
+      )}
+    </article>
+  );
+});
+
 export default function SessionHistory() {
   const { campaign, activeSession, userRole } = useCampaign();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -55,10 +169,15 @@ export default function SessionHistory() {
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(true);
 
-  /** The session whose notes are open for editing, and the text being typed. */
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
-  const [savingNotes, setSavingNotes] = useState(false);
+  // The sessions whose notes are open for editing. Opening one leaves the
+  // others open, with what was typed in them.
+  const [editing, setEditing] = useState<ReadonlySet<string>>(new Set());
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+  const typedNotes = useRef(new Map<string, string>());
+  const editNotesOf = useCallback((sessionId: string, open: boolean) => {
+    typedNotes.current.delete(sessionId);
+    setEditing((prev) => withOrWithout(prev, sessionId, open));
+  }, []);
 
   const campaignId = campaign?.id;
   const isGM = userRole === 'GM';
@@ -71,7 +190,7 @@ export default function SessionHistory() {
       const { sessions: fetched } = await api.listSessions(campaignId);
       setSessions(fetched);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not load past sessions.');
+      setError(apiErrorMessage(err) ?? 'Could not load past sessions. Reload the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -83,22 +202,23 @@ export default function SessionHistory() {
     void load();
   }, [load, activeSession?.id]);
 
-  /** Save the open draft, replacing the row in place rather than refetching. */
-  const saveNotes = async (sessionId: string) => {
+  /** Save a session's draft, replacing the row in place rather than refetching. */
+  const saveNotes = async (sessionId: string, draft: string) => {
     if (!campaignId) return;
-    setSavingNotes(true);
+    setSaving((prev) => withOrWithout(prev, sessionId, true));
     setError(null);
     try {
       const { session } = await api.updateSessionNotes(campaignId, sessionId, draft);
       setSessions((prev) => prev.map((s) => (s.id === sessionId ? session : s)));
-      setEditingId(null);
-      setDraft('');
+      editNotesOf(sessionId, false);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not save those notes.');
+      setError(apiErrorMessage(err) ?? 'Could not save those notes. Try again.');
     } finally {
-      setSavingNotes(false);
+      setSaving((prev) => withOrWithout(prev, sessionId, false));
     }
   };
+
+  const saveEntry = useStableHandler((sessionId: string, notes: string) => void saveNotes(sessionId, notes));
 
   if (!campaignId) return null;
 
@@ -127,8 +247,8 @@ export default function SessionHistory() {
         </button>
 
         <button
-          onClick={() => void load()}
-          disabled={loading}
+          onClick={unlessBusy(loading, () => void load())}
+          aria-disabled={loading}
           className="p-1.5 rounded-lg hover:bg-moss-green/10 transition-colors text-stone-gray hover:text-brand-ink disabled:opacity-50"
           title="Refresh"
           aria-label="Refresh past sessions"
@@ -139,7 +259,7 @@ export default function SessionHistory() {
 
       {expanded && (
         <div className="space-y-3">
-          {error && <p role="alert" className="text-xs text-danger-ink">{error}</p>}
+          {error && <ErrorLine className="text-xs text-danger-ink">{error}</ErrorLine>}
 
           {!error && past.length === 0 && !loading && (
             <p className="text-xs text-warm-gray">
@@ -148,89 +268,18 @@ export default function SessionHistory() {
             </p>
           )}
 
-          {past.map((session) => {
-            const duration = sessionLength(session.startedAt, session.endedAt);
-            return (
-              <article
-                key={session.id}
-                className="rounded-cozy border border-warm-amber/30 bg-parchment/40 p-3"
-              >
-                <header className="flex items-baseline justify-between gap-2 mb-1">
-                  <h4 className="text-xs font-semibold text-brand-ink">
-                    Session {session.sessionNumber}
-                  </h4>
-                  <div className="flex items-baseline gap-2 shrink-0">
-                    <span className="text-[11px] text-stone-gray">
-                      {formatDate(session.startedAt)}
-                      {duration && ` · ${duration}`}
-                    </span>
-                    {isGM && editingId !== session.id && (
-                      <button
-                        onClick={() => {
-                          setEditingId(session.id);
-                          setDraft(session.notes ?? '');
-                        }}
-                        className="p-1 rounded-sm hover:bg-moss-green/10 text-stone-gray hover:text-brand-ink"
-                        title="Edit these notes"
-                        aria-label={`Edit notes for session ${session.sessionNumber}`}
-                      >
-                        <Pencil className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                </header>
-
-                {editingId === session.id ? (
-                  <div className="space-y-2">
-                    <textarea
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      maxLength={MAX_SESSION_NOTES}
-                      rows={5}
-                      aria-label={`Notes for session ${session.sessionNumber}`}
-                      placeholder="What happened this session? Leave empty to clear these notes."
-                      className="w-full px-2 py-1.5 text-xs border border-warm-amber/30 rounded-cozy bg-parchment/60 resize-y focus:outline-hidden focus:ring-2 focus:ring-warm-amber"
-                    />
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-warm-gray">
-                        {draft.trim()
-                          ? `${draft.length.toLocaleString()} / ${MAX_SESSION_NOTES.toLocaleString()}`
-                          : 'Saving empty will clear these notes.'}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => { setEditingId(null); setDraft(''); }}
-                          disabled={savingNotes}
-                          className="p-1 rounded-sm border border-warm-amber/30 text-stone-gray hover:text-brand-ink disabled:opacity-50"
-                          title="Cancel"
-                          aria-label="Cancel editing"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => void saveNotes(session.id)}
-                          disabled={savingNotes}
-                          className="p-1 rounded-sm border border-moss-green/40 bg-moss-green/10 text-brand-ink hover:bg-moss-green/15 disabled:opacity-50"
-                          title="Save"
-                          aria-label="Save notes"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ) : session.notes ? (
-                  // `whitespace-pre-wrap` so the GM's own line breaks survive —
-                  // these are usually written as a short list of what happened.
-                  <p className="text-xs text-brand-ink whitespace-pre-wrap wrap-break-word">
-                    {session.notes}
-                  </p>
-                ) : (
-                  <p className="text-xs text-warm-gray italic">No notes were written.</p>
-                )}
-              </article>
-            );
-          })}
+          {past.map((session) => (
+            <SessionEntry
+              key={session.id}
+              session={session}
+              isGM={isGM}
+              editing={editing.has(session.id)}
+              saving={saving.has(session.id)}
+              typed={typedNotes}
+              onEdit={editNotesOf}
+              onSave={saveEntry}
+            />
+          ))}
         </div>
       )}
     </div>

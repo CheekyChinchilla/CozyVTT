@@ -13,7 +13,7 @@
  *   both readers. Mutations still emit straight from here.
  */
 
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useId } from 'react';
+import React, { memo, useState, useEffect, useLayoutEffect, useRef, useCallback, useId } from 'react';
 import {
   Swords,
   ChevronDown,
@@ -32,6 +32,7 @@ import {
   ArrowUp,
   ArrowDown,
 } from 'lucide-react';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTokenListIgnoringMovement, useCombatState, usePeekTokenId, useGameStore } from '@/stores/gameStore';
@@ -48,6 +49,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Modal from '@/components/ui/Modal';
 import CharacterContextMenu from '@/components/campaign/CharacterContextMenu';
+import { isMenuKey, menuPoint, pointUnder } from '@/utils/menuKey';
 import type { FlatMenuItem } from '@/components/ui/menu';
 import CharacterRollPicker from '@/components/campaign/CharacterRollPicker';
 import NpcRollPicker from '@/components/campaign/NpcRollPicker';
@@ -60,6 +62,7 @@ import { tokenDisplayName, tokenPublicName, characterRollPublicName } from '@/ut
 import { controlsToken } from '@/utils/tokenOwnership';
 import { campaignHasCharacter, canRollTokenCharacter } from '@/utils/tokenCharacter';
 import { useCompactLayout } from '@/contexts/LayoutContext';
+import { namesApart } from '@/utils/namesApart';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -99,20 +102,22 @@ interface AddCombatantModalProps {
 
 function AddCombatantModal({ open, tokens, combatantIds, onAdd, onClose }: AddCombatantModalProps) {
   const available = tokens.filter((t) => !combatantIds.has(t.id) && t.visible);
+  const called = namesApart(available.map((token) => token.name));
 
   return (
     <Modal open={open} onClose={onClose} title="Add Combatant" size="sm">
-      <div className="space-y-2 max-h-80 overflow-y-auto">
+      <div className="focus-inside space-y-2 max-h-80 overflow-y-auto">
         {available.length === 0 ? (
           <p className="text-sm text-stone-gray text-center py-4">
             All visible tokens are already in initiative.
           </p>
         ) : (
-          available.map((token) => (
+          available.map((token, index) => (
             <button
               key={token.id}
               type="button"
               onClick={() => { onAdd(token); onClose(); }}
+              aria-label={[called[index], TOKEN_TYPE_NAMES[token.type ?? TokenType.NPC], token.disposition].filter(Boolean).join(' ')}
               className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-moss-green/10 transition-colors text-left"
             >
               {token.imageUrl ? (
@@ -157,6 +162,8 @@ type MoveControl = 'grip' | 'up' | 'down';
 
 interface CombatantRowProps {
   entry: CombatantEntry;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   /** What its hit points are called: "HP", or an installed game system's own word (tokenHitPointWords). */
   hpLabel: string;
   isActive: boolean;
@@ -198,7 +205,7 @@ interface CombatantRowProps {
 
 interface MoveButtonsProps {
   tokenId: string;
-  name: string;
+  called: string;
   isFirst: boolean;
   isLast: boolean;
   onMove: CombatantRowProps['onMove'];
@@ -206,7 +213,7 @@ interface MoveButtonsProps {
 }
 
 /** The grip's Up and Down arrow keys, as buttons. */
-function MoveButtons({ tokenId, name, isFirst, isLast, onMove, className }: MoveButtonsProps) {
+function MoveButtons({ tokenId, called, isFirst, isLast, onMove, className }: MoveButtonsProps) {
   return (
     <>
       <button
@@ -215,7 +222,7 @@ function MoveButtons({ tokenId, name, isFirst, isLast, onMove, className }: Move
         data-move="up"
         onClick={() => onMove(tokenId, -1, 'up')}
         disabled={isFirst}
-        aria-label={`Move ${name} up`}
+        aria-label={`Move ${called} up`}
         title="Move up one place"
         className={className}
       >
@@ -227,7 +234,7 @@ function MoveButtons({ tokenId, name, isFirst, isLast, onMove, className }: Move
         data-move="down"
         onClick={() => onMove(tokenId, 1, 'down')}
         disabled={isLast}
-        aria-label={`Move ${name} down`}
+        aria-label={`Move ${called} down`}
         title="Move down one place"
         className={className}
       >
@@ -237,20 +244,9 @@ function MoveButtons({ tokenId, name, isFirst, isLast, onMove, className }: Move
   );
 }
 
-/**
- * Where a right-click opens the menu. One from the keyboard (the menu key, or
- * Shift+F10) has no pointer position, so the menu opens under the element.
- */
-function menuPoint(e: React.MouseEvent): { x: number; y: number; byKeyboard: boolean } {
-  if (e.clientX === 0 && e.clientY === 0) {
-    const rect = (e.target as HTMLElement).getBoundingClientRect();
-    return { x: rect.left, y: rect.bottom, byKeyboard: true };
-  }
-  return { x: e.clientX, y: e.clientY, byKeyboard: false };
-}
-
-function CombatantRow({
-  entry, hpLabel, isActive, isPeeked, isGM, coarsePointer, canRoll, isDragOver, reorderHintId,
+/** Drawn again only when something of its own changes. */
+const CombatantRow = memo(function CombatantRow({
+  entry, called, hpLabel, isActive, isPeeked, isGM, coarsePointer, canRoll, isDragOver, reorderHintId,
   onSetInitiative, onRoll, onRemove,
   onDragStart, onDragOver, onDrop, onDragEnd, onMove, isFirst, isLast,
   hasMenu, hasSheet, onOpenMenu, onOpenSheet,
@@ -317,7 +313,15 @@ function CombatantRow({
         if (longPress.takeContextMenu(e)) return;
         e.preventDefault();
         const at = menuPoint(e);
-        onOpenMenu(entry.tokenId, at.x, at.y, at.byKeyboard);
+        onOpenMenu(entry.tokenId, at.clientX, at.clientY, at.byKeyboard);
+      } : undefined}
+      // The menu key and Shift+F10 on any control of the row, with the
+      // keyboard going into the menu.
+      onKeyDown={hasMenu ? (e) => {
+        if (!isMenuKey(e) || !(e.target instanceof Element) || e.target.closest('input')) return;
+        e.preventDefault();
+        const at = pointUnder(e.target);
+        onOpenMenu(entry.tokenId, at.clientX, at.clientY, true);
       } : undefined}
       // The value, the die, the bin and the grip keep their own clicks.
       onDoubleClick={hasSheet ? (e) => {
@@ -331,7 +335,7 @@ function CombatantRow({
       // typed stays selectable.
       className={`group/combatant flex items-center gap-2 p-2 rounded-lg transition-colors pointer-coarse:flex-wrap select-none [-webkit-touch-callout:none] [&_input]:select-text ${
         isDragOver
-          ? 'border-t-2 border-moss-green'
+          ? 'border-t-2 border-brand-ink'
           : isActive
             ? 'bg-warm-amber/20 border border-warm-amber/40'
             : isPeeked
@@ -350,7 +354,7 @@ function CombatantRow({
             data-grip-token={entry.tokenId}
             data-drag-grip
             draggable
-            aria-label={`Move ${name}`}
+            aria-label={`Move ${called}`}
             aria-describedby={reorderHintId}
             onKeyDown={(e) => {
               if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -360,7 +364,7 @@ function CombatantRow({
                 onMove(entry.tokenId, e.key === 'ArrowUp' ? -1 : 1, 'grip');
               }
             }}
-            className="shrink-0 touch-target inline-flex items-center justify-center rounded-sm cursor-grab active:cursor-grabbing focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand/50"
+            className="shrink-0 touch-target inline-flex items-center justify-center rounded-sm cursor-grab active:cursor-grabbing focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
           >
             <GripVertical className="w-3.5 h-3.5 text-stone-gray hover:text-ink transition-colors" aria-hidden="true" />
           </button>
@@ -401,11 +405,11 @@ function CombatantRow({
           <div className="absolute inset-x-0 -inset-y-1 z-10 flex flex-col rounded-sm bg-soft-cream opacity-0 pointer-events-none group-has-[button:focus-visible]/combatant:opacity-100 group-has-[button:focus-visible]/combatant:pointer-events-auto">
             <MoveButtons
               tokenId={entry.tokenId}
-              name={name}
+              called={called}
               isFirst={isFirst}
               isLast={isLast}
               onMove={onMove}
-              className="flex-1 inline-flex items-center justify-center rounded-sm text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors disabled:opacity-40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/50"
+              className="flex-1 inline-flex items-center justify-center rounded-sm text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors disabled:opacity-40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-ink"
             />
           </div>
         )}
@@ -422,13 +426,14 @@ function CombatantRow({
           <button
             type="button"
             data-combatant-name={entry.tokenId}
+            aria-label={called}
             title={hasSheet ? 'Click for the sheet and rolls, or double-click to open the sheet' : 'Click for rolls'}
             onClick={(e) => {
               if (e.detail > 1) return;
               const rect = e.currentTarget.getBoundingClientRect();
               onOpenMenu(entry.tokenId, rect.left, rect.bottom, e.detail === 0);
             }}
-            className={`block max-w-full touch-target text-left text-sm font-medium truncate rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand/50 ${isActive ? 'text-accent-ink' : 'text-brand-ink'}`}
+            className={`block max-w-full touch-target text-left text-sm font-medium truncate rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink ${isActive ? 'text-accent-ink' : 'text-brand-ink'}`}
           >
             {name}
           </button>
@@ -463,17 +468,17 @@ function CombatantRow({
               if (e.key === 'Enter') { refocusValue.current = true; commitEdit(); }
               if (e.key === 'Escape') { refocusValue.current = true; setEditing(false); }
             }}
-            aria-label={`Initiative for ${name}`}
-            className="w-12 text-center text-sm font-bold bg-paper/70 text-ink border border-warm-amber/50 rounded-sm px-1 py-0.5 focus:outline-hidden focus:ring-1 focus:ring-warm-amber"
+            aria-label={`Initiative for ${called}`}
+            className="w-12 text-center text-sm font-bold bg-paper/70 text-ink field-edge rounded-sm px-1 py-0.5"
           />
         ) : isGM ? (
           // TODO(ui): two combatants on the same value show nothing to say they tied (the later roller is listed above); a tie should be marked here so the GM can settle it.
           <button
             ref={valueButtonRef}
             type="button"
-            className={`text-sm font-bold cursor-pointer rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand/50 ${isActive ? 'text-accent-ink' : 'text-stone-gray'}`}
+            className={`text-sm font-bold cursor-pointer rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink ${isActive ? 'text-accent-ink' : 'text-stone-gray'}`}
             onClick={() => setEditing(true)}
-            aria-label={`Initiative for ${name}: ${entry.initiative !== null ? entry.initiative : 'none'}. Edit`}
+            aria-label={`Initiative for ${called}: ${entry.initiative !== null ? entry.initiative : 'none'}. Edit`}
             title="Click to edit initiative value"
           >
             {entry.initiative !== null ? entry.initiative : '—'}
@@ -494,7 +499,7 @@ function CombatantRow({
           {isGM && coarsePointer && (
             <MoveButtons
               tokenId={entry.tokenId}
-              name={name}
+              called={called}
               isFirst={isFirst}
               isLast={isLast}
               onMove={onMove}
@@ -505,7 +510,7 @@ function CombatantRow({
             <button
               type="button"
               onClick={() => onRoll(entry.tokenId)}
-              aria-label={`Roll initiative for ${name}`}
+              aria-label={`Roll initiative for ${called}`}
               title={isGM ? 'Roll initiative for this token' : 'Roll your initiative'}
               className="p-1 touch-target inline-flex items-center justify-center rounded-sm hover:bg-moss-green/10 text-stone-gray hover:text-brand-ink transition-colors"
             >
@@ -516,7 +521,7 @@ function CombatantRow({
             <button
               type="button"
               onClick={() => onRemove(entry.tokenId)}
-              aria-label={`Remove ${name} from initiative`}
+              aria-label={`Remove ${called} from initiative`}
               title="Remove from initiative"
               className="p-1 touch-target inline-flex items-center justify-center rounded-sm hover:bg-danger/10 text-stone-gray hover:text-danger-ink transition-colors"
             >
@@ -527,7 +532,7 @@ function CombatantRow({
       )}
     </div>
   );
-}
+});
 
 // ---------------------------------------------------------------------------
 // Main InitiativeTracker component
@@ -641,7 +646,7 @@ export default function InitiativeTracker() {
       const { character } = await api.getCharacter(characterId);
       setSheet({ character, tokenId });
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not open that character sheet.', 'error');
+      showToast(apiErrorMessage(err) || 'Could not open that character sheet. Try again.', 'error');
     }
   };
 
@@ -814,6 +819,23 @@ export default function InitiativeTracker() {
     setDragOverTokenId(null);
   }, []);
 
+  // The same functions at each draw, so a row is drawn again only for its own
+  // combatant: pointing at any row, or at a token on the map, draws the panel.
+  const setRowInitiative = useStableHandler(handleSetInitiative);
+  const rollRow = useStableHandler(handleRollForToken);
+  const removeRow = useStableHandler(handleRemove);
+  const dropOnRow = useStableHandler(handleDrop);
+  const moveRow = useStableHandler(moveCombatant);
+  const openRowMenu = useStableHandler((tokenId: string, x: number, y: number, byKeyboard: boolean) => {
+    menuOpenings.current += 1;
+    setMenu({ tokenId, x, y, byKeyboard, opening: menuOpenings.current });
+  });
+  const openRowSheet = useStableHandler((tokenId: string) => {
+    // A double-click on the name: its first click opened the menu.
+    setMenu(null);
+    void openSheet(tokenId);
+  });
+
   // ── Derived ──────────────────────────────────────────────────────────────
 
   const combatantIds = new Set(combatState.combatants.map((c) => c.tokenId));
@@ -837,6 +859,8 @@ export default function InitiativeTracker() {
       )}
     </>
   );
+
+  const combatantNames = namesApart(combatState.combatants.map(tokenDisplayName));
 
   return (
     <>
@@ -864,7 +888,7 @@ export default function InitiativeTracker() {
           onClick={() => setCollapsed((c) => !c)}
           aria-expanded={!collapsed}
           aria-controls={bodyId}
-          className="w-full flex items-center justify-between px-4 py-3 bg-parchment/40 hover:bg-parchment/60 transition-colors"
+          className="focus-inside w-full flex items-center justify-between px-4 py-3 bg-parchment/40 hover:bg-parchment/60 transition-colors"
         >
           <div className="flex items-center gap-2">
             <Swords className="w-4 h-4 text-brand-ink" />
@@ -900,6 +924,7 @@ export default function InitiativeTracker() {
                     isFirst={index === 0}
                     isLast={index === combatState.combatants.length - 1}
                     entry={entry}
+                    called={combatantNames[index]}
                     hpLabel={hpLabelOf(entry)}
                     isActive={combatState.active && entry.tokenId === combatState.currentTokenId}
                     isPeeked={entry.tokenId === peekTokenId}
@@ -909,25 +934,18 @@ export default function InitiativeTracker() {
                     mapId={mapId}
                     isDragOver={isGM && dragOverTokenId === entry.tokenId}
                     reorderHintId={reorderHintId}
-                    onSetInitiative={handleSetInitiative}
-                    onRoll={handleRollForToken}
-                    onRemove={handleRemove}
+                    onSetInitiative={setRowInitiative}
+                    onRoll={rollRow}
+                    onRemove={removeRow}
                     onDragStart={handleDragStart}
                     onDragOver={handleDragOver}
-                    onDrop={handleDrop}
+                    onDrop={dropOnRow}
                     onDragEnd={handleDragEnd}
-                    onMove={moveCombatant}
+                    onMove={moveRow}
                     hasMenu={combatantMenuItems(entry).length > 0}
                     hasSheet={offersSheet(entry)}
-                    onOpenMenu={(tokenId, x, y, byKeyboard) => {
-                      menuOpenings.current += 1;
-                      setMenu({ tokenId, x, y, byKeyboard, opening: menuOpenings.current });
-                    }}
-                    onOpenSheet={(tokenId) => {
-                      // A double-click on the name: its first click opened the menu.
-                      setMenu(null);
-                      void openSheet(tokenId);
-                    }}
+                    onOpenMenu={openRowMenu}
+                    onOpenSheet={openRowSheet}
                   />
                 ))}
               </div>

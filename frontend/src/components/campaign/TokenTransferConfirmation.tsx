@@ -10,6 +10,8 @@ import { useState } from 'react';
 import { AlertTriangle, ChevronRight, Loader2 } from 'lucide-react';
 import type { CampaignMap, Token } from '@/types';
 import Button from '@/components/ui/Button';
+import WhichOf from '@/components/common/WhichOf';
+import { namesApart } from '@/utils/namesApart';
 
 export interface TokenTransferProps {
   tokens: Token[];
@@ -30,6 +32,7 @@ export default function TokenTransferConfirmation({
   isSwitching,
 }: TokenTransferProps) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const tokenNames = namesApart(tokens.map((token) => token.name));
 
   const toggleToken = (id: string) => {
     setSelected((prev) => {
@@ -68,7 +71,7 @@ export default function TokenTransferConfirmation({
       </div>
 
       <div className="space-y-1 max-h-36 overflow-y-auto">
-        {tokens.map((token) => (
+        {tokens.map((token, index) => (
           <label
             key={token.id}
             className="flex items-center gap-2 p-1.5 pointer-coarse:min-h-11 rounded-sm hover:bg-ink/5 cursor-pointer"
@@ -77,9 +80,9 @@ export default function TokenTransferConfirmation({
               type="checkbox"
               checked={selected.has(token.id)}
               onChange={() => toggleToken(token.id)}
-              className="rounded-sm accent-moss-green"
+              className="rounded-sm"
             />
-            <span className="text-sm text-stone-gray truncate">{token.name}</span>
+            <span className="text-sm text-stone-gray truncate">{token.name}<WhichOf name={token.name} called={tokenNames[index]} /></span>
             {token.layer === 'spirit' && (
               <span className="text-xs text-spirit-ink bg-spirit-purple/5 px-1 rounded-sm">spirit</span>
             )}
@@ -99,7 +102,7 @@ export default function TokenTransferConfirmation({
         <Button
           type="button"
           onClick={() => onConfirm(Array.from(selected))}
-          disabled={isSwitching}
+          busy={isSwitching}
           className="touch-target text-xs py-1 px-3 flex items-center gap-1.5"
         >
           {isSwitching ? (

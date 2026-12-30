@@ -13,6 +13,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { AxiosAdapter, AxiosInstance, AxiosResponse } from 'axios';
 import MapManager from '../MapManager';
 import { api } from '@/services/api';
+import { watchRowDraws } from '@/test/rowDraws';
 
 const h = vi.hoisted(() => ({
   preparing: null as string | null,
@@ -55,12 +56,13 @@ vi.mock('@/components/assets/AssetPicker', () => ({ default: () => null }));
 
 const client = (api as unknown as { client: AxiosInstance }).client;
 const map = (id: string, name: string) => ({ id, campaignId: 'campaign-1', name, imageUrl: '', width: 10, height: 10, gridSize: 50, tokens: [] });
+let library = [map('village', 'Village'), map('crypt', 'Crypt'), map('tower', 'Tower')];
 const requests: string[] = [];
 const network: AxiosAdapter = (config) => {
   requests.push(`${config.method} ${config.url}`);
   const answer = (data: unknown) => Promise.resolve({ data, status: 200, statusText: '', headers: {}, config } as AxiosResponse);
   if (config.method === 'get' && config.url === '/api/campaigns/campaign-1/maps') {
-    return answer({ maps: [map('village', 'Village'), map('crypt', 'Crypt'), map('tower', 'Tower')] });
+    return answer({ maps: library });
   }
   if (config.method === 'get') return answer({ map: map('village', 'Village') });
   return answer({ message: 'ok' });
@@ -135,7 +137,7 @@ describe('something holding the map on screen', () => {
   it('is told the map on screen is about to be deleted', async () => {
     h.preparing = 'crypt';
     render(<MapManager isOpen onClose={() => {}} />);
-    fireEvent.click(within(await card('Crypt')).getByRole('button', { name: 'Delete map' }));
+    fireEvent.click(within(await card('Crypt')).getByRole('button', { name: /^Delete map / }));
     await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete Map' })).getByRole('button', { name: 'Delete' })); });
     expect(h.asked).toHaveBeenCalledWith({ kind: 'delete', toMapId: 'village' });
   });
@@ -143,7 +145,7 @@ describe('something holding the map on screen', () => {
   it('stops deleting the map being prepared', async () => {
     h.preparing = 'crypt';
     render(<MapManager isOpen onClose={() => {}} />);
-    fireEvent.click(within(await card('Crypt')).getByRole('button', { name: 'Delete map' }));
+    fireEvent.click(within(await card('Crypt')).getByRole('button', { name: /^Delete map / }));
     await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete Map' })).getByRole('button', { name: 'Delete' })); });
     expect(requests.filter((r) => r.startsWith('delete'))).toEqual([]);
     expect(h.removeCampaignMap).not.toHaveBeenCalled();
@@ -152,7 +154,7 @@ describe('something holding the map on screen', () => {
   it('still lets another map be deleted', async () => {
     h.preparing = 'crypt';
     render(<MapManager isOpen onClose={() => {}} />);
-    fireEvent.click(within(await card('Tower')).getByRole('button', { name: 'Delete map' }));
+    fireEvent.click(within(await card('Tower')).getByRole('button', { name: /^Delete map / }));
     await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete Map' })).getByRole('button', { name: 'Delete' })); });
     expect(requests).toContain('delete /api/campaigns/campaign-1/maps/tower');
   });
@@ -166,4 +168,20 @@ describe('the card on a touch screen', () => {
     const row = open.parentElement as HTMLElement;
     expect(within(row).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Set Active', 'Open to prepare']);
   });
+});
+
+it('draws no card again as a question opens over the library', async () => {
+  const before = library;
+  library = Array.from({ length: 30 }, (_, i) => map(`m${i}`, `Map ${i}`));
+  try {
+    const drawn = watchRowDraws(library, 'width');
+    render(<MapManager isOpen onClose={() => {}} />);
+    const target = await card('Map 7');
+    expect(drawn()).toBe(30);
+    await act(async () => { fireEvent.click(within(target).getByRole('button', { name: /^Delete/ })); });
+    expect(await screen.findByRole('dialog', { name: 'Delete Map' })).toHaveTextContent('Map 7');
+    expect(drawn()).toBe(0);
+  } finally {
+    library = before;
+  }
 });

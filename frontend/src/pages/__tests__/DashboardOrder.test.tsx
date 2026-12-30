@@ -4,6 +4,7 @@
  * template pages, which used to fill the first screen.
  */
 
+import type { ReactNode } from 'react';
 import { it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { CampaignStatus, InvitationStatus, type CampaignInvitation } from '@/types';
@@ -25,7 +26,10 @@ vi.mock('@/hooks/queries', () => ({
   queryKeys: { campaigns: ['campaigns'], characters: ['characters'], pendingInvitations: ['invitations'] },
 }));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
-vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('react-router', () => ({
+  useNavigate: () => vi.fn(),
+  Link: ({ to, className, children }: { to: string; className?: string; children: ReactNode }) => <a href={to} className={className}>{children}</a>,
+}));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me', displayName: 'Me', platformRole: 'USER' }, logout: vi.fn() }) }));
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ mascotUrl: '' }) }));
@@ -64,4 +68,11 @@ it('lets the buttons beside Your Campaigns go to a line of their own', () => {
   const row = screen.getByRole('heading', { name: 'Your Campaigns' }).parentElement;
   expect(row).toContainElement(screen.getByRole('button', { name: /Create Campaign/ }));
   expect(row).toHaveClass('flex', 'flex-wrap');
+});
+
+it('makes a link of each card that goes to a page, for the keyboard to reach', () => {
+  render(<DashboardPage />);
+  for (const [name, page] of [['Manage Your Assets', '/assets'], ['Read Without Leaving the Table', '/documents'], ['Start From a Template', '/character-templates']]) {
+    expect(screen.getByRole('link', { name: new RegExp(`^${name}`) })).toHaveAttribute('href', page);
+  }
 });

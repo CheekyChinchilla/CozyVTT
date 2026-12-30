@@ -19,6 +19,7 @@ export const ListSectionEditor: React.FC<{ section: PackageListSection; editing:
   return (
     <SectionFrame title={section.title} gmOnly={section.gmOnly === true}>
       <ListEditor
+        called={section.title}
         section={{ id: section.id, title: section.title, type: 'list', items }}
         checkable={checkable}
         max={SHEET_LIST_MAX}

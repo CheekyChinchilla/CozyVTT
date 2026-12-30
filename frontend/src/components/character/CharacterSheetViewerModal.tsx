@@ -207,6 +207,7 @@ export default function CharacterSheetViewerModal({
       onCharacterChanged?.(updatedCharacter);
     } catch (error) {
       console.error('Error refreshing character after save:', errorSummary(error));
+      showToast('Your changes are saved, but the sheet shown could not be read again. Close it and open it to see them.', 'error');
     }
   };
 
@@ -313,6 +314,7 @@ export default function CharacterSheetViewerModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="character-sheet-viewer-title"
+        data-sheet-window=""
         className={SHEET_SHELL_DIALOG}
       >
         {/* Header. Below sm, Roll mode takes a line of its own under the name
@@ -376,7 +378,7 @@ export default function CharacterSheetViewerModal({
             inside the dialog, and not across the whole page; a new version of
             the character tries it again. Keyed on the character alone, so a
             sheet that is drawn keeps its open tab through every update. */}
-        <div data-sheet-shell="content" className="flex-1 overflow-y-auto p-3 sm:p-6 short:p-3" onClickCapture={rollFeedback.onClickCapture}>
+        <div data-sheet-shell="content" className="relative flex-1 overflow-y-auto p-3 sm:p-6 short:p-3" onClickCapture={rollFeedback.onClickCapture}>
           <CharacterSheetErrorBoundary key={character.id} resetKey={character.updatedAt}>
             {renderCharacterSheet()}
           </CharacterSheetErrorBoundary>

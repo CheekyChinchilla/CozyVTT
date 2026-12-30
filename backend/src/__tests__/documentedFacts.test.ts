@@ -872,6 +872,7 @@ describe('the keyboard shortcuts the guides list', () => {
     '[': 'square brackets',
     ']': 'square brackets',
     Enter: 'enter',
+    D: 'd opens the menu of a door',
     Esc: 'escape',
     '?': 'question mark',
   };

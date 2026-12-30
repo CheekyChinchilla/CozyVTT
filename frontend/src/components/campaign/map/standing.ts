@@ -15,8 +15,8 @@
 import type { Position } from '@/types';
 import { distanceText, straightDistance, type ScaledMap } from '@/utils/distance';
 import { mapScale, type GridType } from '@/utils/rules/mapGrid';
-import type { CentredToken } from '@/utils/tokenCentre';
-import { fromEdges, hexesOf, mapCells, middleOf, standsAnywhere, type CellsOfMap } from './coords';
+import { sizeInCells, type CentredToken, type StoredSize } from '@/utils/tokenCentre';
+import { fromEdges, hexesOf, isHex, mapCells, middleOf, standsAnywhere, type CellsOfMap } from './coords';
 import { hexAt, hexName, hexOfToken, type Hex, type HexMap } from './hexGrid';
 
 /** The fields of a stored map the words are made from. */
@@ -72,12 +72,25 @@ export function announcedStanding(map: PlacedOnMap, token: CentredToken): string
   return d && `${d.across} from the left edge, ${d.down} from the top edge`;
 }
 
+/** Whether a token is longer one way than the other. */
+const isLong = (size: StoredSize): boolean => {
+  const { width, height } = sizeInCells(size);
+  return width !== height;
+};
+
 /**
- * What a player is told of a move refused because a creature stands there;
- * `name` is null for one their screen does not draw. Where a token may stand
- * anywhere the two may overlap only a little, so it says what to do.
+ * What a player is told of the move of a token refused because another
+ * creature stands there; `other` is null for one their screen does not draw,
+ * whose size is not theirs to know. Where a token may stand anywhere the two
+ * may overlap only a little, so it says what to do. On hexes a long token
+ * takes a round area (hexesCovered), wider than its picture is drawn, so the
+ * hex may look empty: the note says whose ground it is.
  */
-export function standingThereNote(name: string | null, gridType: GridType): string {
-  const note = `${name ?? 'Someone'} is already standing there.`;
+export function standingThereNote(other: { name: string; size: StoredSize } | null, moving: { size: StoredSize }, gridType: GridType): string {
+  if (other && isHex(gridType) && (isLong(other.size) || isLong(moving.size))) {
+    const reach = isLong(other.size) ? `${other.name}'s ground reaches there.` : `Your token's ground reaches ${other.name}.`;
+    return `${reach} A long token takes a round area on hexes.`;
+  }
+  const note = `${other?.name ?? 'Someone'} is already standing there.`;
   return standsAnywhere(gridType) ? `${note} Leave a little more room.` : note;
 }

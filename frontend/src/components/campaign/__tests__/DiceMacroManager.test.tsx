@@ -283,10 +283,25 @@ describe('DiceMacroManager', () => {
 
       fireEvent.click(screen.getByLabelText('Edit Second'));
       fireEvent.change(screen.getByLabelText('Name for Second'), { target: { value: 'Discarded' } });
-      fireEvent.click(screen.getByLabelText('Cancel editing'));
+      fireEvent.click(screen.getByLabelText('Cancel editing Second'));
 
       expect(updateDiceMacro).not.toHaveBeenCalled();
       expect(screen.getByText('Second')).toBeInTheDocument();
+    });
+
+    it('keeps what is typed in one while another is opened, and saves each', async () => {
+      updateDiceMacro.mockImplementation((_campaign: string, id: string, typed: { name: string; expression: string }) => Promise.resolve({ macro: macro(id, typed.name, typed.expression) }));
+      const { onMacrosChanged } = renderManager();
+      await screen.findByText('First');
+      fireEvent.click(screen.getByLabelText('Edit First'));
+      fireEvent.change(screen.getByLabelText('Name for First'), { target: { value: 'First edited' } });
+      fireEvent.click(screen.getByLabelText('Edit Second'));
+      expect(screen.getByLabelText('Name for First')).toHaveValue('First edited');
+      fireEvent.change(screen.getByLabelText('Name for Second'), { target: { value: 'Second edited' } });
+      fireEvent.click(screen.getByLabelText('Save changes to First'));
+      await waitFor(() => expect(screen.queryByLabelText('Name for First')).toBeNull());
+      fireEvent.click(screen.getByLabelText('Save changes to Second'));
+      await waitFor(() => expect(onMacrosChanged).toHaveBeenLastCalledWith([expect.objectContaining({ name: 'First edited' }), expect.objectContaining({ name: 'Second edited' }), expect.objectContaining({ name: 'Third' })]));
     });
 
     it('refuses to store an edit the server rejects, and says why', async () => {

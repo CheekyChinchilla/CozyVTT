@@ -451,3 +451,15 @@ describe('a character the server refuses', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('That name is taken');
   });
 });
+
+describe('when the campaigns cannot be loaded', () => {
+  it('says why none is offered, and offers them once asked again', async () => {
+    listCampaigns.mockRejectedValueOnce(new Error('no answer'));
+    show();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your campaigns could not be loaded');
+    listCampaigns.mockResolvedValue({ campaigns: [{ id: 'c1', name: 'Lantern Road', gameSystem: null }] });
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
+    expect(await screen.findByRole('option', { name: 'Lantern Road' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});

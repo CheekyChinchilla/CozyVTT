@@ -17,7 +17,8 @@ import { useSyncExternalStore } from 'react';
 import { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 
 const handleUnauthorized = vi.fn();
-vi.mock('@/services/unsavedWork', () => ({
+vi.mock('@/services/unsavedWork', async (original) => ({
+  ...await original<typeof import('@/services/unsavedWork')>(),
   handleUnauthorized: (...args: unknown[]) => handleUnauthorized(...args),
 }));
 
@@ -115,7 +116,7 @@ async function fillAndSubmit(address: string, password: string) {
   await userEvent.click(screen.getByRole('button', { name: 'Change Email' }));
   const form = emailForm();
   await userEvent.type(within(form).getByLabelText('New Email Address'), address);
-  await userEvent.type(within(form).getByLabelText('Current Password'), password);
+  await userEvent.type(within(form).getByLabelText(/^Current Password/), password);
   await userEvent.click(within(form).getByRole('button', { name: 'Change Email' }));
 }
 
@@ -255,7 +256,7 @@ describe('Change Email on the Profile page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Change Email' }));
     const form = emailForm();
     await userEvent.type(within(form).getByLabelText('New Email Address'), NEW);
-    await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(form).getByRole('button', { name: 'Cancel changing your email' }));
     expect(screen.queryByLabelText('New Email Address')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change Email' })).toHaveFocus();
     expect(sent).toEqual([]);
@@ -267,7 +268,7 @@ describe('Change Email on the Profile page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Change Email' }));
     const form = emailForm();
     await userEvent.type(within(form).getByLabelText('New Email Address'), NEW);
-    await userEvent.click(within(form).getByLabelText('Current Password'));
+    await userEvent.click(within(form).getByLabelText(/^Current Password/));
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByLabelText('New Email Address')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change Email' })).toHaveFocus();
@@ -284,9 +285,9 @@ describe('Change Email on the Profile page', () => {
       config.method === 'put' ? new Promise(() => undefined) : Promise.resolve({ data: { preferences: {} }, status: 200, statusText: 'OK', headers: {}, config });
     renderPage();
     await fillAndSubmit(NEW, 'My-current-password1!');
-    await userEvent.click(within(emailForm()).getByLabelText('Current Password'));
+    await userEvent.click(within(emailForm()).getByLabelText(/^Current Password/));
     await userEvent.keyboard('{Escape}');
     expect(screen.getByLabelText('New Email Address')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel changing your email' })).toBeDisabled();
   });
 });

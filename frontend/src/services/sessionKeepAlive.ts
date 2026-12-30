@@ -7,7 +7,6 @@
  */
 
 import api from '@/services/api';
-import { reportSignedIn } from '@/services/unsavedWork';
 
 /** Well inside the hour, so a late timer still lands in time. */
 export const SESSION_KEEPALIVE_MS = 10 * 60 * 1000;
@@ -23,7 +22,6 @@ export async function keepSessionAlive(): Promise<void> {
   lastPingAt = now;
   try {
     await api.pingSession();
-    reportSignedIn();
   } catch {
     // A 401 is handled by the API client: to sign-in, or, while an editor
     // holds unsaved changes, the signed-out notice. Anything else, such as a

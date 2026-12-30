@@ -7,7 +7,7 @@
  * Players see a read-only session status indicator instead.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import { Play, Pause, Square, RotateCcw, Clock, Hash } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import Toast, { useToast } from '@/components/Toast';
@@ -15,7 +15,9 @@ import api from '@/services/api';
 import { CampaignStatus } from '@/types';
 import EndSessionModal from '@/components/campaign/EndSessionModal';
 import Button from '@/components/ui/Button';
+import { useFocusNext } from '@/hooks/useFocusNext';
 import { apiErrorMessage } from '@/utils/errors';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Session timer hook
@@ -63,6 +65,8 @@ export default function SessionControls() {
 
   const [isLoading, setIsLoading] = useState(false);
   const [isEndModalOpen, setIsEndModalOpen] = useState(false);
+  const panelId = useId();
+  const focusNext = useFocusNext();
 
   const status = campaign?.status ?? CampaignStatus.PREPARATION;
   // The buttons follow the open session, running or paused, and the status
@@ -90,7 +94,7 @@ export default function SessionControls() {
       });
       showToast(`Session ${result.session.sessionNumber} started!`, 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to start session', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to start session. Try again.', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -104,7 +108,7 @@ export default function SessionControls() {
       updateCampaignStatus(CampaignStatus.PAUSED);
       showToast('Session paused. Game state saved.', 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to pause session', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to pause session. Try again.', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -125,7 +129,7 @@ export default function SessionControls() {
       });
       showToast(`Session ${result.session.sessionNumber} resumed!`, 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to resume session', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to resume session. Try again.', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -140,13 +144,14 @@ export default function SessionControls() {
       updateCampaignStatus(CampaignStatus.INACTIVE);
       setActiveSession(null);
       setIsEndModalOpen(false);
+      focusNext(panelId);
       showToast(`Session ${activeSession.sessionNumber} ended.${saveState ? ' State saved.' : ''}`, 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to end session', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to end session. Try again.', 'error');
     } finally {
       setIsLoading(false);
     }
-  }, [campaign, activeSession, isLoading, updateCampaignStatus, setActiveSession, showToast]);
+  }, [campaign, activeSession, isLoading, updateCampaignStatus, setActiveSession, showToast, focusNext, panelId]);
 
   // ============================================
   // Render
@@ -159,7 +164,7 @@ export default function SessionControls() {
 
   return (
     <>
-      <div className="glass-panel p-4 space-y-3">
+      <div id={panelId} tabIndex={-1} className="glass-panel p-4 space-y-3">
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -204,7 +209,7 @@ export default function SessionControls() {
           {!activeSession && (
             <Button
               onClick={handleStart}
-              disabled={isLoading}
+              busy={isLoading}
               className="w-full flex items-center justify-center gap-2"
             >
               <Play className="w-4 h-4" />
@@ -216,7 +221,7 @@ export default function SessionControls() {
           {isPaused && (
             <Button
               onClick={handleResume}
-              disabled={isLoading}
+              busy={isLoading}
               className="w-full flex items-center justify-center gap-2"
             >
               <RotateCcw className="w-4 h-4" />
@@ -228,7 +233,7 @@ export default function SessionControls() {
           {isRunning && (
             <Button
               onClick={handlePause}
-              disabled={isLoading}
+              busy={isLoading}
               variant="secondary" className="w-full flex items-center justify-center gap-2"
             >
               <Pause className="w-4 h-4" />
@@ -239,8 +244,8 @@ export default function SessionControls() {
           {/* End Session: running or paused */}
           {activeSession && (
             <button
-              onClick={() => setIsEndModalOpen(true)}
-              disabled={isLoading}
+              onClick={unlessBusy(isLoading, () => setIsEndModalOpen(true))}
+              aria-disabled={isLoading}
               className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Square className="w-4 h-4" />

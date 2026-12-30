@@ -26,7 +26,7 @@ describe('the Add Feat buttons', () => {
   it('each carry a background class written out in the source', () => {
     render(<FantasyD20CharacterEditor character={fantasyD20Character()} onSave={vi.fn()} onCancel={vi.fn()} />);
     fireEvent.click(screen.getByRole('tab', { name: /Feats & Features/ }));
-    const buttons = screen.getAllByRole('button', { name: 'Add Feat' });
+    const buttons = screen.getAllByRole('button', { name: /^Add Feat: / });
     expect(buttons).toHaveLength(5);
     for (const button of buttons) {
       const background = button.className.split(/\s+/).find((c) => c === 'btn-primary');

@@ -271,6 +271,23 @@ describe('combat state', () => {
     expect(useGameStore.getState().combat.currentTokenId).toBeNull();
   });
 
+  it('keeps a combatant whose data is the same as the object it was', () => {
+    const entry = (tokenId: string, current: number) => ({
+      tokenId, mapId: 'map-1', name: tokenId, imageUrl: '', initiative: 10, hp: { current, max: 10, temp: 0 },
+      type: 'npc' as const, disposition: null, characterId: null,
+    });
+    const heard = (combatants: ReturnType<typeof entry>[]) => {
+      useGameStore.getState().setCombatState(makeCombat({ combatants }));
+      return useGameStore.getState().combat.combatants;
+    };
+    const [a, b] = heard([entry('a', 9), entry('b', 9)]);
+    const next = heard([entry('b', 9), entry('a', 4)]);
+    expect(next[0]).toBe(b);
+    expect(next[1]).not.toBe(a);
+    expect(next[1].hp?.current).toBe(4);
+    expect(heard([entry('b', 9)])).toEqual([entry('b', 9)]);
+  });
+
   it('useCurrentTurnTokenId reports null while combat is inactive', () => {
     // The server keeps currentTokenId populated after `initiative.end` in some
     // paths; the map must key off `active`, not the raw id, or a ring lingers

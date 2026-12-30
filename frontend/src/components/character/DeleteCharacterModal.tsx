@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import type { CharacterSummary, Campaign } from '@/types';
+import ErrorLine from '@/components/common/ErrorLine';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage } from '@/utils/errors';
 import { gameSystemName } from '@/constants/game-systems';
@@ -59,7 +60,7 @@ export default function DeleteCharacterModal({
       await onConfirm(character.id);
       onClose();
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to delete character');
+      setError(apiErrorMessage(err) || 'Failed to delete character. Try again.');
     } finally {
       setLoading(false);
     }
@@ -69,9 +70,9 @@ export default function DeleteCharacterModal({
     <Modal open={isOpen} onClose={handleClose} title="Delete Character" icon={Trash2} size="sm" closeDisabled={loading}>
       {/* Error Alert */}
       {error && (
-        <div role="alert" className="mb-4 bg-danger/10 border border-danger/30 rounded-lg p-4">
+        <ErrorLine className="mb-4 bg-danger/10 border border-danger/30 rounded-lg p-4">
           <p className="text-sm text-danger-ink font-medium">{error}</p>
-        </div>
+        </ErrorLine>
       )}
 
       {/* Content */}

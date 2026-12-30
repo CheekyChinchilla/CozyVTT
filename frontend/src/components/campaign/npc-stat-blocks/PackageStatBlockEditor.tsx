@@ -105,7 +105,7 @@ function entryText(entry: unknown, key: keyof ListEntry): string {
   return typeof value === 'string' ? value : '';
 }
 
-const ROW_BUTTON = 'touch-target inline-flex items-center justify-center p-1 rounded-sm text-ink-muted hover:text-danger-ink transition-colors shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
+const ROW_BUTTON = 'touch-target inline-flex items-center justify-center p-1 rounded-sm text-ink-muted hover:text-danger-ink transition-colors shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink';
 const ADD_BUTTON = 'flex items-center justify-center gap-2 w-full px-4 py-2 pointer-coarse:min-h-11 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 
 /** One of the stat block's lists, under the title the package gives it. */

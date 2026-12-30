@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { doorOffered, offeredDoorAt } from '../doorAccess';
+import { doorOffered, offeredDoorAt, offeredDoorsInOrder } from '../doorAccess';
 import type { WallSegment } from '@/types/walls';
 
 const door: WallSegment = { id: 'd1', x1: 100, y1: 100, x2: 150, y2: 100, type: 'door-closed' };
@@ -90,5 +90,35 @@ describe('offeredDoorAt', () => {
   it('never offers a plain wall, or a door out of reach of the pointer', () => {
     expect(offeredDoorAt(walls, 350, 102, 12, { role: 'GM', lightingEnabled: false, canSee: seesAll })).toBeUndefined();
     expect(offeredDoorAt(walls, 125, 140, 12, { role: 'GM', lightingEnabled: false, canSee: seesAll })).toBeUndefined();
+  });
+});
+
+describe('offeredDoorsInOrder', () => {
+  const at = (id: string, x: number, y: number, type: WallSegment['type'] = 'door-closed'): WallSegment => ({ id, x1: x - 25, y1: y, x2: x + 25, y2: y, type });
+  const far = at('far', 900, 900);
+  const right = at('right', 500, 100, 'door-open');
+  const left = at('left', 100, 100, 'door-locked');
+  const all = [far, wall, right, left];
+  const ids = (viewer: Parameters<typeof offeredDoorsInOrder>[1], from: { x: number; y: number } | null) =>
+    offeredDoorsInOrder(all, viewer, from).map(({ door: d }) => d.id);
+  const gm = { role: 'GM', lightingEnabled: true, canSee: seesNothing };
+
+  it('goes by row from the top, then from the left, with nowhere to measure from', () => {
+    expect(ids(gm, null)).toEqual(['left', 'right', 'far']);
+  });
+
+  it('puts the nearest first, with each door\'s middle', () => {
+    expect(ids(gm, { x: 800, y: 800 })).toEqual(['far', 'right', 'left']);
+    expect(offeredDoorsInOrder(all, gm, { x: 800, y: 800 })[0].middle).toEqual({ x: 900, y: 900 });
+  });
+
+  it('lists only the doors a player can see, and none for a spectator', () => {
+    expect(ids({ role: 'PLAYER', lightingEnabled: true, canSee: (x) => x < 600 }, null)).toEqual(['left', 'right']);
+    expect(ids({ role: 'SPECTATOR', lightingEnabled: false, canSee: seesAll }, null)).toEqual([]);
+  });
+
+  it('leaves out a door with no place on the map', () => {
+    const nowhere: WallSegment = { ...left, id: 'nowhere', x1: JSON.parse('{}') };
+    expect(offeredDoorsInOrder([nowhere, right], gm, null).map(({ door: d }) => d.id)).toEqual(['right']);
   });
 });

@@ -11,6 +11,7 @@ import { UNIT_NAMES, distanceText } from '@/utils/distance';
 import { DISTANCE_UNITS, type MapScale } from '@/utils/rules/mapGrid';
 import DistanceBox from './DistanceBox';
 import { USUAL_SCALES, choiceInUnit, type ScaleChoice } from './mapScaleChoice';
+import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
 
 interface MapScaleFieldProps {
   value: ScaleChoice;
@@ -23,8 +24,8 @@ interface MapScaleFieldProps {
 
 const scaleButton = (chosen: boolean) => `touch-target px-3 py-1.5 rounded-lg text-sm transition-colors border ${
   chosen
-    ? 'bg-moss-green text-brand-text border-moss-green'
-    : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60'
+    ? CHOICE_FILLED
+    : `${CHOICE} bg-paper-white`
 }`;
 
 export default function MapScaleField({ value, onChange, saved, hint }: MapScaleFieldProps) {

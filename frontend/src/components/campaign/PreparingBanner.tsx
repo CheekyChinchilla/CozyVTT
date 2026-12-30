@@ -34,12 +34,13 @@ import Modal from '@/components/ui/Modal';
 import { dialogOpened, nextOpening } from '@/components/campaign/compact/sheetHistory';
 import { apiErrorMessage } from '@/utils/errors';
 import TokenTransferConfirmation from './TokenTransferConfirmation';
+import { isFocusOnNothing } from '@/utils/focusLost';
 
 /** Why preparing ended, as the GM is told. */
 export function preparingEndedMessage(ended: PreparingEnded): string {
-  return ended.reason === 'deleted'
-    ? `${ended.mapName} was deleted, so you are back on the table's map.`
-    : "You are no longer the GM, so you are back on the table's map.";
+  if (ended.reason === 'deleted') return `${ended.mapName} was deleted, so you are back on the table's map.`;
+  if (ended.reason === 'not-read') return `${ended.mapName} could not be loaded, so you are back on the table's map.`;
+  return "You are no longer the GM, so you are back on the table's map.";
 }
 
 /**
@@ -110,8 +111,7 @@ export default function PreparingBanner() {
     } else if (wasPreparing.current) {
       setAnnouncement(tableName ? `Back on the table's map, ${tableName}.` : "Back on the table's map.");
       // The banner held the keyboard, and has gone: it goes to the map.
-      const focused = document.activeElement;
-      if (!focused || focused === document.body || !focused.isConnected) focusTheMap();
+      if (isFocusOnNothing()) focusTheMap();
     }
     wasPreparing.current = isPreparing;
   }, [isPreparing, viewedName, tableName, tableWords]);

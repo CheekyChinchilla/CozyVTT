@@ -2,21 +2,24 @@
  * List Display Component
  */
 
-import React, { useId } from 'react';
+import React from 'react';
 import { CheckCircle2, Circle } from 'lucide-react';
+import { namesApart } from '@/utils/namesApart';
 import type { ListSection } from '../../../../../types/flexible-character-sheet';
 
 interface ListDisplayProps {
   section: ListSection;
+  /** What the entries' boxes call the list, told apart from another of its name (namesApart). */
+  called: string;
   /** What an empty list says; the Flexible sheet's words where none is given. */
   emptyText?: string;
 }
 
 export const ListDisplay: React.FC<ListDisplayProps> = ({
   section,
+  called,
   emptyText = 'No items in this list. Switch to edit mode to add items.',
 }) => {
-  const idPrefix = useId();
   if (section.items.length === 0) {
     return (
       <div className="p-4 text-center text-stone-gray">
@@ -25,23 +28,23 @@ export const ListDisplay: React.FC<ListDisplayProps> = ({
     );
   }
 
+  const names = namesApart(section.items.map((item, index) => item.text.trim() || `entry ${index + 1}`));
   return (
     <div className="p-4">
       <ul className="space-y-2">
         {section.items.map((item, index) => {
-          const textId = `${idPrefix}-entry-${index}`;
           return (
             <li
               key={item.id}
               className="flex items-start gap-3 p-2 hover:bg-ink/10 rounded-sm transition-colors"
             >
-              {/* A tick is read as a checkbox named by the entry's words; it is changed in the editor. */}
+              {/* A tick is read as a checkbox named by the entry's words and the list; it is changed in the editor. */}
               {item.checked !== undefined && (
                 <span
                   role="checkbox"
                   aria-checked={item.checked}
                   aria-readonly="true"
-                  aria-labelledby={textId}
+                  aria-label={`${names[index]}, ${called}`}
                   className="shrink-0 mt-0.5"
                 >
                   {item.checked ? (
@@ -51,7 +54,7 @@ export const ListDisplay: React.FC<ListDisplayProps> = ({
                   )}
                 </span>
               )}
-              <span id={textId} className="text-warm-gray flex-1">{item.text}</span>
+              <span className="text-warm-gray flex-1">{item.text}</span>
             </li>
           );
         })}

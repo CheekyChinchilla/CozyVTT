@@ -9,6 +9,7 @@
  */
 
 import React from 'react';
+import { namesApart } from '@/utils/namesApart';
 import { Sword, Target, Zap, Dices } from 'lucide-react';
 import ProficiencyIndicator, { ProficiencyRank } from './ProficiencyIndicator';
 import { diceExpressionProblem } from '@/utils/diceExpression';
@@ -74,6 +75,7 @@ export const StrikesList: React.FC<StrikesListProps> = ({ strikes, onRollStrike,
     );
   }
 
+  const called = namesApart(strikes.map((strike) => strike.name));
   return (
     <div className="space-y-3">
       {strikes.map((strike, index) => {
@@ -129,7 +131,7 @@ export const StrikesList: React.FC<StrikesListProps> = ({ strikes, onRollStrike,
                   which rolls the strike. */}
               <div
                 className={isClickable ? `rounded-sm ${ROLL_FOCUS_RING}` : undefined}
-                {...(isClickable ? rollControl(`Roll ${attackPurpose}, ${formatBonus(strike.attackBonus)}`) : undefined)}
+                {...(isClickable ? rollControl(`Roll ${strikePurpose(called[index])}, ${formatBonus(strike.attackBonus)}`) : undefined)}
               >
                 <div className="text-xs font-semibold text-ink-secondary uppercase tracking-wide mb-1">
                   {strike.savingThrow ? 'Saving Throw' : 'Attack'}
@@ -149,7 +151,7 @@ export const StrikesList: React.FC<StrikesListProps> = ({ strikes, onRollStrike,
                 onClick={onRollDamage && damageRoll !== '' ? (e) => { e.stopPropagation(); onRollDamage(damageRoll, damagePurpose(strike.name)); } : undefined}
                 title={rollsDamage ? `Click to roll damage: ${damageRoll}` : undefined}
                 {...(damageProblem ? notARoll(damageProblem) : undefined)}
-                {...(rollsDamage ? { ...sheetRoll, ...rollControl(`Roll ${damagePurpose(strike.name)}, ${damageRoll}`) } : undefined)}
+                {...(rollsDamage ? { ...sheetRoll, ...rollControl(`Roll ${damagePurpose(called[index])}, ${damageRoll}`) } : undefined)}
               >
                 <div className="text-xs font-semibold text-ink-secondary uppercase tracking-wide mb-1">
                   Damage

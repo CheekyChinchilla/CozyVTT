@@ -21,9 +21,10 @@
  *   hold it and no panel divider can take a press on it.
  */
 
-import { useEffect, useLayoutEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { Dices } from 'lucide-react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { moveInMenu } from '@/hooks/useSmallMenu';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { applyRollMode, getModeLabels, ROLL_MODES } from '@/utils/rollModes';
 
@@ -81,30 +82,16 @@ export function SheetRollPopup({ at, expression, purpose, gameSystem, onRoll, on
     return () => document.removeEventListener('pointerdown', onPress, true);
   }, [ref, onClose]);
 
-  // A menu's arrow keys, Home and End; Tab moves through it too.
-  const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
-    const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    const now = items.findIndex((item) => item === document.activeElement);
-    const next = {
-      ArrowDown: (now + 1) % items.length,
-      ArrowUp: (now - 1 + items.length) % items.length,
-      Home: 0,
-      End: items.length - 1,
-    }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    items[next]?.focus();
-  };
-
   return (
     <FloatingLayer>
       <div
         ref={ref}
         role="menu"
         aria-label={purpose}
-        onKeyDown={moveFocus}
+        // Its arrow keys, Home and End; Tab moves through it too.
+        onKeyDown={(event) => moveInMenu(event.nativeEvent, event.currentTarget)}
         onContextMenu={(event) => event.preventDefault()}
-        className="fixed z-60 min-w-45 max-w-[calc(100vw-1rem)] bg-paper border border-ink/10 rounded-lg shadow-xl overflow-hidden"
+        className="focus-inside fixed z-60 min-w-45 max-w-[calc(100vw-1rem)] bg-paper border border-ink/10 rounded-lg shadow-xl overflow-hidden"
         style={{ left: place?.left ?? at.clientX, top: place?.top ?? at.clientY, visibility: place ? 'visible' : 'hidden' }}
       >
         <div aria-hidden="true" className="px-3 py-2 bg-accent text-accent-text text-xs font-semibold truncate">
@@ -121,7 +108,7 @@ export function SheetRollPopup({ at, expression, purpose, gameSystem, onRoll, on
                 onRoll(roll.expression, roll.purpose);
                 onClose();
               }}
-              className="w-full flex items-center gap-2 px-3 py-2 pointer-coarse:min-h-11 text-sm text-ink-secondary hover:bg-accent/10 focus-visible:bg-accent/10 transition-colors text-left"
+              className="w-full flex items-center gap-2 px-3 py-2 pointer-coarse:min-h-11 text-sm text-ink-secondary hover:bg-accent/10 transition-colors text-left"
             >
               <Dices className="w-3.5 h-3.5 text-accent-ink shrink-0" aria-hidden="true" />
               {labels[mode]}

@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import CharacterSheetEditorModal from '../CharacterSheetEditorModal';
 import { fantasyD20Character } from '@/components/character-sheets/fantasy-d20/__tests__/fantasyD20Fixture';
 import { waitForDialogFocus } from '@/test/dialogFocus';
+import { reportSignedIn, reportSignedOut } from '@/services/signInEnded';
 
 const showToast = vi.fn();
 const updateCharacter = vi.fn();
@@ -25,16 +26,21 @@ vi.mock('@/services/api', () => ({
   api: { updateCharacter: (id: string, body: unknown) => updateCharacter(id, body) },
 }));
 
-const signedOut = { response: { status: 401, data: { error: 'Unauthorized', message: 'Authentication required' } } };
+/** Refuses a save as the API client does with the sign-in over. */
+const signedOut = async () => {
+  reportSignedOut();
+  throw Object.assign(new Error('refused'), { response: { status: 401, data: { error: 'Unauthorized', message: 'Authentication required' } } });
+};
 
 beforeEach(() => {
+  reportSignedIn();
   showToast.mockReset();
   updateCharacter.mockReset();
 });
 
 describe('saving from the in-page editor while signed out', () => {
   it('keeps the editor and the edits, and says how to carry on', async () => {
-    updateCharacter.mockRejectedValue(signedOut);
+    updateCharacter.mockImplementation(signedOut);
     const onClose = vi.fn();
     render(<CharacterSheetEditorModal character={fantasyD20Character()} onClose={onClose} />);
     await waitForDialogFocus();
@@ -51,7 +57,7 @@ describe('saving from the in-page editor while signed out', () => {
   });
 
   it('saves with the same button once signed in again', async () => {
-    updateCharacter.mockRejectedValueOnce(signedOut).mockResolvedValueOnce({ character: fantasyD20Character() });
+    updateCharacter.mockImplementationOnce(signedOut).mockResolvedValueOnce({ character: fantasyD20Character() });
     const onClose = vi.fn();
     render(<CharacterSheetEditorModal character={fantasyD20Character()} onClose={onClose} />);
     await waitForDialogFocus();

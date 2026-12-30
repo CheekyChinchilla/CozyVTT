@@ -29,6 +29,7 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 // Campaign components
 import CampaignInfo from '@/components/campaign/CampaignInfo';
 import PreparingBanner from '@/components/campaign/PreparingBanner';
+import LoadFailed from '@/components/common/LoadFailed';
 import CampaignRoster from '@/components/campaign/CampaignRoster';
 // Lazy-loaded — MapCanvas is by far the largest component in the app; splitting
 // it into its own chunk keeps the CampaignPage shell fast to load and paints
@@ -64,7 +65,7 @@ import { useAccessRevoked } from '@/hooks/useAccessRevoked';
 
 function CampaignPageContent() {
   const navigate = useNavigate();
-  const { campaign, viewedMap, loading, error, userRole, updateCampaignStatus, setActiveSession, refreshCurrentMap, catchUpAfterReconnect } = useCampaign();
+  const { campaign, viewedMap, loading, error, userRole, updateCampaignStatus, setActiveSession, refreshCurrentMap, catchUpAfterReconnect, tokensNotRead } = useCampaign();
   const { user } = useAuth();
 
   /**
@@ -207,42 +208,43 @@ function CampaignPageContent() {
   // Loading state
   if (loading) {
     return (
-      <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
+      <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
         <div className="text-center space-y-4">
           <Loader2 className="w-12 h-12 text-brand-ink animate-spin mx-auto" />
           <p className="text-stone-gray">Loading campaign...</p>
         </div>
-      </div>
+      </main>
     );
   }
 
   // Error state
   if (error) {
     return (
-      <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
+      <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
         <div className="card-cozy max-w-md text-center space-y-4">
+          <h1 className="text-2xl font-bold text-brand-ink">Failed to Load Campaign</h1>
           <p role="alert" className="text-danger-ink font-medium">{error}</p>
-          <Button onClick={() => navigate('/dashboard')}>
+          <Button onClick={() => navigate('/dashboard', { replace: true })}>
             <ArrowLeft className="w-4 h-4 inline mr-2" />
             Back to Dashboard
           </Button>
         </div>
-      </div>
+      </main>
     );
   }
 
   // No campaign loaded
   if (!campaign) {
     return (
-      <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
+      <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
         <div className="card-cozy max-w-md text-center space-y-4">
-          <p className="text-stone-gray">Campaign not found</p>
-          <Button onClick={() => navigate('/dashboard')}>
+          <h1 className="text-2xl font-bold text-brand-ink">Campaign not found</h1>
+          <Button onClick={() => navigate('/dashboard', { replace: true })}>
             <ArrowLeft className="w-4 h-4 inline mr-2" />
             Back to Dashboard
           </Button>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -259,6 +261,11 @@ function CampaignPageContent() {
       // The banner over a map the GM is preparing, then the map below it.
       <div className="flex h-full w-full flex-col">
         <PreparingBanner />
+        {tokensNotRead && viewedMap && (
+          <LoadFailed onRetry={refreshCurrentMap} className="px-3 py-1.5 border-b border-danger/30 bg-danger/10">
+            The tokens of this map could not be loaded.
+          </LoadFailed>
+        )}
         <div className="min-h-0 flex-1">
           <Suspense
             fallback={
@@ -336,6 +343,7 @@ function CampaignPageContent() {
         <TokenManager
           isOpen={isTokenManagerOpen}
           onClose={() => setIsTokenManagerOpen(false)}
+          onEditToken={editToken}
         />
       )}
 

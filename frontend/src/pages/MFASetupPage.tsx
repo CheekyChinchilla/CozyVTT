@@ -8,15 +8,19 @@
 //   Step 3: Save backup codes (shown once)
 // ============================================
 
-import { useState, useEffect, useId } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { useState, useId } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import ServerUnreachablePanel from '@/components/ServerUnreachablePanel';
 import { Shield, Copy, CheckCircle, AlertTriangle, Loader2, ChevronRight } from 'lucide-react';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import ShownOnceGuard from '@/components/common/ShownOnceGuard';
+import SignInAgain from '@/components/common/SignInAgain';
+import { focusOnReturnTo, useFocusNext } from '@/hooks/useFocusNext';
 import { apiErrorMessage } from '@/utils/errors';
+import { useOnceSeen } from '@/hooks/useOnceSeen';
 import { copyText } from '@/utils/clipboard';
 
 type Step = 'password' | 'scan' | 'backup-codes';
@@ -24,8 +28,12 @@ type Step = 'password' | 'scan' | 'backup-codes';
 /** What the last press of a Copy button did; 'idle' once its note has gone. */
 type CopyState = 'idle' | 'copied' | 'failed';
 
+const openedFromProfile = (state: unknown): boolean =>
+  typeof state === 'object' && state !== null && 'from' in state && state.from === '/profile';
+
 export default function MFASetupPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { authenticated, loading, serverUnreachable, retryAuthCheck, setupMFA, completeMFASetup } = useAuth();
 
   // Setup data
@@ -40,6 +48,8 @@ export default function MFASetupPage() {
   const [passwordError, setPasswordError] = useState('');
   const [token, setToken] = useState('');
   const codeBoxId = useId();
+  const copyCodesId = useId();
+  const focusNext = useFocusNext();
   const [verifying, setVerifying] = useState(false);
   const [tokenError, setTokenError] = useState('');
   const [secretCopy, setSecretCopy] = useState<CopyState>('idle');
@@ -49,16 +59,7 @@ export default function MFASetupPage() {
   // The backup codes exist only on this page once two-factor authentication
   // is on, so leaving before they are marked saved asks first.
   const codesUnsaved = step === 'backup-codes' && !codesAcknowledged;
-  useEffect(() => {
-    if (!codesUnsaved) return undefined;
-    const askFirst = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      // Older browsers show the dialog only when this is set.
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', askFirst);
-    return () => window.removeEventListener('beforeunload', askFirst);
-  }, [codesUnsaved]);
+  const onceSeen = useOnceSeen(step === 'backup-codes' ? backupCodes.join('\n') : null);
 
   // ============================================
   // Handlers
@@ -81,7 +82,7 @@ export default function MFASetupPage() {
       setPassword('');
       setStep('scan');
     } catch (err) {
-      setPasswordError(apiErrorMessage(err) || 'Failed to start MFA setup');
+      setPasswordError(apiErrorMessage(err) || 'Failed to start MFA setup. Try again.');
     } finally {
       setStarting(false);
     }
@@ -99,6 +100,8 @@ export default function MFASetupPage() {
     try {
       setVerifying(true);
       const result = await completeMFASetup(token);
+      // The form with the keyboard in it goes as the codes come.
+      focusNext(copyCodesId);
       setBackupCodes(result.backupCodes);
       setStep('backup-codes');
     } catch (err) {
@@ -122,8 +125,13 @@ export default function MFASetupPage() {
     if (copied) setTimeout(() => setCodesCopy('idle'), 2000);
   };
 
-  const handleDone = () => {
-    navigate('/profile');
+  // Back from the profile goes to what was before it, and never to a set-up
+  // that is over: the profile takes this page's place, unless it is the page
+  // before this one, which is then gone back to.
+  const backToProfile = () => {
+    focusOnReturnTo('two-factor');
+    if (openedFromProfile(location.state)) void navigate(-1);
+    else void navigate('/profile', { replace: true });
   };
 
   // ============================================
@@ -136,9 +144,9 @@ export default function MFASetupPage() {
   if (loading && serverUnreachable) return <ServerUnreachablePanel onRetry={retryAuthCheck} />;
   if (loading) {
     return (
-      <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20" aria-live="polite">
+      <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20" aria-live="polite">
         <Loader2 className="w-8 h-8 text-brand-ink animate-spin" aria-label="Loading" />
-      </div>
+      </main>
     );
   }
 
@@ -185,20 +193,20 @@ export default function MFASetupPage() {
                   setPasswordError('');
                 }}
                 disabled={starting}
-                className={`input-cozy w-full ${passwordError ? 'border-danger/60 focus:ring-danger' : ''}`}
+                className="input-cozy w-full"
                 aria-invalid={!!passwordError}
                 aria-describedby={passwordError ? 'mfa-setup-password-error' : undefined}
                 autoFocus
               />
               {passwordError && (
-                <p id="mfa-setup-password-error" role="alert" className="mt-1 text-xs text-danger-ink">{passwordError}</p>
+                <p id="mfa-setup-password-error" role="alert" className="mt-1 text-xs text-danger-ink has-[.notice-target]:py-3">{passwordError}<SignInAgain /></p>
               )}
             </div>
 
             <div className="flex gap-3">
               <Button
                 type="button"
-                onClick={() => navigate('/profile')}
+                onClick={backToProfile}
                 disabled={starting}
                 variant="secondary" className="flex-1"
               >
@@ -206,7 +214,8 @@ export default function MFASetupPage() {
               </Button>
               <Button
                 type="submit"
-                disabled={starting || !password}
+                busy={starting}
+                disabled={!password}
                 className="flex-1 flex items-center justify-center gap-2"
               >
                 {starting ? (
@@ -287,23 +296,21 @@ export default function MFASetupPage() {
                     setTokenError('');
                   }}
                   placeholder="000000"
-                  className={`input-cozy w-full text-center text-2xl tracking-widest font-mono ${
-                    tokenError ? 'border-danger/60 focus:ring-danger' : ''
-                  }`}
+                  className="input-cozy w-full text-center text-2xl tracking-widest font-mono"
                   autoFocus
                   autoComplete="one-time-code"
                   aria-invalid={!!tokenError}
                   aria-describedby={tokenError ? `${codeBoxId}-error` : undefined}
                 />
                 {tokenError && (
-                  <p id={`${codeBoxId}-error`} role="alert" className="mt-1 text-xs text-danger-ink">{tokenError}</p>
+                  <p id={`${codeBoxId}-error`} role="alert" className="mt-1 text-xs text-danger-ink has-[.notice-target]:py-3">{tokenError}<SignInAgain /></p>
                 )}
               </div>
 
               <div className="flex gap-3">
                 <Button
                   type="button"
-                  onClick={() => navigate('/profile')}
+                  onClick={backToProfile}
                   disabled={verifying}
                   variant="secondary" className="flex-1"
                 >
@@ -311,7 +318,8 @@ export default function MFASetupPage() {
                 </Button>
                 <Button
                   type="submit"
-                  disabled={verifying || token.length !== 6}
+                  busy={verifying}
+                  disabled={token.length !== 6}
                   className="flex-1 flex items-center justify-center gap-2"
                 >
                   {verifying ? (
@@ -362,6 +370,7 @@ export default function MFASetupPage() {
                   Backup Codes (10 single-use)
                 </p>
                 <button
+                  id={copyCodesId}
                   onClick={copyBackupCodes}
                   className="flex items-center gap-1 text-xs text-brand-ink hover:text-ink transition-colors"
                 >
@@ -404,7 +413,7 @@ export default function MFASetupPage() {
                 type="checkbox"
                 checked={codesAcknowledged}
                 onChange={(e) => setCodesAcknowledged(e.target.checked)}
-                className="mt-0.5 w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink focus:ring-moss-green/50"
+                className="mt-0.5 w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink"
               />
               <span className="text-sm text-stone-gray">
                 I have saved my backup codes in a secure location.
@@ -412,7 +421,7 @@ export default function MFASetupPage() {
             </label>
 
             <Button
-              onClick={handleDone}
+              onClick={() => onceSeen(backToProfile)}
               disabled={!codesAcknowledged}
               className="w-full"
             >
@@ -421,6 +430,7 @@ export default function MFASetupPage() {
           </div>
         )}
       </main>
+      <ShownOnceGuard showing={codesUnsaved} what="your backup codes" />
     </div>
   );
 }

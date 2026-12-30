@@ -46,7 +46,7 @@ export function RestorePanel({ system, name, version, onChanged, onOpenBackups }
     let current = true;
     adminService.previewGameSystemRestore(system.id).then(
       (summary) => { if (current) setPreview({ kind: 'ready', summary }); },
-      (err: unknown) => { if (current) setPreview({ kind: 'refused', refusal: readRefusal(err, 'Failed to read the earlier version') }); },
+      (err: unknown) => { if (current) setPreview({ kind: 'refused', refusal: readRefusal(err, 'Failed to read the earlier version. Try again.') }); },
     );
     return () => { current = false; };
   }, [system.id]);
@@ -62,7 +62,7 @@ export function RestorePanel({ system, name, version, onChanged, onOpenBackups }
       });
       onChanged(system.id);
     } catch (err) {
-      setRefusal(readRefusal(err, 'Failed to restore the game system'));
+      setRefusal(readRefusal(err, 'Failed to restore the game system. Try again.'));
       if (listIsStale(err)) onChanged(system.id);
     } finally {
       setBusy(false);
@@ -102,7 +102,7 @@ export function RestorePanel({ system, name, version, onChanged, onOpenBackups }
           <BackupNotice onOpenBackups={onOpenBackups} disabled={busy}>
             Download a backup first: a restore changes what characters and creatures hold, and it cannot be undone except by restoring a backup.
           </BackupNotice>
-          <Button onClick={() => { void restore(); }} disabled={busy} className="flex items-center gap-2 text-sm py-1.5 px-3">
+          <Button onClick={() => { void restore(); }} aria-label={`Restore ${name}`} busy={busy} className="flex items-center gap-2 text-sm py-1.5 px-3">
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <History className="w-3.5 h-3.5" aria-hidden="true" />}
             Restore
           </Button>

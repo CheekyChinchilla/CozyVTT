@@ -5,7 +5,7 @@
 // ============================================
 
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -16,6 +16,8 @@ import CampaignCard from '@/components/CampaignCard';
 import CreateCampaignModal from '@/components/CreateCampaignModal';
 import CampaignImportDialog from '@/components/campaign/CampaignImportDialog';
 import InvitationModal from '@/components/campaign/InvitationModal';
+import ErrorLine from '@/components/common/ErrorLine';
+import WhichOf from '@/components/common/WhichOf';
 import CampaignCardSkeleton from '@/components/skeletons/CampaignCardSkeleton';
 import LeftCampaignNotes from '@/components/LeftCampaignNotes';
 import type { Campaign, CampaignInvitation } from '@/types';
@@ -26,6 +28,7 @@ import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
 import { gameSystemName } from '@/constants/game-systems';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { AboutButton } from '@/components/common/AboutDialog';
+import { namesApart } from '@/utils/namesApart';
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
@@ -52,7 +55,7 @@ export default function DashboardPage() {
   const loading = campaignsQuery.isPending || charactersQuery.isPending || invitationsQuery.isPending;
   const queryError = campaignsQuery.error || charactersQuery.error || invitationsQuery.error;
   const error = queryError
-    ? (apiErrorMessage(queryError) || 'Failed to load data')
+    ? (apiErrorMessage(queryError) || 'Failed to load data. Check your connection and try again.')
     : '';
 
   // Refresh button + post-invitation-response resync
@@ -77,6 +80,10 @@ export default function DashboardPage() {
     const membership = campaign.memberships?.find(m => m.userId === user?.id);
     return membership?.role || CampaignRole.PLAYER;
   };
+
+  const campaignNames = namesApart(campaigns.map((campaign) => campaign.name));
+  const characterNames = namesApart(characters.slice(0, 2).map((character) => character.name));
+  const invitationNames = namesApart(invitations.map((invitation) => invitation.campaign?.name ?? 'a campaign'));
 
   return (
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
@@ -105,7 +112,7 @@ export default function DashboardPage() {
             <div className="flex items-center gap-3">
               <Button
                 onClick={loadData}
-                disabled={loading}
+                busy={loading}
                 variant="secondary" className="flex items-center gap-2"
                 aria-label={loading ? 'Refreshing data' : 'Refresh data'}
                 aria-busy={loading}
@@ -176,7 +183,7 @@ export default function DashboardPage() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {invitations.map((invitation) => (
+                {invitations.map((invitation, index) => (
                   <div
                     key={invitation.id}
                     className="p-4 rounded-lg bg-parchment/50 border border-moss-green/20 hover:border-moss-green/40 transition-colors cursor-pointer"
@@ -194,7 +201,7 @@ export default function DashboardPage() {
                       <span>
                         {invitation.campaign?.gm && `${CAMPAIGN_ROLE_LABEL[CampaignRole.GM]}: ${invitation.campaign.gm.displayName}`}
                       </span>
-                      <button className="text-brand-ink hover:underline font-medium">
+                      <button aria-label={`View Invitation to ${invitationNames[index]}`} className="text-brand-ink hover:underline font-medium">
                         View Invitation →
                       </button>
                     </div>
@@ -230,7 +237,7 @@ export default function DashboardPage() {
 
             {/* Error Message */}
             {error && !loading && (
-              <div role="alert" className="mb-6 bg-danger/10 border border-danger/20 rounded-lg p-4 flex items-start gap-3">
+              <ErrorLine className="mb-6 bg-danger/10 border border-danger/20 rounded-lg p-4 flex items-start gap-3">
                 <AlertCircle className="w-5 h-5 text-danger-ink shrink-0 mt-0.5" />
                 <div className="flex-1">
                   <p className="text-sm text-danger-ink font-medium">{error}</p>
@@ -241,7 +248,7 @@ export default function DashboardPage() {
                 >
                   Try Again
                 </Button>
-              </div>
+              </ErrorLine>
             )}
 
             {/* Loading State — skeleton cards */}
@@ -254,7 +261,7 @@ export default function DashboardPage() {
             )}
 
             {/* Empty State */}
-            {!loading && campaigns.length === 0 && (
+            {!loading && !campaignsQuery.isError && campaigns.length === 0 && (
               <div className="glass-panel p-12 text-center">
                 <div className="max-w-md mx-auto">
                   <div className="mb-4 inline-block p-4 rounded-full bg-moss-green/10">
@@ -281,10 +288,11 @@ export default function DashboardPage() {
             {/* Campaign Grid */}
             {!loading && campaigns.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {campaigns.map((campaign) => (
+                {campaigns.map((campaign, index) => (
                   <CampaignCard
                     key={campaign.id}
                     campaign={campaign}
+                    called={campaignNames[index]}
                     userRole={getUserRole(campaign)}
                   />
                 ))}
@@ -306,7 +314,7 @@ export default function DashboardPage() {
                       Your Characters
                     </h2>
                     <p className="text-sm text-warm-gray">
-                      {loading ? 'Loading...' : `${characters.length} character${characters.length !== 1 ? 's' : ''}`}
+                      {loading ? 'Loading...' : charactersQuery.isError && characters.length === 0 ? 'Not loaded' : `${characters.length} character${characters.length !== 1 ? 's' : ''}`}
                     </p>
                   </div>
                 </div>
@@ -338,12 +346,12 @@ export default function DashboardPage() {
               {!loading && characters.length > 0 && (
                 <div className="mt-4">
                   <div className="grid grid-cols-1 gap-3">
-                    {characters.slice(0, 2).map((character) => (
-                      <div
+                    {characters.slice(0, 2).map((character, index) => (
+                      <Link
                         key={character.id}
-                        className="p-3 rounded-lg bg-parchment/50 border border-moss-green/20
-                                 hover:border-moss-green/40 transition-colors cursor-pointer"
-                        onClick={() => navigate('/characters')}
+                        to="/characters"
+                        className="block p-3 rounded-lg bg-parchment/50 border border-moss-green/20
+                                 hover:border-moss-green/40 transition-colors"
                       >
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-lg bg-moss-green/10 border border-moss-green/30
@@ -360,14 +368,14 @@ export default function DashboardPage() {
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="font-semibold text-stone-gray truncate text-sm">
-                              {character.name}
+                              {character.name}<WhichOf name={character.name} called={characterNames[index]} />
                             </p>
                             <p className="text-xs text-warm-gray truncate">
                               {gameSystemName(character.gameSystem)}
                             </p>
                           </div>
                         </div>
-                      </div>
+                      </Link>
                     ))}
                   </div>
                   {characters.length > 2 && (
@@ -378,7 +386,7 @@ export default function DashboardPage() {
                 </div>
               )}
 
-              {!loading && characters.length === 0 && (
+              {!loading && !charactersQuery.isError && characters.length === 0 && (
                 <div className="text-center py-6">
                   <p className="text-warm-gray mb-3 text-sm">No characters yet</p>
                   <Button
@@ -418,10 +426,10 @@ export default function DashboardPage() {
               </div>
 
               <div className="space-y-3 mt-4">
-                <div
-                  className="p-4 rounded-lg bg-parchment/50 border border-moss-green/20
-                           hover:border-moss-green/40 transition-colors cursor-pointer text-center"
-                  onClick={() => navigate('/assets')}
+                <Link
+                  to="/assets"
+                  className="block p-4 rounded-lg bg-parchment/50 border border-moss-green/20
+                           hover:border-moss-green/40 transition-colors text-center"
                 >
                   <FolderOpen className="w-8 h-8 mx-auto mb-2 text-accent-ink/60" />
                   <p className="text-sm font-medium text-brand-ink mb-1">
@@ -430,7 +438,7 @@ export default function DashboardPage() {
                   <p className="text-xs text-warm-gray">
                     Upload and organize maps, tokens, audio, and avatar images
                   </p>
-                </div>
+                </Link>
               </div>
             </section>
 
@@ -460,10 +468,10 @@ export default function DashboardPage() {
               </div>
 
               <div className="space-y-3 mt-4">
-                <div
-                  className="p-4 rounded-lg bg-parchment/50 border border-moss-green/20
-                           hover:border-moss-green/40 transition-colors cursor-pointer text-center"
-                  onClick={() => navigate('/documents')}
+                <Link
+                  to="/documents"
+                  className="block p-4 rounded-lg bg-parchment/50 border border-moss-green/20
+                           hover:border-moss-green/40 transition-colors text-center"
                 >
                   <BookOpen className="w-8 h-8 mx-auto mb-2 text-brand-ink/60" />
                   <p className="text-sm font-medium text-brand-ink mb-1">
@@ -472,7 +480,7 @@ export default function DashboardPage() {
                   <p className="text-xs text-warm-gray">
                     Upload a PDF, text or Markdown file and read it here or in any campaign a GM shares it with
                   </p>
-                </div>
+                </Link>
               </div>
             </section>
 
@@ -500,10 +508,10 @@ export default function DashboardPage() {
               </div>
 
               <div className="space-y-3 mt-4">
-                <div
-                  className="p-4 rounded-lg bg-parchment/50 border border-moss-green/20
-                           hover:border-moss-green/40 transition-colors cursor-pointer text-center"
-                  onClick={() => navigate('/character-templates')}
+                <Link
+                  to="/character-templates"
+                  className="block p-4 rounded-lg bg-parchment/50 border border-moss-green/20
+                           hover:border-moss-green/40 transition-colors text-center"
                 >
                   <FileText className="w-8 h-8 mx-auto mb-2 text-brand-ink/40" />
                   <p className="text-sm font-medium text-brand-ink mb-1">
@@ -512,7 +520,7 @@ export default function DashboardPage() {
                   <p className="text-xs text-warm-gray">
                     Copy a shared sheet into a character, or publish one for others
                   </p>
-                </div>
+                </Link>
               </div>
             </section>
           </div>

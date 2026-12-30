@@ -13,18 +13,20 @@ import CharacterSheetSkeleton from '@/components/skeletons/CharacterSheetSkeleto
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
-import { reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
+import { useLeavePage } from '@/hooks/useLeaveGuard';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import characterService from '@/services/character.service';
 import { storeCharacterInList } from '@/hooks/queries';
+import LoadFailed from '@/components/common/LoadFailed';
 import campaignService from '@/services/campaign.service';
 import { CharacterSheetRouter } from '@/components/character-sheets/CharacterSheetRouter';
 import type { Character, Campaign } from '@/types';
 import { isSupportedOrNoSystem } from '@/constants/game-systems';
 import Button from '@/components/ui/Button';
-import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
-import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
+import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
+import { sheetNotSaved } from '@/utils/sheetSaveRefusal';
 import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from '@/components/character/StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
@@ -42,15 +44,17 @@ export default function CharacterEditorPage() {
   // State
   const [character, setCharacter] = useState<Character | null>(null);
   const [campaign, setCampaign] = useState<Campaign | null>(null);
+  const [campaignFailed, setCampaignFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [confirmLeave, setConfirmLeave] = useState(false);
   // Whether the sheet currently holds edits that have not been saved. Reported
   // by the sheet itself, which is the only thing that knows: it owns the form
   // state. Reset on save and whenever the sheet returns to view mode.
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const signedOut = useUnsavedWorkGuard(hasUnsavedChanges);
+  // Whether the sheet's editor is open, which the heading says.
+  const [editing, setEditing] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [showSaveAsTemplate, setShowSaveAsTemplate] = useState(false);
@@ -67,6 +71,17 @@ export default function CharacterEditorPage() {
   // ============================================
   // Fetch Character & Check Permissions
   // ============================================
+
+  // The sheet can be edited without it; the page says what is left out.
+  const loadCampaign = useCallback(async (campaignId: string) => {
+    try {
+      setCampaign(await campaignService.getCampaign(campaignId));
+      setCampaignFailed(false);
+    } catch (err) {
+      console.warn('Failed to fetch campaign:', errorSummary(err));
+      setCampaignFailed(true);
+    }
+  }, []);
 
   useEffect(() => {
     if (!id || !user) return;
@@ -89,20 +104,10 @@ export default function CharacterEditorPage() {
         }
 
         // Fetch campaign if character is assigned
-        if (fetchedCharacter.campaignId) {
-          try {
-            const fetchedCampaign = await campaignService.getCampaign(
-              fetchedCharacter.campaignId
-            );
-            setCampaign(fetchedCampaign);
-          } catch (err) {
-            console.warn('Failed to fetch campaign:', errorSummary(err));
-            // Not critical - continue without campaign data
-          }
-        }
+        if (fetchedCharacter.campaignId) await loadCampaign(fetchedCharacter.campaignId);
       } catch (err: unknown) {
         console.error('Failed to fetch character:', errorSummary(err));
-        setError(errorMessage(err) || 'Failed to load character');
+        setError(apiErrorMessage(err) || 'Failed to load character. Reload the page to try again.');
       } finally {
         setLoading(false);
       }
@@ -123,14 +128,15 @@ export default function CharacterEditorPage() {
     // In a campaign, the rule is the campaign's: its GM may edit (the person
     // running the game now, not whoever created it), and an owner who is a
     // spectator there may not, as the server refuses the save. Should the
-    // campaign not load, ownership alone decides and the server has the last
-    // word.
+    // campaign not load, the owner may go on and the server has the last word;
+    // of anyone else it cannot be told, and the page says why it did not load.
     try {
       const camp = await campaignService.getCampaign(char.campaignId);
       return canEditCharacterIn(user, char, camp);
     } catch (err) {
       console.error('Failed to check campaign permission:', errorSummary(err));
-      return char.userId === user.id;
+      if (char.userId !== user.id) throw err;
+      return true;
     }
   };
 
@@ -202,8 +208,6 @@ export default function CharacterEditorPage() {
           carriedOver = true;
         }
 
-        reportSignedIn();
-
         // Update local state, and the Characters page's list, which would
         // otherwise go on handing out the version from before this save.
         setCharacter(updated);
@@ -224,7 +228,6 @@ export default function CharacterEditorPage() {
         // Signed out meanwhile: the page has stayed put with the edits, and
         // the notice says how to save them.
         if (isSignedOutSave(err)) {
-          reportSignedOut();
           showToast(SIGNED_OUT_NOT_SAVED, 'error');
           throw err;
         }
@@ -238,14 +241,7 @@ export default function CharacterEditorPage() {
         // the unsaved edits away.
         const validationErrors = apiValidationIssues(err);
         if (validationErrors) console.error('Validation errors:', validationErrors);
-        showToast(
-          refusedSaveMessage(
-            validationErrors ?? [],
-            apiErrorMessage(err) || errorMessage(err),
-            'Failed to save character'
-          ),
-          'error'
-        );
+        showToast(sheetNotSaved(err, 'The character could not be saved. Please try again.'), 'error');
         throw err;
       } finally {
         setSaving(false);
@@ -287,57 +283,15 @@ export default function CharacterEditorPage() {
   );
 
   // ============================================
-  // Unsaved Changes Warning
-  // ============================================
-
-  // Warn before closing or refreshing the tab. This was previously removed
-  // because `hasUnsavedChanges` was never set, making it dead code that could
-  // only ever be a no-op. Now that the sheet reports its dirty state the guard
-  // is meaningful again — and it covers the one exit route the in-app
-  // confirmation cannot: the browser's own close and reload.
-  useEffect(() => {
-    if (!hasUnsavedChanges) return;
-
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      // Both lines are deliberate: `preventDefault()` is what current browsers
-      // act on, and `returnValue` — deprecated but not removed — is what older
-      // ones still require. Setting only one leaves a gap somewhere.
-      e.preventDefault();
-      e.returnValue = '';
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [hasUnsavedChanges]);
-
-  // ============================================
   // Navigation Handlers
   // ============================================
 
-  /**
-   * Confirm before leaving, but only with unsaved work.
-   *
-   * The flag comes from the sheet via `onDirtyChange`, because the sheet owns
-   * the form state and is the only thing that knows. It went through two wrong
-   * shapes first: originally nothing ever set it, so the guard could never fire
-   * and the back arrow discarded edits silently; then it warned unconditionally,
-   * which asked even straight after a save — the sheet drops back to view mode
-   * once saved, so people were being warned about losing nothing.
-   */
-  const handleBack = () => {
-    // Only ask when there is genuinely something to lose. Warning
-    // unconditionally meant the prompt appeared after a successful save, and
-    // even when merely viewing — which teaches people to click through it.
-    if (hasUnsavedChanges) {
-      setConfirmLeave(true);
-      return;
-    }
-    navigate('/characters');
-  };
-
-  const handleCancel = () => {
-    handleBack();
-  };
+  // Every way off the page asks first, but only with unsaved work, which the
+  // sheet reports through `onDirtyChange`: the back arrow, the browser's own
+  // Back, and closing or reloading the tab. A question asked with nothing to
+  // lose teaches people to click through it.
+  const leaving = useLeaveQuestion(hasUnsavedChanges);
+  const leavePage = useLeavePage();
 
   // An installed package's sheet draws the parts for the GM alone to the
   // campaign's GM, read from the campaign as canEditCharacterIn reads it.
@@ -352,45 +306,45 @@ export default function CharacterEditorPage() {
   // Loading state — full-page skeleton
   if (loading) {
     return (
-      <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
+      <main id="main-content" className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
         <CharacterSheetSkeleton />
-      </div>
+      </main>
     );
   }
 
   // Error state
   if (error || !character) {
     return (
-      <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 p-4">
+      <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 p-4">
         <div role="alert" className="glass-panel p-8 max-w-md w-full text-center">
           <AlertCircle className="w-12 h-12 text-danger-ink mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-brand-ink mb-2">
+          <h1 className="text-2xl font-bold text-brand-ink mb-2">
             Failed to Load Character
-          </h2>
+          </h1>
           <p className="text-stone-gray mb-6">{error || 'Character not found'}</p>
           <Button onClick={() => navigate('/characters')}>
             Back to Characters
           </Button>
         </div>
-      </div>
+      </main>
     );
   }
 
   // Permission denied state
   if (permissionError) {
     return (
-      <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 p-4">
+      <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 p-4">
         <div role="alert" className="glass-panel p-8 max-w-md w-full text-center">
           <Lock className="w-12 h-12 text-accent-ink mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-brand-ink mb-2">
+          <h1 className="text-2xl font-bold text-brand-ink mb-2">
             Permission Denied
-          </h2>
+          </h1>
           <p className="text-stone-gray mb-6">{permissionError}</p>
           <Button onClick={() => navigate('/characters')}>
             Back to Characters
           </Button>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -398,14 +352,14 @@ export default function CharacterEditorPage() {
   return (
     <>
     <ConfirmDialog
-      isOpen={confirmLeave}
+      isOpen={leaving.asking}
       title="Unsaved Changes"
       message="You have unsaved changes. Are you sure you want to leave? Your changes will be lost."
       confirmLabel="Leave"
       cancelLabel="Stay"
       variant="warning"
-      onConfirm={() => navigate('/characters')}
-      onCancel={() => setConfirmLeave(false)}
+      onConfirm={() => leaving.answer(true)}
+      onCancel={() => leaving.answer(false)}
     />
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
       {/* Header */}
@@ -415,7 +369,7 @@ export default function CharacterEditorPage() {
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <div className="flex items-center gap-3">
             <button
-              onClick={handleBack}
+              onClick={() => leavePage('/characters')}
               className="p-2 rounded-lg hover:bg-moss-green/10 transition-colors"
               aria-label="Back to characters"
             >
@@ -423,12 +377,17 @@ export default function CharacterEditorPage() {
             </button>
             <div>
               <h1 className="text-2xl font-bold text-brand-ink">
-                Editing: {character.name}
+                {editing ? 'Editing: ' : ''}{character.name}
               </h1>
               {campaign && (
                 <p className="text-sm text-stone-gray">
                   Campaign: {campaign.name}
                 </p>
+              )}
+              {campaignFailed && character.campaignId && (
+                <LoadFailed onRetry={() => loadCampaign(character.campaignId ?? '')}>
+                  This character&apos;s campaign could not be loaded, so parts of the sheet for the GM alone are left out.
+                </LoadFailed>
               )}
             </div>
           </div>
@@ -474,7 +433,7 @@ export default function CharacterEditorPage() {
             <Button
               onClick={() => {
                 characterService.exportCharacterJSON(character).catch((err: unknown) => {
-                  showToast(apiErrorMessage(err) || errorMessage(err) || 'Failed to export the character', 'error');
+                  showToast(apiErrorMessage(err) || 'Failed to export the character. Try again.', 'error');
                 });
               }}
               variant="secondary" className="flex items-center gap-2"
@@ -488,19 +447,22 @@ export default function CharacterEditorPage() {
       </div>
 
       {/* Character Sheet Editor */}
-      <div className="p-4">
+      <main id="main-content" className="p-4">
         {signedOut && <SignedOutNotice />}
         <CharacterSheetRouter
           onDirtyChange={setHasUnsavedChanges}
-          onEditStart={() => { editingFromRef.current = characterRef.current; }}
+          onEditStart={() => {
+            editingFromRef.current = characterRef.current;
+            setEditing(true);
+          }}
+          onEditEnd={() => setEditing(false)}
           character={character}
           mode="edit"
           onSave={handleSheetSave}
-          onCancel={handleCancel}
           readerIsGm={readerIsGm}
           onDiscardRetired={handleDiscardRetired}
         />
-      </div>
+      </main>
     </div>
 
     {staleSaveDialog}

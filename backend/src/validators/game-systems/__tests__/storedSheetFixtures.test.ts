@@ -90,6 +90,39 @@ describe.each([
   });
 });
 
+type Sheet = Record<string, unknown>;
+const isSheet = (value: unknown): value is Sheet => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Every list whose entries are called by something, and every part that is, with the entry to take the name from. */
+function namedParts(value: unknown, at = '', found: Record<string, [entry: Sheet, key: string]> = {}): Record<string, [entry: Sheet, key: string]> {
+  for (const entry of Array.isArray(value) ? value : [value]) {
+    if (!isSheet(entry)) continue;
+    const key = ['name', 'title', 'specialty', 'class'].find((one) => typeof entry[one] === 'string');
+    if (key && at && !(at in found)) found[at] = [entry, key];
+    for (const [part, inside] of Object.entries(entry)) if (part !== 'converted') namedParts(inside, at ? `${at}.${part}` : part, found);
+  }
+  return found;
+}
+
+// The editor saves an entry of these with no name as it is, and asks for the
+// name of any other as the sheet opens (namelessEntries in the same folder).
+describe.each([
+  ['5e', fifthEditionCharacterDataSchema],
+  ['fantasy-d20', fantasyD20CharacterDataSchema],
+  ['horror-d100', HorrorD100SheetSchema],
+] as const)('the lists of the %s sheet that unnamed.json says may hold an entry with no name', (file, schema) => {
+  it('are the ones the schema takes one in', () => {
+    const read = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(dir, `${name}.json`), 'utf8'));
+    const taken = Object.keys(namedParts(read(file))).filter((at) => {
+      const sheet = read(file);
+      const [entry, key] = namedParts(sheet)[at];
+      entry[key] = '';
+      return schema.safeParse(sheet).success;
+    });
+    expect(taken.sort()).toEqual([...(read('unnamed') as Record<string, string[]>)[file]].sort());
+  });
+});
+
 // The sheets in storedSheets/minimal/ hold only what a 1.6.0 blank starter
 // sheet held (the Horror d100 one, whose sheet 1.7.0 rebuilt, only what its
 // schema requires), so the editor test sees the defaults it adds to a sheet

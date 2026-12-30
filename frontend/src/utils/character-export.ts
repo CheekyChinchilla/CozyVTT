@@ -8,7 +8,7 @@
 import type { Character, CharacterData, SystemId } from '@/types';
 import api from '@/services/api';
 import { downloadTextFile } from '@/utils/download';
-import { apiErrorStatus } from '@/utils/errors';
+import { apiErrorStatus, SaidError } from '@/utils/errors';
 import { canNamePackage, isGameSystem } from '@/constants/game-systems';
 import { PACKAGE_CHECKSUM_PATTERN, PACKAGE_ID_PATTERN, PACKAGE_VERSION_PATTERN } from '@/constants/sheetLimits';
 import { heldDefinition, listedSystem } from '@/game-systems/installedSystems';
@@ -18,6 +18,9 @@ import { RETIRED_GAME_SYSTEM } from '@/legacy/retiredGameSystem';
 /** What the import window says of a file naming the unreleased system versions before 1.7.0 could hold. */
 export const RETIRED_SYSTEM_FILE_NOTICE =
   "This file's game system is no longer supported, so the character is imported with none, as a Flexible sheet.";
+
+/** What the import window says of a file that holds no character of ours. */
+export const NOT_A_CHARACTER = 'This is not a character exported from CozyVTT. Choose one that is.';
 
 /** What the import window says of a file whose `systemPackage` is not one an export writes. */
 export const SYSTEM_PACKAGE_UNREADABLE =
@@ -170,7 +173,7 @@ export function validateImportedCharacter(data: unknown): {
 } {
   // Check basic structure
   if (!data || typeof data !== 'object') {
-    return { valid: false, error: 'Invalid JSON format' };
+    return { valid: false, error: NOT_A_CHARACTER };
   }
 
   // The argument is a file someone chose off disk, so nothing about its shape
@@ -183,7 +186,7 @@ export function validateImportedCharacter(data: unknown): {
 
   // Check for cozyVttVersion
   if (!candidate.cozyVttVersion) {
-    return { valid: false, error: 'Missing cozyVttVersion field' };
+    return { valid: false, error: NOT_A_CHARACTER };
   }
 
   // Check version compatibility
@@ -197,16 +200,16 @@ export function validateImportedCharacter(data: unknown): {
 
   // Check for character object
   if (!candidate.character || typeof candidate.character !== 'object') {
-    return { valid: false, error: 'Missing or invalid character data' };
+    return { valid: false, error: NOT_A_CHARACTER };
   }
 
   // Check required fields
   if (!candidate.character.name || typeof candidate.character.name !== 'string') {
-    return { valid: false, error: 'Character name is required' };
+    return { valid: false, error: 'The character in this file has no name, so it was not read. Give it one in the file, or choose another.' };
   }
 
   if (!candidate.character.data || typeof candidate.character.data !== 'object') {
-    return { valid: false, error: 'Character data is required' };
+    return { valid: false, error: NOT_A_CHARACTER };
   }
 
   // A file an older version exported names its system by the value that
@@ -271,13 +274,13 @@ export function readJSONFile(file: File): Promise<unknown> {
   return new Promise((resolve, reject) => {
     // Check file size (max 5MB)
     if (file.size > 5 * 1024 * 1024) {
-      reject(new Error('File too large. Maximum size is 5MB'));
+      reject(new SaidError('File too large. Maximum size is 5MB'));
       return;
     }
 
     // Check file type
     if (file.type !== 'application/json' && !file.name.endsWith('.json')) {
-      reject(new Error('Invalid file type. Please upload a JSON file'));
+      reject(new SaidError('That is not a JSON file. Choose a character exported as one.'));
       return;
     }
 
@@ -289,12 +292,12 @@ export function readJSONFile(file: File): Promise<unknown> {
         const parsed = JSON.parse(content);
         resolve(parsed);
       } catch {
-        reject(new Error('Invalid JSON format'));
+        reject(new SaidError('This file could not be read. Choose a character exported as a JSON file.'));
       }
     };
 
     reader.onerror = () => {
-      reject(new Error('Failed to read file'));
+      reject(new SaidError('Failed to read file. Choose it again, or another one.'));
     };
 
     reader.readAsText(file);

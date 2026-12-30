@@ -46,6 +46,8 @@ import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
 interface HorrorD100CharacterViewProps {
   character: Character;
   onEdit?: () => void;
+  /** The Edit button, which has the keyboard once the editor closes. */
+  editRef?: React.Ref<HTMLButtonElement>;
   /** Called when the user clicks a rollable stat. Omit outside campaign context. */
   onRoll?: (expression: string, purpose: string) => void;
   /**
@@ -84,6 +86,7 @@ const numberOr = (value: unknown, fallback: number): number => (typeof value ===
 export const HorrorD100CharacterView: React.FC<HorrorD100CharacterViewProps> = ({
   character,
   onEdit,
+  editRef,
   onRoll,
   showOriginalValues = false,
 }) => {
@@ -129,14 +132,15 @@ export const HorrorD100CharacterView: React.FC<HorrorD100CharacterViewProps> = (
     // Fantasy d20 sheets choose it.
     const ink = headerInk(isCustomColor ? customColorHex : themeColor.hex);
     const headerClasses = isCustomColor
-      ? `${ink.text} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${ink.border}`
-      : `bg-linear-to-r/srgb ${themeColor.from} ${themeColor.via} ${themeColor.to} ${ink.text} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${themeColor.border}`;
+      ? `${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${ink.border}`
+      : `bg-linear-to-r/srgb ${themeColor.from} ${themeColor.via} ${themeColor.to} ${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${themeColor.border}`;
 
     return (
       <div data-sheet-header className={headerClasses} style={headerStyle}>
         {/* Edit Button */}
         {onEdit && (
           <button
+            ref={editRef}
             onClick={onEdit}
             className={`ml-auto mb-3 w-fit sm:absolute sm:top-4 sm:right-4 sm:mb-0 px-4 py-2 ${ink.button} rounded-lg transition-colors flex items-center space-x-2 font-medium shadow-lg`}
             title="Edit character"

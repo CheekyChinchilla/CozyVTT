@@ -262,7 +262,7 @@ const SUBMENU_ITEM = 'w-full px-2 py-1.5 pointer-coarse:min-h-11 text-left text-
 const SUBMENU_WAIT = 'text-xs text-stone-gray px-2 py-1';
 const DOOR_HEADING = 'px-4 py-1.5 text-xs font-semibold text-stone-gray border-b border-moss-green/10 select-none';
 const DOOR_NOTE = 'px-4 py-2 text-sm text-stone-gray italic select-none';
-const MENU = 'fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain';
+const MENU = 'focus-inside fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain';
 
 function describeButton(button: HTMLButtonElement, looks: Record<string, string>): string {
   const extra = Array.from(button.attributes).map((a) => a.name).filter((n) => !['class', 'title', 'disabled'].includes(n));
@@ -912,6 +912,22 @@ describe('where a roll picker from the token menu opens', () => {
     expect(onEditToken).toHaveBeenCalledWith(expect.objectContaining({ id: 'tok-wolf' }));
   });
 
+  it('closes the menu Enter opened as Tab leaves it, with the keys back on the map', async () => {
+    render(<MapCanvas />);
+    show(goblin({ position: { x: 2, y: 18 } }));
+    act(() => { useGameStore.getState().selectToken('tok-goblin'); });
+    const map = screen.getByRole('application', { name: 'Map' });
+    map.focus();
+    await act(async () => { fireEvent.keyDown(map, { key: 'Enter' }); });
+    const items = [...theMenu().querySelectorAll('button')];
+    expect(items[0]).toHaveFocus();
+
+    items[items.length - 1].focus();
+    fireEvent.keyDown(items[items.length - 1], { key: 'Tab' });
+    expect(openMenu()).toBeNull();
+    expect(map).toHaveFocus();
+  });
+
   it("closes a character's open picker as another token's menu opens", async () => {
     render(<MapCanvas onEditToken={vi.fn()} />);
     show(hero('char-alice', 'alice', { position: { x: 2, y: 18 } }), token('tok-wolf', 'Wolf', 10, 5));
@@ -964,6 +980,17 @@ describe('the door menu', () => {
     rightClickDoor();
 
     expect(rows()).toEqual(expected);
+  });
+
+  it('is entered by Tab, and gives the keys back to the map as Tab leaves it', () => {
+    renderWithDoor('door-closed');
+    rightClickDoor();
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(screen.getByRole('button', { name: 'Open Door' })).toHaveFocus();
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    expect(openMenu()).toBeNull();
+    expect(screen.getByRole('application', { name: 'Map' })).toHaveFocus();
   });
 
   it('shows a spectator no door menu', () => {

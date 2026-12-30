@@ -563,7 +563,10 @@ export function useWallTool({
       // Wall-select mode: click near an endpoint to start dragging, or click a wall to select it
       if (wallMode === 'wall-select' && isGM) {
         // Check for endpoint hit first (drag-to-move)
-        const epHitRadius = 10 / mapControls.zoom;
+        // With Shift the click takes a wall: zoomed out, a short one is all
+        // within reach of its ends, and an end lets go of the walls selected.
+        const additive = e.shiftKey || addToSelection;
+        const epHitRadius = additive ? 0 : 10 / mapControls.zoom;
         let bestEpDist = epHitRadius;
         let bestEpPoint: { x: number; y: number } | null = null;
         for (const seg of wallSegments) {
@@ -590,23 +593,29 @@ export function useWallTool({
         // No endpoint hit — fall through to segment selection
         setSelectedEndpoint(null);
         const hitThreshold = 12 / mapControls.zoom;
-        const hit = wallSegments.find((s) => distToSegment(mapPx.x, mapPx.y, s) <= hitThreshold);
-        const additive = e.shiftKey || addToSelection;
+        // The nearest: zoomed out, several may be within reach.
+        let hit: WallSegment | null = null;
+        let hitDist = hitThreshold;
+        for (const seg of wallSegments) {
+          const dist = distToSegment(mapPx.x, mapPx.y, seg);
+          if (dist <= hitDist && (hit === null || dist < hitDist)) { hit = seg; hitDist = dist; }
+        }
 
         if (hit) {
+          const { id } = hit;
           if (additive) {
             // Shift adds one, or takes it back out.
             setSelectedWallIds((prev) => {
               const next = new Set(prev);
-              if (next.has(hit.id)) next.delete(hit.id);
-              else next.add(hit.id);
+              if (next.has(id)) next.delete(id);
+              else next.add(id);
               return next;
             });
             return true;
           }
           // Grabbing something already selected moves the whole selection;
           // grabbing anything else selects just that one, ready to be moved.
-          const selection = selectedWallIds.has(hit.id) ? selectedWallIds : new Set([hit.id]);
+          const selection = selectedWallIds.has(id) ? selectedWallIds : new Set([id]);
           if (selection !== selectedWallIds) setSelectedWallIds(selection);
           wallMoveRef.current = {
             startX: mapPx.x,

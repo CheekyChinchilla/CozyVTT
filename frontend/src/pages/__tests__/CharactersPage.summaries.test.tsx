@@ -6,11 +6,12 @@
  * fetch the one character they need.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Character, CharacterSummary } from '@/types';
+import { watchRowDraws } from '@/test/rowDraws';
 import CharactersPage from '../CharactersPage';
 
 const summary = {
@@ -78,7 +79,7 @@ describe('Characters page with a list that carries no sheets', () => {
   it('exports the sheet fetched by id', async () => {
     renderPage();
     await screen.findByText('Sheet A');
-    await userEvent.click(screen.getByRole('button', { name: 'Character actions' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Character actions for / }));
     await userEvent.click(screen.getByText('Export as JSON'));
 
     await vi.waitFor(() => expect(exportCharacterJSON).toHaveBeenCalledWith(full));
@@ -92,4 +93,20 @@ describe('Characters page whose list does not load', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load characters');
   });
+});
+
+// The list is unpaged, and an account can hold a thousand characters.
+it('draws no card again as a dialog opens over the list', async () => {
+  const many = Array.from({ length: 40 }, (_, i) => ({ ...summary, id: `char-${i}`, name: `Sheet ${i}` }));
+  const drawn = watchRowDraws(many, 'updatedAt');
+  getCharacters.mockResolvedValue(many);
+  renderPage();
+  await screen.findByText('Sheet 39');
+  expect(drawn()).toBe(40);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Character actions for Sheet 3' }));
+  fireEvent.click(screen.getByText('Delete Character'));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Sheet 3');
+  // The one whose menu it was.
+  expect(drawn()).toBe(1);
 });

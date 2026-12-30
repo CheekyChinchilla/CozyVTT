@@ -10,6 +10,8 @@
  */
 
 import { useState, useEffect } from 'react';
+import ErrorLine from '@/components/common/ErrorLine';
+import LoadFailed from '@/components/common/LoadFailed';
 import { Mail, Loader2, User as UserIcon } from 'lucide-react';
 import { api } from '@/services/api';
 import { useServerConfigQuery } from '@/hooks/queries';
@@ -18,6 +20,7 @@ import type { InvitableUser } from '@/types';
 import { Button, Modal, Field, Input } from '@/components/ui';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { INVITE_SEARCH_MIN_LENGTH, INVITE_SEARCH_MAX_RESULTS } from '@/constants/inviteSearchLimits';
+import { namesApart } from '@/utils/namesApart';
 
 /** How long typing has to pause before a search goes out. */
 const SEARCH_DELAY_MS = 300;
@@ -60,7 +63,7 @@ export default function InvitePlayerModal({
   const [sendEmail, setSendEmail] = useState(false);
 
   const { showToast } = useToast();
-  const { data: serverConfig } = useServerConfigQuery();
+  const { data: serverConfig, isError: configFailed, refetch: readConfig } = useServerConfigQuery();
   const emailAvailable = serverConfig?.smtp?.configured ?? false;
 
   const term = search.trim();
@@ -85,7 +88,7 @@ export default function InvitePlayerModal({
         setError('');
       } catch (err) {
         if (!current) return;
-        setError(apiErrorMessage(err) || 'Failed to search for people to invite');
+        setError(apiErrorMessage(err) || 'Failed to search for people to invite. Try again.');
       } finally {
         if (current) setSearching(false);
       }
@@ -125,7 +128,7 @@ export default function InvitePlayerModal({
       onClose();
     } catch (err) {
       console.error('Error sending invitation:', errorSummary(err));
-      setError(apiErrorMessage(err) || 'Failed to send invitation');
+      setError(apiErrorMessage(err) || 'Failed to send invitation. Try again.');
     } finally {
       setSending(false);
     }
@@ -133,6 +136,8 @@ export default function InvitePlayerModal({
 
   const showNoMatches = !searching && answered === term && users.length === 0;
   const wholeNameOnly = term.length < INVITE_SEARCH_MIN_LENGTH;
+
+  const called = namesApart(users.map((user) => user.displayName));
 
   return (
     <Modal
@@ -161,9 +166,9 @@ export default function InvitePlayerModal({
       <div className="space-y-4">
         {/* Error */}
         {error && (
-          <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30">
+          <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30">
             <p className="text-sm text-danger-ink">{error}</p>
-          </div>
+          </ErrorLine>
         )}
 
         <Field
@@ -192,7 +197,7 @@ export default function InvitePlayerModal({
 
         {!searching && users.length > 0 && (
           <div role="radiogroup" aria-label="People who match" className="space-y-1 max-h-64 overflow-y-auto">
-            {users.map((user) => (
+            {users.map((user, index) => (
               <label
                 key={user.id}
                 className={`flex items-center gap-3 p-2 rounded-lg cursor-pointer border ${
@@ -205,11 +210,11 @@ export default function InvitePlayerModal({
                   type="radio"
                   name="invitee"
                   value={user.id}
-                  aria-label={user.displayName}
+                  aria-label={called[index]}
                   checked={selectedUserId === user.id}
                   onChange={() => { setSelectedUserId(user.id); setError(''); }}
                   disabled={sending}
-                  className="w-4 h-4 text-brand-ink focus:ring-moss-green/50"
+                  className="w-4 h-4 text-brand-ink"
                 />
                 {/* The picture is how two people with the same name are told apart. */}
                 {user.avatarUrl ? (
@@ -259,7 +264,7 @@ export default function InvitePlayerModal({
               checked={sendEmail && emailAvailable}
               onChange={(e) => setSendEmail(e.target.checked)}
               disabled={sending || !emailAvailable}
-              className="w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink focus:ring-moss-green/50"
+              className="w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink"
             />
           </div>
           <div>
@@ -267,10 +272,15 @@ export default function InvitePlayerModal({
             <p className="text-xs text-warm-gray mt-0.5">
               {emailAvailable
                 ? "They'll see the invitation on their dashboard either way."
-                : 'Email is not set up on this server, so only the dashboard invitation will appear.'}
+                : configFailed
+                  ? 'Only the dashboard invitation will appear.'
+                  : 'Email is not set up on this server, so only the dashboard invitation will appear.'}
             </p>
           </div>
         </label>
+        {configFailed && (
+          <LoadFailed onRetry={readConfig} className="mt-2">Whether this server sends email could not be read.</LoadFailed>
+        )}
       </div>
     </Modal>
   );

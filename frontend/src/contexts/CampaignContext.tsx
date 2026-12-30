@@ -71,7 +71,7 @@ export interface ViewedMapChange {
 /** Why preparing ended without the GM asking, for the page to say. */
 export interface PreparingEnded {
   mapName: string;
-  reason: 'deleted' | 'not-gm';
+  reason: 'deleted' | 'not-gm' | 'not-read';
 }
 
 /** Back to the table gave up: the table moved each time its map was read. */
@@ -127,6 +127,8 @@ interface CampaignContextState {
    * such as a character's new token picture.
    */
   refreshCurrentMap: () => Promise<void>;
+  /** The map on screen is shown without its tokens: they could not be read as the page opened. refreshCurrentMap asks again. */
+  tokensNotRead: boolean;
   /**
    * After a reconnect: re-read what arrives only as events (the session's
    * state, members' roles, the map the table is on) and reload that map.
@@ -280,6 +282,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     return () => { shownCampaignId.current = null; };
   }, [campaign?.id]);
   const [currentMap, setCurrentMapState] = useState<CampaignMap | null>(null);
+  const [tokensNotRead, setTokensNotRead] = useState(false);
   // The map the GM opened to prepare on this page, or null to follow the
   // table. Read through the ref by work that finishes after an await and by
   // the socket handlers, which are registered once.
@@ -366,7 +369,10 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
   /** The table's map id, as last known. */
   const tableMapId = () => tableMapRef.current?.id ?? campaignRef.current?.currentMapId ?? null;
   /** The tokens of a map, now the ones on screen. */
-  const showTokensOf = (map: CampaignMap) => useGameStore.getState().setTokens(map.tokens || [], map.id);
+  const showTokensOf = (map: CampaignMap) => {
+    useGameStore.getState().setTokens(map.tokens || [], map.id);
+    setTokensNotRead(false);
+  };
   /** A fetch of this map's tokens has ended without them: its events wait no longer. */
   const stopExpecting = (mapId: string) => {
     if (useGameStore.getState().loadingTokensOf === mapId) useGameStore.getState().expectTokensOf(null);
@@ -399,6 +405,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     const isNewest = () => seq === loadSeq.current;
     setLoading(true);
     setError(null);
+    setTokensNotRead(false);
 
     try {
       const data = await campaignService.getCampaign(campaignId);
@@ -422,8 +429,10 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
           putTableMap(map);
           showTokensOf(map);
           setPlayerSpiritVisible(spiritVisible ?? false);
-        } catch {
+        } catch (err) {
           if (!isNewest()) return;
+          console.error("[CampaignContext] Failed to load the table's map:", errorSummary(err));
+          setTokensNotRead(true);
           // Fall back to embedded map metadata (no tokens) if the fetch fails
           const mapMeta = data.maps?.find((m: { id: string }) => m.id === data.currentMapId);
           if (mapMeta) {
@@ -460,9 +469,13 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
           }
           setPrepared(map);
           showTokensOf(map);
-        } catch {
+        } catch (err) {
           stopExpecting(kept);
-          if (isNewest()) optionalSessionStorage.removeItem(preparingMapKey(data.id));
+          if (isNewest()) {
+            console.error('[CampaignContext] Failed to open the map prepared before the reload:', errorSummary(err));
+            optionalSessionStorage.removeItem(preparingMapKey(data.id));
+            setPreparingEnded({ mapName: data.maps?.find((m) => m.id === kept)?.name ?? '', reason: 'not-read' });
+          }
         }
       }
     } catch (err) {
@@ -472,12 +485,12 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
       // Handle specific errors
       if (apiErrorStatus(err) === 403) {
         setError('You do not have permission to view this campaign');
-        redirectTimer.current = setTimeout(() => navigate('/dashboard'), 2000);
+        redirectTimer.current = setTimeout(() => navigate('/dashboard', { replace: true }), 2000);
       } else if (apiErrorStatus(err) === 404) {
         setError('Campaign not found');
-        redirectTimer.current = setTimeout(() => navigate('/dashboard'), 2000);
+        redirectTimer.current = setTimeout(() => navigate('/dashboard', { replace: true }), 2000);
       } else {
-        setError(apiErrorMessage(err) || 'Failed to load campaign');
+        setError(apiErrorMessage(err) || 'Failed to load campaign. Reload the page to try again.');
       }
     } finally {
       if (isNewest()) setLoading(false);
@@ -1225,6 +1238,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     loadCampaign,
     refreshCampaign,
     refreshCurrentMap,
+    tokensNotRead,
     catchUpAfterReconnect,
     setCurrentMap,
     updateMap,
@@ -1265,6 +1279,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     loadCampaign,
     refreshCampaign,
     refreshCurrentMap,
+    tokensNotRead,
     setCurrentMap,
     catchUpAfterReconnect,
     updateMap,

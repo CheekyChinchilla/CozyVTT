@@ -144,18 +144,17 @@ describe('the rule', () => {
   });
 });
 
+/** Every such control in the app, read once: a file that never says `hidden` hides none. */
+const APP = Object.entries(SOURCES)
+  .filter(([, source]) => source.includes('hidden'))
+  .flatMap(([file, source]) => controlsHidingWords(file, source).map(({ at, named }) => ({ at: `${file}:${at}`, named })));
+
 describe('every control in the app', () => {
   it('keeps a name on a phone when it hides its words there', () => {
-    const failures = Object.entries(SOURCES).flatMap(([file, source]) =>
-      controlsHidingWords(file, source)
-        .filter((control) => !control.named)
-        .map((control) => `${file}:${control.at}`)
-    );
-    expect(failures).toEqual([]);
+    expect(APP.filter((control) => !control.named).map((control) => control.at)).toEqual([]);
   });
 
   it('reads the controls it is meant to: some of them hide words on a phone', () => {
-    const checked = Object.entries(SOURCES).flatMap(([file, source]) => controlsHidingWords(file, source).map((control) => `${file}:${control.at}`));
-    expect(checked.some((at) => at.startsWith('/src/pages/DashboardPage.tsx'))).toBe(true);
+    expect(APP.some(({ at }) => at.startsWith('/src/pages/DashboardPage.tsx'))).toBe(true);
   });
 });

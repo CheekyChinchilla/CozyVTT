@@ -2,6 +2,9 @@
 // Formatting Utilities
 // ============================================
 
+/** "1 file", "2 files", "1,000 files". */
+export const counted = (n: number, one: string, many: string = `${one}s`): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
 export function formatDate(date: string | Date): string {
   const d = typeof date === 'string' ? new Date(date) : date;
   return d.toLocaleDateString('en-US', {
@@ -39,13 +42,35 @@ export function formatRelativeTime(date: string | Date, options: RelativeTimeOpt
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
   const ago = (n: number, short: string, word: string) =>
-    options.words ? `${n} ${word}${n === 1 ? '' : 's'} ago` : `${n}${short} ago`;
+    options.words ? `${counted(n, word)} ago` : `${n}${short} ago`;
 
   if (seconds < 60) return 'just now';
   if (minutes < 60) return ago(minutes, 'm', 'minute');
   if (hours < 24) return ago(hours, 'h', 'hour');
   if (options.dateAfterDays !== undefined && days >= options.dateAfterDays) return formatDate(d);
   return ago(days, 'd', 'day');
+}
+
+/** When a roll was made, for the dice log: "just now", "42s ago", "5m ago", then the time of day. */
+export function formatRollTime(date: string): string {
+  const d = new Date(date);
+  const seconds = Math.floor((Date.now() - d.getTime()) / 1000);
+  const minutes = Math.floor(seconds / 60);
+  if (seconds < 10) return 'just now';
+  if (seconds < 60) return `${seconds}s ago`;
+  if (minutes < 60) return `${minutes}m ago`;
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+/** How many days ago `date` was, for a card: "Today", "Yesterday", "3 days ago", "1 week ago", "2 months ago", "1 year ago". */
+export function formatDaysAgo(date: string | Date): string {
+  const days = Math.floor((Date.now() - new Date(date).getTime()) / (24 * 60 * 60 * 1000));
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${counted(days, 'day')} ago`;
+  if (days < 30) return `${counted(Math.floor(days / 7), 'week')} ago`;
+  if (days < 365) return `${counted(Math.floor(days / 30), 'month')} ago`;
+  return `${counted(Math.floor(days / 365), 'year')} ago`;
 }
 
 /**
@@ -75,8 +100,8 @@ export function formatDuration(ms: number, style: DurationStyle): string {
   const totalMinutes = Math.floor(Math.max(0, ms) / 60000);
   const h = Math.floor(totalMinutes / 60);
   const m = totalMinutes % 60;
-  const minutesText = `${m} minute${m !== 1 ? 's' : ''}`;
-  return h === 0 ? minutesText : `${h} hour${h !== 1 ? 's' : ''} ${minutesText}`;
+  const minutesText = counted(m, 'minute');
+  return h === 0 ? minutesText : `${counted(h, 'hour')} ${minutesText}`;
 }
 
 const SIZE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;

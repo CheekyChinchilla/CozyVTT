@@ -11,7 +11,7 @@ import type { Token } from '@/types';
 import { TokenLayer, TokenType, TokenDisposition } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import { viewportGrid, type TokenAnimation, type Viewport } from './types';
-import { tokenRectPx } from '../coords';
+import { footBeside, isHex, tokenRectPx, type Foot } from '../coords';
 import { conditionAbbreviation, MAX_CONDITION_BADGES } from '@/utils/conditions';
 import type { SystemEntry } from '@/game-systems/registry';
 import { coveredTokens, isMiddleUnder, isTokenDowned, isTokenVisibleTo, visibleTokenHp, type StandingToken } from '../tokenHitTest';
@@ -233,9 +233,18 @@ export function tokenDrawnAt(token: Token, state: TokenDrawState): { x: number; 
 interface DrawnToken extends StandingToken {
   displayMode: string;
   geom: TokenGeometry;
+  /** Half the width of its hit point bar and of the room for its badges, either side of its middle (footOf, asideOnHexes). */
+  foot: number;
   /** Whether it is the held token, on its own square. */
   heldHere: boolean;
 }
+
+/** Whether a long picture is turned off the box it stands in, and its box lies beside it. */
+const isTurnedAway = (turn: DrawnToken['turn']): boolean => turn !== null && Math.abs(turn.sin) > 1e-6;
+
+/** Half the width of a token at its foot: its box's, or its circle's, which a picture turned off its box covers whichever way it faces. */
+const footOf = (displayMode: string, turn: DrawnToken['turn'], { tokenWidth, radius }: TokenGeometry): number =>
+  (displayMode === 'full-art' && !isTurnedAway(turn) ? tokenWidth / 2 : radius);
 
 /** Every token this viewer can see, where it is drawn; the held one only while it is on its own square. */
 function placedTokens(state: TokenDrawState, viewport: Viewport): DrawnToken[] {
@@ -267,7 +276,9 @@ function placedTokens(state: TokenDrawState, viewport: Viewport): DrawnToken[] {
     const radius = Math.min(tokenWidth, tokenHeight) / 2;
     // Worked out here once: it is asked for every token drawn before this one.
     const turn = isWholePicture(token, state.tokenImages) ? turnOf(token.rotation) : null;
-    placed.push({ token, displayMode: token.displayMode || 'pog', turn, geom: { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius }, heldHere });
+    const displayMode = token.displayMode || 'pog';
+    const geom = { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius };
+    placed.push({ token, displayMode, turn, geom, foot: footOf(displayMode, turn, geom), heldHere });
   }
   return placed;
 }
@@ -291,6 +302,16 @@ function isStoodOn(drawn: readonly DrawnToken[], index: number): boolean {
     if (turn ? isMiddleUnder(drawn[index], drawn[i]) : across * across + down * down < geom.radius * geom.radius) return true;
   }
   return false;
+}
+
+/** The tokens of a map of hexes, each with its foot drawn in where the bar or badges of one beside it would cross it (footBeside). */
+function asideOnHexes(drawn: readonly DrawnToken[], state: TokenDrawState, cellPx: number): DrawnToken[] {
+  const footAt = ({ geom, foot }: DrawnToken): Foot => ({ middleX: geom.centerX, bottomY: geom.centerY + geom.tokenHeight / 2, half: foot });
+  const marked = drawn.filter(({ token }) => (token.conditions?.length ?? 0) > 0 || visibleTokenHp(token, state.characterHpCache, state.isGM) !== null);
+  return drawn.map((one) => {
+    const foot = footBeside(footAt(one), marked.filter((other) => other !== one).map(footAt), cellPx);
+    return foot === one.foot ? one : { ...one, foot };
+  });
 }
 
 /** A row of badges at its full size: each badge's width past the codes' own, and the room between two. */
@@ -332,8 +353,8 @@ function fitBadges(past: readonly number[], conditions: number, room: { unit: nu
 }
 
 /** A token's hit point bar, under its foot. */
-function drawTokenBar(ctx: CanvasRenderingContext2D, { token, displayMode, geom }: DrawnToken, state: TokenDrawState, zoom: number): void {
-  const { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius } = geom;
+function drawTokenBar(ctx: CanvasRenderingContext2D, { token, displayMode, geom, foot }: DrawnToken, state: TokenDrawState, zoom: number): void {
+  const { tokenY, tokenHeight, centerX, centerY, radius } = geom;
 
   // HP bar — NPC tokens use token.hp (GM-controlled visibility); player
   // tokens follow the character sheet. Shared with the hover panel so the
@@ -341,9 +362,9 @@ function drawTokenBar(ctx: CanvasRenderingContext2D, { token, displayMode, geom 
   const hpSource = visibleTokenHp(token, state.characterHpCache, state.isGM);
   if (hpSource) {
     const pct = Math.max(0, Math.min(1, hpSource.current / hpSource.max));
-    const barW = displayMode === 'full-art' ? tokenWidth : radius * 2;
+    const barW = foot * 2;
     const barH = Math.max(4, Math.round(5 / zoom));
-    const barX = displayMode === 'full-art' ? tokenX : centerX - radius;
+    const barX = centerX - foot;
     const barY = (displayMode === 'full-art' ? tokenY + tokenHeight : centerY + radius) + Math.round(3 / zoom);
 
     // Background track
@@ -453,9 +474,9 @@ function drawTokenMarks(ctx: CanvasRenderingContext2D, one: DrawnToken, state: T
  * Above the token it lay on the one there, over that one's own badges. The
  * hit point bar of the token above reaches into the upper half on hexes.
  */
-function drawTokenBadges(ctx: CanvasRenderingContext2D, { token, displayMode, geom, turn }: DrawnToken, state: TokenDrawState, zoom: number): void {
+function drawTokenBadges(ctx: CanvasRenderingContext2D, { token, displayMode, geom, turn, foot }: DrawnToken, state: TokenDrawState, zoom: number): void {
   if (!token.conditions || token.conditions.length === 0) return;
-  const { tokenWidth, tokenHeight, centerX, centerY, radius } = geom;
+  const { tokenHeight, centerX, centerY, radius } = geom;
   const conditionSystem = state.conditionSystem;
   const codes: string[] = token.conditions.slice(0, MAX_CONDITION_BADGES)
     .map((c) => (conditionSystem ? conditionAbbreviation(String(c), conditionSystem) : conditionAbbreviation(String(c))));
@@ -480,11 +501,10 @@ function drawTokenBadges(ctx: CanvasRenderingContext2D, { token, displayMode, ge
     ? null
     : Math.min(fullW, Math.max(0, ctx.measureText(code).width + fullH * 0.6 - fullW))));
 
-  // The token's box, or, for a long picture turned off it, the square about
-  // the middle that the picture covers whichever way it faces.
-  const isTurnedAway = turn !== null && Math.abs(turn.sin) > 1e-6;
-  const [across, high] = displayMode === 'full-art' && !isTurnedAway ? [tokenWidth, tokenHeight / 2] : [radius * 2, radius];
-  const row = fitBadges(extra.map((more) => more ?? 0), token.conditions.length, { unit, zoom, across, high });
+  // The lower half of the token's box, or, for a long picture turned off it,
+  // of the square about the middle that the picture covers whichever way it faces.
+  const high = displayMode === 'full-art' && !isTurnedAway(turn) ? tokenHeight / 2 : radius;
+  const row = fitBadges(extra.map((more) => more ?? 0), token.conditions.length, { unit, zoom, across: foot * 2, high });
   if (!row) return;
   const { shown, scale, width: badgeW, gap } = row;
   const labels = codes.slice(0, shown);
@@ -555,7 +575,8 @@ export function drawTokens(
 
   const placed = placedTokens(state, viewport);
   const covered = state.covered ?? coveredTokens(placed, state);
-  const drawn = placed.filter(({ token }) => !covered.has(token.id));
+  const shown = placed.filter(({ token }) => !covered.has(token.id));
+  const drawn = isHex(grid.type) ? asideOnHexes(shown, state, grid.cellPx) : shown;
   const heldDrawn = placed.some(({ heldHere }) => heldHere);
 
   const beside: DrawnToken[] = [];
