@@ -90,6 +90,7 @@ import { askedAsItOpens, askedBox, isNamelessText, stillAsked, type Refusals } f
 import { useSheetChanges } from '../useSheetChanges';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
 import { namesApart, namesApartAcross } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /**
  * The sheet as this editor holds it.
@@ -944,8 +945,8 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
           {/* Fixed colours: the header is the player's colour, not the theme's. */}
           <button
             type="button"
-            onClick={handleSubmit}
-            disabled={isSaving}
+            onClick={unlessBusy(isSaving, handleSubmit)}
+            aria-disabled={isSaving}
             className="px-4 py-2 bg-white text-black hover:bg-white/90 rounded-lg transition-colors flex items-center space-x-2 font-medium shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Save className="w-4 h-4" />

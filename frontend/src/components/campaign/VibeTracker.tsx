@@ -13,6 +13,7 @@ import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import ConfigureVibeModal from '@/components/campaign/ConfigureVibeModal';
 import { CHOICE, CHOICE_ON } from '@/components/common/choice';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Period icon helper
@@ -124,8 +125,8 @@ export default function VibeTracker() {
                 <button
                   key={period.name}
                   aria-pressed={isActive}
-                  onClick={() => handleChangePeriod(period.name)}
-                  disabled={isSwitching}
+                  onClick={unlessBusy(isSwitching, () => handleChangePeriod(period.name))}
+                  aria-disabled={isSwitching}
                   title={`Set vibe to ${period.name}`}
                   className={`
                     flex items-center gap-2 px-3 py-2 rounded-lg border text-left

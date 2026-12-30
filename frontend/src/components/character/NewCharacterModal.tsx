@@ -470,7 +470,8 @@ export default function NewCharacterModal({
 
                   <Button
                     type="submit"
-                    disabled={loading || !isFormValid}
+                    busy={loading}
+                    disabled={!isFormValid}
                     className="flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {loading ? (
@@ -492,7 +493,8 @@ export default function NewCharacterModal({
                   <Button
                     type="submit"
                     variant="secondary"
-                    disabled={loading || !isFormValid}
+                    busy={loading}
+                    disabled={!isFormValid}
                     onClick={() => { alsoPublishTemplate.current = true; }}
                     title="Create this character and also publish it as a template others can copy"
                     className="w-full disabled:opacity-50 disabled:cursor-not-allowed"

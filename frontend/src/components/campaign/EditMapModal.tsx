@@ -337,7 +337,8 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
       <Button
         type="button"
         onClick={handleSubmit}
-        disabled={!canSubmit}
+        busy={isSubmitting}
+        disabled={!canSubmit && !isSubmitting}
         className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}

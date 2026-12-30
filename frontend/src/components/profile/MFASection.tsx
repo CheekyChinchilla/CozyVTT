@@ -32,6 +32,7 @@ import { holdWhile } from '@/services/unsavedWork';
 import { useOnceSeen } from '@/hooks/useOnceSeen';
 import { copyText } from '@/utils/clipboard';
 import { BACKUP_CODE_COUNT } from '@/constants/accountLimits';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** The box a refusal is shown in, in its form or with the form folded away. */
 const REFUSED = 'p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink';
@@ -125,7 +126,9 @@ function DisableForm({ submitting, error, success, onSubmit, onClose }: DisableF
         </Button>
         <button
           type="submit"
-          disabled={submitting || !password || token.length !== 6}
+          aria-disabled={submitting}
+          disabled={!password || token.length !== 6}
+          onClick={unlessBusy(submitting)}
           className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-danger-fill hover:bg-danger-fill text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldOff className="w-3.5 h-3.5" />}
@@ -177,7 +180,8 @@ function RegenerateForm({ submitting, error, onSubmit, onClose }: RegenerateForm
         </Button>
         <Button
           type="submit"
-          disabled={submitting || !password}
+          busy={submitting}
+          disabled={!password}
           className="flex-1 flex items-center justify-center gap-2 text-sm"
         >
           {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}

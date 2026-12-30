@@ -149,7 +149,11 @@ The cross that empties a search box is `ClearSearch` (`src/components/common/`),
 the box as it goes, and the buttons that turn a list's pages are `Pager` there, which stays drawn while a
 page is read.
 
-A button that turns itself off needs nothing: `src/hooks/useFocusKeptOverWork.ts` gives it the focus back
+A button that works for a moment after its press is `busy` (`<Button busy={saving}>`), or on a plain button
+`aria-disabled` with `unlessBusy` (`src/utils/unlessBusy.ts`), so that it keeps the keyboard. `disabled` is for
+a button that cannot be pressed yet.
+
+A button that turns itself off otherwise needs nothing: `src/hooks/useFocusKeptOverWork.ts` gives it the focus back
 when it is on again, or, once no request is open, passes the focus to the button that does the opposite
 (**Undo** and **Redo**) or the heading above.
 

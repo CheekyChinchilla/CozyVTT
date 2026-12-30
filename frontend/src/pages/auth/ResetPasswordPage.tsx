@@ -210,7 +210,8 @@ export default function ResetPasswordPage({ invite = false }: ResetPasswordPageP
 
               <Button
                 type="submit"
-                disabled={loading || !allRequirementsMet || password !== confirmPassword}
+                busy={loading}
+                disabled={!allRequirementsMet || password !== confirmPassword}
                 className="w-full"
               >
                 {loading ? (

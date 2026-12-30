@@ -25,8 +25,8 @@ export default function LoadFailed({ children, onRetry, className }: LoadFailedP
   return (
     <div role="alert" className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-danger-ink', className)}>
       <p id={`${id}-what`} className="wrap-anywhere">{children}</p>
-      {/* Named with what it asks for: a page may have two. Not disabled while it asks, which would take the keyboard off it. */}
-      <Button id={id} aria-labelledby={`${id} ${id}-what`} type="button" variant="secondary" size="sm" aria-disabled={asking} onClick={() => { if (!asking) void retry(); }}>
+      {/* Named with what it asks for: a page may have two. */}
+      <Button id={id} aria-labelledby={`${id} ${id}-what`} type="button" variant="secondary" size="sm" busy={asking} onClick={() => void retry()}>
         {asking ? 'Trying again…' : 'Try again'}
       </Button>
     </div>

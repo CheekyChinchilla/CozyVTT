@@ -24,6 +24,7 @@ import { formatDuration } from '@/utils/format';
 import { useStableHandler } from '@/hooks/useStableHandler';
 import ErrorLine from '@/components/common/ErrorLine';
 import type { SessionSummary } from '@/types';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** Matches the server's cap on a session recap. */
 const MAX_SESSION_NOTES = 2000;
@@ -91,8 +92,8 @@ function NotesEditor({ session, typed, saving, onCancel, onSave }: {
             <X className="w-3.5 h-3.5" />
           </button>
           <button
-            onClick={() => onSave(draft)}
-            disabled={saving}
+            onClick={unlessBusy(saving, () => onSave(draft))}
+            aria-disabled={saving}
             className="p-1 rounded-sm border border-moss-green/40 bg-moss-green/10 text-brand-ink hover:bg-moss-green/15 disabled:opacity-50"
             title="Save"
             aria-label={`Save notes for session ${session.sessionNumber}`}
@@ -246,8 +247,8 @@ export default function SessionHistory() {
         </button>
 
         <button
-          onClick={() => void load()}
-          disabled={loading}
+          onClick={unlessBusy(loading, () => void load())}
+          aria-disabled={loading}
           className="p-1.5 rounded-lg hover:bg-moss-green/10 transition-colors text-stone-gray hover:text-brand-ink disabled:opacity-50"
           title="Refresh"
           aria-label="Refresh past sessions"

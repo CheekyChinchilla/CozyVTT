@@ -37,6 +37,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import { CAMPAIGN_ROLE_LABEL, isCampaignOwner } from '@/utils/campaignRoles';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
 import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface CampaignSettingsModalProps {
   isOpen: boolean;
@@ -483,7 +484,8 @@ export default function CampaignSettingsModal({
                 <Button
                   type="button"
                   onClick={handleSaveGeneral}
-                  disabled={savingGeneral || !name.trim()}
+                  busy={savingGeneral}
+                  disabled={!name.trim()}
                   className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {savingGeneral ? (
@@ -537,7 +539,7 @@ export default function CampaignSettingsModal({
                 <Button
                   type="button"
                   onClick={handleExport}
-                  disabled={exporting}
+                  busy={exporting}
                   variant="secondary" className="w-full flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {exporting ? (
@@ -613,7 +615,7 @@ export default function CampaignSettingsModal({
                 <Button
                   type="button"
                   onClick={handleSaveChat}
-                  disabled={savingChat}
+                  busy={savingChat}
                   className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {savingChat ? (
@@ -738,8 +740,8 @@ export default function CampaignSettingsModal({
                         {!isGm && (
                           <button
                             type="button"
-                            onClick={() => setMemberToPromote(membership)}
-                            disabled={promotingMemberId === membership.userId}
+                            onClick={unlessBusy(promotingMemberId === membership.userId, () => setMemberToPromote(membership))}
+                            aria-disabled={promotingMemberId === membership.userId}
                             title={`Make ${memberName} the GM`}
                             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-spirit-ink hover:bg-spirit-purple/10 transition-colors disabled:opacity-40"
                             aria-label={`Make ${memberName} the GM`}
@@ -756,8 +758,8 @@ export default function CampaignSettingsModal({
                         {isGmViewer && mayRemove(membership) && (
                           <button
                             type="button"
-                            onClick={() => handleRemoveMemberClick(membership)}
-                            disabled={isRemoving}
+                            onClick={unlessBusy(isRemoving, () => handleRemoveMemberClick(membership))}
+                            aria-disabled={isRemoving}
                             data-remove-member
                             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-40"
                             aria-label={`Remove ${memberName} from campaign`}
@@ -794,8 +796,8 @@ export default function CampaignSettingsModal({
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleWithdrawInvitation(invitation)}
-                        disabled={withdrawingId === invitation.id}
+                        onClick={unlessBusy(withdrawingId === invitation.id, () => handleWithdrawInvitation(invitation))}
+                        aria-disabled={withdrawingId === invitation.id}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-40"
                         aria-label={`Withdraw the invitation to ${invitedNames[index]}`}
                         title="Withdraw the invitation"
@@ -852,7 +854,8 @@ export default function CampaignSettingsModal({
                   <Button
                     type="button"
                     onClick={() => { setFilesToDelete([]); setShowDeleteConfirm(true); }}
-                    disabled={!deleteNameMatches || deletingCampaign}
+                    busy={deletingCampaign}
+                    disabled={!deleteNameMatches}
                     variant="danger" className="w-full flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {deletingCampaign ? (

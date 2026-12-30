@@ -157,7 +157,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" form={`${nameId}-form`} disabled={saving || !trimmed || (!editing && !currentPassword)} className="flex items-center gap-2">
+          <Button type="submit" form={`${nameId}-form`} busy={saving} disabled={!trimmed || (!editing && !currentPassword)} className="flex items-center gap-2">
             {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
             {editing ? 'Save changes' : 'Create key'}
           </Button>

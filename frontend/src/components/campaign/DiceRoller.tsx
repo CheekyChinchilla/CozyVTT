@@ -26,6 +26,7 @@ import { MAX_ROLL_CHARACTER_NAME_LENGTH, MAX_ROLL_PURPOSE_LENGTH } from '@/const
 import { cn } from '@/utils/cn';
 import { useDiceLogOnScreen } from '@/utils/diceLogOnScreen';
 import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /**
  * Stable identity for a roll, used to dedupe the live socket stream against
@@ -598,8 +599,8 @@ export default function DiceRoller() {
   const quickRollButtons = QUICK_ROLLS.map((btn) => (
     <button
       key={btn.label}
-      onClick={() => handleQuickRoll(btn.expression)}
-      disabled={isRolling}
+      onClick={unlessBusy(isRolling, () => handleQuickRoll(btn.expression))}
+      aria-disabled={isRolling}
       className={`
         min-w-0 px-0 py-1.5 rounded-md text-xs font-medium transition-all
         disabled:opacity-50 disabled:cursor-not-allowed
@@ -614,8 +615,8 @@ export default function DiceRoller() {
   const specialRollButtons = SPECIAL_ROLLS.map((btn) => (
     <button
       key={btn.label}
-      onClick={() => handleQuickRoll(btn.expression)}
-      disabled={isRolling}
+      onClick={unlessBusy(isRolling, () => handleQuickRoll(btn.expression))}
+      aria-disabled={isRolling}
       className={`
         px-2 py-1 rounded-md border border-warm-amber/30 text-xs font-medium ligatures-none
         bg-warm-amber/10 hover:bg-warm-amber/20 transition-all
@@ -631,9 +632,9 @@ export default function DiceRoller() {
   const savedRollButtons = macros.map((macro, index) => (
     <button
       key={macro.id}
-      onClick={() => handleQuickRoll(macro.expression, macro)}
+      onClick={unlessBusy(isRolling, () => handleQuickRoll(macro.expression, macro))}
       aria-label={savedRollNames[index]}
-      disabled={isRolling}
+      aria-disabled={isRolling}
       title={[`${macro.name} - ${macro.expression}`, savedRollDetail(macro)].filter(Boolean).join(', ')}
       className={`
         px-2 py-1 rounded-md border border-spirit-purple/30 text-xs font-medium
@@ -765,7 +766,9 @@ export default function DiceRoller() {
   const rollButton = (
     <button
       type="submit"
-      disabled={isRolling || !expression.trim() || rateLimitCooldown > 0}
+      aria-disabled={isRolling}
+      disabled={!expression.trim() || rateLimitCooldown > 0}
+      onClick={unlessBusy(isRolling)}
       className={cn('shrink-0', compact && 'touch-target', `
         flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md
         bg-success/15 hover:bg-success/25 border border-success/30 text-success-ink font-semibold text-xs shadow-xs

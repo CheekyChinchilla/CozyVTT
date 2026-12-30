@@ -240,7 +240,7 @@ export default function CharactersPage() {
 
               <Button
                 onClick={loadData}
-                disabled={loading}
+                busy={loading}
                 variant="secondary" className="flex items-center gap-2"
                 aria-label={loading ? 'Refreshing characters' : 'Refresh characters'}
                 aria-busy={loading}

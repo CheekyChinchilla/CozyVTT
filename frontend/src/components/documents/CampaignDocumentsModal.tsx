@@ -28,6 +28,7 @@ import { AssetType, AssetScope, type Asset, type CampaignDocument } from '@/type
 import { listEveryAsset } from '@/services/assetPages';
 import { namesApart } from '@/utils/namesApart';
 import LoadFailed from '@/components/common/LoadFailed';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface CampaignDocumentsModalProps {
   isOpen: boolean;
@@ -216,8 +217,8 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                   {isGM && doc.shared && (
                     <button
                       type="button"
-                      onClick={() => setToUnshare(doc)}
-                      disabled={busyId === doc.id}
+                      onClick={unlessBusy(busyId === doc.id, () => setToUnshare(doc))}
+                      aria-disabled={busyId === doc.id}
                       className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 disabled:opacity-40"
                       aria-label={`Stop sharing ${sharedNames[index]}`}
                       title="Stop sharing"
@@ -228,8 +229,8 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                   {isGM && !doc.shared && (
                     <button
                       type="button"
-                      onClick={() => setToDelete(doc)}
-                      disabled={busyId === doc.id}
+                      onClick={unlessBusy(busyId === doc.id, () => setToDelete(doc))}
+                      aria-disabled={busyId === doc.id}
                       className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 disabled:opacity-40"
                       aria-label={`Delete ${sharedNames[index]}`}
                       title="Delete"
@@ -302,7 +303,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                           variant="secondary"
                           onClick={() => handleShare(asset)}
                           aria-label={`Share ${shareableNames[index]}`}
-                          disabled={busyId === asset.id}
+                          busy={busyId === asset.id}
                           className="text-xs"
                         >
                           {busyId === asset.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Share'}

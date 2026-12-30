@@ -34,6 +34,7 @@ import RemoveTokenDialog from './RemoveTokenDialog';
 import { tokenHitPointWords } from '@/game-systems/hitPointWords';
 import { MAP_REFRESHED, placedDrawnOn, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
 import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Props
@@ -228,8 +229,8 @@ const TokenRow = memo(function TokenRow({ token, called, campaignId, mapId, onEd
 
         {/* Duplicate */}
         <button
-          onClick={handleDuplicate}
-          disabled={isDuplicating}
+          onClick={unlessBusy(isDuplicating, handleDuplicate)}
+          aria-disabled={isDuplicating}
           title="Duplicate token"
           aria-label={`Duplicate ${called}`}
           className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-moss-green/10 text-stone-gray transition-colors disabled:opacity-40"
@@ -243,8 +244,8 @@ const TokenRow = memo(function TokenRow({ token, called, campaignId, mapId, onEd
 
         {/* Remove */}
         <button
-          onClick={() => setConfirmingRemove(true)}
-          disabled={isDeleting}
+          onClick={unlessBusy(isDeleting, () => setConfirmingRemove(true))}
+          aria-disabled={isDeleting}
           title="Remove from map"
           aria-label={`Remove ${called} from map`}
           className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-danger/10 text-danger-ink transition-colors disabled:opacity-40"

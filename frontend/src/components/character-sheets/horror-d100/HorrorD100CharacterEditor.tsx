@@ -81,6 +81,7 @@ import { askedAsItOpens, askedBox, stillAsked, type Refusals } from '../refusals
 import { useSheetChanges } from '../useSheetChanges';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
 import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface HorrorD100CharacterEditorProps {
   onDirtyChange?: (dirty: boolean) => void;
@@ -439,8 +440,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
         {/* Fixed colours: the header is the player's colour, not the theme's. */}
         <button
           type="button"
-          onClick={handleSave}
-          disabled={isSaving}
+          onClick={unlessBusy(isSaving, handleSave)}
+          aria-disabled={isSaving}
           className="px-4 py-2 bg-white text-black hover:bg-white/90 rounded-lg transition-colors flex items-center space-x-2 font-medium shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Save className="w-4 h-4" />

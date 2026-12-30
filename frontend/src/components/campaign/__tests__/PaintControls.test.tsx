@@ -51,6 +51,6 @@ describe("Paint's panel", () => {
 
   it('says Saving… while a save is under way', () => {
     panel({ saving: true });
-    expect(within(header()).getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    expect(within(header()).getByRole('button', { name: 'Saving…' })).toHaveAttribute('aria-disabled', 'true');
   });
 });

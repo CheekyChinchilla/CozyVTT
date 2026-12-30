@@ -65,7 +65,7 @@ export default function NewDocumentDialog({
     setError(null);
   }, [isOpen, lockedScope]);
 
-  const canSave = name.trim().length > 0 && !saving;
+  const canSave = name.trim().length > 0;
 
   // Closing from Escape, the X or Cancel throws away what was typed, so once
   // there is any, ask first. Saving closes through onClose directly.
@@ -112,7 +112,7 @@ export default function NewDocumentDialog({
           <Button type="button" variant="secondary" onClick={requestClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="button" onClick={handleSave} disabled={!canSave} className="flex items-center gap-2">
+          <Button type="button" onClick={handleSave} busy={saving} disabled={!canSave} className="flex items-center gap-2">
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <FilePlus className="w-4 h-4" />}
             Create
           </Button>

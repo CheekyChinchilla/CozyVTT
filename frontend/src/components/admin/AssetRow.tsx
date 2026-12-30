@@ -11,6 +11,7 @@ import { AssetScope, AssetType, type Asset } from '@/types';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { formatFileSize } from '@/utils/format';
 import { ADMIN_SIZES, assetScopeId } from './rows';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface AssetRowProps {
   asset: Asset;
@@ -122,8 +123,8 @@ export default memo(function AssetRow({ asset, called, changingScope, deleting, 
           </div>
           {/* Delete */}
           <button
-            onClick={() => onDelete(asset)}
-            disabled={deleting || changingScope}
+            onClick={unlessBusy(deleting || changingScope, () => onDelete(asset))}
+            aria-disabled={deleting || changingScope}
             className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-50"
             title="Delete asset"
             aria-label={`Delete asset ${called}`}

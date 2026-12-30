@@ -11,6 +11,7 @@ import { Check, FileText, Globe, KeyRound, Loader2, LockOpen, Mail, RefreshCw, S
 import Button from '@/components/ui/Button';
 import { PlatformRole, type AdminListedUser } from '@/types';
 import { formatDate, formatLockTime, userControl } from './rows';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 export type UserAction =
   | 'role' | 'globalAssets' | 'templates' | 'apiKeys' | 'invite' | 'clearLock' | 'approve' | 'mfa' | 'password' | 'delete';
@@ -73,8 +74,9 @@ export default memo(function UserRow({
         {/* On a touch screen the badges are 44 pixels tall and keep one line: the table scrolls sideways. */}
         <div className="flex items-center gap-2 flex-wrap pointer-coarse:flex-nowrap pointer-coarse:whitespace-nowrap">
           <button
-            onClick={() => onAction('role', u)}
-            disabled={isSelf || changingRole}
+            onClick={unlessBusy(changingRole, () => onAction('role', u))}
+            aria-disabled={changingRole}
+            disabled={isSelf}
             aria-label={`Change role of ${called} (currently ${u.platformRole})`}
             title={isSelf ? 'Cannot change your own role' : 'Change role (asks to confirm)'}
             className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
@@ -89,8 +91,9 @@ export default memo(function UserRow({
           {/* Global Assets toggle — only for non-admin users */}
           {u.platformRole !== PlatformRole.ADMIN && (
             <button
-              onClick={() => onAction('globalAssets', u)}
-              disabled={isSelf || changingAssets}
+              onClick={unlessBusy(changingAssets, () => onAction('globalAssets', u))}
+              aria-disabled={changingAssets}
+              disabled={isSelf}
               title="Can upload and delete global assets"
               aria-label={`Global Assets, ${called}`}
               aria-pressed={!!u.globalAssetManager}
@@ -110,8 +113,9 @@ export default memo(function UserRow({
           {/* Template editor toggle — only for non-admin users */}
           {u.platformRole !== PlatformRole.ADMIN && (
             <button
-              onClick={() => onAction('templates', u)}
-              disabled={isSelf || changingTemplates}
+              onClick={unlessBusy(changingTemplates, () => onAction('templates', u))}
+              aria-disabled={changingTemplates}
+              disabled={isSelf}
               title="Can edit and delete anyone's character template"
               aria-label={`Templates, ${called}`}
               aria-pressed={!!u.templateEditor}
@@ -131,8 +135,9 @@ export default memo(function UserRow({
           {/* API key toggle — admins hold keys regardless; shown while keys are on */}
           {u.platformRole !== PlatformRole.ADMIN && offersApiKeys && (
             <button
-              onClick={() => onAction('apiKeys', u)}
-              disabled={isSelf || changingApiKeys}
+              onClick={unlessBusy(changingApiKeys, () => onAction('apiKeys', u))}
+              aria-disabled={changingApiKeys}
+              disabled={isSelf}
               title="Can make API keys for scripts and other tools"
               aria-label={`API Keys, ${called}`}
               aria-pressed={!!u.apiKeysEnabled}
@@ -175,8 +180,8 @@ export default memo(function UserRow({
           {/* Resend invite: before a first sign-in, for an account with a password to set */}
           {!u.lastLoginAt && u.hasPassword !== false && sendsEmail && (
             <button
-              onClick={() => onAction('invite', u)}
-              disabled={inviting}
+              onClick={unlessBusy(inviting, () => onAction('invite', u))}
+              aria-disabled={inviting}
               title="Email a fresh invitation link (invalidates any previous one)"
               aria-label={`Invite ${called} again`}
               className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/5 transition-colors disabled:opacity-50"
@@ -202,8 +207,8 @@ export default memo(function UserRow({
           {/* Approve — only when pending */}
           {isPending && (
             <button
-              onClick={() => onAction('approve', u)}
-              disabled={approving}
+              onClick={unlessBusy(approving, () => onAction('approve', u))}
+              aria-disabled={approving}
               title="Approve this account"
               aria-label={`Approve ${called}`}
               className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-success/30 text-success-ink hover:bg-success/10 transition-colors disabled:opacity-50"
@@ -245,8 +250,9 @@ export default memo(function UserRow({
           {/* Delete */}
           <button
             id={userControl(u.id, 'delete')}
-            onClick={() => onAction('delete', u)}
-            disabled={isSelf || countingFiles}
+            onClick={unlessBusy(countingFiles, () => onAction('delete', u))}
+            aria-disabled={countingFiles}
+            disabled={isSelf}
             title={isSelf ? 'Cannot delete your own account' : 'Delete user'}
             aria-label={`Delete ${called}`}
             className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${

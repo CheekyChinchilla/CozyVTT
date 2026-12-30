@@ -25,6 +25,7 @@ import { savedRollDetail } from '@/utils/savedRolls';
 import { MAX_MACRO_CHARACTER_NAME_LENGTH, MAX_MACRO_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import type { DiceMacro } from '@/types';
 import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** What is typed in a saved roll's boxes. */
 interface MacroEdit {
@@ -261,8 +262,8 @@ export default function DiceMacroManager({
                       </div>
                       <button
                         type="button"
-                        onClick={() => void handleSaveEdit(macro.id, edit)}
-                        disabled={saving}
+                        onClick={unlessBusy(saving, () => void handleSaveEdit(macro.id, edit))}
+                        aria-disabled={saving}
                         aria-label={`Save changes to ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-success-ink hover:bg-success/10 disabled:opacity-40"
                       >
@@ -298,8 +299,8 @@ export default function DiceMacroManager({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setMacroToDelete(macro)}
-                        disabled={deletingId === macro.id}
+                        onClick={unlessBusy(deletingId === macro.id, () => setMacroToDelete(macro))}
+                        aria-disabled={deletingId === macro.id}
                         aria-label={`Delete ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 disabled:opacity-40"
                       >
@@ -360,7 +361,8 @@ export default function DiceMacroManager({
               <Button
                 type="button"
                 onClick={handleAdd}
-                disabled={!canAdd}
+                busy={saving}
+                disabled={!canAdd && !saving}
                 variant="secondary"
                 className="flex items-center gap-2 shrink-0"
               >

@@ -16,6 +16,7 @@ import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus'
 import { useMenuOnBody } from '@/hooks/useSmallMenu';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import ActionSheet from '@/components/campaign/compact/ActionSheet';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface CharacterContextMenuProps {
   x: number;
@@ -164,12 +165,12 @@ export default function CharacterContextMenu({
                 <button
                   key={item.id}
                   title={item.title}
-                  disabled={item.busy?.active}
-                  onClick={() => {
+                  aria-disabled={item.busy?.active}
+                  onClick={unlessBusy(Boolean(item.busy?.active), () => {
                     if (!item.keepsOpen) giveBack();
                     item.run();
                     if (!item.keepsOpen) onClose();
-                  }}
+                  })}
                   className={`w-full flex items-center gap-3 px-4 py-2 pointer-coarse:min-h-11 text-sm hover:bg-moss-green/10 transition-colors ${toneClass(item)}`}
                 >
                   {Icon && <Icon className="w-4 h-4" />}

@@ -45,6 +45,7 @@ import { SIDEWAYS_QUERY } from '@/constants/layout';
 import { apiErrorMessage } from '@/utils/errors';
 import { isStrongPassword } from '@/utils/validation';
 import { DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** How long a dragged custom colour has to stay put before it is saved. */
 const PREFS_SAVE_DELAY_MS = 400;
@@ -336,7 +337,7 @@ function SaveBar({
       <Button type="button" onClick={onCancel} disabled={saving} aria-label="Cancel editing your profile" variant="secondary" className="text-sm py-1.5 px-3">
         Cancel
       </Button>
-      <Button type="button" onClick={onSave} disabled={saving} className="text-sm py-1.5 px-3 flex items-center gap-2">
+      <Button type="button" onClick={onSave} busy={saving} className="text-sm py-1.5 px-3 flex items-center gap-2">
         {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
         Save Changes
       </Button>
@@ -794,8 +795,8 @@ export default function ProfilePage() {
               {avatarDisplayUrl && !avatarPreview && (
                 <button
                   type="button"
-                  onClick={handleRemoveAvatar}
-                  disabled={avatarUploading}
+                  onClick={unlessBusy(avatarUploading, handleRemoveAvatar)}
+                  aria-disabled={avatarUploading}
                   className="mt-2 block w-20 text-center text-xs text-stone-gray hover:text-danger-ink underline disabled:opacity-50"
                 >
                   Remove Avatar
@@ -1000,7 +1001,8 @@ export default function ProfilePage() {
 
               <Button
                 type="submit"
-                disabled={pwSaving || !pwCurrent || !pwNew || !pwConfirm}
+                busy={pwSaving}
+                disabled={!pwCurrent || !pwNew || !pwConfirm}
                 className="text-sm py-2 px-4 flex items-center gap-2"
               >
                 {pwSaving && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -1169,7 +1171,9 @@ export default function ProfilePage() {
                   </Button>
                   <button
                     type="submit"
-                    disabled={deleting || deleteConfirmText !== 'DELETE' || !deletePassword}
+                    aria-disabled={deleting}
+                    disabled={deleteConfirmText !== 'DELETE' || !deletePassword}
+                    onClick={unlessBusy(deleting)}
                     className="flex-1 flex items-center justify-center gap-2 py-2 px-4 rounded-lg bg-danger-fill hover:bg-danger-fill text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {deleting && <Loader2 className="w-4 h-4 animate-spin" />}

@@ -45,6 +45,7 @@ import { useStableHandler } from '@/hooks/useStableHandler';
 import ErrorLine from '@/components/common/ErrorLine';
 import { CHOICE, CHOICE_ON, PICTURE_CHOSEN } from '@/components/common/choice';
 import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Props
@@ -159,8 +160,8 @@ const TokenListRow = memo(function TokenListRow({
 
           {/* Obscure / reveal identity */}
           <button
-            onClick={() => onToggleObscured(token)}
-            disabled={isTogglingVis}
+            onClick={unlessBusy(isTogglingVis, () => onToggleObscured(token))}
+            aria-disabled={isTogglingVis}
             className="p-1.5 rounded-sm hover:bg-moss-green/10 transition-colors"
             title={token.obscured ? 'Reveal identity' : 'Obscure identity'}
             aria-label={token.obscured ? `Reveal identity of ${called}` : `Obscure identity of ${called}`}
@@ -170,8 +171,8 @@ const TokenListRow = memo(function TokenListRow({
 
           {/* Visibility toggle */}
           <button
-            onClick={() => onToggleVisibility(token)}
-            disabled={isTogglingVis}
+            onClick={unlessBusy(isTogglingVis, () => onToggleVisibility(token))}
+            aria-disabled={isTogglingVis}
             className="p-1.5 rounded-sm hover:bg-moss-green/10 transition-colors"
             title={token.visible ? 'Hide from players' : 'Show to players'}
             aria-label={token.visible ? `Hide ${called} from players` : `Show ${called} to players`}
@@ -190,8 +191,8 @@ const TokenListRow = memo(function TokenListRow({
              on the spirit layer is offered only the way back. */}
           {(gmTokenControls(token.type).crossPlanes || isSpirit) && (
             <button
-              onClick={() => onToggleLayer(token)}
-              disabled={isTogglingLyr}
+              onClick={unlessBusy(isTogglingLyr, () => onToggleLayer(token))}
+              aria-disabled={isTogglingLyr}
               className="p-1.5 rounded-sm hover:bg-spirit-purple/10 transition-colors"
               title={isSpirit ? 'Return to Material Plane' : 'Send to Spirit Realm'}
               aria-label={isSpirit ? `Return ${called} to Material Plane` : `Send ${called} to Spirit Realm`}
@@ -227,8 +228,8 @@ const TokenListRow = memo(function TokenListRow({
 
           {/* Delete */}
           <button
-            onClick={() => onRemove(token)}
-            disabled={isDeleting}
+            onClick={unlessBusy(isDeleting, () => onRemove(token))}
+            aria-disabled={isDeleting}
             className="p-1.5 rounded-sm hover:bg-danger/10 transition-colors"
             title="Remove from map"
             aria-label={`Remove ${called} from map`}
@@ -702,8 +703,8 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
             <div className="flex items-center justify-between mb-2">
               <p className="text-xs text-stone-gray">Token image (optional - uses placeholder if empty):</p>
               <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading}
+                onClick={unlessBusy(isUploading, () => fileInputRef.current?.click())}
+                aria-disabled={isUploading}
                 title="Upload a new token image"
                 className="flex items-center gap-1 text-xs text-brand-ink hover:text-ink disabled:opacity-40 transition-colors"
               >
@@ -981,7 +982,8 @@ export default function TokenManager({ isOpen, onClose, onEditToken }: TokenMana
 
           <Button
             onClick={handleAddToken}
-            disabled={!canAdd || isAdding}
+            busy={isAdding}
+            disabled={!canAdd}
             className="w-full flex items-center justify-center gap-2"
           >
             {isAdding ? (

@@ -102,7 +102,7 @@ export default function TokenTransferConfirmation({
         <Button
           type="button"
           onClick={() => onConfirm(Array.from(selected))}
-          disabled={isSwitching}
+          busy={isSwitching}
           className="touch-target text-xs py-1 px-3 flex items-center gap-1.5"
         >
           {isSwitching ? (

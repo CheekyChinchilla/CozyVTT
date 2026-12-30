@@ -338,7 +338,7 @@ export default function RegisterPage() {
           {/* Submit Button */}
           <Button
             type="submit"
-            disabled={loading}
+            busy={loading}
             className="w-full"
           >
             {loading ? (

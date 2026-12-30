@@ -112,7 +112,7 @@ export default function DashboardPage() {
             <div className="flex items-center gap-3">
               <Button
                 onClick={loadData}
-                disabled={loading}
+                busy={loading}
                 variant="secondary" className="flex items-center gap-2"
                 aria-label={loading ? 'Refreshing data' : 'Refresh data'}
                 aria-busy={loading}

@@ -129,7 +129,7 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
           <Button variant="secondary" onClick={onClose}>
             Close
           </Button>
-          <Button onClick={() => void downloadAll()} disabled={!detail || downloading} className="flex items-center gap-2">
+          <Button onClick={() => void downloadAll()} busy={downloading} disabled={!detail} className="flex items-center gap-2">
             {downloading ? (
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
             ) : (

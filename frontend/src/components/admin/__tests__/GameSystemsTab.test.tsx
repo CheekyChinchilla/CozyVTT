@@ -793,7 +793,7 @@ describe('the Game Systems tab, sending a file', () => {
     await rowOf('Brine & Bellows');
     await previewIn(importPanel(), packageFile());
     expect(within(importPanel()).getByRole('button', { name: 'Change File' })).toBeDisabled();
-    expect(within(importPanel()).getByRole('button', { name: 'Preview' })).toBeDisabled();
+    expect(within(importPanel()).getByRole('button', { name: 'Preview' })).toHaveAttribute('aria-disabled', 'true');
     answer({ ok: true, summary: summary() });
     expect(await within(importPanel()).findByRole('button', { name: 'Import' })).toBeInTheDocument();
     expect(within(importPanel()).getByRole('button', { name: 'Change File' })).toBeEnabled();

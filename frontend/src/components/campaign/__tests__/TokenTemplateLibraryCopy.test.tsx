@@ -86,7 +86,7 @@ it('sends one copy at a time', async () => {
   api.copyTokenTemplateToCampaign.mockReturnValue(new Promise<TokenTemplate>((resolve) => { finish = resolve; }));
   const target = await openCopyMenu();
   await userEvent.click(target);
-  expect(target).toBeDisabled();
+  expect(target).toHaveAttribute('aria-disabled', 'true');
   await userEvent.click(target);
   expect(api.copyTokenTemplateToCampaign).toHaveBeenCalledTimes(1);
 

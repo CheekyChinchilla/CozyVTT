@@ -48,6 +48,7 @@ import {
 import type { UvttImportDecision } from '@/utils/uvttImport';
 import { namesApart } from '@/utils/namesApart';
 import LoadFailed from '@/components/common/LoadFailed';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface MapManagerProps {
   isOpen: boolean;
@@ -152,8 +153,9 @@ const MapCard = memo(function MapCard({
         <div className="flex items-center gap-1.5 mt-3">
           <button
             type="button"
-            onClick={() => onSetActive(map)}
-            disabled={isActive || isSwitchingToThis}
+            onClick={unlessBusy(isSwitchingToThis, () => onSetActive(map))}
+            aria-disabled={isSwitchingToThis}
+            disabled={isActive}
             title={isActive ? 'Already active' : 'Set as active map'}
             aria-label={`${isActive ? 'Active' : 'Set Active'}: ${called}`}
             className={`touch-target flex-1 text-xs py-1.5 px-2 rounded-lg transition-colors flex items-center justify-center gap-1 ${
@@ -174,8 +176,9 @@ const MapCard = memo(function MapCard({
           {!isActive && (
             <button
               type="button"
-              onClick={() => onOpenToPrepare(map)}
-              disabled={isPrepared || isOpeningThis}
+              onClick={unlessBusy(isOpeningThis, () => onOpenToPrepare(map))}
+              aria-disabled={isOpeningThis}
+              disabled={isPrepared}
               title={isPrepared ? 'On your screen now, while the players stay on the active map' : 'Open on your screen only, while the players stay on the active map'}
               aria-label={`${isPrepared ? 'Preparing' : 'Open to prepare'}: ${called}`}
               className={`touch-target flex-1 text-xs py-1.5 px-2 rounded-lg transition-colors flex items-center justify-center gap-1 ${
@@ -576,7 +579,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
               <Button
                 type="button"
                 onClick={() => uvttInputRef.current?.click()}
-                disabled={isImportingUVTT}
+                busy={isImportingUVTT}
                 variant="secondary" className="flex flex-auto items-center justify-center gap-2 text-sm max-sm:px-3!"
                 title="Import a .uvtt or .dd2vtt file (Dungeondraft, DunGen, Dungeon Alchemist, etc.)"
               >

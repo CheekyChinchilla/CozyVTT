@@ -165,7 +165,7 @@ export default function ForgotPasswordPage() {
 
               <Button
                 type="submit"
-                disabled={loading}
+                busy={loading}
                 className="w-full"
               >
                 {loading ? (

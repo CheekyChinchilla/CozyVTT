@@ -44,7 +44,7 @@ export default function GameSystemsTab({ onOpenBackups }: GameSystemsTabProps = 
         <h2 className="text-xl font-semibold text-brand-ink">Game Systems</h2>
         <Button
           onClick={() => { void refetch(); }}
-          disabled={isFetching}
+          busy={isFetching}
           variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />

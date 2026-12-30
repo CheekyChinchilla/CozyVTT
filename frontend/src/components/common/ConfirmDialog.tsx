@@ -8,6 +8,7 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { AlertTriangle, AlertCircle, HelpCircle, Loader2 } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 export type ConfirmVariant = 'danger' | 'warning' | 'info';
 
@@ -98,8 +99,8 @@ export default function ConfirmDialog({
           </Button>
           <button
             type="button"
-            onClick={handleConfirm}
-            disabled={isLoading}
+            onClick={unlessBusy(isLoading, handleConfirm)}
+            aria-disabled={isLoading}
             aria-busy={isLoading}
             className={`px-4 py-2 rounded-cozy font-medium transition-[color,background-color,filter] duration-200
                         disabled:opacity-50 disabled:cursor-not-allowed

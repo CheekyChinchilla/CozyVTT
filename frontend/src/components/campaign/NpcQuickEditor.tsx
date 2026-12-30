@@ -63,6 +63,7 @@ import { createTokenChanges } from './map/tokenChanges';
 import { assetNameFrom } from '@/utils/assetName';
 import { extractAssetId } from '@/utils/assetUrl';
 import { CHOICE, PICTURE_CHOSEN } from '@/components/common/choice';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** How long typing in the stat block pauses before it is saved. */
 const STAT_BLOCK_SAVE_DELAY_MS = 750;
@@ -852,8 +853,9 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     </div>
                     <div className="flex gap-2">
                       <button
-                        onClick={handleConfirmDuplicate}
-                        disabled={isSavingToCreature || !duplicateName.trim()}
+                        onClick={unlessBusy(isSavingToCreature, handleConfirmDuplicate)}
+                        aria-disabled={isSavingToCreature}
+                        disabled={!duplicateName.trim()}
                         className="flex-1 py-1.5 text-[10px] rounded-cozy bg-moss-green/10 border border-moss-green/30 hover:bg-moss-green/15 text-brand-ink transition-colors font-medium disabled:opacity-40"
                       >
                         {isSavingToCreature ? (
@@ -875,8 +877,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   </div>
                 ) : (
                   <button
-                    onClick={handleSaveImageToCreature}
-                    disabled={isSavingToCreature}
+                    onClick={unlessBusy(isSavingToCreature, handleSaveImageToCreature)}
+                    aria-disabled={isSavingToCreature}
                     className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy border border-moss-green/30 hover:bg-moss-green/10 text-brand-ink transition-colors"
                   >
                     {isSavingToCreature ? (
@@ -1343,8 +1345,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
           <div role="group" aria-labelledby={actionsHeadingId} className="flex gap-2">
             <button
-              onClick={toggleVisible}
-              disabled={savingVisibility}
+              onClick={unlessBusy(savingVisibility, toggleVisible)}
+              aria-disabled={savingVisibility}
               className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs rounded-cozy border transition-all ${
                 visible
                   ? 'border-stone-gray/30 hover:border-stone-gray/50 text-stone-gray'
@@ -1356,8 +1358,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             </button>
 
             <button
-              onClick={toggleObscured}
-              disabled={savingVisibility}
+              onClick={unlessBusy(savingVisibility, toggleObscured)}
+              aria-disabled={savingVisibility}
               className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs rounded-cozy border transition-all ${
                 obscured
                   ? 'border-moss-green/40 bg-moss-green/10 text-brand-ink font-semibold'
@@ -1369,8 +1371,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             </button>
 
             <button
-              onClick={() => setConfirmingRemove(true)}
-              disabled={isRemoving}
+              onClick={unlessBusy(isRemoving, () => setConfirmingRemove(true))}
+              aria-disabled={isRemoving}
               className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs rounded-cozy border border-danger/30 hover:bg-danger/10 text-danger-ink transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />

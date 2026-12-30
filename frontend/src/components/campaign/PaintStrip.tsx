@@ -36,6 +36,7 @@ import { labelFontSize } from './map/drawingGeometry';
 import { HINTS, nameOf, nextTurn, SELECTION_BUTTONS, squaresLabel, TEXTURED_TOOLS, textureOf, turnLabel, WIDTHLESS_TOOLS, SLOTS, STYLES, TOOLS, type PaintControlsProps, type Slot } from './PaintControls';
 import { PICKER, PICKER_CHOSEN, SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** A slider a finger can take. */
 const SLIDER = 'h-11 w-full';
@@ -99,8 +100,9 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
       </button>
       <button
         type="button"
-        onClick={onSave}
-        disabled={!unsaved || saving}
+        onClick={unlessBusy(saving, onSave)}
+        aria-disabled={saving}
+        disabled={!unsaved}
         className={cn(HEADER_BUTTON, 'gap-1.5 border border-brand-ink bg-brand/15 text-brand-ink')}
       >
         {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}

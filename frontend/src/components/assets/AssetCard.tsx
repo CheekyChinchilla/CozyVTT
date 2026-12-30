@@ -20,6 +20,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { formatFileSize } from '@/utils/format';
 import { errorSummary } from '@/utils/errors';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface AssetCardProps {
   asset: Asset;
@@ -214,8 +215,8 @@ function AssetCardInner({ asset, called, viewMode, onView, onDelete }: AssetCard
             </button>
             {canDelete && (
               <button
-                onClick={handleDelete}
-                disabled={isDeleting}
+                onClick={unlessBusy(isDeleting, handleDelete)}
+                aria-disabled={isDeleting}
                 className="p-2 rounded-lg bg-danger/10 hover:bg-danger/15 text-danger-ink transition-colors disabled:opacity-50"
                 title="Delete"
                 aria-label={`Delete ${called}`}
@@ -299,8 +300,8 @@ function AssetCardInner({ asset, called, viewMode, onView, onDelete }: AssetCard
           {canDelete && (
             <button
               type="button"
-              onClick={handleDelete}
-              disabled={isDeleting}
+              onClick={unlessBusy(isDeleting, handleDelete)}
+              aria-disabled={isDeleting}
               className="p-3 [@media(hover:none)]:p-2 [@media(hover:none)]:shadow-md bg-danger-fill text-white rounded-full hover:bg-danger-hover transition-colors disabled:opacity-50"
               title="Delete"
               aria-label={`Delete ${called}`}

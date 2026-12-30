@@ -65,7 +65,7 @@ export default function ApiKeysPanel() {
           </h3>
           <p className="text-xs text-warm-gray mt-0.5">Every account&apos;s keys. Revoking one stops it at once.</p>
         </div>
-        <Button variant="secondary" onClick={() => void load()} disabled={loading} className="text-xs py-1 px-2.5 flex items-center gap-1.5">
+        <Button variant="secondary" onClick={() => void load()} busy={loading} className="text-xs py-1 px-2.5 flex items-center gap-1.5">
           {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
           Refresh
         </Button>

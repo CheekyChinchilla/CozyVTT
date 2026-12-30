@@ -151,7 +151,7 @@ export function GameSystemRow({ system, called, onChanged, onOpenBackups }: Game
         <div className="flex flex-wrap items-center gap-2">
           <Button
             onClick={() => { void setEnabled(!system.enabled); }}
-            disabled={busy !== null}
+            busy={busy !== null}
             aria-label={`${system.enabled ? 'Disable' : 'Enable'} ${called}`}
             variant="secondary" className="flex items-center gap-1.5 text-xs py-1 px-2"
           >
@@ -180,7 +180,7 @@ export function GameSystemRow({ system, called, onChanged, onOpenBackups }: Game
           )}
           <Button
             onClick={() => { void askToRemove(); }}
-            disabled={busy !== null}
+            busy={busy !== null}
             aria-label={`Remove ${called}`}
             variant="danger" className="flex items-center gap-1.5 text-xs py-1 px-2"
           >

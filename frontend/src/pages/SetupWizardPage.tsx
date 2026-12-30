@@ -362,7 +362,7 @@ export default function SetupWizardPage() {
             <Button
               type="button"
               onClick={handleNext}
-              disabled={loading}
+              busy={loading}
               className="flex items-center gap-2"
             >
               Next
@@ -372,7 +372,7 @@ export default function SetupWizardPage() {
             <form onSubmit={handleSubmit} className="inline">
               <Button
                 type="submit"
-                disabled={loading}
+                busy={loading}
                 className="flex items-center gap-2"
               >
                 {loading ? (

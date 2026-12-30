@@ -468,7 +468,8 @@ export default function ConfigureVibeModal({ onClose }: ConfigureVibeModalProps)
               </Button>
               <Button
                 onClick={handleSave}
-                disabled={isSaving || periods.length === 0}
+                busy={isSaving}
+                disabled={periods.length === 0}
               >
                 {isSaving ? 'Saving...' : 'Save Periods'}
               </Button>

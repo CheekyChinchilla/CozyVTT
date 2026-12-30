@@ -387,7 +387,8 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                 {moveScope && !moveSuccess && (
                   <Button
                     onClick={handleMove}
-                    disabled={moving || (moveScope === AssetScope.CAMPAIGN && !moveCampaignId)}
+                    busy={moving}
+                    disabled={moveScope === AssetScope.CAMPAIGN && !moveCampaignId}
                     className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {moving ? (

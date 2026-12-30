@@ -120,7 +120,8 @@ export function RemovalDialog({ name, id, preview, busy, onConfirm, onCancel, on
             type="button"
             variant="danger"
             onClick={onConfirm}
-            disabled={!matches || busy}
+            busy={busy}
+            disabled={!matches}
             aria-describedby={matches ? undefined : hintId}
             aria-busy={busy}
             className="flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"

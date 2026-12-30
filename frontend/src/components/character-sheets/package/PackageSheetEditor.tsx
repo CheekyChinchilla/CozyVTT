@@ -257,7 +257,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
           </div>
         </div>
         <div className="flex gap-2">
-          <Button onClick={handleSave} disabled={isSaving} icon={Save}>
+          <Button onClick={handleSave} busy={isSaving} icon={Save}>
             {isSaving ? 'Saving...' : 'Save'}
           </Button>
           <button type="button" onClick={onCancel} className={CANCEL}>

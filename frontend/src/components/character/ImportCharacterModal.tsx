@@ -432,7 +432,8 @@ export default function ImportCharacterModal({
               </Button>
               <Button
                 onClick={handleImport}
-                disabled={isLoading || !importName.trim()}
+                busy={isLoading}
+                disabled={!importName.trim()}
                 className="flex items-center gap-2"
               >
                 {isLoading ? (

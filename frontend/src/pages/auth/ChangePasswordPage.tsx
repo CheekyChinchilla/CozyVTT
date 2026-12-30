@@ -191,7 +191,8 @@ export default function ChangePasswordPage() {
 
           <Button
             type="submit"
-            disabled={loading || !allRequirementsMet || password !== confirmPassword}
+            busy={loading}
+            disabled={!allRequirementsMet || password !== confirmPassword}
             className="w-full"
           >
             {loading ? 'Saving...' : 'Set Password and Continue'}

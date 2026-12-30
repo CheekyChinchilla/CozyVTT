@@ -214,7 +214,8 @@ export default function MFASetupPage() {
               </Button>
               <Button
                 type="submit"
-                disabled={starting || !password}
+                busy={starting}
+                disabled={!password}
                 className="flex-1 flex items-center justify-center gap-2"
               >
                 {starting ? (
@@ -317,7 +318,8 @@ export default function MFASetupPage() {
                 </Button>
                 <Button
                   type="submit"
-                  disabled={verifying || token.length !== 6}
+                  busy={verifying}
+                  disabled={token.length !== 6}
                   className="flex-1 flex items-center justify-center gap-2"
                 >
                   {verifying ? (

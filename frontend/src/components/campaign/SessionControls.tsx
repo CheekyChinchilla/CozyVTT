@@ -16,6 +16,7 @@ import { CampaignStatus } from '@/types';
 import EndSessionModal from '@/components/campaign/EndSessionModal';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage } from '@/utils/errors';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Session timer hook
@@ -204,7 +205,7 @@ export default function SessionControls() {
           {!activeSession && (
             <Button
               onClick={handleStart}
-              disabled={isLoading}
+              busy={isLoading}
               className="w-full flex items-center justify-center gap-2"
             >
               <Play className="w-4 h-4" />
@@ -216,7 +217,7 @@ export default function SessionControls() {
           {isPaused && (
             <Button
               onClick={handleResume}
-              disabled={isLoading}
+              busy={isLoading}
               className="w-full flex items-center justify-center gap-2"
             >
               <RotateCcw className="w-4 h-4" />
@@ -228,7 +229,7 @@ export default function SessionControls() {
           {isRunning && (
             <Button
               onClick={handlePause}
-              disabled={isLoading}
+              busy={isLoading}
               variant="secondary" className="w-full flex items-center justify-center gap-2"
             >
               <Pause className="w-4 h-4" />
@@ -239,8 +240,8 @@ export default function SessionControls() {
           {/* End Session: running or paused */}
           {activeSession && (
             <button
-              onClick={() => setIsEndModalOpen(true)}
-              disabled={isLoading}
+              onClick={unlessBusy(isLoading, () => setIsEndModalOpen(true))}
+              aria-disabled={isLoading}
               className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Square className="w-4 h-4" />

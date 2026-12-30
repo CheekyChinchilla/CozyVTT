@@ -94,7 +94,7 @@ export default function OrphanedFilesPanel() {
             them; nothing is deleted until you confirm.
           </p>
         </div>
-        <Button onClick={check} disabled={checking || deleting} variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3">
+        <Button onClick={check} busy={checking || deleting} variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3">
           {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Search className="w-3.5 h-3.5" aria-hidden="true" />}
           Check for Leftover Files
         </Button>
@@ -141,7 +141,7 @@ export default function OrphanedFilesPanel() {
                 </div>
               )}
               {listed > 0 && (
-                <Button onClick={() => setConfirming(true)} disabled={deleting} variant="danger" className="text-sm py-1.5 px-3">
+                <Button onClick={() => setConfirming(true)} busy={deleting} variant="danger" className="text-sm py-1.5 px-3">
                   {`Delete ${plural(listed, 'File', 'Files')}`}
                 </Button>
               )}

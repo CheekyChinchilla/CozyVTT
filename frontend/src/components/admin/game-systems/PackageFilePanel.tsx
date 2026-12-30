@@ -276,7 +276,8 @@ export function PackageFilePanel({ mode, onChanged, onOpenBackups }: PackageFile
         <Button
           onClick={() => { void preview(); }}
           aria-label={`Preview${ofRow}`}
-          disabled={!chosen || busy !== null}
+          busy={busy !== null}
+          disabled={!chosen}
           variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
         >
           {busy === 'preview' ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Eye className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -309,7 +310,7 @@ export function PackageFilePanel({ mode, onChanged, onOpenBackups }: PackageFile
             </div>
           )}
           {canSend(accepted, mode) && (
-            <Button onClick={() => { void send(); }} disabled={busy !== null} className="flex items-center gap-2 text-sm py-1.5 px-3">
+            <Button onClick={() => { void send(); }} busy={busy !== null} className="flex items-center gap-2 text-sm py-1.5 px-3">
               {busy === 'send' && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
               {action}
             </Button>

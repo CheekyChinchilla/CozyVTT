@@ -6,13 +6,14 @@
 // to `<Button>` is visually a no-op. Extra classes passed via `className`
 // are appended verbatim.
 //
-// `loading` renders the standard spinner and disables the button — new code
+// `loading` renders the standard spinner and turns presses away — new code
 // should prefer it over hand-rolling `<Loader2 className="animate-spin"/>`.
 // ============================================
 
 import { forwardRef } from 'react';
 import { Loader2, type LucideIcon } from 'lucide-react';
 import { cn } from '@/utils/cn';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
@@ -22,7 +23,9 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   variant?: ButtonVariant;
   /** 'md' is the natural size baked into the variant styles. */
   size?: ButtonSize;
-  /** Shows the standard spinner and disables the button. */
+  /** At work from a press of it: the next does nothing, and the keyboard stays on it, which `disabled` may take off. */
+  busy?: boolean;
+  /** Busy, with the standard spinner. */
   loading?: boolean;
   /** Optional leading lucide icon. Hidden while `loading` shows the spinner. */
   icon?: LucideIcon;
@@ -52,11 +55,12 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
     variant = 'primary',
     size = 'md',
     loading = false,
+    busy = loading,
     icon: Icon,
     iconOnly = false,
     className,
     children,
-    disabled,
+    onClick,
     ...rest
   },
   ref
@@ -68,7 +72,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   return (
     <button
       ref={ref}
-      disabled={disabled || loading}
+      aria-disabled={busy || undefined}
       aria-busy={loading || undefined}
       className={cn(
         VARIANT_CLASSES[variant],
@@ -85,6 +89,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
         className
       )}
       {...rest}
+      onClick={unlessBusy(busy, onClick)}
     >
       {loading ? (
         <Loader2 className={cn('w-4 h-4 animate-spin inline-block', !iconOnly && 'mr-2')} aria-hidden="true" />

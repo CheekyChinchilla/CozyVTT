@@ -233,7 +233,7 @@ export default function DocumentReader({
                 <X className="w-4 h-4" />
                 Cancel
               </Button>
-              <Button type="button" onClick={handleSave} disabled={saving} className="flex items-center gap-2">
+              <Button type="button" onClick={handleSave} busy={saving} className="flex items-center gap-2">
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                 Save
               </Button>

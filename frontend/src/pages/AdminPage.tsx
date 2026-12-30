@@ -104,6 +104,7 @@ import { tabKeyTarget } from '@/utils/tabKeys';
 import { CHOICE, CHOICE_FILLED, CHOICE_ON } from '@/components/common/choice';
 import { bringInto } from '@/utils/focusInView';
 import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** The four colours the appearance form edits. */
 interface AppearanceColors {
@@ -1236,7 +1237,7 @@ export default function AdminPage() {
               <h2 className="text-xl font-semibold text-brand-ink">System Overview</h2>
               <Button
                 onClick={loadStats}
-                disabled={statsLoading}
+                busy={statsLoading}
                 variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${statsLoading ? 'animate-spin' : ''}`} />
@@ -1416,7 +1417,7 @@ export default function AdminPage() {
                 </Button>
                 <Button
                   onClick={loadUsers}
-                  disabled={usersLoading}
+                  busy={usersLoading}
                   variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${usersLoading ? 'animate-spin' : ''}`} />
@@ -1513,8 +1514,8 @@ export default function AdminPage() {
                                   )}
                                   <div className="flex items-center gap-2">
                                     <button
-                                      onClick={() => handleResetMfa(u)}
-                                      disabled={isResettingMfa}
+                                      onClick={unlessBusy(isResettingMfa, () => handleResetMfa(u))}
+                                      aria-disabled={isResettingMfa}
                                       className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning/15 border border-warning/30 text-warning-ink hover:bg-warning/20 disabled:opacity-50 transition-colors"
                                     >
                                       {isResettingMfa && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -1556,7 +1557,7 @@ export default function AdminPage() {
                                       )}
                                       <Button
                                         onClick={() => handleResetPassword(u)}
-                                        disabled={resettingId !== null || sendingLinkId !== null}
+                                        busy={resettingId !== null || sendingLinkId !== null}
                                         className="flex items-center gap-2 text-sm py-1.5 px-4"
                                       >
                                         {resettingId === u.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -1578,7 +1579,7 @@ export default function AdminPage() {
                                           )}
                                           <Button
                                             onClick={() => handleSendPasswordResetLink(u)}
-                                            disabled={resettingId !== null || sendingLinkId !== null}
+                                            busy={resettingId !== null || sendingLinkId !== null}
                                             variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-4"
                                           >
                                             {sendingLinkId === u.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
@@ -1663,7 +1664,7 @@ export default function AdminPage() {
               <h2 className="text-xl font-semibold text-brand-ink">Asset Management</h2>
               <Button
                 onClick={() => loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, adminAssetsSearch, adminAssetsOwner)}
-                disabled={adminAssetsLoading}
+                busy={adminAssetsLoading}
                 variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${adminAssetsLoading ? 'animate-spin' : ''}`} />
@@ -1791,7 +1792,8 @@ export default function AdminPage() {
                                     handleAdminAssetScopeChange(asset, AssetScope.CAMPAIGN, assetScopePicker.campaignId);
                                     }
                                     }}
-                                    disabled={!assetScopePicker?.campaignId || isChangingScope}
+                                    busy={isChangingScope}
+                                    disabled={!assetScopePicker?.campaignId}
                                     className="text-xs py-1 px-3 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                                   >
                                     {isChangingScope && <Loader2 className="w-3 h-3 animate-spin" />}
@@ -1892,7 +1894,7 @@ export default function AdminPage() {
                   )}
                   <Button
                     onClick={handleSaveSettings}
-                    disabled={settingsSaving}
+                    busy={settingsSaving}
                     className="flex items-center gap-2 ml-auto"
                   >
                     {settingsSaving && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -1956,8 +1958,8 @@ export default function AdminPage() {
                   {serverConfig.smtp.configured && (
                     <div className="flex items-center gap-3">
                       <button
-                        onClick={handleSmtpTest}
-                        disabled={smtpTesting}
+                        onClick={unlessBusy(smtpTesting, handleSmtpTest)}
+                        aria-disabled={smtpTesting}
                         className="flex items-center gap-2 text-sm py-1.5 px-3 rounded-lg border border-moss-green/30 text-brand-ink hover:bg-moss-green/10 transition-colors disabled:opacity-50"
                       >
                         {smtpTesting
@@ -2140,7 +2142,7 @@ export default function AdminPage() {
                     setAppearanceSaving(false);
                     }
                     }}
-                    disabled={appearanceSaving}
+                    busy={appearanceSaving}
                     className="flex items-center gap-2 ml-auto"
                   >
                     {appearanceSaving && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -2181,7 +2183,7 @@ export default function AdminPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   onClick={handleCreateBackup}
-                  disabled={creatingBackup}
+                  busy={creatingBackup}
                   className="flex items-center gap-2 text-sm py-1.5 px-3"
                 >
                   {creatingBackup
@@ -2192,7 +2194,7 @@ export default function AdminPage() {
                 </Button>
                 <Button
                   onClick={loadBackups}
-                  disabled={backupsLoading}
+                  busy={backupsLoading}
                   variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${backupsLoading ? 'animate-spin' : ''}`} />
@@ -2262,8 +2264,8 @@ export default function AdminPage() {
                                 Download
                               </a>
                               <button
-                                onClick={() => setBackupToDelete(b.filename)}
-                                disabled={deletingBackupFile === b.filename}
+                                onClick={unlessBusy(deletingBackupFile === b.filename, () => setBackupToDelete(b.filename))}
+                                aria-disabled={deletingBackupFile === b.filename}
                                 className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-50"
                                 title="Delete backup"
                                 aria-label={`Delete backup ${b.filename}`}
@@ -2354,8 +2356,8 @@ export default function AdminPage() {
 
                     {restoreFile && (
                       <button
-                        onClick={handleRestoreBackup}
-                        disabled={restoring}
+                        onClick={unlessBusy(restoring, handleRestoreBackup)}
+                        aria-disabled={restoring}
                         className="flex items-center gap-2 text-sm py-1.5 px-4 rounded-lg bg-danger-fill text-white hover:bg-danger-fill disabled:opacity-50 transition-colors font-medium"
                       >
                         {restoring
@@ -2378,7 +2380,7 @@ export default function AdminPage() {
               <h2 className="text-xl font-semibold text-brand-ink">Platform Activity</h2>
               <Button
                 onClick={loadActivity}
-                disabled={activityLoading}
+                busy={activityLoading}
                 variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${activityLoading ? 'animate-spin' : ''}`} />
@@ -2723,7 +2725,8 @@ export default function AdminPage() {
             <div className="pt-2 flex gap-2">
               <Button
                 onClick={handleCreateUser}
-                disabled={creatingUser || !createUserForm.email.trim()}
+                busy={creatingUser}
+                disabled={!createUserForm.email.trim()}
                 className="flex-1 flex items-center justify-center gap-2"
               >
                 {creatingUser && <Loader2 className="w-4 h-4 animate-spin" />}

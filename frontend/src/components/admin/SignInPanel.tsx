@@ -181,7 +181,7 @@ export default function SignInPanel() {
           <fieldset className="space-y-4 border-t border-warm-gray/20 pt-4">
             <legend className="text-sm font-semibold text-brand-ink">Provider</legend>
             {text('issuerUrl', 'Or the whole address of its discovery document.', 'https://id.example.com')}
-            <Button type="button" variant="secondary" disabled={working || form.issuerUrl === ''} onClick={() => void autopopulate()}>Autopopulate</Button>
+            <Button type="button" variant="secondary" busy={working} disabled={form.issuerUrl === ''} onClick={() => void autopopulate()}>Autopopulate</Button>
             {discovered && 'failed' in discovered && <p role="alert" className="text-sm text-danger-ink">{discovered.failed}</p>}
             {/* Always in the page, out of sight while empty, so that a screen reader reads what comes into it. */}
             <p role="status" className={discovered && 'filled' in discovered ? 'text-sm text-success-ink' : 'empty:no-room'}>
@@ -262,7 +262,7 @@ export default function SignInPanel() {
       )}
       {error && <ErrorLine className="text-sm text-danger-ink has-[.notice-target]:py-3">{error}<SignInAgain /></ErrorLine>}
       <p role="status" className={saved ? 'text-sm text-success-ink' : 'empty:no-room'}>{saved && 'Sign-in settings saved.'}</p>
-      <Button type="submit" disabled={working || nothing || password === ''}>Save sign-in settings</Button>
+      <Button type="submit" busy={working} disabled={nothing || password === ''}>Save sign-in settings</Button>
     </form>
   );
 }

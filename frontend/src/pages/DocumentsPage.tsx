@@ -30,6 +30,7 @@ import { assetScopeLabel } from '@/utils/assetUrl';
 import { formatFileSize } from '@/utils/format';
 import { namesApart } from '@/utils/namesApart';
 import LoadFailed from '@/components/common/LoadFailed';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 export default function DocumentsPage() {
   const navigate = useNavigate();
@@ -197,8 +198,8 @@ export default function DocumentsPage() {
                       {canChange(doc) && (
                         <button
                           type="button"
-                          onClick={() => setToDelete(doc)}
-                          disabled={deletingId === doc.id}
+                          onClick={unlessBusy(deletingId === doc.id, () => setToDelete(doc))}
+                          aria-disabled={deletingId === doc.id}
                           className="touch-target inline-flex items-center justify-center p-2 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-40"
                           aria-label={`Delete ${called[index]}`}
                           title="Delete"

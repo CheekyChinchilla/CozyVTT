@@ -56,6 +56,7 @@ import { systemEntry } from '@/game-systems/registry';
 import { creatureHitPointWords } from '@/game-systems/hitPointWords';
 import { useSmallMenu } from '@/hooks/useSmallMenu';
 import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Props
@@ -562,8 +563,8 @@ const TemplateRow = memo(function TemplateRow({
         <div id={detailsId} className="px-4 pb-3 space-y-2">
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => onPlace(template)}
-              disabled={isPlacing}
+              onClick={unlessBusy(isPlacing, () => onPlace(template))}
+              aria-disabled={isPlacing}
               aria-label={`${isPlacing ? 'Placing...' : 'Place on Map'}: ${called}`}
               className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy bg-moss-green/10 text-brand-ink border border-moss-green/30 hover:bg-moss-green/15 transition-colors font-medium"
             >
@@ -600,8 +601,8 @@ const TemplateRow = memo(function TemplateRow({
                     <button
                       key={c.id}
                       aria-label={campaignNames[index]}
-                      onClick={() => onCopyToCampaign(template, c)}
-                      disabled={isCopying}
+                      onClick={unlessBusy(isCopying, () => onCopyToCampaign(template, c))}
+                      aria-disabled={isCopying}
                       className="w-full text-left px-3 py-1.5 text-xs hover:bg-moss-green/5 transition-colors truncate disabled:opacity-50 disabled:cursor-wait"
                     >
                       {c.name}
@@ -920,7 +921,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
             </div>
           )}
           <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleImageUpload} className="hidden" />
-          <button type="button" onClick={() => fileInputRef.current?.click()} disabled={isUploading} className="text-[10px] text-brand-ink hover:text-ink flex items-center gap-1">
+          <button type="button" onClick={unlessBusy(isUploading, () => fileInputRef.current?.click())} aria-disabled={isUploading} className="text-[10px] text-brand-ink hover:text-ink flex items-center gap-1">
             {isUploading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
             {imageUrl ? 'Change' : 'Upload'}
           </button>
@@ -1044,7 +1045,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
 
       {/* Submit */}
       <div className="flex gap-2 pt-1">
-        <Button onClick={handleSubmit} disabled={isSubmitting || !name.trim()} className="flex-1 text-xs py-2">
+        <Button onClick={handleSubmit} busy={isSubmitting} disabled={!name.trim()} className="flex-1 text-xs py-2">
           {isSubmitting ? (
             <><Loader2 className="w-3 h-3 animate-spin inline mr-1" />{isEdit ? 'Saving...' : 'Creating...'}</>
           ) : (

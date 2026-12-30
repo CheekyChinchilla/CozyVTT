@@ -259,7 +259,7 @@ export default function LoginPage() {
           {/* Submit Button */}
           <Button
             type="submit"
-            disabled={loading}
+            busy={loading}
             className="w-full"
           >
             {loading ? (

@@ -18,6 +18,7 @@ import { tokenStanding } from './map/standing';
 import ErrorLine from '@/components/common/ErrorLine';
 import { CHOICE } from '@/components/common/choice';
 import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Spirit Layer Style Options
@@ -300,8 +301,8 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
               </p>
             </div>
             <button
-              onClick={handleToggleLayer}
-              disabled={isTogglingLayer}
+              onClick={unlessBusy(isTogglingLayer, handleToggleLayer)}
+              aria-disabled={isTogglingLayer}
               className={`relative flex shrink-0 items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
                 enabled
                   ? 'bg-spirit/15 border border-spirit-ink text-spirit-ink hover:bg-spirit/25'
@@ -488,8 +489,8 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                       </div>
                     </div>
                     <button
-                      onClick={() => handleTokenVisibilityToggle(token)}
-                      disabled={isToggling}
+                      onClick={unlessBusy(isToggling, () => handleTokenVisibilityToggle(token))}
+                      aria-disabled={isToggling}
                       className={`shrink-0 p-2 rounded-cozy transition-colors ${
                         token.visible
                           ? 'text-brand-ink hover:bg-moss-green/10'

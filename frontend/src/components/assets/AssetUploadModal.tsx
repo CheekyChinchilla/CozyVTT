@@ -713,7 +713,8 @@ export default function AssetUploadModal({
             </Button>
             <Button
               onClick={handleUpload}
-              disabled={!selectedFile || !name.trim() || uploading}
+              busy={uploading}
+              disabled={!selectedFile || !name.trim()}
               className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {uploading ? (

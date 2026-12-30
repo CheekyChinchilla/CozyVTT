@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage, apiErrorStatus, apiErrorText, errorSummary } from '@/utils/errors';
 import { AFTER_SIGN_IN, keepingReturnPath, returnPathFrom } from '@/utils/returnTo';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 export default function MFAVerifyPage() {
   const navigate = useNavigate();
@@ -208,7 +209,8 @@ export default function MFAVerifyPage() {
 
             <Button
               type="submit"
-              disabled={loading || token.length !== 6}
+              busy={loading}
+              disabled={token.length !== 6}
               className="w-full"
             >
               {loading ? (
@@ -282,9 +284,8 @@ export default function MFAVerifyPage() {
 
             <Button
               type="submit"
-              disabled={
-              loading || backupCode.replace(/[-\s]/g, '').length !== 8
-              }
+              busy={loading}
+              disabled={backupCode.replace(/[-\s]/g, '').length !== 8}
               className="w-full"
             >
               {loading ? (
@@ -336,13 +337,13 @@ export default function MFAVerifyPage() {
           {/* The waiting sign-in is ended first: while it is set, the
              sign-in page sends the user straight back here. */}
           <button
-            onClick={async () => {
+            onClick={unlessBusy(loading, async () => {
               setLoading(true);
               await cancelMFA();
               navigate(keepingReturnPath('/auth/login', search), { replace: true });
-            }}
+            })}
             className="text-sm text-warm-gray hover:text-brand-ink transition-colors"
-            disabled={loading}
+            aria-disabled={loading}
           >
             Back to login
           </button>
