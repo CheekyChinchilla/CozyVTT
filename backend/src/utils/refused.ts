@@ -29,10 +29,14 @@ export const NOT_MADE = {
   noConnection: 'The server is busy with other requests, so your change was not made. Try again in a moment.',
 } as const;
 
+/** After how many seconds a request may be sent again that had no connection to the database in time. */
+export const ASK_AGAIN_SECONDS = 5;
+
 /** A change that was not made for what it had to wait for. */
 export class NotMade extends Refused {
   constructor(message: string) {
-    super(message === NOT_MADE.yours ? { status: 429, error: 'Too Many Requests', message } : { status: 503, error: 'Service Unavailable', message });
+    if (message === NOT_MADE.yours) super({ status: 429, error: 'Too Many Requests', message });
+    else super({ status: 503, error: 'Service Unavailable', message, ...(message === NOT_MADE.noConnection && { retryAfter: ASK_AGAIN_SECONDS }) });
   }
 }
 

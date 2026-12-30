@@ -6,6 +6,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { PoolConfig } from 'pg';
 import logger from '../utils/logger';
+import { noteDone } from '../utils/whoseWork';
 import { SharedPool } from './sharedPool';
 
 /**
@@ -144,7 +145,11 @@ class SharingConnections extends PrismaPg {
     const driver = lettingGo(await new PrismaPg(new SharedPool(this.pool, CONNECT_TIMEOUT_MS), { ...this.settings, disposeExternalPool: true }).connect());
     const startTransaction = driver.startTransaction.bind(driver);
     return Object.assign(driver, {
-      startTransaction: async (...asked: Parameters<Driver['startTransaction']>) => lettingGo(await startTransaction(...asked)),
+      startTransaction: async (...asked: Parameters<Driver['startTransaction']>) => {
+        const transaction = lettingGo(await startTransaction(...asked));
+        noteDone();
+        return transaction;
+      },
     });
   }
 }

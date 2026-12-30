@@ -12,8 +12,6 @@ import { orLate } from './within';
 export interface HowMany {
   ofOwner: number;
   inAll: number;
-  /** How many of them are left for owners who have none: whoever has one is given another only while more than these are free. */
-  forOthers?: number;
 }
 
 /** What work fails with that there was no place for in the time it could wait. Nothing was done of it. */
@@ -38,10 +36,7 @@ export function placesFor(howMany: Readonly<HowMany>): Places {
   const takenBy = (owner: string): number => taken.get(owner) ?? 0;
   const takenInAll = (): number => [...taken.values()].reduce((sum, theirs) => sum + theirs, 0);
   /** Whether this owner may be given one now. */
-  const mayTake = (owner: string): boolean => {
-    const [theirs, free] = [takenBy(owner), howMany.inAll - takenInAll()];
-    return theirs < howMany.ofOwner && free > (theirs > 0 ? howMany.forOthers ?? 0 : 0);
-  };
+  const mayTake = (owner: string): boolean => takenBy(owner) < howMany.ofOwner && takenInAll() < howMany.inAll;
   const line = waitingByTurns();
   let waiting = 0;
   /** When each was given a place last, by the number of those given so far. */

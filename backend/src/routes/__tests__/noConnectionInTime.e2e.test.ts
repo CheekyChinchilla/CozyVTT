@@ -26,7 +26,7 @@ import { changeThatWaits, RowHeld } from '../../services/changeThatWaits';
 import { NOT_MADE, notMade, NO_TURN, Refused } from '../../utils/refused';
 import * as email from '../../services/email';
 import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
-import { asWorkOf, connectionsAsked } from '../../utils/whoseWork';
+import { asWorkOf } from '../../utils/whoseWork';
 
 jest.setTimeout(60_000);
 
@@ -52,13 +52,17 @@ beforeAll(async () => {
 
   const real = Pool.prototype.connect;
   jest.spyOn(Pool.prototype, 'connect').mockImplementation(function (this: Pool, ...args: unknown[]) {
-    // What a request asks for, and nothing of this file's own.
-    if (this instanceof SharedPool && connectionsAsked()) {
+    // What this file asks for itself, it does while there are as many as there are.
+    if (this instanceof SharedPool) {
       connections.asked += 1;
       connections.left -= 1;
       // The pool's own words for it.
       if (connections.left < 0 && connections.held) return new Promise((resolve) => { setTimeout(resolve, 2_500); }).then(() => Reflect.apply(real, this, args) as unknown);
-      if (connections.left < 0) return Promise.reject(new Error('timeout exceeded when trying to connect'));
+      if (connections.left < 0) {
+        const none = new Error('timeout exceeded when trying to connect');
+        const [connected] = args as [((error: Error) => void)?];
+        return connected ? connected(none) : Promise.reject(none);
+      }
     }
     return Reflect.apply(real, this, args) as unknown;
   } as never);
@@ -247,7 +251,7 @@ it('says of a change that was undone for what somebody else had, and then had no
   connections.left = 1;
   const error: unknown = await asWorkOf(gm.id, () => changeThatWaits(gm.id, () => Promise.reject(new RowHeld()))).catch((reason: unknown) => reason);
   expect(notMade(error)).toBe(NOT_MADE.noConnection);
-  expect(error instanceof Refused && error.refusal).toEqual({ status: 503, error: 'Service Unavailable', message: NOT_MADE.noConnection });
+  expect(error instanceof Refused && error.refusal).toEqual({ status: 503, error: 'Service Unavailable', message: NOT_MADE.noConnection, retryAfter: 5 });
 });
 
 it('answers a sign-in with 503 where nothing of it was made', async () => {

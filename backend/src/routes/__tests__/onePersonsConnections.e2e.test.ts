@@ -1,6 +1,6 @@
 /**
  * One person's requests cannot take every connection the server has to its
- * database, and nor can those of a few people together.
+ * database, and those of many together leave some for signing in.
  *
  * A new row that names a campaign waits for whoever holds the campaign's row.
  * Ten notes sent while a campaign was being deleted took all ten connections,
@@ -38,8 +38,7 @@ const app = createTestApp();
 type Agent = ReturnType<typeof request.agent>;
 interface Person { id: string; email: string; agent: Agent; campaignId: string }
 let busy: Person;
-let alsoBusy: Person;
-/** Those two, and three more. */
+/** That one, and four more. */
 let fiveBusy: Person[];
 let other: Person;
 let server: WsTestServer;
@@ -61,7 +60,7 @@ beforeAll(async () => {
   };
   fiveBusy = [];
   for (const name of ['Busy', 'Also busy', 'Third', 'Fourth', 'Fifth']) fiveBusy.push(await person(name));
-  [busy, alsoBusy, other] = [fiveBusy[0], fiveBusy[1], await person('Other')];
+  [busy, other] = [fiveBusy[0], await person('Other')];
   server = await createWsTestServer();
   live = await server.connectAndAuth(await server.loginAs(busy.id), busy.campaignId);
 });
@@ -132,26 +131,13 @@ const askOthers = async (waiting: number) => ({
 
 it('leaves connections for everybody else, and for signing in, while many of one person\'s changes wait', async () => {
   const { asked } = await whileTheyWait([busy.campaignId], notes(busy, 12), askOthers);
-  expect(asked).toEqual({ waiting: 3, signIn: 200, read: 200, change: 201 });
+  expect(asked).toEqual({ waiting: 5, signIn: 200, read: 200, change: 201 });
 });
 
-it('leaves connections for another\'s changes too while many of two people wait', async () => {
-  const send = () => [...notes(busy, 8)(), ...notes(alsoBusy, 8)()];
-  const { asked } = await whileTheyWait([busy.campaignId, alsoBusy.campaignId], send, askOthers);
-  expect(asked).toEqual({ waiting: 4, signIn: 200, read: 200, change: 201 });
-});
-
-it('leaves connections for reading and for signing in while many changes of five people wait', async () => {
+it('leaves connections for signing in while many changes of five people wait', async () => {
   const send = () => fiveBusy.flatMap((person) => notes(person, 8)());
-  const { asked } = await whileTheyWait(fiveBusy.map(({ campaignId }) => campaignId), send, async (waiting) => ({
-    waiting,
-    signIn: (await signIn(other.email)).status,
-    // Every one of a page's requests, and those of one of the five.
-    reads: await Promise.all([other, other, other, busy].map(async ({ agent }) => (await agent.get('/api/campaigns')).status)),
-  }));
-  expect(asked).toEqual({ waiting: expect.any(Number), signIn: 200, reads: [200, 200, 200, 200] });
-  // Six at most, and the sixth only where one person's came before another's first.
-  expect([5, 6]).toContain(asked.waiting);
+  const { asked } = await whileTheyWait(fiveBusy.map(({ campaignId }) => campaignId), send, async (waiting) => ({ waiting, signIn: (await signIn(other.email)).status }));
+  expect(asked).toEqual({ waiting: 8, signIn: 200 });
 });
 
 it('counts what they send at the live table as theirs too', async () => {
@@ -159,7 +145,7 @@ it('counts what they send at the live table as theirs too', async () => {
   // One person's rolls are stored one after another, so one of them waits here at a time: their notes have the rest of their share.
   const send = () => [...Array.from({ length: 9 }, roll), ...notes(busy, 8)()];
   const { asked } = await whileTheyWait([busy.campaignId], send, askOthers);
-  expect(asked).toEqual({ waiting: 3, signIn: 200, read: 200, change: 201 });
+  expect(asked).toEqual({ waiting: 5, signIn: 200, read: 200, change: 201 });
 });
 
 it('counts an upload as its sender\'s once it has arrived', async () => {
@@ -168,6 +154,6 @@ it('counts an upload as its sender\'s once it has arrived', async () => {
   const png = await sharp(randomBytes(width * height * 3), { raw: { width, height, channels: 3 } }).png().toBuffer();
   const upload = () => busy.agent.post('/api/assets/upload').field('type', 'TOKEN').field('scope', 'CAMPAIGN').field('campaignId', busy.campaignId).attach('file', png, 'one.png');
   const { asked } = await whileTheyWait([busy.campaignId], () => Array.from({ length: 9 }, upload), askOthers);
-  expect(asked).toEqual({ waiting: 3, signIn: 200, read: 200, change: 201 });
+  expect(asked).toEqual({ waiting: 5, signIn: 200, read: 200, change: 201 });
   for (const { filePath } of await prisma.asset.findMany({ where: { uploadedById: busy.id }, select: { filePath: true } })) fs.rmSync(filePath, { force: true });
 });

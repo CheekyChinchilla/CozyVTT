@@ -1,10 +1,10 @@
 /**
  * A request that had no connection to the database in time is told that
- * nothing was done, where it had none that may have changed something
- * (middleware/route.ts). What is done outside the database counts for
- * nothing there unless it is said (`noteDone`): a stored file deleted, an email
- * sent, a sign-in ended. So a file that does any of it calls `noteDone`, or has
- * a comment that names it and says why nothing is left where the request fails.
+ * nothing was done, where it had begun nothing (middleware/route.ts). What is
+ * done outside the database counts for nothing there unless it is said
+ * (`noteDone`): a stored file deleted, an email sent, a sign-in ended. So a file
+ * that does any of it calls `noteDone`, or has a comment that names it and says
+ * why nothing is left where the request fails.
  */
 
 import { readFileSync } from 'fs';
