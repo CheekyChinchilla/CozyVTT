@@ -48,9 +48,9 @@ If you find a security issue, please report it privately per [SECURITY.md](SECUR
 ### Campaign Tools
 - **Interactive map canvas** — upload map images or draw a map in CozyVTT, place tokens, click a token to pick it up and click a square to put it down, or select it and move it with the arrow keys, with every move shown to the table in real time; on a tablet, slide a token with your finger or tap it and tap a square, tap a token for its details, press and hold a token, a door, a character or a combatant for its menu, and pinch to zoom
 - **Draw a map in CozyVTT** — the GM makes a blank map of the size and colour they choose and paints it with a brush, an eraser, lines, curves, rectangles, ellipses, polygons, rooms that add their own walls, stamps, textures, a fill bucket, text and an eyedropper, by mouse, finger or stylus, on a phone or a tablet too, with undo and redo and a draft kept in the browser until it is saved, then saves it as the map's picture, during play too; tokens, walls, lights and fog work on it as on any map
-- **Maps with no grid**: the GM can turn the grid off for a map, and tokens then go exactly where they are put, by mouse, finger or keyboard
-- **A grid that fits the picture**: for a map picture with its own printed squares, the GM sets how large they are, decimals included, and where the first one starts, and the grid sits on them; CozyVTT can often find both by itself
-- **Hex maps**: hexes in rows or in columns, with tokens that stand on them, distances counted in hexes, and a grid that can be lined up with the hexes printed on a picture
+- **Maps with no grid**: the GM can turn the grid off for a map, and tokens then go exactly where they are put, by mouse, finger or keyboard (see [Maps with no grid](docs/GM_GUIDE.md#maps-with-no-grid))
+- **A grid that fits the picture**: for a map picture with its own printed squares, the GM sets how large they are, decimals included, and where the first one starts, and the grid sits on them; CozyVTT can often find both by itself (see [Lining the grid up with your picture](docs/GM_GUIDE.md#lining-the-grid-up-with-your-picture))
+- **Hex maps**: hexes in rows or in columns, with tokens that stand on them, distances counted in hexes, and a grid that can be lined up with the hexes printed on a picture (see [Hex maps](docs/GM_GUIDE.md#hex-maps))
 - **Feet, metres, miles or kilometres**: each map has its own unit and scale, 1.5 m a square included, and the ruler, spell areas and carried tokens read in it
 - **Prepare a map while the table plays** — the GM opens any map on their own screen to set up its walls, lights, fog, tokens and drawings while the players stay on theirs and are sent nothing of it, then brings everyone over with one button
 - **Token system** — player, NPC, and object token types with disposition (friendly/neutral/hostile), HP bars, conditions, stat blocks, and notes; three display modes (pog, top-down, full-art); tokens turn to face any direction; colored-letter placeholders for tokens without images; the GM can hide a token from players or obscure what it is, and players are sent only what they may see of each token
@@ -278,7 +278,7 @@ Pictures also have fixed limits: at most 16,384 pixels on each side, and for an 
 | Document | Description |
 |----------|-------------|
 | [User Guide](docs/USER_GUIDE.md) | End-user guide for all platform features |
-| [GM Guide](docs/GM_GUIDE.md) | GM-specific features and workflows |
+| [GM Guide](docs/GM_GUIDE.md) | GM-specific features and workflows: maps with squares, hexes or no grid, tokens, fog of war, walls and lights, running a session |
 | [Player Guide](docs/PLAYER_GUIDE.md) | Quick-start guide for players |
 | [Development Setup](docs/DEVELOPMENT.md) | Local development guide |
 | [Architecture](docs/ARCHITECTURE.md) | System architecture and design decisions |
