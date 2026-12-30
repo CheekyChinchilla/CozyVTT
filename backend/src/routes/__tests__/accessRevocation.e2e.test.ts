@@ -34,7 +34,7 @@ jest.mock('../../services/sessionStore', () => ({
 }));
 
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { destroyUserLoginSessions } from '../../services/sessionStore';
+import { destroyUserLoginSessions, endSignInsMadeMeanwhile } from '../../services/sessionStore';
 import {
   prisma,
   createTestUser,
@@ -85,7 +85,7 @@ describe('revoking access ends the sessions already issued', () => {
   it('when an admin is demoted', async () => {
     const res = await acting.put(`/api/users/${targetId}`).send({ platformRole: 'USER' });
     expect(res.status).toBe(200);
-    expect(destroyed).toHaveBeenCalledWith(targetId, undefined, expect.anything());
+    expect(endSignInsMadeMeanwhile).toHaveBeenCalledWith(targetId);
   });
 
   it('when an account is deleted', async () => {

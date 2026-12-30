@@ -96,13 +96,13 @@ it('treats an account promoted after the read as demoted: signs it out and write
   const { user: admin, agent } = await signedInAdmin('other');
   const target = await createTestUser({ email: `demote-read-logged-${stamp}@test.cozyvtt.local` });
   created.push(target.id);
-  const endedSignIns = jest.spyOn(sessionStore, 'destroyUserLoginSessions');
+  const endedSignIns = jest.spyOn(sessionStore, 'endSignInsMadeMeanwhile');
   promoteAfterTheRouteReads(target.id);
 
   const res = await agent.put(`/api/users/${target.id}`).send({ platformRole: 'USER' });
 
   expect(res.status).toBe(200);
-  expect(endedSignIns).toHaveBeenCalledWith(target.id, undefined, expect.anything());
+  expect(endedSignIns).toHaveBeenCalledWith(target.id);
   jest.restoreAllMocks();
   expect((await prisma.user.findUnique({ where: { id: target.id } }))?.platformRole).toBe('USER');
   const logged = await prisma.systemLog.findFirst({

@@ -23,7 +23,9 @@ import logger from '../utils/logger';
  * role changed, and an account deleted, each inside the change's own
  * transaction, through `db`, so that neither is done without the other: the
  * guards read the role from the session and nothing re-reads it, so without
- * this the person keeps whatever they had until they happen to sign out.
+ * this the person keeps whatever they had until they happen to sign out. A
+ * demotion alone ends them once it is committed (routes/users.ts), and an
+ * administrator's role is read again anyway (middleware/adminMfa.ts).
  *
  * A session that has passed the password step but not the code holds only
  * `mfaPendingUserId`. It goes too: the password it proved is the one being

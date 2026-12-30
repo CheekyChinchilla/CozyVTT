@@ -349,16 +349,19 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
     }
     const row = await tx.user.update({ where: { id }, data: updateData });
     if (emailChangedFrom !== null) await voidOutstandingResetLinks(id, tx);
-    // The session carries platformRole from the moment it was created and
-    // nothing re-reads it, so a demotion would otherwise leave the person
-    // holding admin until they signed out. Compared against what was stored,
-    // so setting the role to what it already was signs nobody out.
+    // The session carries platformRole from the moment it was created, so the
+    // sign-ins there are end with a change of role. Compared against what was
+    // stored, so setting the role to what it already was signs nobody out.
     //
     // globalAssetManager, templateEditor and apiKeysEnabled are deliberately not session fields
     // and are read from the database where they are used, so changing one
     // already takes effect on the next request and needs no sign-out.
     const changesRole = updateData.platformRole !== undefined && updateData.platformRole !== before.platformRole;
-    if (changesRole) await destroyUserLoginSessions(id, undefined, tx);
+    // A demotion's end once it is committed, below: every answer the account
+    // is sent writes its session, and a serializable transaction that meets
+    // such a write is refused, so an account that asked often enough would
+    // stay an administrator.
+    if (changesRole && !toUser) await destroyUserLoginSessions(id, undefined, tx);
     return { kind: 'written', before, row, changesRole };
   };
   const written = await (isAdmin
@@ -382,8 +385,11 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
         : 'This is the only admin on this instance. Promote another user to admin first.',
     });
   }
-  // The account as it was when written: the logging and sign-out below
-  // compare against it, not against the earlier read.
+  // Before anything else is waited for. One that is left has lost the role by
+  // its next request all the same (middleware/adminMfa.ts).
+  if (written.changesRole) await endSignInsMadeMeanwhile(id);
+  // The account as it was when written: the logging below compares against
+  // it, not against the earlier read.
   const stored = written.before;
   const updatedUser = written.row;
 
@@ -440,7 +446,6 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
         context: { targetUserId: id },
       });
     }
-    await endSignInsMadeMeanwhile(id);
     await endLiveSockets(id, 'Your platform role changed. Sign in again.');
   }
 

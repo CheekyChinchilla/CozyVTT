@@ -1025,7 +1025,9 @@ the same way (`withinSignInLimitOr401`), and the socket handshake refuses it
 too. An account keeps at most 20 sign-ins (`capLoginSessions`).
 
 `PUT /api/users/:id` therefore also calls `destroyUserLoginSessions(id)` when the role
-actually changes, and `DELETE /api/users/:id` and `DELETE /api/auth/account` call
+actually changes (in the change's own transaction for a promotion, and straight
+after the commit for a demotion, so that the account's own requests cannot have
+the change refused), and `DELETE /api/users/:id` and `DELETE /api/auth/account` call
 it too, because the session outlives the row it points at and nothing checks that
 the user still exists on a non-admin's REST requests. The same
 helper ends a user's other sessions on a self-service password change and on

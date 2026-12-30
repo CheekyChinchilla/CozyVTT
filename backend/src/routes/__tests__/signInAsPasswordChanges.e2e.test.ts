@@ -25,6 +25,7 @@ import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '
 import { accountLoginKey, accountLoginLimiter } from '../../middleware/authLimiters';
 import { LIVE_CHANGE } from '../../services/changeThatWaits';
 import { issueResetToken } from '../../services/passwordResetTokens';
+import * as platformAdmins from '../../services/platformAdmins';
 import * as sessionStore from '../../services/sessionStore';
 import { hashBackupCodes } from '../../utils/backupCodes';
 import * as session from '../../utils/session';
@@ -264,6 +265,23 @@ describe.each([['ADMIN', 'USER'], ['USER', 'ADMIN']] as const)('a sign-in made a
     expect(made.answered()).toBe(200);
     await expectRefused(who, at, answer, 0);
   });
+});
+
+it('takes the administrator role away however often the account asks for something meanwhile', async () => {
+  const who = await person(false, 'ADMIN');
+  const { agent } = visitor();
+  await signInWhole(agent, who);
+  const change = await byAdministrator((admin, { id }) => admin.put(`/api/users/${id}`).send({ platformRole: 'USER' }))(who);
+  // Each answered request writes its session. One is written while each attempt goes on.
+  const { isOnlyAdmin } = platformAdmins;
+  jest.spyOn(platformAdmins, 'isOnlyAdmin').mockImplementation(async (...of) => {
+    await prisma.$executeRaw`UPDATE session SET expire = expire + interval '1 second' WHERE sess->>'userId' = ${who.id}`;
+    return isOnlyAdmin(...of);
+  });
+  expect(await change()).toBe(200);
+  expect((await prisma.user.findUniqueOrThrow({ where: { id: who.id } })).platformRole).toBe('USER');
+  expect(await sessionsOf(who)).toBe(0);
+  expect((await agent.get('/api/campaigns')).status).toBe(401);
 });
 
 it('is made, with and without a code, where the password stays', async () => {

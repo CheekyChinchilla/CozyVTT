@@ -445,7 +445,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A sign-in that was ended stays ended.** Signing someone out everywhere, as a new password does, could miss a sign-in made at that very moment, or one with a request still being answered. It came back with that answer, for up to 30 days with Remember me.
 
-- **Changing your password and signing out your other devices are now one step.** When the server could not sign them out, the password changed all the same. Now nothing changes and you can try again, and the same holds for turning two-factor sign-in on or off and for a role an administrator changes.
+- **Changing your password and signing out your other devices are now one step.** When the server could not sign them out, the password changed all the same. Now nothing changes and you can try again, and the same holds for turning two-factor sign-in on or off and for making someone an administrator.
 
 - **Nobody gets in without a code while you turn two-factor sign-in on.** Someone who knew your password and was signing in at that moment stayed signed in, and was never asked for one. Such a sign-in is now answered like a wrong password.
 
