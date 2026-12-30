@@ -49,7 +49,7 @@ it('shows the server\'s message and fetches the game systems again when the copy
       </MemoryRouter>
     </QueryClientProvider>
   );
-  await userEvent.click(await screen.findByRole('button', { name: 'Character actions' }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Character actions for / }));
   await userEvent.click(screen.getByRole('button', { name: 'Copy/Duplicate' }));
 
   await waitFor(() => expect(showToast).toHaveBeenCalledWith(MESSAGE, 'error'));

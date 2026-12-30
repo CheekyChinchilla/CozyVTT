@@ -10,12 +10,13 @@ import { X, CheckCircle, AlertCircle, Info, AlertTriangle } from 'lucide-react';
 import { useToastStack } from '@/contexts/ToastContext';
 import type { ToastItem } from '@/contexts/ToastContext';
 import { TOAST_TONE } from '@/components/Toast';
+import { namesApart } from '@/utils/namesApart';
 
 // ============================================
 // Individual Toast Card
 // ============================================
 
-function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: string) => void }) {
+function ToastCard({ toast, called, onDismiss }: { toast: ToastItem; called: string; onDismiss: (id: string) => void }) {
   const cardExit = useMotionExit({ opacity: 0, x: 60, scale: 0.9 });
   // Auto-dismiss timer. `onDismiss` is the provider's stable dismissToast, so
   // the timer runs once from when the card appears: a fresh function on each
@@ -37,21 +38,20 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
       transition={{ duration: 0.2 }}
     >
       <div
-        role="alert"
-        aria-live="assertive"
-        aria-atomic="true"
+        data-notice=""
         className={`border-2 ${styles} shadow-lg rounded-lg p-4 flex items-start gap-3 min-w-[280px] max-w-sm`}
       >
-        <div className="shrink-0 mt-0.5" aria-hidden="true">
-          {icon}
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium wrap-break-word">{toast.message}</p>
+        {/* The button stands outside what is announced: its name says the message too. */}
+        <div role="alert" aria-live="assertive" aria-atomic="true" className="flex-1 min-w-0 flex items-start gap-3">
+          <div className="shrink-0 mt-0.5" aria-hidden="true">
+            {icon}
+          </div>
+          <p className="flex-1 min-w-0 text-sm font-medium wrap-break-word">{toast.message}</p>
         </div>
         <button
           onClick={() => onDismiss(toast.id)}
-          className="shrink-0 ml-2 touch-target inline-flex items-center justify-center hover:opacity-70 transition-opacity focus:outline-hidden focus:ring-2 focus:ring-current rounded-sm"
-          aria-label="Dismiss notification"
+          className="shrink-0 -mr-2 notice-target hover:opacity-70 transition-opacity [--focus-ring:currentcolor] rounded-sm"
+          aria-label={`Dismiss notification: ${called}`}
         >
           <X className="w-4 h-4" aria-hidden="true" />
         </button>
@@ -95,19 +95,22 @@ function getToastAppearance(type: ToastItem['type']) {
 
 export default function ToastContainer() {
   const { toasts, dismissToast } = useToastStack();
+  const messages = namesApart(toasts.map((toast) => toast.message));
 
   return (
     // 16 px inside both edges of a narrow screen, such as a phone's, where a
     // card's own 384 px would reach the left edge.
-    // TODO(ui): on a computer the toasts stack over the top right of a window open beneath them, so the message after a roll covers a character sheet's right-hand roll buttons and its Roll mode until it goes; a toast should sit clear of an open window's controls.
+    // With a character's sheet or its editor open they stand at the foot of
+    // the screen (data-toasts in index.css), clear of the buttons at its top.
     <div
       aria-label="Notifications"
+      data-toasts=""
       className="fixed top-4 right-[calc(1rem_+_var(--scroll-lock-gap,0px))] z-9998 max-w-[calc(100vw-2rem)] flex flex-col gap-2 pointer-events-none"
     >
       <AnimatePresence mode="sync">
-        {toasts.map((toast) => (
+        {toasts.map((toast, index) => (
           <div key={toast.id} className="pointer-events-auto">
-            <ToastCard toast={toast} onDismiss={dismissToast} />
+            <ToastCard toast={toast} called={messages[index]} onDismiss={dismissToast} />
           </div>
         ))}
       </AnimatePresence>

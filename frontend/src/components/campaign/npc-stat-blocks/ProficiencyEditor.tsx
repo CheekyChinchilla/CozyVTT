@@ -71,7 +71,7 @@ function ProficiencyRowItem({ row, kind, onSetLevel, onSetOverride, onRemoveCust
                 : undefined
             }
             className={`input-cozy input-cozy-number w-14 text-center text-[11px] ${
-              row.implausible ? 'border-warning text-warning-ink' : ''
+              row.implausible ? 'border-warning-ink text-warning-ink' : ''
             }`}
           />
           {row.implausible && (
@@ -111,10 +111,11 @@ function ProficiencyRowItem({ row, kind, onSetLevel, onSetOverride, onRemoveCust
           >
             <input
               id={`${rowId}-prof`}
+              aria-label={`Proficient in ${row.label}`}
               type="checkbox"
               checked={isProficient}
               onChange={(e) => onSetLevel(kind, row.key, e.target.checked ? 'proficient' : 'none')}
-              className="h-3 w-3 accent-moss-green"
+              className="h-3 w-3"
             />
             P
           </label>
@@ -132,13 +133,14 @@ function ProficiencyRowItem({ row, kind, onSetLevel, onSetOverride, onRemoveCust
           >
             <input
               id={`${rowId}-exp`}
+              aria-label={`Expertise in ${row.label}`}
               type="checkbox"
               checked={row.level === 'expertise'}
               disabled={!isProficient}
               onChange={(e) =>
                 onSetLevel(kind, row.key, e.target.checked ? 'expertise' : 'proficient')
               }
-              className="h-3 w-3 accent-moss-green disabled:opacity-40"
+              className="h-3 w-3 disabled:opacity-40"
             />
             E
           </label>

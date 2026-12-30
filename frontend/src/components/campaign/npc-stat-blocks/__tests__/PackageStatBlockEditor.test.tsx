@@ -205,7 +205,7 @@ describe('a package creature\'s stat block, opened in a campaign on the package'
     const full = storedBlock();
     full.values = { knacks: Array.from({ length: 50 }, (_row, at) => ({ id: `r${at}`, knack_name: `Knack ${at}`, value: 1 })) };
     edit(full);
-    expect((screen.getByRole('button', { name: 'Add Row' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /^Add Row: / }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('draws the package\'s long labels and titles as text that wraps', () => {

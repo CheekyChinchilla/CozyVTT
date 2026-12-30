@@ -22,27 +22,27 @@ const PACK: ListSection = {
 
 describe('a Flexible list on the sheet', () => {
   it('says whether each entry is ticked, by its name', () => {
-    render(<ListDisplay section={PACK} />);
+    render(<ListDisplay section={PACK} called="Pack" />);
 
-    expect(screen.getByRole('checkbox', { name: 'Rope' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Lantern' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Rope, Pack' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Lantern, Pack' })).not.toBeChecked();
   });
 
   it('says the ticks cannot be changed here', () => {
-    render(<ListDisplay section={PACK} />);
+    render(<ListDisplay section={PACK} called="Pack" />);
 
     for (const tick of screen.getAllByRole('checkbox')) expect(tick).toHaveAttribute('aria-readonly', 'true');
   });
 
   it('gives an entry that cannot be ticked no checkbox', () => {
-    render(<ListDisplay section={PACK} />);
+    render(<ListDisplay section={PACK} called="Pack" />);
 
     expect(screen.getAllByRole('checkbox')).toHaveLength(2);
     expect(screen.getByText('A note to self')).toBeInTheDocument();
   });
 
   it('keeps each entry an item of the list', () => {
-    render(<ListDisplay section={PACK} />);
+    render(<ListDisplay section={PACK} called="Pack" />);
 
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
   });

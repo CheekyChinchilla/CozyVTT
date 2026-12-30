@@ -64,6 +64,29 @@ describe('ApiKeysPanel', () => {
     expect(await screen.findByText('No account has an API key.')).toBeInTheDocument();
   });
 
+  it('keeps the keyboard in the list after a key is revoked, and on its heading after the last', async () => {
+    listApiKeys.mockResolvedValue({ apiKeys: [KEY, { ...KEY, id: 'k2', name: 'Dice log' }, { ...KEY, id: 'k3', name: 'Map backup' }] });
+    deleteApiKey.mockResolvedValue(undefined);
+    render(<ApiKeysPanel />);
+    const revoke = async (name: string) => {
+      const opener = await screen.findByRole('button', { name: `Revoke ${name}` });
+      opener.focus();
+      fireEvent.click(opener);
+      const answer = await screen.findByRole('button', { name: 'Revoke' });
+      answer.focus();
+      fireEvent.click(answer);
+      await waitFor(() => expect(opener).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    };
+    const rowOf = (name: string) => screen.getByText(name).closest('li');
+    await revoke('Dice log');
+    expect(rowOf('Map backup')).toHaveFocus();
+    await revoke('Map backup');
+    expect(rowOf('Sheet sync')).toHaveFocus();
+    await revoke('Sheet sync');
+    expect(screen.getByRole('heading', { name: 'API keys on this instance' })).toHaveFocus();
+  });
+
   it('says why the list could not be read', async () => {
     listApiKeys.mockRejectedValueOnce({ response: { data: { message: 'Admin access required' } } });
     render(<ApiKeysPanel />);

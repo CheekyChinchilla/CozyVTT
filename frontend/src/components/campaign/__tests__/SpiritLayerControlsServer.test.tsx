@@ -82,10 +82,10 @@ it('leaves the switch ready for another try where nothing was sent', async () =>
   render(<SpiritLayerControls isOpen onClose={() => {}} />);
   await userEvent.click(screen.getByTitle('Open the veil'));
 
-  expect(screen.getByTitle('Open the veil')).toBeEnabled();
+  expect(screen.getByTitle('Open the veil')).not.toHaveAttribute('aria-disabled', 'true');
   await userEvent.click(screen.getByTitle('Open the veil'));
   expect(emitSpiritLayerToggle).toHaveBeenCalledTimes(2);
-  expect(screen.getByTitle('Open the veil')).toBeDisabled();
+  expect(screen.getByTitle('Open the veil')).toHaveAttribute('aria-disabled', 'true');
 });
 
 it('puts the style back when the server refuses it', async () => {
@@ -98,6 +98,25 @@ it('puts the style back when the server refuses it', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: /Wispy/ })).toHaveAttribute('aria-pressed', 'true'));
   expect(shadow).toHaveAttribute('aria-pressed', 'false');
   expect(emitSpiritLayerStyleChange).not.toHaveBeenCalled();
+});
+
+it('saves a custom hue once it is picked, and nothing when its box is passed through', async () => {
+  updateCampaign.mockResolvedValue({});
+  render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  await userEvent.click(screen.getByRole('button', { name: /Custom/ }));
+  await waitFor(() => expect(emitSpiritLayerStyleChange).toHaveBeenCalledTimes(1));
+  const hue = screen.getByLabelText('Hue');
+
+  fireEvent.focus(hue);
+  fireEvent.blur(hue);
+  expect(updateCampaign).toHaveBeenCalledTimes(1);
+
+  fireEvent.change(hue, { target: { value: '#123456' } });
+  fireEvent.blur(hue);
+  expect(updateCampaign).toHaveBeenLastCalledWith('campaign-1', { spiritLayerStyle: 'custom:#123456:wispy' });
+  fireEvent.blur(hue);
+  expect(updateCampaign).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(emitSpiritLayerStyleChange).toHaveBeenCalledTimes(2));
 });
 
 // The save's answer put the veil back to how it was when the save began: a

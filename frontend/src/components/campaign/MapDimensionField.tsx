@@ -41,7 +41,7 @@ export default function MapDimensionField({
         max={max}
         value={value}
         onChange={(e) => onChange(parseInt(e.target.value))}
-        className="w-full mt-1.5 accent-moss-green cursor-pointer"
+        className="w-full mt-1.5 cursor-pointer"
         aria-label={`${label} slider`}
       />
     </div>

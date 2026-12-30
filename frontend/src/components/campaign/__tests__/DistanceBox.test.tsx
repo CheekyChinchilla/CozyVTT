@@ -52,6 +52,15 @@ describe('DistanceBox', () => {
     expect(box().value).toBe('1000');
   });
 
+  it('leaves a number outside the limits alone when it is passed through', () => {
+    render(<Box start={2000} />);
+    fireEvent.focus(box());
+    fireEvent.blur(box());
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(held).toBe(2000);
+    expect(box().value).toBe('2000');
+  });
+
   it('left empty goes back to what it held', () => {
     render(<Box start={7.5} />);
     type('12');

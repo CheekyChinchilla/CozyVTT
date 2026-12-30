@@ -13,6 +13,7 @@ import { Modal } from '@/components/ui';
 import { apiErrorMessage } from '@/utils/errors';
 import { campaignCharacterSystem, gameSystemName } from '@/constants/game-systems';
 import { systemsCompatible } from '@/utils/gameSystemCompatibility';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface InvitationModalProps {
   invitation: CampaignInvitation;
@@ -74,7 +75,7 @@ export default function InvitationModal({
       await api.acceptInvitation(invitation.id, selectedCharacterIds);
       onAccept();
     } catch (error) {
-      showToast(apiErrorMessage(error) || 'Failed to accept invitation', 'error');
+      showToast(apiErrorMessage(error) || 'Failed to accept invitation. Try again.', 'error');
     } finally {
       setProcessing(false);
     }
@@ -87,7 +88,7 @@ export default function InvitationModal({
       await api.declineInvitation(invitation.id);
       onDecline();
     } catch (error) {
-      showToast(apiErrorMessage(error) || 'Failed to decline invitation', 'error');
+      showToast(apiErrorMessage(error) || 'Failed to decline invitation. Try again.', 'error');
     } finally {
       setProcessing(false);
     }
@@ -170,7 +171,7 @@ export default function InvitationModal({
                       type="checkbox"
                       checked={selectedCharacterIds.includes(character.id)}
                       onChange={() => toggleCharacter(character.id)}
-                      className="w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink focus:ring-moss-green focus:ring-offset-0"
+                      className="w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink"
                     />
                     {character.tokenImageUrl ? (
                       <img
@@ -204,16 +205,16 @@ export default function InvitationModal({
           {/* Actions */}
           <div className="flex items-center justify-end gap-3">
             <button
-              onClick={handleDecline}
-              disabled={processing}
+              onClick={unlessBusy(processing, handleDecline)}
+              aria-disabled={processing}
               className="flex items-center gap-2 px-4 py-2 rounded-lg bg-danger/10 text-danger-ink hover:bg-danger/15 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <XCircle className="w-4 h-4" />
               Decline
             </button>
             <button
-              onClick={handleAccept}
-              disabled={processing}
+              onClick={unlessBusy(processing, handleAccept)}
+              aria-disabled={processing}
               className="flex items-center gap-2 px-6 py-2 rounded-lg bg-moss-green text-brand-text hover:bg-brand-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Check className="w-4 h-4" />

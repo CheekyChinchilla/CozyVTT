@@ -31,6 +31,7 @@ import { SCORE_BOX_CLASS } from './scoreBox';
 import { changeAbilitiesOrRating } from './statBlockProficiency';
 import { readAttributeModifiers, setAttributeModifier } from './fantasyD20StatBlock';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
+import { namesApart } from '@/utils/namesApart';
 
 interface StatBlockEditorProps {
   statBlock: NpcStatBlock;
@@ -342,6 +343,7 @@ function BuiltInStatBlockEditor({
             {isExpanded(field) && (
               <div id={bodyId(field)}>
                 <ActionListEditor
+                  title={titles[field]}
                   items={items}
                   onChange={(updated) => updateActionList(field, updated)}
                 />
@@ -401,9 +403,12 @@ function SectionHeader({
 
 
 function ActionListEditor({
+  title,
   items,
   onChange,
 }: {
+  /** The list's heading, which tells its Add entry from another list's. */
+  title: string;
   items: ActionEntry[];
   onChange: (updated: ActionEntry[]) => void;
 }) {
@@ -418,6 +423,8 @@ function ActionListEditor({
     onChange(items.filter((_, i) => i !== idx));
   };
 
+  const called = namesApart(items.map((item, i) => item.name.trim() || `entry ${i + 1}`));
+
   return (
     <div className="pl-1 space-y-1.5">
       {items.map((item, i) => (
@@ -426,6 +433,7 @@ function ActionListEditor({
             <input
               type="text"
               value={item.name}
+              aria-label={`${title} ${i + 1}, name`}
               onChange={(e) => updateItem(i, { name: e.target.value })}
               placeholder="Ability name"
               maxLength={STAT_BLOCK_LIMITS.maxEntryNameLength}
@@ -433,6 +441,7 @@ function ActionListEditor({
             />
             <textarea
               value={item.description}
+              aria-label={`${title} ${i + 1}, description`}
               onChange={(e) => updateItem(i, { description: e.target.value })}
               placeholder="Description..."
               maxLength={STAT_BLOCK_LIMITS.maxEntryDescriptionLength}
@@ -445,6 +454,7 @@ function ActionListEditor({
             onClick={() => removeItem(i)}
             className="p-1 mt-1 text-ink-muted hover:text-danger-ink transition-colors shrink-0"
             title="Remove"
+            aria-label={`Remove ${called[i]} from ${title}`}
           >
             <X className="w-3 h-3" />
           </button>
@@ -454,6 +464,7 @@ function ActionListEditor({
         type="button"
         onClick={addItem}
         disabled={items.length >= STAT_BLOCK_LIMITS.maxListEntries}
+        aria-label={`Add entry: ${title}`}
         className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-ink transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <Plus className="w-3 h-3" /> Add entry

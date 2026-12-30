@@ -86,7 +86,7 @@ async function expand() {
 describe('a package creature\'s token template', () => {
   it('is placed with its stat block\'s label and values on the token', async () => {
     await expand();
-    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
     await waitFor(() => expect(api.addToken).toHaveBeenCalled());
     const sent = api.addToken.mock.calls[0][2] as { statBlock: NpcStatBlock };
     expect(sent.statBlock).toEqual(eelBlock);
@@ -96,7 +96,7 @@ describe('a package creature\'s token template', () => {
   it('is placed as large as a token may be where it is larger, which is said', async () => {
     api.listTokenTemplates.mockResolvedValue({ templates: [{ ...eel, size: { width: 3, height: 14 } }], total: 1, limit: 100, offset: 0 });
     await expand();
-    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
     expect(await screen.findByText('The token is 3×10. Each side of a token is a whole number, 10 at most.')).toBeInTheDocument();
     expect(api.addToken.mock.calls[0][2]).toMatchObject({ size: { width: 3, height: 10 } });
   });
@@ -154,13 +154,13 @@ describe('a package creature\'s token template', () => {
     await expand();
     act(() => updatedVersionListed());
     await waitFor(() => expect(api.listTokenTemplates).toHaveBeenCalledTimes(2));
-    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
     await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(1));
     expect(api.addToken.mock.calls[0][2]).toMatchObject({ statBlock: eelBlock, systemChecksum: EXAMPLE_CHECKSUM });
 
     const asUpdated: NpcStatBlock = { ...eelBlock, values: { grit: 60, knack: 40 }, notes: 'Nerve: 50' };
     await act(async () => readAgain({ templates: [{ ...eel, statBlock: asUpdated }], total: 1, limit: 100, offset: 0 }));
-    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
     await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
     expect(api.addToken.mock.calls[1][2]).toMatchObject({ statBlock: asUpdated, systemChecksum: UPDATED_CHECKSUM });
   });
@@ -174,7 +174,7 @@ describe('a package creature\'s token template', () => {
     // The page reads the game systems again, and holds the new version.
     refetchGameSystems.mockImplementation(async () => { updatedVersionListed(); });
     await expand();
-    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
 
     expect(await screen.findByText(LIST_REFRESHED)).toBeTruthy();
     expect(api.addToken.mock.calls[0][2]).toMatchObject({ systemChecksum: EXAMPLE_CHECKSUM });
@@ -182,7 +182,7 @@ describe('a package creature\'s token template', () => {
     expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
     expect(screen.queryByText(/Nothing was saved/)).toBeNull();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
     await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
     expect((api.addToken.mock.calls[1][2] as { statBlock: NpcStatBlock }).statBlock).toEqual(asUpdated);
     expect(api.addToken.mock.calls[1][2]).toMatchObject({ systemChecksum: UPDATED_CHECKSUM });

@@ -37,6 +37,7 @@ const MAY_BE_PALE: { why: string; at: Record<string, string[]> }[] = [
   {
     why: 'The figure in the place of a picture not there, beside the name of what it is of.',
     at: {
+      'components/admin/AssetRow.tsx': ['text-stone-gray/60', 'text-stone-gray/40'],
       'components/campaign/InvitePlayerModal.tsx': ['text-brand-ink/60'],
       'components/campaign/MapManager.tsx': ['text-stone-gray/30'],
       'components/campaign/TokenManager.tsx': ['text-stone-gray/30'],
@@ -48,7 +49,6 @@ const MAY_BE_PALE: { why: string; at: Record<string, string[]> }[] = [
       'components/character-sheets/horror-d100/HorrorD100CharacterEditor.tsx': ['text-white/60'],
       'components/character-sheets/horror-d100/HorrorD100CharacterView.tsx': ['text-white/40'],
       'components/character-sheets/package/PackageSheetEditor.tsx': ['text-brand-ink/40'],
-      'pages/AdminPage.tsx': ['text-stone-gray/60', 'text-stone-gray/40'],
       'pages/CharacterTemplatesPage.tsx': ['text-brand-ink/40'],
       'pages/ProfilePage.tsx': ['text-brand-ink/60'],
     },
@@ -61,9 +61,9 @@ const MAY_BE_PALE: { why: string; at: Record<string, string[]> }[] = [
     },
   },
   {
-    why: "The name an empty box on a sheet's header shows, softer than what is typed there, and in a box that was refused; themeColor.test.ts holds both to 4.5:1.",
+    why: "The name an empty box on a sheet's header shows, softer than what is typed there; themeColor.test.ts holds it to 4.5:1.",
     at: {
-      'utils/themeColor.ts': ['placeholder-current/80', 'placeholder-current/80'],
+      'utils/themeColor.ts': [45, 50, 55, 60, 65, 70, 75, 80, 85, 90].map((part) => `placeholder-current/${part}`),
     },
   },
 ];
@@ -120,7 +120,7 @@ describe('an opacity', () => {
     const found = Object.entries(sources).flatMap(([file, source]) => chosenFades(source).filter((classes) => !classes.includes('cursor-not-allowed')).map(() => file.replace('/src/', '')));
     expect(found.sort()).toEqual([
       // An asset's row while it is being deleted.
-      'pages/AdminPage.tsx',
+      'components/admin/AssetRow.tsx',
       // A message on its way.
       'components/campaign/ChatMessage.tsx', 'components/campaign/ChatMessage.tsx',
       // Two options that wait for the lighting to be turned on.

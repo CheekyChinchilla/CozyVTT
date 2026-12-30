@@ -38,12 +38,12 @@ export default function ProtectedRoute({
   // Show loading state while checking authentication
   if (loading) {
     return (
-      <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
+      <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
         <div className="glass-panel p-8 text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-moss-green mx-auto mb-4"></div>
           <p className="text-brand-ink">Loading...</p>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -62,7 +62,7 @@ export default function ProtectedRoute({
   if (requireRole && user.platformRole !== requireRole) {
     return (
       <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4">
-        <div className="glass-panel max-w-md w-full p-8 text-center space-y-4">
+        <main id="main-content" className="glass-panel max-w-md w-full p-8 text-center space-y-4">
           <div className="flex justify-center">
             <div className="bg-spirit-red/10 rounded-full p-4">
               <svg
@@ -97,7 +97,7 @@ export default function ProtectedRoute({
           >
             Go Back
           </Button>
-        </div>
+        </main>
       </div>
     );
   }
@@ -119,12 +119,13 @@ export default function ProtectedRoute({
  * administrator to the setup page.
  */
 function AdminMfaBanner({ deadline }: { deadline: string }) {
+  const { pathname } = useLocation();
   const when = new Date(deadline);
   const date = Number.isNaN(when.getTime()) ? deadline : when.toLocaleDateString();
   return (
-    <div role="status" className="bg-warning/15 border-b border-warning/40 text-warning-ink text-sm px-4 py-2 text-center">
+    <div role="status" className="bg-warning/15 border-b border-warning/40 text-warning-ink text-sm px-4 py-3 text-center">
       Administrator accounts must use two-factor authentication. Yours has none; set it up by {date} or you will be asked to before you can continue.{' '}
-      <Link to="/auth/mfa-setup" className="font-semibold underline">Set it up now</Link>
+      <Link to="/auth/mfa-setup" state={{ from: pathname }} className="notice-target font-semibold underline">Set it up now</Link>
     </div>
   );
 }
@@ -135,7 +136,7 @@ function AdminMfaBanner({ deadline }: { deadline: string }) {
  * last one gone leaves only the authenticator app.
  */
 function BackupCodesLeftBanner({ left, onDismiss }: { left: number; onDismiss: () => void }) {
-  const profileLink = <Link to="/profile" className="font-semibold underline">Profile page</Link>;
+  const profileLink = <Link to="/profile" className="notice-target font-semibold underline">Profile page</Link>;
   const low = left <= 3;
   let text: React.ReactNode;
   if (left === 0) {
@@ -149,10 +150,10 @@ function BackupCodesLeftBanner({ left, onDismiss }: { left: number; onDismiss: (
   return (
     <div
       role="status"
-      className={`${low ? 'bg-warning/15 border-warning/40 text-warning-ink' : 'bg-moss-green/10 border-moss-green/30 text-brand-ink'} border-b text-sm px-4 py-2 flex items-center justify-center gap-3`}
+      className={`${low ? 'bg-warning/15 border-warning/40 text-warning-ink' : 'bg-moss-green/10 border-moss-green/30 text-brand-ink'} border-b text-sm px-4 py-3 flex items-center justify-center gap-3`}
     >
       <span>{text}</span>
-      <button type="button" onClick={onDismiss} className="underline text-xs">
+      <button type="button" onClick={onDismiss} className="notice-target underline text-xs">
         Dismiss
       </button>
     </div>

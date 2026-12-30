@@ -9,7 +9,7 @@
  * names the box in words: "Spellcasting cantrips can hold at most 500 entries".
  */
 
-import type { ApiValidationIssue } from '@/utils/errors';
+import { apiErrorMessage, apiErrorStatus, apiValidationIssues, noAnswerInTime, type ApiValidationIssue } from '@/utils/errors';
 import { fieldSentence } from '@/utils/rules/fieldInWords';
 
 /** Boxes named in full. A sheet with many boxes over a limit would otherwise fill the screen with the message. */
@@ -29,4 +29,17 @@ export function refusedSaveMessage(
   const named = issues.slice(0, REFUSED_BOXES_NAMED).map((issue) => fieldSentence(issue.path, issue.message));
   const more = issues.length - named.length;
   return `Not saved. ${named.join('; ')}${more > 0 ? ` and ${more} more.` : ''}`;
+}
+
+/** Said after the server's reason when the character is no longer this person's to edit, where another Save cannot help. */
+export const EDIT_TAKEN_AWAY = 'Your role or permissions have changed since you opened this sheet, so it cannot be saved. Copy anything you want to keep before you close it.';
+
+/** Whether a save was refused for who sent it: made a spectator, or no longer the GM, with the editor open. A refused picture is another matter. */
+const isEditTakenAway = (error: unknown): boolean =>
+  apiErrorStatus(error) === 403 && /\bedit\b/.test(apiErrorMessage(error) ?? '');
+
+/** The one message for a sheet that was not saved, said by the window or page the sheet is in. */
+export function sheetNotSaved(error: unknown, fallback: string): string {
+  const reason = refusedSaveMessage(apiValidationIssues(error) ?? [], apiErrorMessage(error) ?? noAnswerInTime(error), fallback);
+  return isEditTakenAway(error) ? `${reason.replace(/\.$/, '')}. ${EDIT_TAKEN_AWAY}` : reason;
 }

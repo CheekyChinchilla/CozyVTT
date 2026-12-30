@@ -3,7 +3,7 @@
 // Slide-over panel for GMs to manage campaign maps
 // ============================================
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { memo, useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMotionExit } from '@/utils/motion';
 import {
@@ -19,6 +19,7 @@ import {
   Eye,
   X,
 } from 'lucide-react';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useTableSwitch } from '@/hooks/useTableSwitch';
 import { api } from '@/services/api';
@@ -28,6 +29,7 @@ import CreateMapModal from './CreateMapModal';
 import { mapSizeLine } from './mapFormWords';
 import TokenTransferConfirmation from './TokenTransferConfirmation';
 import EditMapModal from './EditMapModal';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
@@ -46,6 +48,9 @@ import {
   hasOutOfBounds,
 } from '@/utils/uvttImport';
 import type { UvttImportDecision } from '@/utils/uvttImport';
+import { namesApart } from '@/utils/namesApart';
+import LoadFailed from '@/components/common/LoadFailed';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface MapManagerProps {
   isOpen: boolean;
@@ -60,6 +65,8 @@ interface MapManagerProps {
 
 interface MapCardProps {
   map: CampaignMap;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   isActive: boolean;
   /** The map the GM has open to prepare on this page. */
   isPrepared: boolean;
@@ -68,12 +75,16 @@ interface MapCardProps {
   onEdit: (map: CampaignMap) => void;
   onDelete: (map: CampaignMap) => void;
   onExport: (map: CampaignMap) => void;
-  switchingToId: string | null;
-  openingId: string | null;
+  /** The table is being sent to it. */
+  isSwitchingToThis: boolean;
+  /** It is being opened to prepare. */
+  isOpeningThis: boolean;
 }
 
-function MapCard({
+/** Drawn again only when something of its own changes. */
+const MapCard = memo(function MapCard({
   map,
+  called,
   isActive,
   isPrepared,
   onSetActive,
@@ -81,12 +92,10 @@ function MapCard({
   onEdit,
   onDelete,
   onExport,
-  switchingToId,
-  openingId,
+  isSwitchingToThis,
+  isOpeningThis,
 }: MapCardProps) {
   const thumbnailId = extractAssetId(map.imageUrl);
-  const isSwitchingToThis = switchingToId === map.id;
-  const isOpeningThis = openingId === map.id;
   const cardExit = useMotionExit({ opacity: 0, scale: 0.95 });
 
   return (
@@ -146,9 +155,11 @@ function MapCard({
         <div className="flex items-center gap-1.5 mt-3">
           <button
             type="button"
-            onClick={() => onSetActive(map)}
-            disabled={isActive || isSwitchingToThis}
+            onClick={unlessBusy(isSwitchingToThis, () => onSetActive(map))}
+            aria-disabled={isSwitchingToThis}
+            disabled={isActive}
             title={isActive ? 'Already active' : 'Set as active map'}
+            aria-label={`${isActive ? 'Active' : 'Set Active'}: ${called}`}
             className={`touch-target flex-1 text-xs py-1.5 px-2 rounded-lg transition-colors flex items-center justify-center gap-1 ${
               isActive
                 ? 'bg-moss-green/10 text-brand-ink/50 cursor-not-allowed'
@@ -167,9 +178,11 @@ function MapCard({
           {!isActive && (
             <button
               type="button"
-              onClick={() => onOpenToPrepare(map)}
-              disabled={isPrepared || isOpeningThis}
+              onClick={unlessBusy(isOpeningThis, () => onOpenToPrepare(map))}
+              aria-disabled={isOpeningThis}
+              disabled={isPrepared}
               title={isPrepared ? 'On your screen now, while the players stay on the active map' : 'Open on your screen only, while the players stay on the active map'}
+              aria-label={`${isPrepared ? 'Preparing' : 'Open to prepare'}: ${called}`}
               className={`touch-target flex-1 text-xs py-1.5 px-2 rounded-lg transition-colors flex items-center justify-center gap-1 ${
                 isPrepared
                   ? 'bg-info/10 text-info-ink/60 cursor-not-allowed'
@@ -187,7 +200,7 @@ function MapCard({
             type="button"
             onClick={() => onEdit(map)}
             title="Edit map"
-            aria-label="Edit map"
+            aria-label={`Edit map ${called}`}
             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg bg-warm-amber/10 hover:bg-warm-amber/15 text-accent-ink transition-colors"
           >
             <Pencil className="w-3.5 h-3.5" />
@@ -197,7 +210,7 @@ function MapCard({
             type="button"
             onClick={() => onExport(map)}
             title="Export as .uvtt file"
-            aria-label="Export as .uvtt file"
+            aria-label={`Export ${called} as .uvtt file`}
             className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg bg-moss-green/10 hover:bg-moss-green/15 text-brand-ink transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
@@ -208,7 +221,7 @@ function MapCard({
             onClick={() => onDelete(map)}
             disabled={isActive}
             title={isActive ? 'Cannot delete the active map' : 'Delete map'}
-            aria-label={isActive ? 'Cannot delete the active map' : 'Delete map'}
+            aria-label={isActive ? `Cannot delete ${called}, the active map` : `Delete map ${called}`}
             className={`touch-target inline-flex items-center justify-center p-1.5 rounded-lg transition-colors ${
               isActive
                 ? 'bg-danger/5 text-danger-ink/40 cursor-not-allowed'
@@ -221,7 +234,7 @@ function MapCard({
       </div>
     </motion.div>
   );
-}
+});
 
 /** As the server lists a campaign's maps. */
 const newestFirst = (maps: readonly CampaignMap[]): CampaignMap[] =>
@@ -254,7 +267,7 @@ function Notice({ notice, onDismiss }: { notice: LibraryNotice | null; onDismiss
             type="button"
             onClick={onDismiss}
             aria-label="Dismiss"
-            className="touch-target inline-flex items-center justify-center shrink-0 p-1 -m-1 rounded-sm hover:bg-stone-gray/10 transition-colors"
+            className="notice-target shrink-0 -mr-3 rounded-sm hover:bg-stone-gray/10 transition-colors"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -347,10 +360,10 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
 
   // Fetch maps when the panel opens, again when the campaign's list changed
   // meanwhile: the answer is older than the change.
+  const [notLoaded, setNotLoaded] = useState(false);
   const fetchMaps = useCallback(async () => {
     if (!campaign?.id) return;
     setIsLoading(true);
-    setError(null);
     try {
       let followed: typeof campaignMapsRef.current;
       let fetched: CampaignMap[];
@@ -359,8 +372,9 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
         fetched = await mapService.getMaps(campaign.id);
       } while (followed !== campaignMapsRef.current);
       setMaps(fetched);
+      setNotLoaded(false);
     } catch {
-      setError('Failed to load maps.');
+      setNotLoaded(true);
     } finally {
       setIsLoading(false);
     }
@@ -435,6 +449,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
     // The map on screen, being prepared: whatever holds it is asked first.
     // Deleting it ends preparing (removeCampaignMap).
     if (map.id === preparedMapId && !(await mayChangeViewedMap({ kind: 'delete', toMapId: activeMapId }))) return;
+    setError(null);
     try {
       await mapService.deleteMap(campaign.id, map.id);
       setMaps((prev) => prev.filter((m) => m.id !== map.id));
@@ -443,7 +458,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
       const campaignId = campaign.id;
       void dropDrafts(paintDraftStore(), (draft) => draft.campaignId === campaignId && draft.mapId === map.id);
     } catch (err: unknown) {
-      setError(apiErrorMessage(err) || 'Failed to delete map.');
+      setError(apiErrorMessage(err) || 'Failed to delete map. Try again.');
       return;
     }
     // Without force: a picture something else still uses stays.
@@ -494,7 +509,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
           return;
         }
       }
-      setError(apiErrorMessage(err) || 'Failed to import UVTT file.');
+      setError(apiErrorMessage(err) || 'Failed to import UVTT file. Try again.');
     } finally {
       setIsImportingUVTT(false);
     }
@@ -534,7 +549,15 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
     }
   };
 
+  // The same functions at each draw, so a card is drawn again only for its own map.
+  const setActive = useStableHandler((target: CampaignMap) => { setError(null); void tableSwitch.requestSwitch(target); });
+  const prepare = useStableHandler((target: CampaignMap) => { void handleOpenToPrepare(target); });
+  const askToDelete = useStableHandler(handleDeleteClick);
+  const exportMap = useStableHandler(handleExport);
+
   if (!campaign) return null;
+
+  const called = namesApart(maps.map((map) => map.name));
 
   return (
     <>
@@ -559,7 +582,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
               <Button
                 type="button"
                 onClick={() => uvttInputRef.current?.click()}
-                disabled={isImportingUVTT}
+                busy={isImportingUVTT}
                 variant="secondary" className="flex flex-auto items-center justify-center gap-2 text-sm max-sm:px-3!"
                 title="Import a .uvtt or .dd2vtt file (Dungeondraft, DunGen, Dungeon Alchemist, etc.)"
               >
@@ -596,11 +619,13 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
         {/* Content */}
         <div className="p-6">
           {(error ?? tableSwitch.error) && (
-            <div role="alert" className="mb-4 p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm flex items-start gap-2">
+            <ErrorLine className="mb-4 p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               {error ?? tableSwitch.error}
-            </div>
+            </ErrorLine>
           )}
+
+          {notLoaded && <LoadFailed onRetry={fetchMaps} className="mb-4">The maps could not be loaded.</LoadFailed>}
 
           <Notice notice={shownNotice} onDismiss={() => setNotice(null)} />
 
@@ -615,7 +640,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
             <div className="flex items-center justify-center py-20">
               <Loader2 className="w-10 h-10 text-brand-ink animate-spin" />
             </div>
-          ) : maps.length === 0 ? (
+          ) : maps.length === 0 ? !notLoaded && (
             <div className="text-center py-16 space-y-3">
               <MapPin className="w-14 h-14 mx-auto text-stone-gray/25" />
               <p className="text-stone-gray font-medium">No maps yet</p>
@@ -636,19 +661,20 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
             // 150 px, too narrow for Set Active, Edit, Export and Delete.
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <AnimatePresence>
-                {maps.map((map) => (
+                {maps.map((map, index) => (
                   <div key={map.id}>
                     <MapCard
                       map={map}
+                      called={called[index]}
                       isActive={map.id === activeMapId}
                       isPrepared={map.id === preparedMapId}
-                      onSetActive={(target) => { setError(null); void tableSwitch.requestSwitch(target); }}
-                      onOpenToPrepare={(target) => { void handleOpenToPrepare(target); }}
+                      onSetActive={setActive}
+                      onOpenToPrepare={prepare}
                       onEdit={setEditingMap}
-                      onDelete={handleDeleteClick}
-                      onExport={handleExport}
-                      switchingToId={tableSwitch.switching ? tableSwitch.pending?.id ?? null : null}
-                      openingId={openingId}
+                      onDelete={askToDelete}
+                      onExport={exportMap}
+                      isSwitchingToThis={tableSwitch.switching && tableSwitch.pending?.id === map.id}
+                      isOpeningThis={openingId === map.id}
                     />
                     {/* Token transfer confirmation (shown under the target card) */}
                     {tableSwitch.pending?.id === map.id && (

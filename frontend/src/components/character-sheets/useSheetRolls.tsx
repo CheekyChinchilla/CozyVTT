@@ -23,6 +23,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { useLongPress } from '@/hooks/useLongPress';
+import { isMenuKey, pointUnder } from '@/utils/menuKey';
 import { applyRollMode, getModeLabels, type RollMode } from '@/utils/rollModes';
 import { SheetRollPopup, type RollPoint } from './SheetRollPopup';
 
@@ -90,7 +91,7 @@ export function notARoll(problem: string) {
  * The classes that show which control that rolls has the keyboard's focus:
  * the ring the sheet's other controls show, in the theme's brand colour.
  */
-export const ROLL_FOCUS_RING = 'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
+export const ROLL_FOCUS_RING = 'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink';
 
 /**
  * Enter or Space on a control that rolls clicks it, so the key reaches the
@@ -142,9 +143,6 @@ export interface SheetRollRootProps {
   onContextMenu?: (event: MouseEvent<Element>) => void;
   onKeyDown?: (event: KeyboardEvent<Element>) => void;
 }
-
-/** The keys that open an element's menu: the menu key, and Shift+F10 where a keyboard has none. */
-const isMenuKey = (event: KeyboardEvent<Element>) => event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
 
 export interface SheetRolls {
   /** Rolls as written: a damage roll, a hit die. Closes the menu. A secret roll goes to the GM alone. */
@@ -223,8 +221,7 @@ export function useSheetRolls(
       const target = menuTargetOf(event.target);
       if (!target) return;
       event.preventDefault();
-      const box = event.target.getBoundingClientRect();
-      openFor(target, { clientX: box.left, clientY: box.bottom });
+      openFor(target, pointUnder(event.target));
     },
   } : {};
 

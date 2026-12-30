@@ -47,21 +47,44 @@ const goblin: Token = {
   type: TokenType.NPC, disposition: null, hp: null, showHpBar: false, notes: '', initiative: null, obscured: false,
 };
 
-it("names a row's icon buttons as their tooltips do", () => {
+it("names a row's icon buttons as their tooltips do, with the token's name", () => {
   useGameStore.getState().setTokens([goblin]);
   render(<TokenManager isOpen onClose={() => {}} />);
 
-  for (const title of ['Obscure identity', 'Hide from players', 'Send to Spirit Realm', 'Move to another map']) {
-    expect(screen.getByTitle(title)).toHaveAttribute('aria-label', title);
+  for (const [title, name] of [
+    ['Obscure identity', 'Obscure identity of Goblin'], ['Hide from players', 'Hide Goblin from players'],
+    ['Send to Spirit Realm', 'Send Goblin to Spirit Realm'], ['Move to another map', 'Move Goblin to another map'],
+  ]) {
+    expect(screen.getByTitle(title)).toHaveAccessibleName(name);
   }
+});
+
+it('opens the token editor from a row, with the keyboard as well', async () => {
+  const onEditToken = vi.fn();
+  useGameStore.getState().setTokens([goblin]);
+  render(<TokenManager isOpen onClose={() => {}} onEditToken={onEditToken} />);
+  screen.getByRole('button', { name: 'Edit Goblin' }).focus();
+  await userEvent.keyboard('{Enter}');
+  expect(onEditToken).toHaveBeenCalledWith(goblin);
+});
+
+it('says whether the list of maps to move it to is open', async () => {
+  useGameStore.getState().setTokens([goblin]);
+  render(<TokenManager isOpen onClose={() => {}} />);
+  const move = screen.getByTitle('Move to another map');
+  expect(move).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.click(move);
+  expect(screen.getByTitle('Move to another map')).toHaveAttribute('aria-expanded', 'true');
 });
 
 it('names them by what they would do now', () => {
   useGameStore.getState().setTokens([{ ...goblin, obscured: true, visible: false, layer: TokenLayer.SPIRIT }]);
   render(<TokenManager isOpen onClose={() => {}} />);
 
-  for (const title of ['Reveal identity', 'Show to players', 'Return to Material Plane']) {
-    expect(screen.getByTitle(title)).toHaveAttribute('aria-label', title);
+  for (const [title, name] of [
+    ['Reveal identity', 'Reveal identity of Goblin'], ['Show to players', 'Show Goblin to players'], ['Return to Material Plane', 'Return Goblin to Material Plane'],
+  ]) {
+    expect(screen.getByTitle(title)).toHaveAccessibleName(name);
   }
 });
 

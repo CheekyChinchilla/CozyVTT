@@ -17,7 +17,8 @@
  * campaign's notes can run to tens of thousands of characters each.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ErrorLine from '@/components/common/ErrorLine';
 import Markdown from '@/components/common/Markdown';
 import { NotebookPen, Plus, Trash2, Eye, Pencil, Loader2 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
@@ -32,7 +33,7 @@ import SignedOutNotice from '@/components/common/SignedOutNotice';
 import type { GameSystemChangedBroadcast, PersonalNoteSummary } from '@/types';
 import '@/styles/note-markdown.css';
 import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '@/constants/noteLimits';
-
+import LoadFailed from '@/components/common/LoadFailed';
 
 /** How long to wait after the last keystroke before saving. */
 const SAVE_DEBOUNCE_MS = 1200;
@@ -93,14 +94,17 @@ export default function PersonalNotes() {
   const savedRef = useRef<NoteSnapshot | null>(null);
   savedRef.current = savedSnapshot;
 
+  /** The list could not be read, for this reason. */
+  const [notLoaded, setNotLoaded] = useState<string | null>(null);
   const loadList = useCallback(async () => {
     if (!campaignId) return;
     try {
       const { notes: fetched } = await api.listNotes(campaignId);
       setNotes(fetched);
+      setNotLoaded(null);
       return fetched;
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not load your notes.');
+      setNotLoaded(apiErrorMessage(err) ?? '');
       return [];
     }
   }, [campaignId]);
@@ -204,7 +208,7 @@ export default function PersonalNotes() {
         draftRef.current = { noteId: note.id, title: note.title, content: note.content };
         setSavedSnapshot({ noteId: note.id, title: note.title, content: note.content });
       } catch (err) {
-        setError(apiErrorMessage(err) ?? 'Could not open that note.');
+        setError(apiErrorMessage(err) ?? 'Could not open that note. Reload the page to try again.');
       } finally {
         setLoading(false);
         // Cleared after the state above has been applied, so the effect that
@@ -244,6 +248,8 @@ export default function PersonalNotes() {
     const warnIfUnsaved = (event: BeforeUnloadEvent) => {
       if (!isUnsaved(draftRef.current, savedRef.current)) return;
       event.preventDefault();
+      // Some browsers ask only when this is set.
+      event.returnValue = '';
     };
     window.addEventListener('beforeunload', warnIfUnsaved);
     return () => window.removeEventListener('beforeunload', warnIfUnsaved);
@@ -266,7 +272,7 @@ export default function PersonalNotes() {
       setSavedSnapshot({ noteId: note.id, title: note.title, content: '' });
       setEditing(true);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not create a note.');
+      setError(apiErrorMessage(err) ?? 'Could not create a note. Try again.');
     }
   };
 
@@ -290,6 +296,7 @@ export default function PersonalNotes() {
   const handleDelete = async () => {
     if (!campaignId || !selectedId) return;
     setConfirmDelete(false);
+    setError(null);
     try {
       await api.deleteNote(campaignId, selectedId);
       // Drop the draft before clearing the selection, or the flush that runs on
@@ -302,9 +309,15 @@ export default function PersonalNotes() {
       setContent('');
       await loadList();
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not delete that note.');
+      setError(apiErrorMessage(err) ?? 'Could not delete that note. Try again.');
     }
   };
+
+  // Kept between draws: there can be 200, and every letter typed in a note draws the panel.
+  const noteChoices = useMemo(
+    () => notes.map((note) => <option key={note.id} value={note.id}>{note.title}</option>),
+    [notes]
+  );
 
   // Derived from state rather than the refs, so the label re-renders with it.
   const unsaved =
@@ -373,16 +386,12 @@ export default function PersonalNotes() {
             value={selectedId ?? ''}
             onChange={(e) => { void openNote(e.target.value); }}
             aria-label="Choose a note"
-            className="flex-1 min-w-0 px-2 py-1.5 text-sm border border-warm-amber/30 rounded-cozy bg-parchment/60 focus:outline-hidden focus:ring-2 focus:ring-warm-amber"
+            className="flex-1 min-w-0 px-2 py-1.5 text-sm field-edge rounded-cozy bg-parchment/60"
           >
             <option value="" disabled>
-              {notes.length ? 'Choose a note…' : 'No notes yet'}
+              {notes.length || notLoaded !== null ? 'Choose a note…' : 'No notes yet'}
             </option>
-            {notes.map((note) => (
-              <option key={note.id} value={note.id}>
-                {note.title}
-              </option>
-            ))}
+            {noteChoices}
           </select>
           <button
             onClick={handleCreate}
@@ -394,6 +403,7 @@ export default function PersonalNotes() {
           </button>
         </div>
 
+        {notLoaded !== null && <LoadFailed onRetry={loadList} className="text-xs">{`Your notes could not be loaded. ${notLoaded}`.trim()}</LoadFailed>}
         {signedOut && unsaved ? (
           <SignedOutNotice
             className="mb-0"
@@ -401,7 +411,7 @@ export default function PersonalNotes() {
             then="then come back: it is saved by itself."
           />
         ) : (
-          error && <p role="alert" className="text-xs text-danger-ink">{error}</p>
+          error && <ErrorLine className="text-xs text-danger-ink">{error}</ErrorLine>
         )}
 
         {!selectedId ? (
@@ -421,7 +431,7 @@ export default function PersonalNotes() {
                 onChange={(e) => handleRename(e.target.value)}
                 maxLength={MAX_NOTE_TITLE_LENGTH}
                 aria-label="Note title"
-                className="flex-1 min-w-0 px-2 py-1 text-sm font-semibold border border-warm-amber/30 rounded-cozy bg-parchment/60 focus:outline-hidden focus:ring-2 focus:ring-warm-amber"
+                className="flex-1 min-w-0 px-2 py-1 text-sm font-semibold field-edge rounded-cozy bg-parchment/60"
               />
               <button
                 onClick={() => setEditing((on) => !on)}
@@ -454,7 +464,7 @@ export default function PersonalNotes() {
                 // Matches the server's cap, so the editor cannot get into a
                 // state where every autosave is refused.
                 maxLength={MAX_NOTE_CONTENT_LENGTH}
-                className="flex-1 min-h-0 w-full px-3 py-2 text-sm font-mono border border-warm-amber/30 rounded-cozy bg-parchment/60 resize-none focus:outline-hidden focus:ring-2 focus:ring-warm-amber"
+                className="flex-1 min-h-0 w-full px-3 py-2 text-sm font-mono field-edge rounded-cozy bg-parchment/60 resize-none"
               />
             ) : (
               /* Rendered preview, through the app's one Markdown component:

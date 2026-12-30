@@ -86,7 +86,7 @@ it('sends one copy at a time', async () => {
   api.copyTokenTemplateToCampaign.mockReturnValue(new Promise<TokenTemplate>((resolve) => { finish = resolve; }));
   const target = await openCopyMenu();
   await userEvent.click(target);
-  expect(target).toBeDisabled();
+  expect(target).toHaveAttribute('aria-disabled', 'true');
   await userEvent.click(target);
   expect(api.copyTokenTemplateToCampaign).toHaveBeenCalledTimes(1);
 
@@ -98,7 +98,19 @@ it('tells a screen reader whether Copy\'s list is open, and calls it no menu', a
   render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
   await userEvent.click(await screen.findByText('Goblin'));
   await waitFor(() => expect(api.listCampaigns).toHaveBeenCalled());
-  // A menu would promise arrow keys, which these plain buttons do not have.
-  expect(screen.getByRole('button', { name: 'Copy' })).not.toHaveAttribute('aria-haspopup');
-  await expectFolds('Copy', () => screen.getByRole('button', { name: 'Curse of the Crow' }), false);
+  // A menu would promise items of a menu, and these are plain buttons.
+  expect(screen.getByRole('button', { name: 'Copy Goblin to another campaign' })).not.toHaveAttribute('aria-haspopup');
+  await expectFolds('Copy Goblin to another campaign', () => screen.getByRole('button', { name: 'Curse of the Crow' }), false);
+});
+
+// It said there was no other campaign, which was not known.
+it('says so when the campaigns to copy to cannot be loaded, and asks again', async () => {
+  api.listCampaigns.mockRejectedValueOnce(new Error('no answer'));
+  render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByText('Goblin'));
+  await userEvent.click(screen.getByTitle('Copy to another campaign'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your campaigns could not be loaded.');
+  expect(screen.queryByText(/No other campaigns/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /^Try again/ }));
+  expect(await screen.findByRole('button', { name: 'Curse of the Crow' })).toBeInTheDocument();
 });

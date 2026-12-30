@@ -2,7 +2,7 @@ import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import type { WorkHeld } from '@/services/unsavedWork';
 import SignedOutNotice from './SignedOutNotice';
 
-interface KeptWhileSignedOutProps extends WorkHeld {
+interface KeptWhileSignedOutProps extends Pick<WorkHeld, 'ofCampaign'> {
   /** Whether the form holds something typed or chosen that has not been sent. */
   typed: boolean;
   /** What is kept, and what waits for a sign-in. */
@@ -23,5 +23,5 @@ interface KeptWhileSignedOutProps extends WorkHeld {
  */
 export default function KeptWhileSignedOut({ typed, ofCampaign, ...notice }: KeptWhileSignedOutProps) {
   const signedOut = useUnsavedWorkGuard(typed, { ofCampaign });
-  return signedOut && typed ? <SignedOutNotice {...notice} /> : null;
+  return signedOut ? <SignedOutNotice {...notice} /> : null;
 }

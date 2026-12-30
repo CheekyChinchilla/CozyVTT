@@ -1,7 +1,7 @@
 // ============================================
 // The measuring tools on the map toolbar: the ruler, and the AoE template.
 // Only one is up at a time. Either can stay up beside a GM tool, which takes
-// the click first; the template's Escape steps come last for that reason.
+// the click first; the Escape steps of both come last for that reason.
 //
 // A mouse's ruler ends wherever the pointer is. A finger has no hover, so
 // a finger or a pen pins the ruler's end instead: for the GM the first tap
@@ -27,6 +27,8 @@ import { gridTypeOf, type MapScale } from '@/utils/rules/mapGrid';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapTool, PointerAt } from './types';
 
+export type MeasureToolKind = 'ruler' | 'aoe';
+
 /** A square of the map, or an exact point on one with no grid or with hexes. */
 type Place = { x: number; y: number };
 
@@ -49,7 +51,7 @@ const samePlace = (a: Place, b: Place) => a.x === b.x && a.y === b.y;
 
 export function useMeasureTools({ isGM, cells, scale, markDirty, measuresFromToken = () => false, picksUpAt = () => false, holdsToken = () => false }: UseMeasureToolsArgs) {
   const gridType = gridTypeOf(cells?.type);
-  const [measureTool, setMeasureTool] = useState<'ruler' | 'aoe' | null>(null);
+  const [measureTool, setMeasureTool] = useState<MeasureToolKind | null>(null);
   const showRuler = measureTool === 'ruler';
   const showAoE = measureTool === 'aoe';
 
@@ -243,11 +245,20 @@ export function useMeasureTools({ isGM, cells, scale, markDirty, measuresFromTok
     cancel() {
       rulerPressRef.current = null;
     },
+    // What is placed first, then the tool: the two steps of the wall tools.
     escape() {
+      if (showRuler) {
+        if (rulerOrigin || rulerEnd) {
+          rulerPressRef.current = null;
+          setRulerOrigin(null);
+          setRulerEnd(null);
+          setRulerStartByTouch(false);
+        } else {
+          putRulerAway();
+        }
+        return true;
+      }
       if (!showAoE) return false;
-      // Drop the placement first, then close the tool — the same two-stage
-      // escape as the wall tools. The GM guide has always promised Esc
-      // dismisses this, but nothing ever handled it.
       if (aoeAnchor) setAoEAnchor(null);
       else setMeasureTool((prev) => (prev === 'aoe' ? null : prev));
       return true;

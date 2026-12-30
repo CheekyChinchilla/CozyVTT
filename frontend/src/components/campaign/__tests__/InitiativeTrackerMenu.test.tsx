@@ -246,6 +246,20 @@ describe('the menu from the keyboard', () => {
     expect(document.activeElement).toBe(name);
   });
 
+  // The browser's own event for the key has a point on the element, as a right-click's has.
+  it.each([['the menu key', { key: 'ContextMenu' }], ['Shift+F10', { key: 'F10', shiftKey: true }]])('opens with %s and takes the cursor', async (_what, key) => {
+    render(<InitiativeTracker />);
+    const name = screen.getByRole('button', { name: 'Alice' });
+    name.focus();
+
+    const unhandled = fireEvent.keyDown(name, key);
+    if (unhandled) fireEvent.contextMenu(name, { clientX: 40, clientY: 40 });
+
+    await waitFor(() => expect(document.activeElement).toBe(menuItem('View Character Sheet')));
+    expect(fireEvent.contextMenu(document.activeElement ?? document.body, { clientX: 40, clientY: 40 })).toBe(false);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(name).toHaveFocus();
+  });
 });
 
 describe('the menu from a click on the name', () => {

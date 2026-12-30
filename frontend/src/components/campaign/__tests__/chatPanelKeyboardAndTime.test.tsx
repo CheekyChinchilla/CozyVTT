@@ -130,15 +130,15 @@ it('clears a failed Load More banner when the next one works, and lets it be dis
 
   getMessages.mockRejectedValueOnce(new Error('offline'));
   fireEvent.click(loadMore);
-  expect(await screen.findByText('offline')).toBeTruthy();
+  expect(await screen.findByText('Failed to load more messages. Press Load More to try again.')).toBeTruthy();
 
   getMessages.mockResolvedValueOnce({ messages: [], pagination: { hasMore: true, nextCursor: 'c2' } });
   fireEvent.click(screen.getByRole('button', { name: 'Load More' }));
-  await waitFor(() => expect(screen.queryByText('offline')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Failed to load more messages. Press Load More to try again.')).toBeNull());
 
-  getMessages.mockRejectedValueOnce(new Error('offline again'));
+  getMessages.mockRejectedValueOnce({ response: { status: 503, data: { message: 'The server is starting' } } });
   fireEvent.click(screen.getByRole('button', { name: 'Load More' }));
-  expect(await screen.findByText('offline again')).toBeTruthy();
+  expect(await screen.findByText('The server is starting')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-  expect(screen.queryByText('offline again')).toBeNull();
+  expect(screen.queryByText('The server is starting')).toBeNull();
 });

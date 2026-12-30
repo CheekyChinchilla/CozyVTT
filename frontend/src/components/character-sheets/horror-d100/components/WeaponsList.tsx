@@ -27,6 +27,7 @@ import { HORROR_D100_FIXED_SKILLS, horrorD100DamageWithModifier, horrorD100Weapo
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { damagePurpose } from '@/utils/rollPurposes';
 import { notARoll, ROLL_FOCUS_RING, rollControl, sheetRoll } from '../../useSheetRolls';
+import { namesApart } from '@/utils/namesApart';
 
 // The weapon shape lives in types/game-systems. This file used to keep its own
 // copy, which required `skill`, `damage` and the rest that the backend schema
@@ -104,6 +105,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
     onChange(updated);
   };
 
+  const called = namesApart(weapons.map((weapon, index) => weapon.name || `weapon ${index + 1}`));
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -184,16 +186,17 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         value={weapon.name}
                         aria-label={`Name of weapon ${index + 1}`}
                         aria-invalid={nameErrors[index] ? true : undefined}
+                        data-asked={`weapons.${index}.name`}
                         maxLength={SHEET_SHORT_TEXT_MAX}
                         onChange={(e) => handleWeaponChange(index, 'name', e.target.value)}
-                        className={`w-full bg-paper rounded-sm px-2 py-1 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand ${nameErrors[index] ? 'border-2 border-danger' : 'border border-ink/20'}`}
+                        className="w-full bg-paper rounded-sm px-2 py-1 text-sm field-edge"
                       />
                     ) : (
                       // The weapon's control for the keyboard, whose click
                       // reaches the row, which rolls its skill.
                       <div
                         className={`flex items-center gap-1${rollsSkill ? ` rounded-sm ${ROLL_FOCUS_RING}` : ''}`}
-                        {...(rollsSkill ? rollControl(`Roll ${weapon.name}${weapon.skill?.trim() ? ` (${weapon.skill.trim()})` : ''}, target ${skillValue}%`) : undefined)}
+                        {...(rollsSkill ? rollControl(`Roll ${called[index]}${weapon.skill?.trim() ? ` (${weapon.skill.trim()})` : ''}, target ${skillValue}%`) : undefined)}
                       >
                         <span className="font-medium text-ink">{weapon.name}</span>
                         {rollsSkill && <Dices className="w-3 h-3 text-ink-secondary opacity-0 group-hover:not-group-has-[[data-not-a-roll]:hover]:opacity-60 [@media(hover:none)]:opacity-60 transition-opacity" />}
@@ -210,7 +213,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         aria-label={`Skill of weapon ${index + 1}`}
                         maxLength={SHEET_SHORT_TEXT_MAX}
                         onChange={(e) => handleWeaponChange(index, 'skill', e.target.value)}
-                        className="w-full bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full bg-paper field-edge rounded-sm px-2 py-1 text-sm"
                       />
                     ) : (
                       <span className="text-ink-secondary">{weapon.skill}</span>
@@ -225,7 +228,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                           value={weapon.skillValue}
                           aria-label={`Skill value of weapon ${index + 1}`}
                           onChange={(v: number) => handleWeaponChange(index, 'skillValue', v)}
-                          className="w-full sm:w-16 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                          className="w-full sm:w-16 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                           min={0}
                           max={HORROR_D100_VALUE_MAX}
                           fallback={weapon.skillValue === undefined ? null : 0}
@@ -260,7 +263,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         aria-label={`Damage of weapon ${index + 1}`}
                         maxLength={SHEET_SHORT_TEXT_MAX}
                         onChange={(e) => handleWeaponChange(index, 'damage', e.target.value)}
-                        className="w-full sm:w-20 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full sm:w-20 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                         placeholder="1D6+dm"
                       />
                     ) : (
@@ -268,7 +271,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                       // reaches the cell, which rolls it.
                       <span
                         className={`text-ink${rollsDamage ? ` rounded-sm ${ROLL_FOCUS_RING}` : ''}`}
-                        {...(rollsDamage ? rollControl(`Roll ${damagePurpose(weapon.name)}, ${damageRoll}`) : undefined)}
+                        {...(rollsDamage ? rollControl(`Roll ${damagePurpose(called[index])}, ${damageRoll}`) : undefined)}
                       >
                         {weapon.damage}
                       </span>
@@ -284,7 +287,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         aria-label={`Range of weapon ${index + 1}`}
                         maxLength={SHEET_SHORT_TEXT_MAX}
                         onChange={(e) => handleWeaponChange(index, 'range', e.target.value)}
-                        className="w-full sm:w-20 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full sm:w-20 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                         placeholder="Short"
                       />
                     ) : (
@@ -299,7 +302,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         value={weapon.attacks}
                         aria-label={`Attacks of weapon ${index + 1}`}
                         onChange={(v: number) => handleWeaponChange(index, 'attacks', v)}
-                        className="w-full sm:w-12 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full sm:w-12 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                         min={1}
                         fallback={weapon.attacks === undefined ? null : 1}
                       />
@@ -316,7 +319,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         value={weapon.ammo ?? ''}
                         aria-label={`Ammunition of weapon ${index + 1}`}
                         onChange={(e) => handleWeaponChange(index, 'ammo', e.target.value ? parseInt(e.target.value) : null)}
-                        className="w-full sm:w-14 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full sm:w-14 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                         placeholder="—"
                         min={0}
                       />
@@ -333,7 +336,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         value={weapon.malfunction ?? ''}
                         aria-label={`Malfunction of weapon ${index + 1}`}
                         onChange={(e) => handleWeaponChange(index, 'malfunction', e.target.value ? parseInt(e.target.value) : null)}
-                        className="w-full sm:w-16 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full sm:w-16 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                         placeholder="—"
                         min={0}
                         max={100}
@@ -349,7 +352,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDeleteWeapon(index)}
-                        aria-label={`Delete ${weapon.name || `weapon ${index + 1}`}`}
+                        aria-label={`Delete ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1 hover:bg-danger/10 rounded-sm text-danger-ink transition-colors"
                         title="Delete weapon"
                       >
@@ -371,7 +374,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                           rows={1}
                           maxLength={SHEET_LONG_TEXT_MAX}
                           onChange={(e) => handleWeaponChange(index, 'notes', e.target.value)}
-                          className="w-full bg-paper border border-ink/20 rounded-sm px-2 py-1 text-xs focus:outline-hidden focus:ring-2 focus:ring-brand"
+                          className="w-full bg-paper field-edge rounded-sm px-2 py-1 text-xs"
                         />
                       ) : (
                         <p className="text-xs text-ink-secondary whitespace-pre-wrap">{weapon.notes}</p>

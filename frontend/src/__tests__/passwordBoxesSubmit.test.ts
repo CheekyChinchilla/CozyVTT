@@ -77,11 +77,12 @@ describe('Enter in a password box', () => {
     expect(boxes.filter(({ source, form }) => !form || !submitsOnEnter(form, source)).map(({ box }) => whereIs(box))).toEqual([]);
   });
 
-  // A browser does nothing on Enter while the form's button is off. A form
-  // with no button of its own has to switch its box off meanwhile, and says so.
+  // Enter presses the form's button, which does nothing while it is off or
+  // busy (utils/unlessBusy). A form with no button of its own has to switch
+  // its box off meanwhile, and says so.
   it('submits once while the first is under way', () => {
     const open = boxes.filter(({ box, source, form }) => !saysBeside(box, 'Off while the first is under way')
-      && !(form && submitButtons(form, source).some((button) => attributeOf(button, 'disabled') !== null || attributeOf(button, 'loading') !== null)));
+      && !(form && submitButtons(form, source).some((button) => ['disabled', 'loading', 'busy', 'aria-disabled'].some((name) => attributeOf(button, name) !== null))));
     expect(open.map(({ box }) => whereIs(box))).toEqual([]);
   });
 });

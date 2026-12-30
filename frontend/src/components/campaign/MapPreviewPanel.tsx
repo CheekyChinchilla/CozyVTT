@@ -18,6 +18,7 @@ import { hasGridLines, isHex } from './map/coords';
 import type { PicturePlacement } from './map/picturePlacement';
 import type { GridDetection } from './useGridDetection';
 import type { MapPicture } from './useMapPicture';
+import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
 
 const PARTS: readonly { name: string; part: PreviewPart }[] = [
   { name: 'Middle', part: PREVIEW_MIDDLE },
@@ -88,8 +89,8 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
               onClick={() => setPart(choice)}
               className={`touch-target px-2 py-1 rounded-lg text-xs transition-colors border ${
                 part === choice
-                  ? 'bg-moss-green text-brand-text border-moss-green'
-                  : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60'
+                  ? CHOICE_FILLED
+                  : `${CHOICE} bg-paper-white`
               }`}
             >
               {choice.name}
@@ -119,7 +120,7 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
             step="0.1"
             value={Math.log2(shown)}
             onChange={(e) => setZoom(2 ** parseFloat(e.target.value))}
-            className="flex-1 min-w-0 accent-moss-green cursor-pointer"
+            className="flex-1 min-w-0 cursor-pointer"
             aria-label="Preview zoom level"
             aria-valuetext={`${shown.toFixed(2)}×`}
           />

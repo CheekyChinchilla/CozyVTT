@@ -7,11 +7,12 @@
 // Tabs: Dashboard | Users | Settings | Activity
 // ============================================
 
-import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useDebounce } from '@/hooks/useDebounce';
+import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { useAssetDelete } from '@/hooks/useAssetDelete';
 import { useLiveConnectionCheck } from '@/hooks/useLiveConnectionCheck';
-import { useNavigate } from 'react-router';
+import { useFocusNext } from '@/hooks/useFocusNext';
+import { useStableHandler } from '@/hooks/useStableHandler';
+import { useLeavePage } from '@/hooks/useLeaveGuard';
 import {
   Users,
   Settings,
@@ -30,27 +31,16 @@ import {
   UserPlus,
   Wifi,
   Clock,
-  X,
   BookUser,
   Download,
   HardDrive,
   Mail,
   AlertCircle,
   Layers,
-  Globe,
-  FileText,
-  User as UserIcon,
-  MapPin,
-  FileAudio,
-  Image as ImageIcon,
-  ArrowRightLeft,
-  ChevronRight,
   Upload,
   RotateCcw,
   Palette,
-  LockOpen,
   Package,
-  KeyRound,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -72,7 +62,7 @@ import type {
   ListedCampaign,
   DeletionBlocker,
 } from '@/types';
-import { PlatformRole, AssetType, AssetScope } from '@/types';
+import { PlatformRole, AssetScope } from '@/types';
 import { api, type RestoreReply } from '@/services/api';
 import { useTheme } from '@/contexts/ThemeContext';
 import {
@@ -83,12 +73,17 @@ import {
 } from '@/themes';
 import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
+import Pager from '@/components/common/Pager';
+import { useShownOnce } from '@/components/common/ShownOnceGuard';
+import SignInAgain from '@/components/common/SignInAgain';
+import { useOnceSeen } from '@/hooks/useOnceSeen';
 import Button from '@/components/ui/Button';
-import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
-import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers, signInHasEnded } from '@/utils/errors';
+import LoadFailed from '@/components/common/LoadFailed';
+import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers, errorSummary, signInHasEnded } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
 import { DISPLAY_NAME_MAX_LENGTH, INSTANCE_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 import { MAX_EMAIL_LENGTH } from '@/utils/validation';
@@ -96,13 +91,24 @@ import Modal from '@/components/ui/Modal';
 import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/ScrollCue';
 import { cn } from '@/utils/cn';
 import { assetScopeLabel } from '@/utils/assetUrl';
+import PanelUnderRow from '@/components/admin/PanelUnderRow';
+import ConfirmByEmail from '@/components/admin/ConfirmByEmail';
 import DeletionBlockers from '@/components/admin/DeletionBlockers';
+import TemporaryPassword from '@/components/admin/TemporaryPassword';
+import TableSearchBox from '@/components/admin/TableSearchBox';
+import UserRow, { type UserAction } from '@/components/admin/UserRow';
+import AssetRow from '@/components/admin/AssetRow';
+import { ADMIN_SIZES, assetScopeId, formatDate, formatLockTime, userControl } from '@/components/admin/rows';
 import OrphanedFilesPanel from '@/components/admin/OrphanedFilesPanel';
 import ApiKeysPanel from '@/components/admin/ApiKeysPanel';
 import SignInPanel from '@/components/admin/SignInPanel';
 import { LogActor, LogChanges } from '@/components/admin/AdminLogDetails';
-import { formatDuration, formatFileSize, formatRelativeTime, type FileSizeOptions } from '@/utils/format';
+import { counted, formatDuration, formatFileSize, formatRelativeTime } from '@/utils/format';
 import { tabKeyTarget } from '@/utils/tabKeys';
+import { CHOICE, CHOICE_FILLED, CHOICE_ON } from '@/components/common/choice';
+import { bringInto } from '@/utils/focusInView';
+import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** The four colours the appearance form edits. */
 interface AppearanceColors {
@@ -119,9 +125,6 @@ interface AppearanceColors {
 /** How long a new backup's warning that the restore would refuse it stays up: long enough to read. */
 const BACKUP_WARNING_MS = 20_000;
 
-/** How the Admin Panel writes a size: "512.0 B", "1.5 KB", up to TB. */
-const ADMIN_SIZES: FileSizeOptions = { byteDecimals: 1, largest: 'TB' };
-
 /**
  * Body size a reverse proxy must accept: the largest upload limit plus a few MB
  * of multipart overhead (mirrors UPLOAD_OVERHEAD_BYTES in the backend).
@@ -129,35 +132,6 @@ const ADMIN_SIZES: FileSizeOptions = { byteDecimals: 1, largest: 'TB' };
 function requiredProxyBodyMB(uploadLimits: ServerUploadLimits): number {
   const largest = Math.max(...Object.values(uploadLimits));
   return Math.ceil((largest + 5 * 1024 * 1024) / (1024 * 1024));
-}
-
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return '\u2014';
-  return new Date(dateStr).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
-/**
- * Scroll a strip that scrolls sideways, as the row of tabs does on a narrow
- * screen, just far enough to show `item` inside its padding. Only the strip
- * moves: scrollIntoView would scroll the page too.
- */
-function keepInStrip(strip: HTMLElement, item: HTMLElement) {
-  const style = getComputedStyle(strip);
-  const box = strip.getBoundingClientRect();
-  const left = box.left + (parseFloat(style.paddingLeft) || 0);
-  const right = box.right - (parseFloat(style.paddingRight) || 0);
-  const shown = item.getBoundingClientRect();
-  if (shown.left < left) strip.scrollLeft -= left - shown.left;
-  else if (shown.right > right) strip.scrollLeft += shown.right - right;
-}
-
-/** The time of day a sign-in lock ends, as the user list shows it. */
-function formatLockTime(dateStr: string): string {
-  return new Date(dateStr).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
 function formatExpiry(dateStr: string | null): string {
@@ -178,6 +152,25 @@ const LOG_LEVEL_COLORS: Record<string, string> = {
   CRITICAL: 'bg-danger/15 text-danger-ink font-bold',
 };
 
+/** What the server said of one user: shown under their row alone. */
+interface UserAnswer {
+  userId: string;
+  message: string;
+}
+
+/** A temporary password the administrator has not put away yet. */
+interface ReadyPassword {
+  userId: string;
+  name: string;
+  password: string;
+}
+
+/** Where the keyboard goes when a panel closes and its row has gone. */
+const USER_SEARCH_ID = 'admin-user-search';
+/** What Create User ends on: the Copy of a password shown once, or Done. */
+const CREATED_COPY_ID = 'admin-created-user-copy';
+const CREATED_DONE_ID = 'admin-created-user-done';
+
 type Tab = 'dashboard' | 'users' | 'settings' | 'appearance' | 'activity' | 'backups' | 'assets' | 'gameSystems';
 
 // The Game Systems tab draws a package's sheet; it is loaded when opened.
@@ -189,7 +182,7 @@ const GameSystemsTab = lazy(() => import('@/components/admin/GameSystemsTab'));
 
 export default function AdminPage() {
   const { user } = useAuth();
-  const navigate = useNavigate();
+  const leavePage = useLeavePage();
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
@@ -203,7 +196,7 @@ export default function AdminPage() {
   useEffect(() => {
     const strip = tabStripRef.current;
     const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    if (strip && tab) keepInStrip(strip, tab);
+    if (strip && tab) bringInto(strip, tab);
     if (tab && focusOpenedTab.current) tab.focus();
     focusOpenedTab.current = false;
   }, [activeTab]);
@@ -231,26 +224,26 @@ export default function AdminPage() {
   const [users, setUsers] = useState<AdminListedUser[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState('');
+  // What the search box holds once typing pauses (TableSearchBox).
   const [userSearch, setUserSearch] = useState('');
-  const debouncedUserSearch = useDebounce(userSearch, 250);
 
   // Delete flow
   const [deletingUser, setDeletingUser] = useState<User | null>(null);
-  const [deleteEmail, setDeleteEmail] = useState('');
-  const [deleteError, setDeleteError] = useState('');
-  // Campaigns the user runs, which the server says must be handed over or deleted first.
-  const [deleteBlockers, setDeleteBlockers] = useState<DeletionBlocker[]>([]);
+  // Why a user was not deleted, and the campaigns they run, which the server
+  // says must be handed over or deleted first.
+  const [deleteRefusal, setDeleteRefusal] = useState<(UserAnswer & { blockers: DeletionBlocker[] }) | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Reset password flow
+  // Reset password flow. An answer is kept with the user the request named,
+  // as another row may be open by the time it comes. The old password is
+  // already replaced, so a new one shows under its user whatever is open.
   const [resetTarget, setResetTarget] = useState<User | null>(null);
-  const [tempPassword, setTempPassword] = useState('');
-  const [isResetting, setIsResetting] = useState(false);
-  const [resetError, setResetError] = useState('');
-  const [isSendingResetLink, setIsSendingResetLink] = useState(false);
-  const [resetLinkSent, setResetLinkSent] = useState(false);
-  const [resetLinkError, setResetLinkError] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [tempPasswords, setTempPasswords] = useState<ReadyPassword[]>([]);
+  const [resettingId, setResettingId] = useState<string | null>(null);
+  const [resetRefusal, setResetRefusal] = useState<UserAnswer | null>(null);
+  const [sendingLinkId, setSendingLinkId] = useState<string | null>(null);
+  const [linkSentId, setLinkSentId] = useState<string | null>(null);
+  const [linkRefusal, setLinkRefusal] = useState<UserAnswer | null>(null);
 
   // Role change
   const [roleChangingId, setRoleChangingId] = useState<string | null>(null);
@@ -261,11 +254,16 @@ export default function AdminPage() {
   const [createUserOpen, setCreateUserOpen] = useState(false);
   const [createUserForm, setCreateUserForm] = useState({ email: '', displayName: '', platformRole: 'USER' });
   const [creatingUser, setCreatingUser] = useState(false);
+  const [createUserMode, setCreateUserMode] = useState<'create' | 'invite'>('create');
   const [createUserError, setCreateUserError] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserPasswordCopied, setNewUserPasswordCopied] = useState(false);
+  const { before: beforePasswordGoes, question: passwordQuestion } = useShownOnce({
+    showing: newUserPassword !== '' || tempPasswords.length > 0,
+    what: 'the temporary password',
+  });
+  const oncePasswordSeen = useOnceSeen(newUserPassword || null);
   // 'create' generates a temporary password; 'invite' emails a set-password link
-  const [createUserMode, setCreateUserMode] = useState<'create' | 'invite'>('create');
   // Success message shown after an invite or an emailed create
   const [createUserSuccess, setCreateUserSuccess] = useState('');
   const [resendingInviteId, setResendingInviteId] = useState<string | null>(null);
@@ -274,7 +272,15 @@ export default function AdminPage() {
   // MFA reset per-row (inline confirm)
   const [resetMfaConfirmId, setResetMfaConfirmId] = useState<string | null>(null);
   const [isResettingMfa, setIsResettingMfa] = useState(false);
-  const [resetMfaError, setResetMfaError] = useState('');
+  const [mfaRefusal, setMfaRefusal] = useState<UserAnswer | null>(null);
+
+  // The panel on screen under a user's row, kept up to date once the list is worked out below.
+  const openPanel = useRef('');
+  const focusNext = useFocusNext();
+  /** Says a refusal in a message when the panel it belongs in is not on screen. */
+  const tellIfClosed = (panel: string, message: string) => {
+    if (openPanel.current !== panel) showToast(message, 'error');
+  };
 
   // User approval
   const [approvingUserId, setApprovingUserId] = useState<string | null>(null);
@@ -319,10 +325,12 @@ export default function AdminPage() {
   const [appearanceSaving, setAppearanceSaving] = useState(false);
   const [appearanceError, setAppearanceError] = useState('');
   const [appearanceUnsaved, setAppearanceUnsaved] = useState(false);
+  const [isDeleteEmailTyped, setDeleteEmailTyped] = useState(false);
 
   // ---- Server Config (read-only) ----
   const [serverConfig, setServerConfig] = useState<AdminServerConfig | null>(null);
   const [configLoading, setConfigLoading] = useState(false);
+  const [configFailed, setConfigFailed] = useState(false);
   const [smtpTesting, setSmtpTesting] = useState(false);
   const [smtpTestResult, setSmtpTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -360,9 +368,10 @@ export default function AdminPage() {
   const [adminAssetsType, setAdminAssetsType] = useState('');
   // 'none': only assets whose uploader's account was deleted.
   const [adminAssetsOwner, setAdminAssetsOwner] = useState('');
+  // What the search box holds once typing pauses (TableSearchBox).
   const [adminAssetsSearch, setAdminAssetsSearch] = useState('');
-  const debouncedAdminAssetsSearch = useDebounce(adminAssetsSearch, 300);
   const [adminCampaigns, setAdminCampaigns] = useState<ListedCampaign[]>([]);
+  const [adminCampaignsFailed, setAdminCampaignsFailed] = useState(false);
   // Which asset list request is the newest: an older answer is ignored.
   const adminAssetsRequestRef = useRef(0);
   // Per-row scope change: if set, this asset's row shows the campaign picker
@@ -378,7 +387,8 @@ export default function AdminPage() {
   const [togglingApiKeys, setTogglingApiKeys] = useState<string | null>(null);
 
   // ---- Delete user — asset warning ----
-  const [deletingUserAssetCount, setDeletingUserAssetCount] = useState<number>(0);
+  /** The personal files of the account asked to be deleted; null where they could not be counted. */
+  const [deletingUserAssetCount, setDeletingUserAssetCount] = useState<number | null>(0);
   const [loadingDeleteWarning, setLoadingDeleteWarning] = useState<string | null>(null);
 
   // ============================================
@@ -404,7 +414,7 @@ export default function AdminPage() {
     try {
       setStats(await adminService.getStats());
     } catch (err: unknown) {
-      setStatsError(apiErrorMessage(err) ?? (err instanceof Error ? err.message : 'Failed to load stats'));
+      setStatsError(apiErrorMessage(err) ?? 'Failed to load stats. Reload the page to try again.');
     } finally {
       setStatsLoading(false);
     }
@@ -416,7 +426,7 @@ export default function AdminPage() {
     try {
       setUsers(await adminService.getUsers());
     } catch (err: unknown) {
-      setUsersError(err instanceof Error ? err.message : 'Failed to load users');
+      setUsersError(apiErrorMessage(err) ?? 'Failed to load users. Reload the page to try again.');
     } finally {
       setUsersLoading(false);
     }
@@ -438,8 +448,10 @@ export default function AdminPage() {
     setConfigLoading(true);
     try {
       setServerConfig(await adminService.getConfig());
-    } catch {
-      // non-fatal — config panel just won't show
+      setConfigFailed(false);
+    } catch (err) {
+      console.error("Failed to load the server's configuration:", errorSummary(err));
+      setConfigFailed(true);
     } finally {
       setConfigLoading(false);
     }
@@ -451,7 +463,7 @@ export default function AdminPage() {
     try {
       setBackups(await adminService.listBackups());
     } catch (err: unknown) {
-      setBackupsError(apiErrorMessage(err) ?? 'Failed to load backups');
+      setBackupsError(apiErrorMessage(err) ?? 'Failed to load backups. Reload the page to try again.');
     } finally {
       setBackupsLoading(false);
     }
@@ -463,7 +475,7 @@ export default function AdminPage() {
     try {
       setActivity(await adminService.getActivity());
     } catch (err: unknown) {
-      setActivityError(err instanceof Error ? err.message : 'Failed to load activity');
+      setActivityError(apiErrorMessage(err) ?? 'Failed to load activity. Reload the page to try again.');
     } finally {
       setActivityLoading(false);
     }
@@ -494,7 +506,7 @@ export default function AdminPage() {
       setAdminAssetsTotalPages(resp.pagination.totalPages);
     } catch (err: unknown) {
       if (request !== adminAssetsRequestRef.current) return;
-      setAdminAssetsError(apiErrorMessage(err) ?? (err instanceof Error ? err.message : 'Failed to load assets'));
+      setAdminAssetsError(apiErrorMessage(err) ?? 'Failed to load assets. Reload the page to try again.');
     } finally {
       if (request === adminAssetsRequestRef.current) setAdminAssetsLoading(false);
     }
@@ -504,8 +516,10 @@ export default function AdminPage() {
     try {
       const { campaigns } = await api.adminListAllCampaigns();
       setAdminCampaigns(campaigns);
-    } catch {
-      // non-fatal
+      setAdminCampaignsFailed(false);
+    } catch (err) {
+      console.error('Failed to load the campaigns to move an asset to:', errorSummary(err));
+      setAdminCampaignsFailed(true);
     }
   }, []);
 
@@ -554,7 +568,7 @@ export default function AdminPage() {
     if (activeTab === 'backups' && backups.length === 0 && !backupsLoading) loadBackups();
     if (activeTab === 'assets') {
       // With the filters the tab still shows, kept from the last visit.
-      loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, debouncedAdminAssetsSearch, adminAssetsOwner);
+      loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, adminAssetsSearch, adminAssetsOwner);
       if (adminCampaigns.length === 0) loadAdminCampaigns();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- loads what a tab needs as it is opened, not as its data arrives
@@ -563,14 +577,14 @@ export default function AdminPage() {
   // Reload assets when filters/page change
   useEffect(() => {
     if (activeTab !== 'assets') return;
-    loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, debouncedAdminAssetsSearch, adminAssetsOwner);
+    loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, adminAssetsSearch, adminAssetsOwner);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- reloads the assets when a filter or the page changes; opening the tab loads them above
-  }, [adminAssetsPage, adminAssetsScope, adminAssetsType, debouncedAdminAssetsSearch, adminAssetsOwner]);
+  }, [adminAssetsPage, adminAssetsScope, adminAssetsType, adminAssetsSearch, adminAssetsOwner]);
 
   // Reset page when filters change
   useEffect(() => {
     setAdminAssetsPage(1);
-  }, [adminAssetsScope, adminAssetsType, debouncedAdminAssetsSearch, adminAssetsOwner]);
+  }, [adminAssetsScope, adminAssetsType, adminAssetsSearch, adminAssetsOwner]);
 
   // ============================================
   // User management actions
@@ -587,7 +601,7 @@ export default function AdminPage() {
       showToast(`API keys ${next ? 'enabled' : 'disabled'} for ${u.displayName}`, 'success');
     } catch (err: unknown) {
       setUsers(prev => prev.map(x => x.id === u.id ? { ...x, apiKeysEnabled: !next } : x));
-      showToast(apiErrorMessage(err) ?? 'Failed to update permission', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to update permission. Try again.', 'error');
     } finally {
       setTogglingApiKeys(null);
     }
@@ -606,7 +620,7 @@ export default function AdminPage() {
       // Revert on error
       setUsers(prev => prev.map(x => x.id === u.id ? { ...x, templateEditor: !next } : x));
       const e = err as { response?: { data?: { message?: string } } };
-      showToast(apiErrorMessage(e) ?? 'Failed to update permission', 'error');
+      showToast(apiErrorMessage(e) ?? 'Failed to update permission. Try again.', 'error');
     } finally {
       setTogglingTemplateEditor(null);
     }
@@ -625,7 +639,7 @@ export default function AdminPage() {
       // Revert on error
       setUsers(prev => prev.map(x => x.id === u.id ? { ...x, globalAssetManager: !next } : x));
       const e = err as { response?: { data?: { message?: string } } };
-      showToast(apiErrorMessage(e) ?? 'Failed to update permission', 'error');
+      showToast(apiErrorMessage(e) ?? 'Failed to update permission. Try again.', 'error');
     } finally {
       setTogglingGlobalAssets(null);
     }
@@ -643,66 +657,86 @@ export default function AdminPage() {
       showToast(`Role updated to ${newRole}`, 'success');
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      showToast(apiErrorMessage(e) ?? 'Failed to change role', 'error');
+      showToast(apiErrorMessage(e) ?? 'Failed to change role. Try again.', 'error');
     } finally {
       setRoleChangingId(null);
     }
   };
 
-  const handleResetPassword = async () => {
-    if (!resetTarget) return;
-    setIsResetting(true);
-    setResetError('');
+  const handleResetPassword = async (target: User) => {
+    setResettingId(target.id);
+    setResetRefusal(null);
     try {
-      const pwd = await adminService.resetUserPassword(resetTarget.id);
-      setTempPassword(pwd);
+      const password = await adminService.resetUserPassword(target.id);
+      if (openPanel.current === `reset:${target.id}`) focusNext(userControl(target.id, 'copy'));
+      setTempPasswords(prev => [
+        ...prev.filter(p => p.userId !== target.id),
+        { userId: target.id, name: target.displayName, password },
+      ]);
+      if (openPanel.current !== `reset:${target.id}`) {
+        showToast(`The temporary password for ${target.displayName} is ready in Users.`, 'info');
+      }
     } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setResetError(apiErrorMessage(e) ?? 'Failed to reset password');
+      const message = apiErrorMessage(err) ?? 'Failed to reset password. Try again.';
+      setResetRefusal({ userId: target.id, message });
+      tellIfClosed(`reset:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
-      setIsResetting(false);
+      setResettingId(null);
     }
   };
 
-  const handleSendPasswordResetLink = async () => {
-    if (!resetTarget) return;
-    setIsSendingResetLink(true);
-    setResetLinkError('');
+  const handleSendPasswordResetLink = async (target: User) => {
+    setSendingLinkId(target.id);
+    setLinkRefusal(null);
     try {
-      await adminService.sendPasswordResetLink(resetTarget.id);
-      setResetLinkSent(true);
+      await adminService.sendPasswordResetLink(target.id);
+      if (openPanel.current === `reset:${target.id}`) focusNext(userControl(target.id, 'cancel-reset'));
+      setLinkSentId(target.id);
+      if (openPanel.current !== `reset:${target.id}`) showToast(`Reset link sent to ${target.email}`, 'success');
     } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setResetLinkError(apiErrorMessage(e) ?? 'Failed to send reset link');
+      const message = apiErrorMessage(err) ?? 'Failed to send reset link. Try again.';
+      setLinkRefusal({ userId: target.id, message });
+      tellIfClosed(`reset:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
-      setIsSendingResetLink(false);
+      setSendingLinkId(null);
     }
   };
 
-  const handleDeleteUser = async () => {
-    if (!deletingUser) return;
+  const handleDeleteUser = async (target: User) => {
     setIsDeleting(true);
-    setDeleteError('');
+    setDeleteRefusal(null);
     try {
-      const deletedName = deletingUser.displayName;
-      await adminService.deleteUser(deletingUser.id);
-      setUsers(prev => prev.filter(u => u.id !== deletingUser.id));
-      setDeletingUser(null);
-      setDeleteEmail('');
-      showToast(`User "${deletedName}" deleted`, 'success');
+      await adminService.deleteUser(target.id);
+      if (openPanel.current === `delete:${target.id}`) {
+        const next = filteredUsers[filteredUsers.findIndex(u => u.id === target.id) + 1];
+        focusNext(...(next && next.id !== user?.id ? [userControl(next.id, 'delete')] : []), USER_SEARCH_ID);
+      }
+      setUsers(prev => prev.filter(u => u.id !== target.id));
+      setTempPasswords(prev => prev.filter(p => p.userId !== target.id));
+      setDeletingUser(prev => (prev?.id === target.id ? null : prev));
+      showToast(`User "${target.displayName}" deleted`, 'success');
     } catch (err: unknown) {
       if (saidByNotice(err)) return;
-      setDeleteError(apiErrorMessage(err) ?? 'Failed to delete user');
-      setDeleteBlockers(apiDeletionBlockers(err) ?? []);
+      const message = apiErrorMessage(err) ?? 'Failed to delete user. Try again.';
+      setDeleteRefusal({ userId: target.id, message, blockers: apiDeletionBlockers(err) ?? [] });
+      tellIfClosed(`delete:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
       setIsDeleting(false);
     }
   };
 
-  const clearDeleteBlocker = (campaignId: string) => {
-    const left = deleteBlockers.filter((c) => c.id !== campaignId);
-    setDeleteBlockers(left);
-    if (left.length === 0) setDeleteError('');
+  /** A campaign in the way could not be handed over or deleted. */
+  const refuseDeleteBlocker = (target: User, message: string) => {
+    setDeleteRefusal(prev => (prev?.userId === target.id ? { ...prev, message } : prev));
+    tellIfClosed(`delete:${target.id}`, `${target.displayName}: ${message}`);
+  };
+
+  const clearDeleteBlocker = (userId: string, campaignId: string) => {
+    setDeleteRefusal(prev => {
+      if (prev?.userId !== userId) return prev;
+      const blockers = prev.blockers.filter(c => c.id !== campaignId);
+      return blockers.length > 0 ? { ...prev, blockers } : null;
+    });
   };
 
   // copyText also works over plain HTTP, where navigator.clipboard is missing.
@@ -715,42 +749,66 @@ export default function AdminPage() {
     }
   };
 
+  /** Closes the reset panel. A password it made stays under its user until it is closed itself. */
   const closeResetModal = () => {
     setResetTarget(null);
-    setTempPassword('');
-    setResetError('');
-    setCopied(false);
-    setResetLinkSent(false);
-    setResetLinkError('');
+    setResetRefusal(null);
+    setLinkSentId(null);
+    setLinkRefusal(null);
+  };
+
+  const closeTempPassword = (userId: string) => {
+    setTempPasswords(prev => prev.filter(p => p.userId !== userId));
+    if (resetTarget?.id === userId) closeResetModal();
+    focusNext(userControl(userId, 'reset'), USER_SEARCH_ID);
+  };
+
+  /** How many times a button that opens or closes a panel under a row has been pressed. */
+  const rowPresses = useRef(0);
+  /** A button that opens or closes a panel under a row puts away the passwords showing when it was pressed, after asking. */
+  const beforeRowPanel = (then: () => void) => {
+    const showing = tempPasswords.map(p => p.userId);
+    beforePasswordGoes(() => {
+      rowPresses.current += 1;
+      setTempPasswords(prev => prev.filter(p => !showing.includes(p.userId)));
+      then();
+    });
+  };
+
+  const closeMfaConfirm = () => {
+    setResetMfaConfirmId(null);
+    setMfaRefusal(null);
   };
 
   const closeDeleteModal = () => {
     setDeletingUser(null);
-    setDeleteEmail('');
-    setDeleteError('');
-    setDeleteBlockers([]);
+    setDeleteRefusal(null);
     setDeletingUserAssetCount(0);
   };
 
   const openDeleteModal = async (u: User) => {
     closeResetModal();
-    setResetMfaConfirmId(null);
-    setDeleteEmail('');
-    setDeleteError('');
-    setDeletingUserAssetCount(0);
+    closeMfaConfirm();
+    closeDeleteModal();
     setLoadingDeleteWarning(u.id);
+    const press = rowPresses.current;
+    let assetCount: number | null = null;
     try {
       // A list with no type leaves documents out, so they are counted apart.
       const [files, documents] = await Promise.all([
         api.listAssets({ uploadedBy: u.id, scope: 'USER', limit: 1 }),
         api.listAssets({ uploadedBy: u.id, scope: 'USER', type: 'DOCUMENT', limit: 1 }),
       ]);
-      setDeletingUserAssetCount(files.pagination.total + documents.pagination.total);
-    } catch {
-      // non-fatal — just proceed without warning
+      assetCount = files.pagination.total + documents.pagination.total;
+    } catch (err) {
+      // The deletion can still be asked for: the panel says they were not counted.
+      console.error("Failed to count a user's files:", errorSummary(err));
     } finally {
-      setLoadingDeleteWarning(null);
+      setLoadingDeleteWarning(prev => (prev === u.id ? null : prev));
     }
+    // Another panel was asked for while the files were counted.
+    if (rowPresses.current !== press) return;
+    setDeletingUserAssetCount(assetCount);
     setDeletingUser(u);
   };
 
@@ -766,12 +824,15 @@ export default function AdminPage() {
 
       if (createUserMode === 'invite') {
         const { user: newUser, expiresInDays } = await adminService.inviteUser(payload);
+        focusNext(CREATED_DONE_ID);
         setCreateUserSuccess(
-          `Invitation sent to ${newUser.email}. The link expires in ${expiresInDays} days.`
+          `Invitation sent to ${newUser.email}. The link expires in ${counted(expiresInDays, 'day')}.`
         );
         setUsers(prev => [newUser, ...prev]);
       } else {
         const { user: newUser, emailSent, temporaryPassword } = await adminService.createUser(payload);
+        // The form with the keyboard in it goes as the answer comes.
+        focusNext(CREATED_COPY_ID, CREATED_DONE_ID);
         if (emailSent) {
           // The user has their password by email; the admin doesn't need it
           setCreateUserSuccess(`User created. Sign-in details were emailed to ${newUser.email}.`);
@@ -785,7 +846,7 @@ export default function AdminPage() {
       if (saidByNotice(err)) return;
       setCreateUserError(
         apiErrorMessage(e) ??
-          (createUserMode === 'invite' ? 'Failed to send invitation' : 'Failed to create user')
+          (createUserMode === 'invite' ? 'Failed to send invitation. Try again.' : 'Failed to create user. Try again.')
       );
     } finally {
       setCreatingUser(false);
@@ -802,7 +863,7 @@ export default function AdminPage() {
       const e = err as { response?: { data?: { message?: string } } };
       setResendInviteResult({
         id: userId,
-        message: apiErrorMessage(e) ?? 'Failed to resend invitation',
+        message: apiErrorMessage(e) ?? 'Failed to resend invitation. Try again.',
       });
     } finally {
       setResendingInviteId(null);
@@ -818,16 +879,18 @@ export default function AdminPage() {
     setCreateUserSuccess('');
   };
 
-  const handleResetMfa = async (userId: string) => {
+  const handleResetMfa = async (target: User) => {
     setIsResettingMfa(true);
-    setResetMfaError('');
+    setMfaRefusal(null);
     try {
-      await adminService.resetMfa(userId);
-      setUsers(prev => prev.map(u => u.id === userId ? { ...u, mfaEnabled: false } : u));
-      setResetMfaConfirmId(null);
+      await adminService.resetMfa(target.id);
+      setUsers(prev => prev.map(u => u.id === target.id ? { ...u, mfaEnabled: false } : u));
+      if (openPanel.current === `mfa:${target.id}`) focusNext(userControl(target.id, 'reset'));
+      setResetMfaConfirmId(prev => (prev === target.id ? null : prev));
     } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setResetMfaError(apiErrorMessage(e) ?? 'Failed to reset MFA');
+      const message = apiErrorMessage(err) ?? 'Failed to reset MFA. Try again.';
+      setMfaRefusal({ userId: target.id, message });
+      tellIfClosed(`mfa:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
       setIsResettingMfa(false);
     }
@@ -840,7 +903,7 @@ export default function AdminPage() {
       setUsers(prev => prev.map(u => u.id === target.id ? { ...u, signInLockedUntil: null } : u));
       showToast(`Sign-in lock cleared for ${target.displayName}`, 'success');
     } catch (err: unknown) {
-      showToast(apiErrorMessage(err) ?? 'Failed to clear the sign-in lock', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to clear the sign-in lock. Try again.', 'error');
     } finally {
       setClearingLock(false);
       setLockToClear(null);
@@ -855,7 +918,7 @@ export default function AdminPage() {
       showToast('User approved!', 'success');
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      showToast(apiErrorMessage(e) ?? 'Failed to approve user', 'error');
+      showToast(apiErrorMessage(e) ?? 'Failed to approve user. Try again.', 'error');
     } finally {
       setApprovingUserId(null);
     }
@@ -871,10 +934,12 @@ export default function AdminPage() {
     try {
       const result = await api.patchAssetScope(asset.id, newScope, campaignId);
       setAdminAssets(prev => prev.map(a => a.id === asset.id ? result.asset : a));
-      setAssetScopePicker(null);
+      // The row it was picked in goes, with the keyboard in it.
+      if (campaignId) focusNext(assetScopeId(asset.id));
+      setAssetScopePicker(prev => (prev?.assetId === asset.id ? null : prev));
       showToast('Asset scope updated', 'success');
     } catch (err: unknown) {
-      showToast(apiErrorMessage(err) ?? 'Failed to update scope', 'error');
+      showToast(apiErrorMessage(err) ?? 'Failed to update scope. Try again.', 'error');
     } finally {
       setAssetScopeChanging(null);
     }
@@ -915,7 +980,7 @@ export default function AdminPage() {
       setSmtpTestResult({ ok: true, message });
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      setSmtpTestResult({ ok: false, message: apiErrorMessage(e) ?? 'Test failed' });
+      setSmtpTestResult({ ok: false, message: apiErrorMessage(e) ?? 'Failed to send the test email. Check the email settings on the server and try again.' });
     } finally {
       setSmtpTesting(false);
     }
@@ -936,7 +1001,7 @@ export default function AdminPage() {
       if (warning) showToast(warning, 'warning', BACKUP_WARNING_MS);
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      setBackupCreateError(apiErrorMessage(e) ?? 'Failed to create backup');
+      setBackupCreateError(apiErrorMessage(e) ?? 'Failed to create backup. Try again.');
     } finally {
       setCreatingBackup(false);
     }
@@ -950,7 +1015,7 @@ export default function AdminPage() {
       setBackups(prev => prev.filter(b => b.filename !== filename));
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      showToast(apiErrorMessage(e) ?? 'Failed to delete backup', 'error');
+      showToast(apiErrorMessage(e) ?? 'Failed to delete backup. Try again.', 'error');
     } finally {
       setDeletingBackupFile(null);
     }
@@ -993,7 +1058,7 @@ export default function AdminPage() {
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
       if (saidByNotice(err)) return;
-      setSettingsError(apiErrorMessage(e) ?? 'Failed to save settings');
+      setSettingsError(apiErrorMessage(e) ?? 'Failed to save settings. Try again.');
     } finally {
       setSettingsSaving(false);
     }
@@ -1004,13 +1069,70 @@ export default function AdminPage() {
   // ============================================
 
   const filteredUsers = useMemo(() => {
-    const q = debouncedUserSearch.toLowerCase();
+    const q = userSearch.toLowerCase();
     if (!q) return users;
     return users.filter(u =>
       u.email.toLowerCase().includes(q) ||
       u.displayName.toLowerCase().includes(q)
     );
-  }, [users, debouncedUserSearch]);
+  }, [users, userSearch]);
+
+  // The panel on screen under a user's row, as `kind:userId`, for a request
+  // that is answered after another was opened.
+  const panel = resetTarget ? `reset:${resetTarget.id}`
+    : resetMfaConfirmId ? `mfa:${resetMfaConfirmId}`
+    : deletingUser ? `delete:${deletingUser.id}` : '';
+  const panelInList = activeTab === 'users' && filteredUsers.some(u => panel.endsWith(`:${u.id}`));
+  // As it is drawn: an answer may come before an ordinary effect has run.
+  useLayoutEffect(() => {
+    openPanel.current = panelInList ? panel : '';
+  }, [panel, panelInList]);
+
+  // A password whose user the search has hidden shows above the list.
+  const passwordsNotInList = tempPasswords.filter(p => !filteredUsers.some(u => u.id === p.userId));
+  const passwordPanel = (ready: ReadyPassword) => (
+    <TemporaryPassword
+      name={ready.name}
+      password={ready.password}
+      onCopy={setCopied => handleCopyToClipboard(ready.password, setCopied)}
+      onClose={() => closeTempPassword(ready.userId)}
+      copyId={userControl(ready.userId, 'copy')}
+    />
+  );
+
+  // The same functions at each draw, so a row is drawn again only for its own user or asset.
+  const actOnUser = useStableHandler((action: UserAction, u: AdminListedUser) => {
+    const actions: Record<UserAction, () => void> = {
+      role: () => setRoleChangeTarget(u),
+      globalAssets: () => { void handleToggleGlobalAssets(u); },
+      templates: () => { void handleToggleTemplateEditor(u); },
+      apiKeys: () => { void handleToggleApiKeys(u); },
+      invite: () => { void handleResendInvite(u.id); },
+      clearLock: () => setLockToClear(u),
+      approve: () => { void handleApproveUser(u.id); },
+      mfa: () => beforeRowPanel(() => {
+        closeResetModal();
+        closeDeleteModal();
+        closeMfaConfirm();
+        if (resetMfaConfirmId !== u.id) setResetMfaConfirmId(u.id);
+      }),
+      password: () => beforeRowPanel(() => {
+        closeResetModal();
+        closeDeleteModal();
+        closeMfaConfirm();
+        if (resetTarget?.id !== u.id) setResetTarget(u);
+      }),
+      delete: () => beforeRowPanel(() => {
+        if (deletingUser?.id === u.id) closeDeleteModal();
+        else void openDeleteModal(u);
+      }),
+    };
+    actions[action]();
+  });
+  const chooseAssetScope = useStableHandler((asset: Asset, scope: string) => {
+    if (scope === AssetScope.CAMPAIGN) setAssetScopePicker({ assetId: asset.id, campaignId: '' });
+    else if (scope !== asset.scope) void handleAdminAssetScopeChange(asset, scope);
+  });
 
   // ============================================
   // Tab bar config
@@ -1041,6 +1163,9 @@ export default function AdminPage() {
   // Render
   // ============================================
 
+  const userNames = namesApart(filteredUsers.map((u) => u.displayName));
+  const assetNames = namesApart(adminAssets.map((asset) => asset.name));
+
   return (
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
 
@@ -1050,7 +1175,7 @@ export default function AdminPage() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               <button
-                onClick={() => navigate('/dashboard')}
+                onClick={() => leavePage('/dashboard')}
                 aria-label="Back to Dashboard"
                 className="flex items-center gap-1 text-sm text-warm-gray hover:text-brand-ink transition-colors"
               >
@@ -1080,15 +1205,16 @@ export default function AdminPage() {
                 edges, so the page never does; from 1024 px they wrap onto
                 a second row where the strip is too narrow for all eight.
                 The strip's padding keeps a focus
-                ring and the open tab's lower edge inside it, and an end
-                with more tabs past it fades under a chevron that is only
-                for the eye (ScrollCue.tsx). */}
+                ring and the open tab's lower edge inside it. It shows no
+                scrollbar, which would lie over that ring: an end with
+                more tabs past it fades under a chevron that is only for
+                the eye (ScrollCue.tsx). */}
             <div
               ref={tabStripCue}
               role="tablist"
               aria-label="Admin tabs"
               className={cn(
-                'flex gap-1 mt-4 lg:flex-wrap max-lg:-mx-4 max-lg:px-4 max-lg:py-1 max-lg:overflow-x-auto max-lg:overscroll-x-contain',
+                'flex gap-1 mt-4 lg:flex-wrap max-lg:-mx-4 max-lg:px-4 max-lg:pt-1 max-lg:pb-1.5 max-lg:overflow-x-auto max-lg:overscroll-x-contain max-lg:[scrollbar-width:none]',
                 scrollFade(tabStripMore, { belowLg: true })
               )}
             >
@@ -1102,12 +1228,9 @@ export default function AdminPage() {
                   tabIndex={activeTab === tab.id ? 0 : -1}
                   onClick={() => setActiveTab(tab.id)}
                   onKeyDown={(event) => onTabKeyDown(event, index)}
-                  // A tab reached with the keyboard comes wholly into view;
-                  // the browser stops at one partly shown.
-                  onFocus={(e) => { if (tabStripRef.current) keepInStrip(tabStripRef.current, e.currentTarget); }}
                   className={`flex items-center gap-2 shrink-0 px-4 py-2 pointer-coarse:min-h-11 rounded-t-lg text-sm font-medium transition-colors ${
                     activeTab === tab.id
-                      ? 'bg-paper text-brand-ink border border-b-paper border-moss-green/20 -mb-px'
+                      ? 'bg-paper text-brand-ink border border-b-paper border-field-edge -mb-px'
                       : 'text-warm-gray hover:text-brand-ink hover:bg-paper/50'
                   }`}
                 >
@@ -1123,9 +1246,13 @@ export default function AdminPage() {
 
       {/* ---- Main ---- */}
       <main id="main-content" className="max-w-7xl mx-auto px-4 py-8">
+        <SignInAgain notice />
 
-        {/* Either form keeps what is in it while another tab is open. */}
-        <KeptWhileSignedOut typed={settingsUnsaved || appearanceUnsaved} then="then come back and save them in Settings or Appearance." />
+        {/* The two settings forms keep what is in them while another tab is open. */}
+        <KeptWhileSignedOut
+          typed={settingsUnsaved || appearanceUnsaved || isDeleteEmailTyped}
+          then={settingsUnsaved || appearanceUnsaved ? 'then come back and save them in Settings or Appearance.' : 'then come back and press Delete.'}
+        />
 
         {/* ===== DASHBOARD TAB ===== */}
         {activeTab === 'dashboard' && (
@@ -1134,7 +1261,7 @@ export default function AdminPage() {
               <h2 className="text-xl font-semibold text-brand-ink">System Overview</h2>
               <Button
                 onClick={loadStats}
-                disabled={statsLoading}
+                busy={statsLoading}
                 variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${statsLoading ? 'animate-spin' : ''}`} />
@@ -1143,9 +1270,9 @@ export default function AdminPage() {
             </div>
 
             {statsError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
                 {statsError}
-              </div>
+              </ErrorLine>
             )}
 
             {statsLoading && !stats ? (
@@ -1314,7 +1441,7 @@ export default function AdminPage() {
                 </Button>
                 <Button
                   onClick={loadUsers}
-                  disabled={usersLoading}
+                  busy={usersLoading}
                   variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${usersLoading ? 'animate-spin' : ''}`} />
@@ -1322,24 +1449,27 @@ export default function AdminPage() {
                 </Button>
               </div>
             </div>
+            {configFailed && (
+              <LoadFailed onRetry={loadServerConfig} className="mb-4">
+                Whether this server sends email could not be read, so Invite User is not offered.
+              </LoadFailed>
+            )}
 
             {usersError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
                 {usersError}
-              </div>
+              </ErrorLine>
             )}
 
             {/* Search */}
-            <div className="relative mb-4">
-              <input
-                type="text"
-                placeholder="Search by name or email..."
-                value={userSearch}
-                onChange={e => setUserSearch(e.target.value)}
-                className="input-cozy pl-9 w-full max-w-sm"
-              />
-              <SearchIcon className="left-3" />
-            </div>
+            <TableSearchBox
+              id={USER_SEARCH_ID} label="Search users" placeholder="Search by name or email..."
+              initial={userSearch} onSearch={setUserSearch} className="mb-4 max-w-sm"
+            />
+
+            {passwordsNotInList.map(ready => (
+              <div key={ready.userId} className="glass-panel p-4 mb-4">{passwordPanel(ready)}</div>
+            ))}
 
             {usersLoading && users.length === 0 ? (
               <div className="glass-panel overflow-hidden">
@@ -1347,7 +1477,7 @@ export default function AdminPage() {
               </div>
             ) : (
               <div className="glass-panel overflow-hidden">
-                <div className="overflow-x-auto">
+                <div className="@container overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-warm-gray/20 bg-moss-green/5">
@@ -1364,445 +1494,176 @@ export default function AdminPage() {
                       {filteredUsers.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="text-center py-10 text-warm-gray">
-                            {userSearch ? 'No users match your search.' : 'No users found.'}
+                            {usersError && users.length === 0 ? 'Not loaded' : userSearch ? 'No users match your search.' : 'No users found.'}
                           </td>
                         </tr>
                       ) : (
-                        filteredUsers.map(u => {
+                        filteredUsers.map((u, index) => {
                           const isSelf = u.id === user?.id;
-                          const isRoleChanging = roleChangingId === u.id;
                           const isDeleteExpanded = deletingUser?.id === u.id;
                           const isResetExpanded = resetTarget?.id === u.id;
+                          const readyPassword = tempPasswords.find(p => p.userId === u.id);
+                          const refusal = deleteRefusal?.userId === u.id ? deleteRefusal : null;
                           const isMfaConfirm = resetMfaConfirmId === u.id;
-                          const isPending = u.isApproved === false;
-                          const isApproving = approvingUserId === u.id;
 
                           return (
                             <React.Fragment key={u.id}>
-                              <tr className="border-b border-warm-gray/10 hover:bg-moss-green/5 transition-colors">
-                                {/* User */}
-                                <td className="px-4 py-3">
-                                  <div className="flex items-center gap-2">
-                                    <div className="w-8 h-8 rounded-full bg-moss-green/15 flex items-center justify-center text-brand-ink font-medium text-xs shrink-0">
-                                      {u.displayName.charAt(0).toUpperCase()}
-                                    </div>
-                                    <span className="font-medium text-stone-gray">{u.displayName}</span>
-                                    {isSelf && (
-                                      <span className="text-xs text-warm-gray">(you)</span>
-                                    )}
-                                    {isPending && (
-                                      <span className="text-xs px-1.5 py-0.5 rounded-full bg-warning/10 text-warning-ink font-medium">Pending</span>
-                                    )}
-                                    {u.signInLockedUntil && (
-                                      <span
-                                        className="text-xs px-1.5 py-0.5 rounded-full bg-danger/10 text-danger-ink font-medium whitespace-nowrap"
-                                        title="Too many wrong passwords or sign-in codes. The account cannot sign in until then, or until the lock is cleared."
-                                      >
-                                        Locked until {formatLockTime(u.signInLockedUntil)}
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                {/* Email */}
-                                <td className="px-4 py-3 text-warm-gray">{u.email}</td>
-                                {/* Role */}
-                                <td className="px-4 py-3">
-                                  {/* On a touch screen the badges are 44 pixels tall and keep one line: the table scrolls sideways. */}
-                                  <div className="flex items-center gap-2 flex-wrap pointer-coarse:flex-nowrap pointer-coarse:whitespace-nowrap">
-                                    <button
-                                      onClick={() => !isSelf && !isRoleChanging && setRoleChangeTarget(u)}
-                                      disabled={isSelf || isRoleChanging}
-                                      aria-label={`Change role of ${u.displayName} (currently ${u.platformRole})`}
-                                      title={isSelf ? 'Cannot change your own role' : 'Change role (asks to confirm)'}
-                                      className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
-                                        u.platformRole === PlatformRole.ADMIN
-                                          ? 'bg-moss-green/15 text-brand-ink enabled:hover:bg-moss-green/20'
-                                          : 'bg-warm-gray/10 text-warm-gray enabled:hover:text-ink enabled:hover:bg-warm-gray/20'
-                                      } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
-                                    >
-                                      {isRoleChanging && <Loader2 className="w-3 h-3 animate-spin" />}
-                                      {u.platformRole}
-                                    </button>
-                                    {/* Global Assets toggle — only for non-admin users */}
-                                    {u.platformRole !== PlatformRole.ADMIN && (
-                                      <button
-                                        onClick={() => !isSelf && togglingGlobalAssets !== u.id && handleToggleGlobalAssets(u)}
-                                        disabled={isSelf || togglingGlobalAssets === u.id}
-                                        title="Can upload and delete global assets"
-                                        aria-label={`Global Assets, ${u.displayName}`}
-                                        aria-pressed={!!u.globalAssetManager}
-                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
-                                          u.globalAssetManager
-                                            ? 'bg-warm-amber/15 text-accent-ink hover:bg-warm-amber/20'
-                                            : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
-                                      >
-                                        {togglingGlobalAssets === u.id
-                                          ? <Loader2 className="w-3 h-3 animate-spin" />
-                                          : <Globe className="w-3 h-3" />
-                                        }
-                                        Global Assets
-                                      </button>
-                                    )}
-                                    {/* Template editor toggle — only for non-admin users */}
-                                    {u.platformRole !== PlatformRole.ADMIN && (
-                                      <button
-                                        onClick={() => !isSelf && togglingTemplateEditor !== u.id && handleToggleTemplateEditor(u)}
-                                        disabled={isSelf || togglingTemplateEditor === u.id}
-                                        title="Can edit and delete anyone's character template"
-                                        aria-label={`Templates, ${u.displayName}`}
-                                        aria-pressed={!!u.templateEditor}
-                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
-                                          u.templateEditor
-                                            ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/20'
-                                            : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
-                                      >
-                                        {togglingTemplateEditor === u.id
-                                          ? <Loader2 className="w-3 h-3 animate-spin" />
-                                          : <FileText className="w-3 h-3" />
-                                        }
-                                        Templates
-                                      </button>
-                                    )}
-                                    {/* API key toggle — admins hold keys regardless; shown while keys are on */}
-                                    {u.platformRole !== PlatformRole.ADMIN && settings?.apiKeysEnabled !== false && (
-                                      <button
-                                        onClick={() => !isSelf && togglingApiKeys !== u.id && handleToggleApiKeys(u)}
-                                        disabled={isSelf || togglingApiKeys === u.id}
-                                        title="Can make API keys for scripts and other tools"
-                                        aria-label={`API Keys, ${u.displayName}`}
-                                        aria-pressed={!!u.apiKeysEnabled}
-                                        className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
-                                          u.apiKeysEnabled
-                                            ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/20'
-                                            : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
-                                        } ${isSelf ? 'cursor-default' : 'cursor-pointer'}`}
-                                      >
-                                        {togglingApiKeys === u.id
-                                          ? <Loader2 className="w-3 h-3 animate-spin" />
-                                          : <KeyRound className="w-3 h-3" />
-                                        }
-                                        API Keys
-                                      </button>
-                                    )}
-                                  </div>
-                                </td>
-                                {/* MFA */}
-                                <td className="px-4 py-3">
-                                  <span className={`text-xs font-medium ${u.mfaEnabled ? 'text-success-ink' : 'text-warm-gray'}`}>
-                                    {u.mfaEnabled ? 'Enabled' : 'Off'}
-                                  </span>
-                                </td>
-                                {/* Joined */}
-                                <td className="px-4 py-3 text-warm-gray text-xs">{formatDate(u.createdAt)}</td>
-                                {/* Last Login */}
-                                <td className="px-4 py-3 text-warm-gray text-xs">
-                                  {u.lastLoginAt ? (
-                                    formatDate(u.lastLoginAt)
-                                  ) : (
-                                    <span className="inline-flex items-center rounded-full bg-warm-amber/15 text-accent-ink px-2 py-0.5 text-[10px] font-medium">
-                                      Never signed in
-                                    </span>
-                                  )}
-                                </td>
-                                {/* Actions */}
-                                <td className="px-4 py-3">
-                                  <div className="flex items-center justify-end gap-1.5">
-                                    {/* Resend invite: before a first sign-in, for an account with a password to set */}
-                                    {!u.lastLoginAt && u.hasPassword !== false && serverConfig?.smtp.configured && (
-                                      <button
-                                        onClick={() => handleResendInvite(u.id)}
-                                        disabled={resendingInviteId === u.id}
-                                        title="Email a fresh invitation link (invalidates any previous one)"
-                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/5 transition-colors disabled:opacity-50"
-                                      >
-                                        {resendingInviteId === u.id
-                                          ? <Loader2 className="w-3 h-3 animate-spin" />
-                                          : <Mail className="w-3 h-3" />}
-                                        Invite
-                                      </button>
-                                    )}
-                                    {/* Clear lock: only while the account's sign-in is locked */}
-                                    {u.signInLockedUntil && (
-                                      <button
-                                        onClick={() => setLockToClear(u)}
-                                        title="Let this account sign in again at once (asks to confirm)"
-                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors whitespace-nowrap"
-                                      >
-                                        <LockOpen className="w-3 h-3" />
-                                        Clear lock
-                                      </button>
-                                    )}
-                                    {/* Approve — only when pending */}
-                                    {isPending && (
-                                      <button
-                                        onClick={() => handleApproveUser(u.id)}
-                                        disabled={isApproving}
-                                        title="Approve this account"
-                                        className="touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded-sm border border-success/30 text-success-ink hover:bg-success/10 transition-colors disabled:opacity-50"
-                                      >
-                                        {isApproving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
-                                        Approve
-                                      </button>
-                                    )}
-                                    {/* Reset MFA — only when MFA enabled */}
-                                    {u.mfaEnabled && (
-                                      <button
-                                        onClick={() => {
-                                          if (isMfaConfirm) {
-                                            setResetMfaConfirmId(null);
-                                            setResetMfaError('');
-                                          } else {
-                                            closeResetModal();
-                                            closeDeleteModal();
-                                            setResetMfaConfirmId(u.id);
-                                            setResetMfaError('');
-                                          }
-                                        }}
-                                        disabled={isSelf}
-                                        title={isSelf ? 'Cannot reset your own MFA here' : 'Reset MFA'}
-                                        className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
-                                          isSelf
-                                            ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'
-                                            : 'border-warning/30 text-warning-ink hover:bg-warning/10'
-                                        }`}
-                                      >
-                                        <Shield className="w-3 h-3" />
-                                        MFA
-                                      </button>
-                                    )}
-                                    {/* Reset Password */}
-                                    <Button
-                                      onClick={() => {
-                                      if (isResetExpanded) {
-                                      closeResetModal();
-                                      } else {
-                                      closeDeleteModal();
-                                      setResetMfaConfirmId(null);
-                                      setResetTarget(u);
-                                      setTempPassword('');
-                                      setResetError('');
-                                      }
-                                      }}
-                                      disabled={isSelf}
-                                      title={isSelf ? 'Cannot reset your own password here' : 'Reset password'}
-                                      variant="secondary" className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}`}
-                                    >
-                                      <RefreshCw className="w-3 h-3" />
-                                      Pwd
-                                    </Button>
-                                    {/* Delete */}
-                                    <button
-                                      onClick={() => {
-                                        if (isDeleteExpanded) {
-                                          closeDeleteModal();
-                                        } else {
-                                          openDeleteModal(u);
-                                        }
-                                      }}
-                                      disabled={isSelf || loadingDeleteWarning === u.id}
-                                      title={isSelf ? 'Cannot delete your own account' : 'Delete user'}
-                                      className={`touch-target text-xs py-1 px-2 flex items-center justify-center gap-1 rounded border transition-colors ${
-                                        isSelf
-                                          ? 'opacity-40 cursor-not-allowed border-warm-gray/20 text-warm-gray'
-                                          : 'border-danger/30 text-danger-ink hover:bg-danger/10'
-                                      }`}
-                                    >
-                                      {loadingDeleteWarning === u.id
-                                        ? <Loader2 className="w-3 h-3 animate-spin" />
-                                        : <Trash2 className="w-3 h-3" />
-                                      }
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
+                              <UserRow
+                                user={u}
+                                called={userNames[index]}
+                                isSelf={isSelf}
+                                changingRole={roleChangingId === u.id}
+                                changingAssets={togglingGlobalAssets === u.id}
+                                changingTemplates={togglingTemplateEditor === u.id}
+                                changingApiKeys={togglingApiKeys === u.id}
+                                inviting={resendingInviteId === u.id}
+                                approving={approvingUserId === u.id}
+                                countingFiles={loadingDeleteWarning === u.id}
+                                offersApiKeys={settings?.apiKeysEnabled !== false}
+                                sendsEmail={serverConfig?.smtp.configured === true}
+                                onAction={actOnUser}
+                              />
 
                               {/* MFA Reset Inline Confirm */}
                               {isMfaConfirm && (
-                                <tr className="bg-warning/10 border-b border-warm-gray/10">
-                                  <td colSpan={7} className="px-6 py-4">
-                                    <div className="max-w-md">
-                                      <p className="text-sm font-medium text-warning-ink mb-1">
-                                        Reset MFA for <strong>{u.displayName}</strong>?
-                                      </p>
-                                      <p className="text-xs text-warning-ink mb-3">
-                                        This clears their authenticator app enrollment and signs them out everywhere. They sign in with their password alone until they set it up again; an administrator is asked to set it up within 7 days.
-                                      </p>
-                                      {resetMfaError && (
-                                        <p role="alert" className="text-xs text-danger-ink mb-2">{resetMfaError}</p>
-                                      )}
-                                      <div className="flex items-center gap-2">
-                                        <button
-                                          onClick={() => handleResetMfa(u.id)}
-                                          disabled={isResettingMfa}
-                                          className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning/15 border border-warning/30 text-warning-ink hover:bg-warning/20 disabled:opacity-50 transition-colors"
-                                        >
-                                          {isResettingMfa && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                          Confirm Reset
-                                        </button>
-                                        <Button
-                                          onClick={() => { setResetMfaConfirmId(null); setResetMfaError(''); }}
-                                          variant="secondary" className="text-sm py-1.5 px-4"
-                                        >
-                                          Cancel
-                                        </Button>
-                                      </div>
-                                    </div>
-                                  </td>
-                                </tr>
+                                <PanelUnderRow columns={7} className="bg-warning/10">
+                                  <p className="text-sm font-medium text-warning-ink mb-1">
+                                    Reset MFA for <strong>{u.displayName}</strong>?
+                                  </p>
+                                  <p className="text-xs text-warning-ink mb-3">
+                                    This clears their authenticator app enrollment and signs them out everywhere. They sign in with their password alone until they set it up again; an administrator is asked to set it up within 7 days.
+                                  </p>
+                                  {mfaRefusal?.userId === u.id && (
+                                    <p role="alert" className="text-xs text-danger-ink mb-2">{mfaRefusal.message}</p>
+                                  )}
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      onClick={unlessBusy(isResettingMfa, () => handleResetMfa(u))}
+                                      aria-disabled={isResettingMfa}
+                                      className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning/15 border border-warning/30 text-warning-ink hover:bg-warning/20 disabled:opacity-50 transition-colors"
+                                    >
+                                      {isResettingMfa && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                      Confirm Reset
+                                    </button>
+                                    <Button
+                                      onClick={() => { closeMfaConfirm(); focusNext(userControl(u.id, 'mfa')); }}
+                                      variant="secondary" className="text-sm py-1.5 px-4"
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                </PanelUnderRow>
                               )}
 
                               {/* Resend invite result */}
                               {resendInviteResult?.id === u.id && (
-                                <tr className="bg-moss-green/5 border-b border-warm-gray/10">
-                                  <td colSpan={7} className="px-6 py-2">
-                                    <p className="text-xs text-stone-gray">{resendInviteResult.message}</p>
-                                  </td>
-                                </tr>
+                                <PanelUnderRow columns={7} className="bg-moss-green/5">
+                                  <p className="text-xs text-stone-gray">{resendInviteResult.message}</p>
+                                </PanelUnderRow>
                               )}
+                              {/* A temporary password, whichever panel is open */}
+                              {readyPassword && (
+                                <PanelUnderRow columns={7} className="bg-info/10">{passwordPanel(readyPassword)}</PanelUnderRow>
+                              )}
+
                               {/* Reset Password Inline Panel */}
-                              {isResetExpanded && (
-                                <tr className="bg-info/10 border-b border-warm-gray/10">
-                                  <td colSpan={7} className="px-6 py-4">
-                                    <div className="max-w-md">
-                                      <p className="text-sm font-medium text-stone-gray mb-3">
-                                        Reset password for <strong>{u.displayName}</strong>
-                                      </p>
-                                      {tempPassword ? (
-                                        <div>
-                                          <p className="text-xs text-warm-gray mb-2">
-                                            Temporary password generated. Share it securely - the user must change it on next login.
-                                          </p>
-                                          <div className="flex items-center gap-2">
-                                            <code className="flex-1 bg-paper border border-warm-gray/30 rounded-sm px-3 py-2 text-sm font-mono text-ink-secondary select-all">
-                                              {tempPassword}
-                                            </code>
-                                            <Button
-                                              onClick={() => handleCopyToClipboard(tempPassword, setCopied)}
-                                              variant="secondary" className="group flex items-center gap-1 text-xs py-2 px-3"
-                                            >
-                                              {copied ? <Check className="w-3.5 h-3.5 text-success-ink group-hover:text-brand-text" /> : <Copy className="w-3.5 h-3.5" />}
-                                              {copied ? 'Copied' : 'Copy'}
-                                            </Button>
-                                          </div>
-                                          <button
-                                            onClick={closeResetModal}
-                                            className="mt-3 text-xs text-warm-gray hover:text-stone-gray"
-                                          >
-                                            Close
-                                          </button>
-                                        </div>
+                              {isResetExpanded && !readyPassword && (
+                                <PanelUnderRow columns={7} className="bg-info/10">
+                                  <p className="text-sm font-medium text-stone-gray mb-3">
+                                    Reset password for <strong>{u.displayName}</strong>
+                                  </p>
+                                  <div className="space-y-3">
+                                    {/* Option 1: Generate temporary password */}
+                                    <div>
+                                      <p className="text-xs text-warm-gray mb-1.5">Generate a temporary password to share with the user directly:</p>
+                                      {resetRefusal?.userId === u.id && (
+                                        <p role="alert" className="text-xs text-danger-ink mb-1.5">{resetRefusal.message}</p>
+                                      )}
+                                      <Button
+                                        onClick={() => handleResetPassword(u)}
+                                        busy={resettingId !== null || sendingLinkId !== null}
+                                        className="flex items-center gap-2 text-sm py-1.5 px-4"
+                                      >
+                                        {resettingId === u.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                        Generate Temporary Password
+                                      </Button>
+                                    </div>
+
+                                    {/* Option 2: Send reset link via email */}
+                                    <div>
+                                      <p className="text-xs text-warm-gray mb-1.5">Or send a password reset link to their email address:</p>
+                                      {linkSentId === u.id ? (
+                                        <p className="text-xs text-success-ink flex items-center gap-1">
+                                          <Check className="w-3.5 h-3.5" /> Reset link sent to {u.email}
+                                        </p>
                                       ) : (
-                                        <div className="space-y-3">
-                                          {/* Option 1: Generate temporary password */}
-                                          <div>
-                                            <p className="text-xs text-warm-gray mb-1.5">Generate a temporary password to share with the user directly:</p>
-                                            {resetError && (
-                                              <p role="alert" className="text-xs text-danger-ink mb-1.5">{resetError}</p>
-                                            )}
-                                            <Button
-                                              onClick={handleResetPassword}
-                                              disabled={isResetting || isSendingResetLink}
-                                              className="flex items-center gap-2 text-sm py-1.5 px-4"
-                                            >
-                                              {isResetting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                              Generate Temporary Password
-                                            </Button>
-                                          </div>
-
-                                          {/* Option 2: Send reset link via email */}
-                                          <div>
-                                            <p className="text-xs text-warm-gray mb-1.5">Or send a password reset link to their email address:</p>
-                                            {resetLinkSent ? (
-                                              <p className="text-xs text-success-ink flex items-center gap-1">
-                                                <Check className="w-3.5 h-3.5" /> Reset link sent to {resetTarget?.email}
-                                              </p>
-                                            ) : (
-                                              <>
-                                                {resetLinkError && (
-                                                  <p role="alert" className="text-xs text-danger-ink mb-1.5">{resetLinkError}</p>
-                                                )}
-                                                <Button
-                                                  onClick={handleSendPasswordResetLink}
-                                                  disabled={isSendingResetLink || isResetting}
-                                                  variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-4"
-                                                >
-                                                  {isSendingResetLink ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
-                                                  Send Reset Link
-                                                </Button>
-                                              </>
-                                            )}
-                                          </div>
-
-                                          <button
-                                            onClick={closeResetModal}
-                                            className="text-xs text-warm-gray hover:text-stone-gray"
+                                        <>
+                                          {linkRefusal?.userId === u.id && (
+                                            <p role="alert" className="text-xs text-danger-ink mb-1.5">{linkRefusal.message}</p>
+                                          )}
+                                          <Button
+                                            onClick={() => handleSendPasswordResetLink(u)}
+                                            busy={resettingId !== null || sendingLinkId !== null}
+                                            variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-4"
                                           >
-                                            Cancel
-                                          </button>
-                                        </div>
+                                            {sendingLinkId === u.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                                            Send Reset Link
+                                          </Button>
+                                        </>
                                       )}
                                     </div>
-                                  </td>
-                                </tr>
+
+                                    <button
+                                      id={userControl(u.id, 'cancel-reset')}
+                                      onClick={() => { closeResetModal(); focusNext(userControl(u.id, 'reset')); }}
+                                      className="text-xs text-warm-gray hover:text-stone-gray"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </PanelUnderRow>
                               )}
 
                               {/* Delete Inline Panel */}
                               {isDeleteExpanded && (
-                                <tr className="bg-danger/10 border-b border-warm-gray/10">
-                                  <td colSpan={7} className="px-6 py-4">
-                                    <div className="max-w-md">
-                                      <p className="text-sm font-medium text-danger-ink mb-1">
-                                        Delete <strong>{u.displayName}</strong>?
-                                      </p>
-                                      <p className="text-xs text-warm-gray mb-3">
-                                        This action is permanent. Type their email address to confirm.
-                                      </p>
-                                      {deletingUserAssetCount > 0 && (
-                                        <div className="flex items-start gap-2 mb-3 p-2.5 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">
-                                          <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-warning-ink" />
-                                          <span>
-                                            This user has <strong>{deletingUserAssetCount}</strong> personal file{deletingUserAssetCount !== 1 ? 's' : ''}. Their avatar, and any of them nothing uses and no campaign shares, are deleted with the account.
-                                            The rest stay, owned by no one, and a file a campaign uses can then be seen by admins alone.
-                                            To keep one usable, move it to Global or into the campaign from the <button onClick={() => { closeDeleteModal(); setActiveTab('assets'); }} className="underline hover:no-underline">Assets tab</button> first.
-                                          </span>
-                                        </div>
-                                      )}
-                                      <KeptWhileSignedOut typed={deleteEmail !== ''} then="then come back and press Delete." />
-                                      {deleteError && (
-                                        <p role="alert" className="text-xs text-danger-ink mb-2">{deleteError}</p>
-                                      )}
-                                      {deleteBlockers.length > 0 && (
-                                        <DeletionBlockers campaigns={deleteBlockers} onCleared={clearDeleteBlocker} onError={setDeleteError} />
-                                      )}
-                                      <div className="flex items-center gap-2">
-                                        <input
-                                          // No shared limit: it confirms a deletion.
-                                          type="email"
-                                          placeholder={u.email}
-                                          value={deleteEmail}
-                                          onChange={e => setDeleteEmail(e.target.value)}
-                                          className="input-cozy text-sm flex-1"
-                                        />
-                                        <button
-                                          onClick={handleDeleteUser}
-                                          disabled={deleteEmail !== u.email || isDeleting}
-                                          className="flex items-center gap-1 px-4 py-2 rounded-lg text-sm font-medium bg-danger-fill text-white hover:bg-danger-fill disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                                        >
-                                          {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                          Delete
-                                        </button>
-                                        <Button
-                                          onClick={closeDeleteModal}
-                                          variant="secondary" className="text-sm py-2 px-4"
-                                        >
-                                          Cancel
-                                        </Button>
-                                      </div>
+                                <PanelUnderRow columns={7} className="bg-danger/10">
+                                  <p className="text-sm font-medium text-danger-ink mb-1">
+                                    Delete <strong>{u.displayName}</strong>?
+                                  </p>
+                                  <p className="text-xs text-warm-gray mb-3">
+                                    This action is permanent. Type their email address to confirm.
+                                  </p>
+                                  {deletingUserAssetCount !== 0 && (
+                                    <div className="flex items-start gap-2 mb-3 p-2.5 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">
+                                      <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-warning-ink" />
+                                      <span>
+                                        {deletingUserAssetCount === null
+                                          ? <>This user&apos;s personal files could not be counted. </>
+                                          : <>This user has <strong>{deletingUserAssetCount}</strong> personal file{deletingUserAssetCount !== 1 ? 's' : ''}. </>}
+                                        Their avatar, and any of them nothing uses and no campaign shares, are deleted with the account.
+                                        The rest stay, owned by no one, and a file a campaign uses can then be seen by admins alone.
+                                        To keep one usable, move it to Global or into the campaign from the <button onClick={() => { closeDeleteModal(); setActiveTab('assets'); }} className="underline hover:no-underline">Assets tab</button> first.
+                                      </span>
                                     </div>
-                                  </td>
-                                </tr>
+                                  )}
+                                  {refusal && (
+                                    <p role="alert" className="text-xs text-danger-ink mb-2">{refusal.message}</p>
+                                  )}
+                                  {refusal && refusal.blockers.length > 0 && (
+                                    <DeletionBlockers
+                                      campaigns={refusal.blockers}
+                                      onCleared={campaignId => clearDeleteBlocker(u.id, campaignId)}
+                                      onError={message => refuseDeleteBlocker(u, message)}
+                                    />
+                                  )}
+                                  <ConfirmByEmail
+                                    email={u.email}
+                                    deleting={isDeleting}
+                                    onConfirm={() => handleDeleteUser(u)}
+                                    onCancel={() => { closeDeleteModal(); focusNext(userControl(u.id, 'delete')); }}
+                                    onTyped={setDeleteEmailTyped}
+                                  />
+                                </PanelUnderRow>
                               )}
                             </React.Fragment>
                           );
@@ -1813,7 +1674,7 @@ export default function AdminPage() {
                 </div>
                 {users.length > 0 && (
                   <div className="px-4 py-2 border-t border-warm-gray/10 text-xs text-warm-gray">
-                    {filteredUsers.length} of {users.length} users
+                    {filteredUsers.length} of {counted(users.length, 'user')}
                   </div>
                 )}
               </div>
@@ -1827,8 +1688,8 @@ export default function AdminPage() {
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-xl font-semibold text-brand-ink">Asset Management</h2>
               <Button
-                onClick={() => loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, debouncedAdminAssetsSearch, adminAssetsOwner)}
-                disabled={adminAssetsLoading}
+                onClick={() => loadAdminAssets(adminAssetsPage, adminAssetsScope, adminAssetsType, adminAssetsSearch, adminAssetsOwner)}
+                busy={adminAssetsLoading}
                 variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${adminAssetsLoading ? 'animate-spin' : ''}`} />
@@ -1838,31 +1699,17 @@ export default function AdminPage() {
 
             {/* Filter Bar */}
             <div className="flex flex-wrap items-center gap-3 mb-4">
-              {/* Search */}
-              <div className="relative flex-1 min-w-48">
-                <input
-                  type="text"
-                  placeholder="Search by name…"
-                  value={adminAssetsSearch}
-                  onChange={e => setAdminAssetsSearch(e.target.value)}
-                  className="input-cozy pl-9 w-full"
-                />
-                <SearchIcon className="left-3" />
-                {adminAssetsSearch && (
-                  <button
-                    onClick={() => setAdminAssetsSearch('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-warm-gray hover:text-stone-gray"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+              <TableSearchBox
+                label="Search assets" placeholder="Search by name…"
+                initial={adminAssetsSearch} onSearch={setAdminAssetsSearch} className="flex-1 min-w-48"
+              />
 
               {/* Scope filter */}
               <select
                 value={adminAssetsScope}
                 onChange={e => setAdminAssetsScope(e.target.value)}
                 className="input-cozy text-sm"
+                aria-label="Scope"
               >
                 <option value="">All Scopes</option>
                 <option value="GLOBAL">Global</option>
@@ -1899,9 +1746,9 @@ export default function AdminPage() {
             </div>
 
             {adminAssetsError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
                 {adminAssetsError}
-              </div>
+              </ErrorLine>
             )}
 
             <div className="glass-panel overflow-hidden">
@@ -1910,10 +1757,10 @@ export default function AdminPage() {
               ) : adminAssets.length === 0 ? (
                 <div className="text-center py-12 text-warm-gray">
                   <Layers className="w-10 h-10 mx-auto mb-3 opacity-30" />
-                  <p className="text-sm">No assets found.</p>
+                  <p className="text-sm">{adminAssetsError ? 'Not loaded' : 'No assets found.'}</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="@container overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-warm-gray/20 bg-moss-green/5">
@@ -1928,170 +1775,63 @@ export default function AdminPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {adminAssets.map(asset => {
+                      {adminAssets.map((asset, index) => {
                         const isScopePickerOpen = assetScopePicker?.assetId === asset.id;
                         const isChangingScope = assetScopeChanging === asset.id;
-                        const isDeleting = assetDeleting === asset.id;
-
-                        // Thumb URL
-                        const thumbUrl = asset.type === AssetType.AVATAR
-                          ? (asset.uploadedById ? api.getAssetUrl(asset.uploadedById, 'avatars') : '')
-                          : asset.type === AssetType.MAP
-                            ? api.getAssetUrl(asset.id, 'maps')
-                            : asset.type === AssetType.TOKEN
-                              ? api.getAssetUrl(asset.id, 'tokens')
-                              : null;
 
                         return (
                           <React.Fragment key={asset.id}>
-                            <tr className={`border-b border-warm-gray/10 hover:bg-moss-green/5 transition-colors ${isDeleting ? 'opacity-50' : ''}`}>
-                              {/* Thumb */}
-                              <td className="px-3 py-2">
-                                <div className="w-10 h-10 rounded-sm bg-moss-green/10 overflow-hidden flex items-center justify-center shrink-0">
-                                  {thumbUrl ? (
-                                    <img src={thumbUrl} alt="" className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                                  ) : asset.type === AssetType.AUDIO ? (
-                                    <FileAudio className="w-5 h-5 text-spirit-ink" />
-                                  ) : asset.type === AssetType.DOCUMENT ? (
-                                    <FileText className="w-5 h-5 text-stone-gray/60" />
-                                  ) : (
-                                    <ImageIcon className="w-5 h-5 text-stone-gray/40" />
-                                  )}
-                                </div>
-                              </td>
-                              {/* Name */}
-                              <td className="px-3 py-2 max-w-[180px]">
-                                <p className="font-medium text-stone-gray truncate" title={asset.description ?? asset.name}>
-                                  {asset.name}
-                                </p>
-                                {asset.description && (
-                                  <p className="text-xs text-warm-gray truncate">{asset.description}</p>
-                                )}
-                              </td>
-                              {/* Type */}
-                              <td className="px-3 py-2">
-                                <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-full bg-parchment border border-moss-green/20 text-stone-gray">
-                                  {asset.type === AssetType.MAP && <MapPin className="w-3 h-3 text-accent-ink" />}
-                                  {asset.type === AssetType.TOKEN && <UserIcon className="w-3 h-3 text-brand-ink" />}
-                                  {asset.type === AssetType.AUDIO && <FileAudio className="w-3 h-3 text-spirit-ink" />}
-                                  {asset.type === AssetType.AVATAR && <UserIcon className="w-3 h-3 text-accent-ink" />}
-                                  {asset.type === AssetType.DOCUMENT && <FileText className="w-3 h-3 text-stone-gray" />}
-                                  {asset.type}
-                                </span>
-                              </td>
-                              {/* Scope */}
-                              <td className="px-3 py-2">
-                                <span className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-full font-medium ${
-                                  asset.scope === AssetScope.GLOBAL
-                                    ? 'bg-spirit/10 text-spirit-ink'
-                                    : asset.scope === AssetScope.USER
-                                      ? 'bg-moss-green/15 text-brand-ink'
-                                      : 'bg-warm-amber/15 text-accent-ink'
-                                }`}>
-                                  {asset.scope === AssetScope.GLOBAL && <Globe className="w-3 h-3" />}
-                                  {asset.scope === AssetScope.USER && <UserIcon className="w-3 h-3" />}
-                                  {asset.scope === AssetScope.CAMPAIGN && <Users className="w-3 h-3" />}
-                                  {assetScopeLabel(asset.scope)}
-                                </span>
-                              </td>
-                              {/* Uploader */}
-                              <td className="px-3 py-2 text-warm-gray text-xs">
-                                {asset.uploadedBy?.displayName ?? 'No one'}
-                              </td>
-                              {/* Campaign */}
-                              <td className="px-3 py-2 text-warm-gray text-xs">
-                                {asset.campaign?.name ?? '—'}
-                              </td>
-                              {/* Size */}
-                              <td className="px-3 py-2 text-warm-gray text-xs whitespace-nowrap">
-                                {formatFileSize(asset.fileSize, ADMIN_SIZES)}
-                              </td>
-                              {/* Actions */}
-                              <td className="px-3 py-2">
-                                <div className="flex items-center justify-end gap-1.5">
-                                  {/* Scope change dropdown */}
-                                  <div className="relative">
-                                    <select
-                                      value={asset.scope}
-                                      disabled={isChangingScope || isDeleting}
-                                      onChange={e => {
-                                        const newScope = e.target.value;
-                                        if (newScope === AssetScope.CAMPAIGN) {
-                                          setAssetScopePicker({ assetId: asset.id, campaignId: '' });
-                                        } else if (newScope !== asset.scope) {
-                                          handleAdminAssetScopeChange(asset, newScope);
-                                        }
-                                      }}
-                                      className="text-xs py-1 px-2 pr-6 rounded-sm border border-moss-green/30 text-stone-gray bg-paper-white hover:border-moss-green/60 cursor-pointer disabled:opacity-50 appearance-none"
-                                      title="Change scope"
-                                    >
-                                      <option value={AssetScope.GLOBAL}>Global</option>
-                                      <option value={AssetScope.USER}>Personal</option>
-                                      <option value={AssetScope.CAMPAIGN}>Campaign…</option>
-                                    </select>
-                                    {isChangingScope && (
-                                      <Loader2 className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 animate-spin text-brand-ink pointer-events-none" />
-                                    )}
-                                    {!isChangingScope && (
-                                      <ArrowRightLeft className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-warm-gray pointer-events-none" />
-                                    )}
-                                  </div>
-                                  {/* Delete */}
-                                  <button
-                                    onClick={() => setAssetToDelete(asset)}
-                                    disabled={isDeleting || isChangingScope}
-                                    className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-50"
-                                    title="Delete asset"
-                                    aria-label={`Delete asset ${asset.name}`}
-                                  >
-                                    {isDeleting
-                                      ? <Loader2 className="w-3 h-3 animate-spin" />
-                                      : <Trash2 className="w-3 h-3" />
-                                    }
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
+                            <AssetRow
+                              asset={asset}
+                              called={assetNames[index]}
+                              changingScope={isChangingScope}
+                              deleting={assetDeleting === asset.id}
+                              onScope={chooseAssetScope}
+                              onDelete={setAssetToDelete}
+                            />
 
                             {/* Campaign picker row */}
                             {isScopePickerOpen && (
-                              <tr className="bg-warm-amber/5 border-b border-warm-gray/10">
-                                <td colSpan={8} className="px-6 py-3">
-                                  <div className="flex items-center gap-3 max-w-lg">
-                                    <Users className="w-4 h-4 text-accent-ink shrink-0" />
-                                    <p className="text-xs text-stone-gray font-medium whitespace-nowrap">Move to campaign:</p>
-                                    <select
-                                      value={assetScopePicker?.campaignId ?? ''}
-                                      onChange={e => setAssetScopePicker(p => p ? { ...p, campaignId: e.target.value } : null)}
-                                      className="input-cozy text-xs flex-1"
-                                      autoFocus
-                                    >
-                                      <option value="">- select campaign -</option>
-                                      {adminCampaigns.map(c => (
-                                        <option key={c.id} value={c.id}>{c.name}</option>
-                                      ))}
-                                    </select>
-                                    <Button
-                                      onClick={() => {
-                                      if (assetScopePicker?.campaignId) {
-                                      handleAdminAssetScopeChange(asset, AssetScope.CAMPAIGN, assetScopePicker.campaignId);
-                                      }
-                                      }}
-                                      disabled={!assetScopePicker?.campaignId || isChangingScope}
-                                      className="text-xs py-1 px-3 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
-                                    >
-                                      {isChangingScope && <Loader2 className="w-3 h-3 animate-spin" />}
-                                      Move
-                                    </Button>
-                                    <Button
-                                      onClick={() => setAssetScopePicker(null)}
-                                      variant="secondary" className="text-xs py-1 px-3"
-                                    >
-                                      Cancel
-                                    </Button>
-                                  </div>
-                                </td>
-                              </tr>
+                              <PanelUnderRow columns={8} className="bg-warm-amber/5">
+                                <div className="flex flex-wrap items-center gap-3">
+                                  <Users className="w-4 h-4 text-accent-ink shrink-0" />
+                                  <p className="text-xs text-stone-gray font-medium whitespace-nowrap">Move to campaign:</p>
+                                  {adminCampaignsFailed && (
+                                    <LoadFailed onRetry={loadAdminCampaigns} className="text-xs">The campaigns could not be loaded.</LoadFailed>
+                                  )}
+                                  <select
+                                    value={assetScopePicker?.campaignId ?? ''}
+                                    aria-label={`Move ${assetNames[index]} to campaign`}
+                                    onChange={e => setAssetScopePicker(p => p ? { ...p, campaignId: e.target.value } : null)}
+                                    className="input-cozy text-xs min-w-0 flex-1 max-sm:basis-full"
+                                    autoFocus
+                                  >
+                                    <option value="">- select campaign -</option>
+                                    {adminCampaigns.map(c => (
+                                      <option key={c.id} value={c.id}>{c.name}</option>
+                                    ))}
+                                  </select>
+                                  <Button
+                                    onClick={() => {
+                                    if (assetScopePicker?.campaignId) {
+                                    handleAdminAssetScopeChange(asset, AssetScope.CAMPAIGN, assetScopePicker.campaignId);
+                                    }
+                                    }}
+                                    busy={isChangingScope}
+                                    disabled={!assetScopePicker?.campaignId}
+                                    className="text-xs py-1 px-3 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  >
+                                    {isChangingScope && <Loader2 className="w-3 h-3 animate-spin" />}
+                                    Move
+                                  </Button>
+                                  <Button
+                                    onClick={() => { setAssetScopePicker(null); focusNext(assetScopeId(asset.id)); }}
+                                    variant="secondary" className="text-xs py-1 px-3"
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              </PanelUnderRow>
                             )}
                           </React.Fragment>
                         );
@@ -2108,25 +1848,7 @@ export default function AdminPage() {
                     {adminAssetsTotal} asset{adminAssetsTotal !== 1 ? 's' : ''} total
                     {(adminAssetsScope || adminAssetsType || adminAssetsSearch || adminAssetsOwner) ? ' (filtered)' : ''}
                   </span>
-                  {adminAssetsTotalPages > 1 && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setAdminAssetsPage(p => Math.max(1, p - 1))}
-                        disabled={adminAssetsPage <= 1 || adminAssetsLoading}
-                        className="p-1 rounded-sm hover:bg-moss-green/10 disabled:opacity-40"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <span>Page {adminAssetsPage} of {adminAssetsTotalPages}</span>
-                      <button
-                        onClick={() => setAdminAssetsPage(p => Math.min(adminAssetsTotalPages, p + 1))}
-                        disabled={adminAssetsPage >= adminAssetsTotalPages || adminAssetsLoading}
-                        className="p-1 rounded-sm hover:bg-moss-green/10 disabled:opacity-40"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
+                  <Pager arrows page={adminAssetsPage} totalPages={adminAssetsTotalPages} onPage={setAdminAssetsPage} />
                 </div>
               )}
             </div>
@@ -2193,11 +1915,11 @@ export default function AdminPage() {
 
                 <div className="pt-2 border-t border-warm-gray/20 flex items-center gap-3">
                   {settingsError && (
-                    <p role="alert" className="text-sm text-danger-ink flex-1">{settingsError}</p>
+                    <ErrorLine className="text-sm text-danger-ink flex-1">{settingsError}</ErrorLine>
                   )}
                   <Button
                     onClick={handleSaveSettings}
-                    disabled={settingsSaving}
+                    busy={settingsSaving}
                     className="flex items-center gap-2 ml-auto"
                   >
                     {settingsSaving && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -2230,7 +1952,10 @@ export default function AdminPage() {
                 <span className="ml-auto text-xs text-warm-gray">Read-only - set via environment variables</span>
               </div>
 
-              {configLoading ? (
+              {configFailed && !serverConfig ? (
+                // First, so that the button stays while it is asked again.
+                <LoadFailed onRetry={loadServerConfig}>The SMTP configuration, the upload limits and the session timeouts could not be loaded.</LoadFailed>
+              ) : configLoading ? (
                 <div className="flex items-center gap-2 text-sm text-warm-gray">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   Loading...
@@ -2258,8 +1983,8 @@ export default function AdminPage() {
                   {serverConfig.smtp.configured && (
                     <div className="flex items-center gap-3">
                       <button
-                        onClick={handleSmtpTest}
-                        disabled={smtpTesting}
+                        onClick={unlessBusy(smtpTesting, handleSmtpTest)}
+                        aria-disabled={smtpTesting}
                         className="flex items-center gap-2 text-sm py-1.5 px-3 rounded-lg border border-moss-green/30 text-brand-ink hover:bg-moss-green/10 transition-colors disabled:opacity-50"
                       >
                         {smtpTesting
@@ -2289,9 +2014,7 @@ export default function AdminPage() {
                     </p>
                   )}
                 </div>
-              ) : (
-                <p className="text-xs text-warm-gray">Could not load SMTP configuration.</p>
-              )}
+              ) : null}
             </section>
 
             {/* ---- Upload Size Limits (read-only) ---- */}
@@ -2338,7 +2061,7 @@ export default function AdminPage() {
                   </p>
                 </div>
               ) : (
-                <p className="text-xs text-warm-gray">Could not load upload limits.</p>
+                <p className="text-xs text-warm-gray">Could not load the upload limits. Press Try again under SMTP Configuration.</p>
               )}
             </section>
 
@@ -2379,7 +2102,7 @@ export default function AdminPage() {
                   </tbody>
                 </table>
               ) : (
-                <p className="text-xs text-warm-gray">Could not load session configuration.</p>
+                <p className="text-xs text-warm-gray">Could not load the session timeouts. Press Try again under SMTP Configuration.</p>
               )}
             </section>
           </div>
@@ -2422,7 +2145,7 @@ export default function AdminPage() {
                 {/* Save Appearance */}
                 <div className="flex items-center gap-3">
                   {appearanceError && (
-                    <p role="alert" className="text-sm text-danger-ink flex-1">{appearanceError}</p>
+                    <ErrorLine className="text-sm text-danger-ink flex-1">{appearanceError}</ErrorLine>
                   )}
                   <Button
                     onClick={async () => {
@@ -2442,12 +2165,12 @@ export default function AdminPage() {
                     showToast('Appearance saved!', 'success');
                     } catch (err: unknown) {
                     if (saidByNotice(err)) return;
-                    setAppearanceError(apiErrorMessage(err) || 'Failed to save appearance');
+                    setAppearanceError(apiErrorMessage(err) || 'Failed to save appearance. Try again.');
                     } finally {
                     setAppearanceSaving(false);
                     }
                     }}
-                    disabled={appearanceSaving}
+                    busy={appearanceSaving}
                     className="flex items-center gap-2 ml-auto"
                   >
                     {appearanceSaving && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -2488,7 +2211,7 @@ export default function AdminPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   onClick={handleCreateBackup}
-                  disabled={creatingBackup}
+                  busy={creatingBackup}
                   className="flex items-center gap-2 text-sm py-1.5 px-3"
                 >
                   {creatingBackup
@@ -2499,7 +2222,7 @@ export default function AdminPage() {
                 </Button>
                 <Button
                   onClick={loadBackups}
-                  disabled={backupsLoading}
+                  busy={backupsLoading}
                   variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${backupsLoading ? 'animate-spin' : ''}`} />
@@ -2509,16 +2232,16 @@ export default function AdminPage() {
             </div>
 
             {backupCreateError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
                 <span>{backupCreateError}</span>
-              </div>
+              </ErrorLine>
             )}
 
             {backupsError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm">
                 {backupsError}
-              </div>
+              </ErrorLine>
             )}
 
             <section className="glass-panel overflow-hidden">
@@ -2537,8 +2260,8 @@ export default function AdminPage() {
               ) : backups.length === 0 ? (
                 <div className="text-center py-10 text-warm-gray">
                   <HardDrive className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                  <p className="text-sm">No backups yet.</p>
-                  <p className="text-xs mt-1">Click <strong>Create Backup</strong> to generate your first backup.</p>
+                  <p className="text-sm">{backupsError ? 'Not loaded' : 'No backups yet.'}</p>
+                  {!backupsError && <p className="text-xs mt-1">Click <strong>Create Backup</strong> to generate your first backup.</p>}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -2563,14 +2286,15 @@ export default function AdminPage() {
                                 // Tells no failure: it is the browser's own download, which says its own.
                                 href={adminService.getBackupDownloadUrl(b.filename)}
                                 download={b.filename}
+                                aria-label={`Download ${b.filename}`}
                                 className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-moss-green/30 text-brand-ink hover:bg-moss-green/10 transition-colors"
                               >
                                 <Download className="w-3 h-3" />
                                 Download
                               </a>
                               <button
-                                onClick={() => setBackupToDelete(b.filename)}
-                                disabled={deletingBackupFile === b.filename}
+                                onClick={unlessBusy(deletingBackupFile === b.filename, () => setBackupToDelete(b.filename))}
+                                aria-disabled={deletingBackupFile === b.filename}
                                 className="text-xs py-1 px-2 flex items-center gap-1 rounded-sm border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors disabled:opacity-50"
                                 title="Delete backup"
                                 aria-label={`Delete backup ${b.filename}`}
@@ -2670,8 +2394,8 @@ export default function AdminPage() {
 
                     {restoreFile && (
                       <button
-                        onClick={handleRestoreBackup}
-                        disabled={restoring}
+                        onClick={unlessBusy(restoring, handleRestoreBackup)}
+                        aria-disabled={restoring}
                         className="flex items-center gap-2 text-sm py-1.5 px-4 rounded-lg bg-danger-fill text-white hover:bg-danger-fill disabled:opacity-50 transition-colors font-medium"
                       >
                         {restoring
@@ -2694,7 +2418,7 @@ export default function AdminPage() {
               <h2 className="text-xl font-semibold text-brand-ink">Platform Activity</h2>
               <Button
                 onClick={loadActivity}
-                disabled={activityLoading}
+                busy={activityLoading}
                 variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${activityLoading ? 'animate-spin' : ''}`} />
@@ -2703,9 +2427,9 @@ export default function AdminPage() {
             </div>
 
             {activityError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
                 {activityError}
-              </div>
+              </ErrorLine>
             )}
 
             {activityLoading && !activity ? (
@@ -2731,7 +2455,7 @@ export default function AdminPage() {
                     )}
                   </div>
                   {!activity?.onlineUsers?.length ? (
-                    <p className="text-sm text-warm-gray text-center py-6">No active sessions right now.</p>
+                    <p className="text-sm text-warm-gray text-center py-6">{activityError ? 'Not loaded' : 'No active sessions right now.'}</p>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
@@ -2781,7 +2505,7 @@ export default function AdminPage() {
                     <span className="text-xs text-warm-gray ml-auto">last 100</span>
                   </div>
                   {!activity?.recentLogs?.length ? (
-                    <p className="text-sm text-warm-gray text-center py-6">No admin actions logged yet.</p>
+                    <p className="text-sm text-warm-gray text-center py-6">{activityError ? 'Not loaded' : 'No admin actions logged yet.'}</p>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
@@ -2837,7 +2561,7 @@ export default function AdminPage() {
                       <tbody>
                         {!activity?.recentUsers.length ? (
                           <tr>
-                            <td colSpan={6} className="text-center py-8 text-warm-gray">No users yet.</td>
+                            <td colSpan={6} className="text-center py-8 text-warm-gray">{activityError ? 'Not loaded' : 'No users yet.'}</td>
                           </tr>
                         ) : (
                           activity.recentUsers.map(u => (
@@ -2888,7 +2612,7 @@ export default function AdminPage() {
                       <tbody>
                         {!activity?.recentSessions.length ? (
                           <tr>
-                            <td colSpan={4} className="text-center py-8 text-warm-gray">No sessions played yet.</td>
+                            <td colSpan={4} className="text-center py-8 text-warm-gray">{activityError ? 'Not loaded' : 'No sessions played yet.'}</td>
                           </tr>
                         ) : (
                           activity.recentSessions.map(s => (
@@ -2937,7 +2661,7 @@ export default function AdminPage() {
             <p className="text-xs text-warm-gray">
               They choose their own password, so no one else ever sees it.
             </p>
-            <Button onClick={closeCreateUserModal} className="w-full">
+            <Button id={CREATED_DONE_ID} onClick={closeCreateUserModal} className="w-full">
               Done
             </Button>
           </div>
@@ -2954,6 +2678,7 @@ export default function AdminPage() {
                 {newUserPassword}
               </code>
               <Button
+                id={CREATED_COPY_ID}
                 onClick={() => handleCopyToClipboard(newUserPassword, setNewUserPasswordCopied)}
                 variant="secondary" className="group flex items-center gap-1 text-xs py-2 px-3"
               >
@@ -2961,7 +2686,7 @@ export default function AdminPage() {
                 {newUserPasswordCopied ? 'Copied' : 'Copy'}
               </Button>
             </div>
-            <Button onClick={closeCreateUserModal} className="w-full">
+            <Button onClick={() => oncePasswordSeen(closeCreateUserModal)} className="w-full">
               Done
             </Button>
           </div>
@@ -2981,9 +2706,9 @@ export default function AdminPage() {
               then={`then come back and press ${createUserMode === 'invite' ? 'Send Invitation' : 'Create User'}.`}
             />
             {createUserError && (
-              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
+              <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
                 {createUserError}
-              </div>
+              </ErrorLine>
             )}
 
             <div>
@@ -3024,13 +2749,14 @@ export default function AdminPage() {
                   <button
                     key={role}
                     type="button"
+                    aria-pressed={createUserForm.platformRole === role}
                     onClick={() => setCreateUserForm(f => ({ ...f, platformRole: role }))}
                     className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors ${
                       createUserForm.platformRole === role
                         ? role === 'ADMIN'
-                          ? 'bg-moss-green text-brand-text border-moss-green'
-                          : 'bg-stone-gray/20 text-ink border-stone-gray/40'
-                        : 'border-warm-gray/30 text-warm-gray hover:border-warm-gray/60'
+                          ? CHOICE_FILLED
+                          : CHOICE_ON
+                        : CHOICE
                     }`}
                   >
                     {role}
@@ -3042,7 +2768,8 @@ export default function AdminPage() {
             <div className="pt-2 flex gap-2">
               <Button
                 onClick={handleCreateUser}
-                disabled={creatingUser || !createUserForm.email.trim()}
+                busy={creatingUser}
+                disabled={!createUserForm.email.trim()}
                 className="flex-1 flex items-center justify-center gap-2"
               >
                 {creatingUser && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -3129,6 +2856,9 @@ export default function AdminPage() {
         onConfirm={handleRestoreBackupConfirmed}
         onCancel={() => setShowRestoreConfirm(false)}
       />
+
+      {/* A user's new temporary password, in Create User or under their row */}
+      {passwordQuestion}
     </div>
   );
 }
@@ -3254,10 +2984,10 @@ function SettingSwitch({ id, label, description, checked, onChange }: {
 function SettingsLoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <section className="glass-panel p-6 space-y-3">
-      <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
+      <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
         <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
         <span>{message || 'The settings could not be loaded.'}</span>
-      </div>
+      </ErrorLine>
       <p className="text-xs text-warm-gray">Nothing can be changed here until they load, so nothing is saved over them.</p>
       <Button onClick={onRetry} variant="secondary" className="flex items-center gap-2 text-sm">
         <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />

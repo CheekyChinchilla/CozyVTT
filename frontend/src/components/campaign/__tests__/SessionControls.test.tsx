@@ -10,10 +10,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CampaignStatus } from '@/types';
 
 const resumeSession = vi.fn();
+const endSession = vi.fn();
 const setActiveSession = vi.fn();
 const updateCampaignStatus = vi.fn();
 let context: { status: CampaignStatus; activeSession: { id: string; sessionNumber: number; startedAt: string } | null };
@@ -28,7 +29,7 @@ vi.mock('@/contexts/CampaignContext', () => ({
   }),
 }));
 vi.mock('@/services/api', () => {
-  const client = { resumeSession: (...args: unknown[]) => resumeSession(...args) };
+  const client = { resumeSession: (...args: unknown[]) => resumeSession(...args), endSession: (...args: unknown[]) => endSession(...args) };
   return { api: client, default: client };
 });
 
@@ -79,5 +80,22 @@ describe('SessionControls', () => {
 
     await waitFor(() => expect(setActiveSession).toHaveBeenCalledWith(open));
     expect(updateCampaignStatus).toHaveBeenCalledWith(CampaignStatus.ACTIVE);
+  });
+
+  // Not on Start Session, which a key held down on the question's button would press.
+  it('keeps the keyboard in the panel once the session has ended', async () => {
+    context = { status: CampaignStatus.ACTIVE, activeSession: open };
+    endSession.mockResolvedValue({ message: 'ok' });
+    setActiveSession.mockImplementation(() => { context = { status: CampaignStatus.INACTIVE, activeSession: null }; });
+    render(<SessionControls />);
+    fireEvent.click(button('End Session')!);
+    const answer = within(await screen.findByRole('dialog')).getByRole('button', { name: /^End Session/ });
+    answer.focus();
+    fireEvent.click(answer);
+
+    await waitFor(() => expect(button('Start Session')).not.toBeNull());
+    expect(document.activeElement).toContainElement(button('Start Session'));
+    expect(document.body).not.toHaveFocus();
+    expect(button('Start Session')).not.toHaveFocus();
   });
 });

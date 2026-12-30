@@ -137,7 +137,7 @@ export function ClearDrawingsDialogs({ asking, onAnswered, clearable, onClear, o
 
 const toolButton = (on: boolean) =>
   `touch-target inline-flex items-center justify-center w-8 h-8 rounded border transition-colors ${
-    on ? 'bg-amber-400/30 text-amber-200 border-amber-400/60' : 'bg-stone-700/60 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+    on ? 'bg-amber-400/30 text-amber-200 border-amber-400/80 inset-ring inset-ring-amber-400/80' : 'bg-stone-700/60 text-stone-300 border-stone-400/75 hover:bg-stone-700'
   }`;
 
 // Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
@@ -150,7 +150,7 @@ export default function DrawControls({
   return (
     <section
       aria-label="Drawing tools"
-      className="flex flex-col gap-2 p-2 bg-stone-800/90 rounded-lg border border-amber-400/20 w-full text-stone-300"
+      className="focus-on-dark flex flex-col gap-2 p-2 bg-stone-800/90 rounded-lg border border-amber-400/20 w-full text-stone-300"
     >
       <div className="flex items-center justify-between">
         <h2 className="text-xs text-amber-300 font-medium uppercase tracking-wide">Draw</h2>
@@ -195,14 +195,14 @@ export default function DrawControls({
             type="button"
             onClick={onPolygonDone}
             disabled={polygonCorners < 3}
-            className="touch-target flex-1 text-[11px] py-1 rounded border bg-amber-400/20 text-amber-200 border-amber-400/50 disabled:opacity-40"
+            className="touch-target flex-1 text-[11px] py-1 rounded border bg-amber-400/20 text-amber-200 border-amber-400/80 disabled:opacity-40"
           >
             Done
           </button>
           <button
             type="button"
             onClick={onPolygonCancel}
-            className="touch-target flex-1 text-[11px] py-1 rounded border bg-stone-700/60 text-stone-300 border-stone-600/50"
+            className="touch-target flex-1 text-[11px] py-1 rounded border bg-stone-700/60 text-stone-300 border-stone-400/75"
           >
             Cancel
           </button>
@@ -225,12 +225,12 @@ export default function DrawControls({
                   className="touch-target inline-flex items-center justify-center w-6 h-6"
                 >
                   <span
-                    className={`block w-5 h-5 rounded-full border-2 ${settings.color === colour ? 'border-amber-300 scale-110' : 'border-stone-500'}`}
+                    className={`block w-5 h-5 rounded-full border-2 ${settings.color === colour ? 'border-amber-300 scale-110' : 'border-stone-400'}`}
                     style={{ backgroundColor: colour }}
                   />
                 </button>
               ))}
-              <label className={`touch-target inline-flex items-center justify-center w-6 h-6 rounded-full ${custom ? 'ring-2 ring-amber-300' : ''}`} title="Another colour">
+              <label className="touch-target inline-flex items-center justify-center w-6 h-6" title="Another colour">
                 <input
                   type="color"
                   aria-label="Another colour"
@@ -239,7 +239,7 @@ export default function DrawControls({
                     const colour = e.target.value.toLowerCase();
                     if (/^#[0-9a-f]{6}$/.test(colour)) onSettingsChange({ color: colour });
                   }}
-                  className="w-5 h-5 cursor-pointer border-0 bg-transparent p-0"
+                  className={`w-5 h-5 cursor-pointer rounded-sm bg-transparent p-0 ${custom ? 'border-[3px] border-amber-300' : 'border border-stone-400'}`}
                 />
               </label>
             </div>
@@ -296,7 +296,7 @@ export default function DrawControls({
         type="button"
         onClick={() => (isGM ? setAsking('all') : onClear())}
         disabled={clearable === 0}
-        className="touch-target text-[11px] py-1 rounded border bg-red-900/30 text-red-300 border-red-700/40 hover:bg-red-900/50 disabled:opacity-40"
+        className="touch-target text-[11px] py-1 rounded border bg-red-900/30 text-red-300 border-red-400 hover:bg-red-900/50 disabled:opacity-40"
       >
         {isGM ? 'Clear drawings' : 'Clear mine'}
       </button>
@@ -308,7 +308,7 @@ export default function DrawControls({
               key={member.authorId}
               type="button"
               onClick={() => setAsking(member)}
-              className="touch-target text-[11px] text-left px-2 py-1 rounded border bg-red-900/20 text-red-300 border-red-700/30 hover:bg-red-900/40"
+              className="touch-target text-[11px] text-left px-2 py-1 rounded border bg-red-900/20 text-red-300 border-red-400 hover:bg-red-900/40"
             >
               {`Clear ${drawingsOf(member)} (${member.count})`}
             </button>

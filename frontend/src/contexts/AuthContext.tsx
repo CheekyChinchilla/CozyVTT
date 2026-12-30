@@ -9,6 +9,7 @@ import { authService } from '@/services/auth.service';
 import { queryClient } from '@/lib/queryClient';
 import { apiErrorCode, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { forgetSignedOut, rememberSignedOut } from '@/services/signedOut';
+import { forgetLeaveGuards, hasUnsavedWork, holdWhile, mayLeavePage } from '@/services/unsavedWork';
 import type {
   User,
   AuthContextType,
@@ -241,7 +242,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // Logout
   // ============================================
 
-  const logout = useCallback(async (): Promise<void> => {
+  // Asks whatever holds work on the page first, as leaving it does. A page
+  // that signs out moves on only if this says it did.
+  const logout = useCallback(async ({ accountGone = false } = {}): Promise<boolean> => {
+    if (!accountGone && !(await mayLeavePage())) return false;
     const signingOut = userIdRef.current;
     const forgetting = signingOut ? forgetPaintDrafts(signingOut) : Promise.resolve();
     try {
@@ -258,8 +262,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setAuthenticated(false);
       setMfaPending(false);
       setMustChangePassword(false);
+      forgetLeaveGuards();
     }
     await forgetting;
+    return true;
   }, []);
 
   // ============================================
@@ -346,6 +352,35 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setMfaPending(false);
   }, []);
 
+  /** Read the signed-in account again, after a change the server made to it. */
+  const refreshUser = useCallback(async (): Promise<void> => {
+    if (!authenticated) {
+      return;
+    }
+
+    try {
+      const currentUser = await authService.getCurrentUser();
+      takeUser(currentUser);
+      setMustChangePassword(currentUser.mustChangePassword || false);
+    } catch (error) {
+      // Only the server saying the sign-in has gone ends it here, and then
+      // there is no server session left to end. Any other failure leaves the
+      // user as they were: the change that came before this read was saved.
+      if (apiErrorStatus(error) === 401) {
+        // Signed out here, the page would go to sign in and take what it
+        // holds with it: codes shown once, for one.
+        if (hasUnsavedWork()) return;
+        queryClient.clear();
+        cachedFor.current = null;
+        setUser(null);
+        setAuthenticated(false);
+        setMustChangePassword(false);
+        return;
+      }
+      console.error('Failed to refresh user:', errorSummary(error));
+    }
+  }, [authenticated, takeUser]);
+
   // ============================================
   // MFA Setup (for current user)
   // ============================================
@@ -366,12 +401,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
     const response = await authService.completeMFASetup(token);
 
     // Update user state to reflect MFA enabled, with the backup codes it made.
+    // An administrator's date to turn it on by goes with it, and with that the
+    // notice on every page.
     if (user) {
-      setUser({ ...user, mfaEnabled: true, mfaBackupCodesRemaining: response.backupCodes.length });
+      setUser({ ...user, mfaEnabled: true, adminMfaDeadline: null, mfaBackupCodesRemaining: response.backupCodes.length });
     }
+    setBackupCodesLeft(null);
+    // The codes are shown once, so they do not wait for the account to be read.
+    holdWhile(refreshUser());
 
     return response;
-  }, [authenticated, user]);
+  }, [authenticated, user, refreshUser]);
 
   const disableMFA = useCallback(async (password: string, token: string): Promise<void> => {
     if (!authenticated) {
@@ -384,6 +424,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     if (user) {
       setUser({ ...user, mfaEnabled: false, mfaBackupCodesRemaining: null });
     }
+    setBackupCodesLeft(null);
   }, [authenticated, user]);
 
   // ============================================
@@ -429,31 +470,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setMfaPending(false);
     setMustChangePassword(adopted.mustChangePassword || false);
   }, [endAuthCheck, takeUser]);
-
-  const refreshUser = useCallback(async (): Promise<void> => {
-    if (!authenticated) {
-      return;
-    }
-
-    try {
-      const currentUser = await authService.getCurrentUser();
-      takeUser(currentUser);
-      setMustChangePassword(currentUser.mustChangePassword || false);
-    } catch (error) {
-      // Only the server saying the sign-in has gone ends it here, and then
-      // there is no server session left to end. Any other failure leaves the
-      // user as they were: the change that came before this read was saved.
-      if (apiErrorStatus(error) === 401) {
-        queryClient.clear();
-        cachedFor.current = null;
-        setUser(null);
-        setAuthenticated(false);
-        setMustChangePassword(false);
-        return;
-      }
-      console.error('Failed to refresh user:', errorSummary(error));
-    }
-  }, [authenticated, takeUser]);
 
   // ============================================
   // Context Value

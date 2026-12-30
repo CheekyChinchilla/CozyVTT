@@ -7,11 +7,12 @@
  * it still cannot be closed by accident, only with Done.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import AdminPage from '../AdminPage';
 import { waitForDialogFocus } from '@/test/dialogFocus';
+import { aMomentLater } from '@/test/leavingAPage';
 
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'admin-1', displayName: 'Root', platformRole: 'ADMIN' } }),
@@ -87,7 +88,7 @@ describe('the Create User window', () => {
     await userEvent.keyboard('{Escape}');
 
     expect(screen.getByRole('dialog', { name: 'Create User' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: 'Done' })));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Create User' })).toBeNull());
   });
 

@@ -44,7 +44,12 @@ export interface AuthContextType {
 
   // Actions
   login: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
-  logout: () => Promise<void>;
+  /**
+   * Signs out, asking first when something on the page would be lost: false
+   * when the person chose to stay. With the account just deleted there is
+   * nothing to stay for, so nothing asks.
+   */
+  logout: (options?: { accountGone?: boolean }) => Promise<boolean>;
   register: (email: string, password: string, displayName: string) => Promise<{ pendingApproval?: boolean }>;
   verifyMFA: (token: string) => Promise<void>;
   verifyMFAWithBackupCode: (backupCode: string) => Promise<void>;

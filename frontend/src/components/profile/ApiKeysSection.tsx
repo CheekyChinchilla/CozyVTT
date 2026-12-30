@@ -15,7 +15,10 @@ import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import SignInAgain from '@/components/common/SignInAgain';
+import { useFocusAfterRevoke } from '@/hooks/useFocusAfterRevoke';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
@@ -25,6 +28,7 @@ import type { ApiKey, ApiKeyPermission } from '@/types';
 import ApiKeyEditor, { type ApiKeyDraft } from './ApiKeyEditor';
 import ApiKeyReveal from './ApiKeyReveal';
 import { expiresSoon, expiryFor, expiryText, lastUsedText, permissionSummary } from './apiKeyFormat';
+import { namesApart } from '@/utils/namesApart';
 
 type Editing = { mode: 'new' } | { mode: 'edit'; key: ApiKey } | null;
 type Confirming = { action: 'regenerate' | 'revoke'; key: ApiKey } | null;
@@ -49,6 +53,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
   const [regeneratePassword, setRegeneratePassword] = useState('');
   const [confirmError, setConfirmError] = useState('');
   const regeneratePasswordId = useId();
+  const { panelRef, revoked } = useFocusAfterRevoke(keys);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -61,7 +66,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       setKeys(list.apiKeys);
       setPermissions(offer.permissions);
     } catch (err) {
-      setLoadError(apiErrorMessage(err) || 'Failed to load your API keys');
+      setLoadError(apiErrorMessage(err) || 'Failed to load your API keys. Reload the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -98,7 +103,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       setEditing(null);
     } catch (err) {
       if (saidByNotice(err)) return;
-      setEditError(apiErrorMessage(err) || 'Failed to save the API key');
+      setEditError(apiErrorMessage(err) || 'Failed to save the API key. Try again.');
     } finally {
       setSaving(false);
     }
@@ -117,6 +122,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
     try {
       if (action === 'revoke') {
         await api.deleteApiKey(key.id);
+        revoked(key.id);
         setKeys((prev) => prev.filter((k) => k.id !== key.id));
       } else {
         const made = await api.regenerateApiKey(key.id, regeneratePassword);
@@ -126,7 +132,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       closeConfirm();
     } catch (err) {
       if (saidByNotice(err)) return;
-      const message = apiErrorMessage(err) || `Failed to ${action} the API key`;
+      const message = apiErrorMessage(err) || `Failed to ${action} the API key. Try again.`;
       if (action === 'regenerate') {
         // Kept open, so a mistyped password can be typed again.
         setConfirmError(message);
@@ -145,16 +151,25 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
     setConfirmError('');
   };
 
+  // As a new key shows, the keyboard is for a moment on the button the last
+  // window came from: a held Enter there opened another window over the key.
   const openEditor = (next: Editing) => {
+    if (revealed) return;
     setEditError('');
     setEditing(next);
+  };
+
+  const askAbout = (next: NonNullable<typeof confirming>) => {
+    if (!revealed) setConfirming(next);
   };
 
   // An account that may not make keys sees the section only while it holds some.
   if (!canMake && (loading || loadError || keys.length === 0)) return null;
 
+  const called = namesApart(keys.map((key) => key.name));
+
   return (
-    <div className="space-y-4">
+    <div ref={panelRef} className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <KeyRound className="w-5 h-5 text-brand-ink shrink-0 mt-0.5" aria-hidden="true" />
@@ -180,9 +195,9 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
       </div>
 
       {actionError && (
-        <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
-          {actionError}
-        </div>
+        <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
+          {actionError}<SignInAgain />
+        </ErrorLine>
       )}
 
       {loading ? (
@@ -190,8 +205,8 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
           <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Loading your API keys…
         </div>
       ) : loadError ? (
-        <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink flex items-center justify-between gap-3">
-          <span role="alert">{loadError}</span>
+        <div data-notice="" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink flex items-center justify-between gap-3">
+          <span role="alert">{loadError}<SignInAgain /></span>
           <Button variant="secondary" onClick={() => void load()} className="text-xs py-1 px-2.5">
             Try again
           </Button>
@@ -200,7 +215,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
         <p className="text-sm text-warm-gray py-2">You have no API keys yet.</p>
       ) : (
         <ul className="divide-y divide-moss-green/10 rounded-lg border border-moss-green/15" aria-label="Your API keys">
-          {keys.map((key) => (
+          {keys.map((key, index) => (
             <li key={key.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -232,7 +247,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                     type="button"
                     onClick={() => openEditor({ mode: 'edit', key })}
                     className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors"
-                    aria-label={`Edit ${key.name}`}
+                    aria-label={`Edit ${called[index]}`}
                     title="Edit"
                   >
                     <Pencil className="w-4 h-4" aria-hidden="true" />
@@ -241,10 +256,10 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                 {canMake && (
                   <button
                     type="button"
-                    onClick={() => setConfirming({ action: 'regenerate', key })}
+                    onClick={() => askAbout({ action: 'regenerate', key })}
                     disabled={key.expired}
                     className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-stone-gray hover:bg-moss-green/10 hover:text-brand-ink transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                    aria-label={`Regenerate ${key.name}`}
+                    aria-label={`Regenerate ${called[index]}`}
                     title={key.expired ? 'Expired: give it a new expiry first' : 'Regenerate'}
                   >
                     <RefreshCw className="w-4 h-4" aria-hidden="true" />
@@ -252,9 +267,9 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
                 )}
                 <button
                   type="button"
-                  onClick={() => setConfirming({ action: 'revoke', key })}
+                  onClick={() => askAbout({ action: 'revoke', key })}
                   className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 transition-colors"
-                  aria-label={`Revoke ${key.name}`}
+                  aria-label={`Revoke ${called[index]}`}
                   title="Revoke"
                 >
                   <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -297,9 +312,9 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
           <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void confirm(); }}>
             <KeptWhileSignedOut typed={regeneratePassword !== ''} then="then come back and press Regenerate." />
             {confirmError && (
-              <p role="alert" className="text-sm text-danger-ink">
-                {confirmError}
-              </p>
+              <ErrorLine className="text-sm text-danger-ink has-[.notice-target]:py-3">
+                {confirmError}<SignInAgain />
+              </ErrorLine>
             )}
             <div>
               <CurrentPasswordLabel htmlFor={regeneratePasswordId} className="block text-xs font-medium text-stone-gray mb-1">

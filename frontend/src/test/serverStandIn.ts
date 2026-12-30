@@ -5,6 +5,7 @@
  */
 import { AxiosError, type AxiosAdapter, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import { api } from '@/services/api';
+import { reportSignedIn } from '@/services/signInEnded';
 
 export interface Asked {
   method: string;
@@ -24,6 +25,7 @@ export interface ServerStandIn {
   refuseWith?: { error: string; message: string };
   /** The requests of `method` whose path holds `path`. */
   requests: (method: string, path: string) => Asked[];
+  /** Puts the real adapter back, and the page back to being signed in. */
   restore: () => void;
 }
 
@@ -35,7 +37,10 @@ export function standInServer(answers: Answers): ServerStandIn {
     asked: [],
     signedIn: true,
     requests: (method, path) => server.asked.filter((one) => one.method === method && one.path.includes(path)),
-    restore: () => { client.defaults.adapter = before; },
+    restore: () => {
+      client.defaults.adapter = before;
+      reportSignedIn();
+    },
   };
   const adapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => {
     const asked: Asked = { method: (config.method ?? 'get').toUpperCase(), path: config.url ?? '', body: typeof config.data === 'string' ? JSON.parse(config.data) : config.data };

@@ -13,7 +13,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
 import { nodesThat, saysBeside, whereIs } from '@/test/sources';
-import { holdUnsavedWork, reportSignedOut } from '../unsavedWork';
+import { reportSignedIn, reportSignedOut } from '../signInEnded';
+import { holdUnsavedWork } from '../unsavedWork';
 
 class FakeSocket {
   handlers = new Map<string, Set<(data: unknown) => void>>();
@@ -161,6 +162,7 @@ describe('a change made while nothing reaches the table', () => {
       expect(answer.ok === false && isNotSent(answer.error) && /signed out/.test(answer.error)).toBe(true);
     } finally {
       release();
+      reportSignedIn();
     }
   });
 

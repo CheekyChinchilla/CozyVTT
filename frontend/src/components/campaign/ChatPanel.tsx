@@ -8,7 +8,9 @@ import type { ChangeEvent, FormEvent, KeyboardEvent } from 'react';
 import { MessageCircle, Send, Loader, AlertCircle, Eraser, X, Lock, Shield } from 'lucide-react';
 import { useParams } from 'react-router';
 import { useWebSocket } from '@/contexts/WebSocketContext';
+import { isFocusOnNothing } from '@/utils/focusLost';
 import { useOnRejoin } from '@/hooks/useOnRejoin';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useCompactLayout } from '@/contexts/LayoutContext';
@@ -18,6 +20,7 @@ import { getMessages } from '@/services/message.service';
 import { mergeMessages } from '@/utils/messageMerge';
 import { cursorBefore } from '@/utils/messageHistory';
 import { api } from '@/services/api';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import ChatMessage from './ChatMessage';
@@ -26,13 +29,16 @@ import ChatMessageSkeleton from '@/components/skeletons/ChatMessageSkeleton';
 import { CampaignRole, MessageType } from '@/types';
 import type { Message, ChatMessageBroadcast, ChatMessageEvent, MessageHistoryPage } from '@/types';
 import Button from '@/components/ui/Button';
-import { errorMessage, errorSummary } from '@/utils/errors';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import LoadFailed from '@/components/common/LoadFailed';
 import type { ChatSystemBroadcast } from '@/types';
 import { MAX_CHAT_MESSAGE_LENGTH } from '@/constants/chatLimits';
 import { DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 import { useOnlineUserIds } from '@/stores/gameStore';
 import { whisperTargets, readSlashWhisper, isSlashWhisper, slashWhisperRefusal, byLabel } from '@/utils/chatWhisper';
 import { CAMPAIGN_ROLE_LABEL } from '@/utils/campaignRoles';
+import { counted } from '@/utils/format';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** Messages per page. The server caps this at MAX_CHAT_HISTORY_PAGE (constants/chatLimits.ts). */
 const PAGE_SIZE = 50;
@@ -174,6 +180,7 @@ export default function ChatPanel() {
     if (!campaign?.id) return;
     setConfirmClearJoins(false);
     setClearingJoins(true);
+    setError(null);
     try {
       const { deleted } = await api.clearJoinLeaveMessages(campaign.id);
       if (deleted > 0) {
@@ -186,6 +193,7 @@ export default function ChatPanel() {
       }
     } catch (err) {
       console.error('[ChatPanel] Failed to clear join/leave messages:', errorSummary(err));
+      setError(apiErrorMessage(err) || 'The join and leave messages could not be cleared. Try again.');
     } finally {
       setClearingJoins(false);
     }
@@ -209,6 +217,9 @@ export default function ChatPanel() {
   useGrowingTextarea(textareaRef, messageInput, compact ? 4 : 6);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The conversation so far could not be read, for this reason. */
+  const [notLoaded, setNotLoaded] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   // History read while the log is on screen (Load More, a rejoin) arrives a
   // page at a time, which the live region would read out in full; it is
@@ -295,6 +306,12 @@ export default function ChatPanel() {
     const container = messagesContainerRef.current;
     if (container) {
       container.scrollTop = container.scrollHeight - restore.offsetFromBottom;
+      // The keyboard goes on from Load More, which is past what came or gone, to the oldest message of it.
+      const oldest = container.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(restore.pageOldestId)}"]`);
+      if (oldest && (isFocusOnNothing() || container.contains(document.activeElement))) {
+        oldest.tabIndex = -1;
+        oldest.focus({ preventScroll: true });
+      }
     }
   }, [messages]);
 
@@ -351,10 +368,11 @@ export default function ChatPanel() {
 
     const loadInitialMessages = async () => {
       try {
-        setIsLoading(true);
-        setError(null);
+        // Asked again, what is shown stays until the answer.
+        if (tries === 0) setIsLoading(true);
 
         const page = await getMessages(campaignId, PAGE_SIZE);
+        setNotLoaded(null);
 
         // The server sends newest first; the panel reads oldest first.
         // Merged with what is already shown: a message can arrive live
@@ -365,14 +383,14 @@ export default function ChatPanel() {
         setTimeout(() => scrollToBottom(false), 100);
       } catch (err) {
         console.error('[ChatPanel] Failed to load messages:', errorSummary(err));
-        setError(errorMessage(err) || 'Failed to load messages');
+        setNotLoaded(apiErrorMessage(err) ?? '');
       } finally {
         setIsLoading(false);
       }
     };
 
     loadInitialMessages();
-  }, [campaignId]);
+  }, [campaignId, tries]);
 
   /**
    * Resync chat history once the connection has joined the campaign.
@@ -479,7 +497,7 @@ export default function ChatPanel() {
       });
     } catch (err) {
       console.error('[ChatPanel] Failed to load more messages:', errorSummary(err));
-      setError(errorMessage(err) || 'Failed to load more messages');
+      setError(apiErrorMessage(err) || 'Failed to load more messages. Press Load More to try again.');
     } finally {
       setIsLoadingMore(false);
     }
@@ -662,17 +680,17 @@ export default function ChatPanel() {
   };
 
   /** Send a message marked Not sent again, under the name it had, to whoever it was for. */
-  const retry = (message: Message) => {
+  const retry = useStableHandler((message: Message) => {
     // A copy still being sent holds the type that was asked for, PLAYER or GM.
     const asked = message.type === MessageType.GM ? MessageType.GM : MessageType.PLAYER;
     void deliver(message.id.slice('temp-'.length), message.content, asked, message.recipientId ?? undefined);
-  };
+  });
 
   /** Drop a message marked Not sent. */
-  const discard = (message: Message) => {
+  const discard = useStableHandler((message: Message) => {
     setMessages((prev) => prev.filter((msg) => msg.id !== message.id));
     setNotSent((prev) => withoutKey(prev, message.id));
-  };
+  });
 
   /**
    * Send the message in the box: shown at once as sending, then confirmed or
@@ -864,7 +882,7 @@ export default function ChatPanel() {
       type="submit"
       className={`${compact ? 'px-3 min-h-11 shrink-0' : 'px-4'} py-2 flex items-center gap-2`}
       disabled={!messageInput.trim() || !canSend}
-      aria-label={!canSend ? `Rate limited - wait ${cooldownSeconds} seconds` : 'Send message'}
+      aria-label={!canSend ? `Rate limited - wait ${counted(cooldownSeconds, 'second')}` : 'Send message'}
     >
       {!canSend ? (
         <span className="text-sm font-mono" aria-hidden="true">{cooldownSeconds}s</span>
@@ -882,8 +900,8 @@ export default function ChatPanel() {
   );
   const clearJoinsButton = userRole === 'GM' && (
     <button
-      onClick={() => setConfirmClearJoins(true)}
-      disabled={clearingJoins}
+      onClick={unlessBusy(clearingJoins, () => setConfirmClearJoins(true))}
+      aria-disabled={clearingJoins}
       aria-label="Clear old join and leave messages"
       title="Clear old join and leave messages"
       className={`p-1.5 rounded-lg text-stone-gray hover:text-brand-ink hover:bg-moss-green/10 transition-colors disabled:opacity-50 ${
@@ -896,7 +914,7 @@ export default function ChatPanel() {
   const loadMoreButton = (
     <Button
       onClick={loadMoreMessages}
-      disabled={isLoadingMore}
+      busy={isLoadingMore}
       variant="secondary" className={`text-sm px-4 py-2${compact ? ' min-h-11' : ''}`}
     >
       {isLoadingMore ? (
@@ -941,18 +959,18 @@ export default function ChatPanel() {
 
       {/* Error Display */}
       {error && (
-        <div role="alert" className="mx-4 mt-4 p-3 bg-danger/10 border border-danger/30 rounded-lg flex items-center gap-2">
+        <ErrorLine className="mx-4 mt-4 p-3 bg-danger/10 border border-danger/30 rounded-lg flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-danger-ink shrink-0" />
           <p className="text-sm text-danger-ink flex-1">{error}</p>
           <button
             type="button"
             onClick={() => setError(null)}
             aria-label="Dismiss"
-            className="p-1 rounded-sm text-danger-ink hover:bg-danger/10"
+            className="notice-target rounded-sm text-danger-ink hover:bg-danger/10"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
-        </div>
+        </ErrorLine>
       )}
 
       {/* Messages Area */}
@@ -984,7 +1002,8 @@ export default function ChatPanel() {
         )}
 
         {/* Messages List */}
-        {messages.length === 0 ? (
+        {notLoaded !== null && <LoadFailed onRetry={() => setTries((n) => n + 1)}>{`The messages could not be loaded. ${notLoaded}`.trim()}</LoadFailed>}
+        {messages.length === 0 ? notLoaded === null && (
           <div className="text-center py-8">
             <MessageCircle className="w-12 h-12 text-brand-ink/30 mx-auto mb-3" />
             <p className="text-sm text-warm-gray mb-2">No messages yet</p>
@@ -1003,8 +1022,8 @@ export default function ChatPanel() {
                   isCurrentUser={message.userId === user?.id}
                   isPending={isPending(message) && !(message.id in notSent)}
                   notSentReason={notSent[message.id]}
-                  onRetry={retry}
-                  onDiscard={discard}
+                  onRetry={message.id in notSent ? retry : undefined}
+                  onDiscard={message.id in notSent ? discard : undefined}
                   whisperLabel={whisper?.label}
                   whisperPeer={whisper?.peer}
                   sentByGM={!!gmUserId && message.userId === gmUserId}

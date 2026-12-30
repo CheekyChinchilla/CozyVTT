@@ -63,7 +63,7 @@ it('names the boxes of its advanced stats, and each list its entries are in', as
   }
   for (const name of ['Traits', 'Actions', 'Bonus Actions', 'Reactions', 'Legendary Actions']) {
     const list = within(screen.getByRole('group', { name }));
-    await userEvent.click(list.getByRole('button', { name: 'Add' }));
+    await userEvent.click(list.getByRole('button', { name: /^Add entry: / }));
     // A box for the entry's name and one for its description.
     expect(list.getAllByRole('textbox')).toHaveLength(2);
   }

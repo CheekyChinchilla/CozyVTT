@@ -7,17 +7,20 @@ import { Edit, User } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Character } from '../../../types';
 import type { FlexibleSection } from '../../../types/flexible-character-sheet';
-import { initializeFlexibleData } from './utils/section-helpers';
+import { initializeFlexibleData, sectionCalled } from './utils/section-helpers';
 import { SectionHeader } from './components/SectionHeader';
 import { StatsDisplay } from './components/sections/StatsDisplay';
 import { ListDisplay } from './components/sections/ListDisplay';
 import { TextDisplay } from './components/sections/TextDisplay';
 import { TableDisplay } from './components/sections/TableDisplay';
 import Button from '@/components/ui/Button';
+import { namesApart } from '@/utils/namesApart';
 
 interface FlexibleCharacterSheetViewProps {
   character: Character;
   onEdit?: () => void;
+  /** The Edit button, which has the keyboard once the editor closes. */
+  editRef?: React.Ref<HTMLButtonElement>;
   /** The line under the character's name. */
   subtitle?: string;
 }
@@ -25,6 +28,7 @@ interface FlexibleCharacterSheetViewProps {
 export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProps> = ({
   character,
   onEdit,
+  editRef,
   subtitle = 'Flexible Character Sheet',
 }) => {
   const data = initializeFlexibleData(character.data);
@@ -42,6 +46,7 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
     setCollapsedSections(newCollapsed);
   };
 
+  const sectionNames = namesApart(data.sections.map(sectionCalled));
   const renderSection = (section: FlexibleSection, index: number) => {
     const isCollapsed = collapsedSections.has(section.id);
 
@@ -49,6 +54,7 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
       <div key={section.id} className="bg-paper border border-ink/10 rounded-cozy shadow-lg overflow-hidden">
         <SectionHeader
           title={section.title}
+          called={sectionNames[index]}
           isCollapsed={isCollapsed}
           onToggle={() => toggleSection(section.id)}
           controls={`${bodyId}-${index}`}
@@ -63,7 +69,7 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
               transition={{ duration: 0.2 }}
             >
               {section.type === 'stats' && <StatsDisplay section={section} />}
-              {section.type === 'list' && <ListDisplay section={section} />}
+              {section.type === 'list' && <ListDisplay section={section} called={sectionNames[index]} />}
               {section.type === 'text' && <TextDisplay section={section} />}
               {section.type === 'table' && <TableDisplay section={section} />}
             </motion.div>
@@ -95,7 +101,7 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
           </div>
         </div>
         {onEdit && (
-          <Button onClick={onEdit} icon={Edit}>
+          <Button ref={editRef} onClick={onEdit} icon={Edit}>
             Edit
           </Button>
         )}

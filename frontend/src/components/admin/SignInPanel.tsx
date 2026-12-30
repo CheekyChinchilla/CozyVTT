@@ -11,6 +11,8 @@ import { Loader2, LogIn } from 'lucide-react';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
+import ErrorLine from '@/components/common/ErrorLine';
+import SignInAgain from '@/components/common/SignInAgain';
 import Button from '@/components/ui/Button';
 import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import Field from '@/components/ui/Field';
@@ -82,7 +84,7 @@ export default function SignInPanel() {
       try {
         setData(await api.getAdminSignIn());
       } catch (err) {
-        setError(apiErrorMessage(err) || 'Failed to load the sign-in settings');
+        setError(apiErrorMessage(err) || 'Failed to load the sign-in settings. Reload the page to try again.');
       }
     };
     void load();
@@ -125,7 +127,7 @@ export default function SignInPanel() {
     setPassword('');
     setDiscovered(null);
     setSaved(true);
-  }, 'Failed to save the sign-in settings');
+  }, 'Failed to save the sign-in settings. Try again.');
 
   const autopopulate = async () => {
     setWorking(true);
@@ -141,7 +143,7 @@ export default function SignInPanel() {
       if (ENDPOINT_KEYS.some((key) => key in changed)) setEndpointsOpen(true);
     } catch (err) {
       if (saidByNotice(err)) return;
-      setDiscovered({ failed: byLabel(apiErrorMessage(err) ?? '') || 'Failed to read the provider\'s settings' });
+      setDiscovered({ failed: byLabel(apiErrorMessage(err) ?? '') || 'Failed to read the provider\'s settings. Try again.' });
     } finally {
       setWorking(false);
     }
@@ -188,7 +190,7 @@ export default function SignInPanel() {
           <fieldset className="space-y-4 border-t border-warm-gray/20 pt-4">
             <legend className="text-sm font-semibold text-brand-ink">Provider</legend>
             {text('issuerUrl', 'Or the whole address of its discovery document.', 'https://id.example.com')}
-            <Button type="button" variant="secondary" disabled={working || form.issuerUrl === ''} onClick={() => void autopopulate()}>Autopopulate</Button>
+            <Button type="button" variant="secondary" busy={working} disabled={form.issuerUrl === ''} onClick={() => void autopopulate()}>Autopopulate</Button>
             {discovered && 'failed' in discovered && <p role="alert" className="text-sm text-danger-ink">{discovered.failed}</p>}
             {/* Always in the page, out of sight while empty, so that a screen reader reads what comes into it. */}
             <p role="status" className={discovered && 'filled' in discovered ? 'text-sm text-success-ink' : 'empty:no-room'}>
@@ -268,9 +270,9 @@ export default function SignInPanel() {
         </div>
       )}
       <KeptWhileSignedOut typed={!nothing || password !== ''} then="then come back and press Save sign-in settings." />
-      {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
+      {error && <ErrorLine className="text-sm text-danger-ink has-[.notice-target]:py-3">{error}<SignInAgain /></ErrorLine>}
       <p role="status" className={saved ? 'text-sm text-success-ink' : 'empty:no-room'}>{saved && 'Sign-in settings saved.'}</p>
-      <Button type="submit" disabled={working || nothing || password === ''}>Save sign-in settings</Button>
+      <Button type="submit" busy={working} disabled={nothing || password === ''}>Save sign-in settings</Button>
     </form>
   );
 }

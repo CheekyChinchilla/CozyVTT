@@ -136,12 +136,6 @@ describe('AssetGrid', () => {
     expect(await screen.findByText('None')).toBeInTheDocument();
   });
 
-  it('survives a listing failure without crashing', async () => {
-    mockListAssets.mockRejectedValue(new Error('network'));
-    render(<AssetGrid type={AssetType.TOKEN} selectedId={null} onSelect={vi.fn()} emptyMessage="Nothing here." />);
-    expect(await screen.findByText('Nothing here.')).toBeInTheDocument();
-  });
-
   // ── Security ────────────────────────────────────────────────────────────
 
   it('renders a malicious asset name as TEXT when the image fails to load', async () => {
@@ -224,3 +218,25 @@ describe('AssetGrid', () => {
   });
 });
 
+
+// Only two of the windows it stands in said that it had failed, and it asked
+// for an upload under their words.
+describe('AssetGrid when the pictures cannot be loaded', () => {
+  it('says so, and shows them once asked again', async () => {
+    mockListAssets.mockRejectedValueOnce(new Error('no answer'));
+    render(<AssetGrid type={AssetType.TOKEN} selectedId={null} onSelect={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The pictures could not be loaded.');
+    expect(screen.queryByText(/No assets found/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
+    expect(await screen.findByAltText('Goblin')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says so of the next page, and keeps what is shown', async () => {
+    mockListAssets.mockResolvedValueOnce({ assets: [GOBLIN], pagination: { totalPages: 2 } }).mockRejectedValueOnce(new Error('no answer'));
+    render(<AssetGrid type={AssetType.TOKEN} selectedId={null} onSelect={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('More pictures could not be loaded.');
+    expect(screen.getByAltText('Goblin')).toBeInTheDocument();
+  });
+});

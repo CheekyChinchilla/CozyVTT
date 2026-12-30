@@ -39,6 +39,9 @@ import MapScaleField from './MapScaleField';
 import MapDiagonalRuleField from './MapDiagonalRuleField';
 import { gridSizeHint, hexLinesLine, mapFormWords } from './mapFormWords';
 import { STARTING_CHOICE } from './mapScaleChoice';
+import ErrorLine from '@/components/common/ErrorLine';
+import { PICKER, PICKER_CHOSEN, SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
+import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
 
 interface CreateMapModalProps {
   isOpen: boolean;
@@ -242,7 +245,7 @@ export default function CreateMapModal({
     } catch (err: unknown) {
       if (saidByNotice(err)) return;
       setError(
-        (err as { response?: { data?: { message?: string } } }).response?.data?.message ||
+        apiErrorMessage(err) ||
           'Failed to create map. Please try again.'
       );
     } finally {
@@ -266,7 +269,8 @@ export default function CreateMapModal({
       <Button
         type="button"
         onClick={handleSubmit}
-        disabled={!canSubmit}
+        busy={isSubmitting}
+        disabled={!canSubmit && !isSubmitting}
         className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -278,14 +282,14 @@ export default function CreateMapModal({
   return (
     <Modal open={isOpen} onClose={handleClose} title="Create Map" icon={MapPin} size="xl" closeDisabled={isSubmitting} fitViewport footer={footer}>
             {/* Body: it scrolls, between the header and the Modal's footer */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-6">
+            <div className="flex-1 min-h-0 -m-1 p-1 overflow-y-auto overscroll-contain space-y-6">
               {signedOut && <SignedOutNotice className="mb-0" kept="What you chose is still here, but the map can't be made until you sign in again." then="then come back and press Create Map." />}
 
               {/* Error */}
               {error && (
-                <div role="alert" className="p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
+                <ErrorLine className="p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
                   {error}
-                </div>
+                </ErrorLine>
               )}
 
               {/* A picture, or a map drawn here. */}
@@ -298,8 +302,8 @@ export default function CreateMapModal({
                     onClick={() => setMaking(way)}
                     className={`touch-target px-3 py-1.5 rounded-lg text-sm transition-colors border ${
                       making === way
-                        ? 'bg-moss-green text-brand-text border-moss-green'
-                        : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60'
+                        ? CHOICE_FILLED
+                        : `${CHOICE} bg-paper-white`
                     }`}
                   >
                     {label}
@@ -450,16 +454,16 @@ export default function CreateMapModal({
                             aria-pressed={background === colour.value}
                             title={colour.name}
                             onClick={() => setBackground(colour.value)}
-                            className="touch-target inline-flex items-center justify-center w-7 h-7"
+                            className="touch-target inline-flex items-center justify-center w-8 h-8"
                           >
                             <span
-                              className={`block w-6 h-6 rounded-full border-2 ${background === colour.value ? 'border-brand scale-110' : 'border-stone-gray/40'}`}
+                              className={`block w-6 h-6 rounded-full border-2 ${background === colour.value ? SWATCH_CHOSEN : SWATCH}`}
                               style={{ backgroundColor: colour.value }}
                             />
                           </button>
                         ))}
                         <label
-                          className={`touch-target inline-flex items-center justify-center w-7 h-7 rounded-full ${PAINT_COLOURS.some((c) => c.value === background) ? '' : 'ring-2 ring-brand'}`}
+                          className="touch-target inline-flex items-center justify-center w-8 h-8"
                           title="Another colour"
                         >
                           <input
@@ -470,7 +474,7 @@ export default function CreateMapModal({
                               const colour = pickedColour(e.target.value);
                               if (colour) setBackground(colour);
                             }}
-                            className="w-6 h-6 cursor-pointer border-0 bg-transparent p-0"
+                            className={`w-6 h-6 cursor-pointer rounded-sm bg-transparent p-0 ${PAINT_COLOURS.some((c) => c.value === background) ? PICKER : PICKER_CHOSEN}`}
                           />
                         </label>
                       </div>

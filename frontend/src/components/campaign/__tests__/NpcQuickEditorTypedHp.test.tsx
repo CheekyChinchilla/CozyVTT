@@ -58,12 +58,12 @@ const amount = () => screen.getByRole('textbox', { name: 'Hit points to change, 
 
 it('saves typed damage as the buttons do, temporary hit points first', async () => {
   fireEvent.change(amount(), { target: { value: '12' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Damage' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Damage Goblin' }));
   await waitFor(() => expect(sent()).toEqual([{ current: 16, max: 30, temp: 0 }]));
 });
 
 it('saves typed healing, up to the maximum', async () => {
   fireEvent.change(amount(), { target: { value: '50' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Heal Goblin' }));
   await waitFor(() => expect(sent()).toEqual([{ current: 30, max: 30, temp: 8 }]));
 });

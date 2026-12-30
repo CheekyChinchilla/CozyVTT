@@ -1,0 +1,177 @@
+/**
+ * A campaign that ends for a person who has it open: the page goes to the
+ * dashboard, which takes its place in the tab's history, with whatever is open
+ * over it. Changes not saved yet keep the page until they are.
+ */
+import { useState } from 'react';
+import { it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Link, Route, Routes } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import AppRouter from '@/AppRouter';
+import ToastContainer from '@/components/common/ToastContainer';
+import Modal from '@/components/ui/Modal';
+import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
+import CompactTable from '@/components/campaign/compact/CompactTable';
+import { COMPACT_TABS, type CompactTab } from '@/components/campaign/compact/BottomBar';
+import { TableHosts } from '@/components/campaign/tableHosts';
+import CharacterSheetViewerModal from '@/components/character/CharacterSheetViewerModal';
+import { fantasyD20Character } from '@/components/character-sheets/fantasy-d20/__tests__/fantasyD20Fixture';
+import { LayoutProvider } from '@/contexts/LayoutContext';
+import { ToastProvider } from '@/contexts/ToastContext';
+import { useAccessRevoked } from '@/hooks/useAccessRevoked';
+import { useLeaveGuard } from '@/hooks/useLeaveGuard';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
+import { useGameStore } from '@/stores/gameStore';
+import { goBack, historySettles } from '@/test/leavingAPage';
+import { CampaignStatus, type AccessRevoked, type Campaign, type CampaignMembership, type Character } from '@/types';
+
+vi.mock('@/contexts/CampaignContext', () => ({ useCampaign: () => ({ userRole: 'GM' }) }));
+vi.mock('@/contexts/WebSocketContext', () => ({
+  useWebSocket: () => ({ status: 'connected', error: null, reconnect: () => undefined }),
+  useOptionalWebSocket: () => null,
+}));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner', platformRole: 'USER' } }) }));
+vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }), refreshAfterLeavingCampaign: vi.fn() }));
+vi.mock('@/services/api', () => ({ api: { getUser: vi.fn(), getCharacter: vi.fn(), updateCharacter: vi.fn() } }));
+vi.mock('@/services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
+vi.mock('@/services/sessionKeepAlive', () => ({ keepSessionAlive: vi.fn(async () => undefined), SESSION_KEEPALIVE_MS: 60_000 }));
+
+const campaign = { id: 'c1', name: 'The Sunken Crown', status: CampaignStatus.ACTIVE, ownerId: 'owner', memberships: [], characters: [] } as unknown as Campaign;
+const character: Character = { ...fantasyD20Character(), userId: 'owner' };
+const membership = { userId: 'owner', campaignId: 'c1', role: 'PLAYER', characterIds: [] } as unknown as CampaignMembership;
+
+/** The windows of the page, each opened by a button of the Party content, over its sheet on a phone. */
+const WINDOWS = ['a panel', 'a question', "a character's sheet"] as const;
+type Window = (typeof WINDOWS)[number];
+
+let endTable: (revoked: AccessRevoked) => void;
+let hold: (held: boolean) => void;
+
+function CampaignPage({ compact }: { compact: boolean }) {
+  endTable = useAccessRevoked();
+  const [open, setOpen] = useState<Window | null>(null);
+  const [held, setHeld] = useState(false);
+  hold = setHeld;
+  useUnsavedWorkGuard(held);
+  useLeaveGuard(held, async () => { setHeld(false); return true; }, { holdBack: true });
+  const close = () => setOpen(null);
+  const party = <>{WINDOWS.map((name) => <button key={name} type="button" onClick={() => setOpen(name)}>{name}</button>)}</>;
+  return (
+    <LayoutProvider compact={compact}>
+      <h1>The table</h1>
+      <Link to="/dashboard">To the dashboard</Link>
+      <Link to="/profile">To the profile</Link>
+      {compact ? (
+        <TableHosts parts={{ map: <div>the map</div>, session: <button type="button">panels</button>, party }}>
+          <CompactTable campaign={campaign} isOwner onOpenTool={() => undefined} onOpenDocuments={() => undefined} onOpenShortcuts={() => undefined} />
+        </TableHosts>
+      ) : party}
+      <SlideOver open={open === 'a panel'} onClose={close}><SlideOverTitle>Map Library</SlideOverTitle><SlideOverClose /></SlideOver>
+      <Modal open={open === 'a question'} onClose={close} title="Leave this campaign?"><button type="button">Leave</button></Modal>
+      {open === "a character's sheet" && <CharacterSheetViewerModal character={character} campaignId="c1" membership={membership} onClose={close} />}
+    </LayoutProvider>
+  );
+}
+
+function App({ compact }: { compact: boolean }) {
+  return (
+    <QueryClientProvider client={new QueryClient()}>
+      <ToastProvider>
+        <ToastContainer />
+        <AppRouter>
+          <Routes>
+            <Route path="/dashboard" element={<><h1>Dashboard</h1><Link to="/campaigns/c1">The Sunken Crown</Link></>} />
+            <Route path="/campaigns/c1" element={<CampaignPage compact={compact} />} />
+            <Route path="*" element={<h1>Elsewhere</h1>} />
+          </Routes>
+        </AppRouter>
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+}
+
+/** The table, opened from the dashboard. */
+function arrive(compact: boolean) {
+  window.history.pushState({}, '', '/dashboard');
+  render(<App compact={compact} />);
+  fireEvent.click(screen.getByRole('link', { name: 'The Sunken Crown' }));
+  expect(screen.getByText('The table')).toBeInTheDocument();
+}
+
+const isTab = (what: CompactTab | Window): what is CompactTab => COMPACT_TABS.some((tab) => tab === what);
+/** Opens the sheet of one of the bar's buttons, or a window: from the Party sheet on a phone. */
+function openIt(what: CompactTab | Window, compact: boolean) {
+  const bar = () => [...screen.getByRole('navigation', { name: 'Table' }).querySelectorAll('button')];
+  if (compact) act(() => bar()[COMPACT_TABS.indexOf(isTab(what) ? what : 'party')].click());
+  if (!isTab(what)) act(() => { screen.getByText(what).click(); });
+}
+const settle = () => act(historySettles);
+const remove = () => act(() => endTable({ campaignId: 'c1', reason: 'removed', message: 'The table has ended.' }));
+
+beforeEach(() => { act(() => { useGameStore.getState().clearGameState(); }); });
+afterEach(async () => {
+  cleanup();
+  await act(historySettles);
+});
+
+it.each([
+  { layout: 'a desktop', compact: false, what: 'map' },
+  { layout: 'a phone', compact: true, what: 'party' },
+  { layout: 'a phone', compact: true, what: "a character's sheet" },
+] as const)('goes to the dashboard on $layout with $what open, and Back does not show the campaign', async ({ compact, what }) => {
+  arrive(compact);
+  openIt(what, compact);
+  await settle();
+  remove();
+  expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+  expect(screen.getByText('The table has ended.')).toBeInTheDocument();
+  await act(goBack);
+  expect(window.location.pathname).toBe('/dashboard');
+  expect(screen.queryByText('The table')).toBeNull();
+});
+
+it.each([['a desktop', false], ['a phone', true]] as const)('stays on %s while changes are not saved, and goes once they are', async (_layout, compact) => {
+  const stillOpen = () => screen.queryByText(/Your unsaved changes are still open/);
+  arrive(compact);
+  openIt('party', compact);
+  act(() => hold(true));
+  await settle();
+  remove();
+  expect(stillOpen()).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/campaigns/c1');
+
+  act(() => hold(false));
+  await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
+  await waitFor(() => expect(stillOpen()).toBeNull());
+  await act(goBack);
+  expect(screen.queryByText('The table')).toBeNull();
+});
+
+it('comes back from another page with one Back, though a sheet was open', async () => {
+  arrive(true);
+  openIt('party', true);
+  await settle();
+  fireEvent.click(screen.getByRole('link', { name: 'To the profile' }));
+  await waitFor(() => expect(window.location.pathname).toBe('/profile'));
+  await settle();
+  await act(goBack);
+  expect(window.location.pathname).toBe('/campaigns/c1');
+});
+
+it("keeps messages clear of the buttons at the top of a character's sheet", async () => {
+  const css = await import('@/index.css?raw');
+  const rule = /body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/.exec(css.default)?.[0] ?? '';
+  const style = document.createElement('style');
+  style.textContent = `[data-toasts] { top: 1rem; } ${rule}`;
+  document.head.append(style);
+  try {
+    arrive(false);
+    const top = () => getComputedStyle(screen.getByLabelText('Notifications')).top;
+    expect(top()).toBe('16px');
+    openIt("a character's sheet", false);
+    expect(top()).toBe('auto');
+  } finally {
+    style.remove();
+  }
+});

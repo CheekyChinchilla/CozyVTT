@@ -7,6 +7,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import DrawStrip from '../DrawStrip';
 import type { DrawControlsProps } from '../DrawControls';
 import { DEFAULT_DRAW_SETTINGS } from '../map/tools/useDrawTool';
@@ -62,6 +63,11 @@ describe('the strip', () => {
     }
     for (const box of screen.getAllByRole('checkbox')) expect(classes(box.closest('label')!)).toContain('min-h-11');
     expect(classes(screen.getByLabelText('Another colour').closest('label')!)).toContain('size-11');
+  });
+
+  it('gives Done and the colour button the edge an outlined button has', () => {
+    strip();
+    for (const name of ['Done', 'Colour: Red']) expect(classes(screen.getByRole('button', { name })), name).toContain('border-field-edge');
   });
 
   it('keeps clear of a notch on either side', () => {
@@ -153,6 +159,21 @@ describe('the colour', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Green' }));
 
     expect(props.onSettingsChange).toHaveBeenCalledWith({ color: '#4caf6e' });
+    expect(screen.queryByRole('group', { name: 'Colour' })).toBeNull();
+  });
+
+  // Tab went to Width first, and leaving the colours closed them.
+  it('opens the colours next to be reached by Tab, drawn under the width', async () => {
+    strip();
+    screen.getByRole('button', { name: 'Colour: Red' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: 'Red' })).toHaveFocus();
+    expect(classes(screen.getByRole('group', { name: 'Colour' }))).toEqual(expect.arrayContaining(['order-last', 'w-full']));
+
+    screen.getByLabelText('Another colour').focus();
+    await userEvent.tab();
+    expect(screen.getByRole('slider', { name: 'Width' })).toHaveFocus();
     expect(screen.queryByRole('group', { name: 'Colour' })).toBeNull();
   });
 

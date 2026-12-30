@@ -178,7 +178,7 @@ describe("the pickers' list on the compact layout", () => {
 
   it("is the popover's list as it was off the compact layout", () => {
     render(<NpcRollPicker token={goblin} gameSystem="FIFTH_EDITION" onRoll={() => undefined} onClose={() => undefined} anchorX={0} anchorY={0} />);
-    expect((screen.getByText('Abilities').closest('div.overflow-y-auto') as HTMLElement).className).toBe('flex-1 min-h-0 overflow-y-auto');
+    expect((screen.getByText('Abilities').closest('div.overflow-y-auto') as HTMLElement).className).toBe('focus-inside flex-1 min-h-0 overflow-y-auto');
   });
 });
 

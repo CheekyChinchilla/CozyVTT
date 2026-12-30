@@ -174,7 +174,7 @@ export default function CompactTable({ campaign, isOwner, onOpenTool, onOpenDocu
       {campaign.status === CampaignStatus.PAUSED && userRole !== 'GM' && <SessionPausedBanner role={userRole} />}
 
       {/* The map is the page's, moved in here (tableHosts.tsx). */}
-      <main ref={mapSlot.ref} className="finger-controls relative min-h-0 flex-1 overflow-hidden" />
+      <main id="main-content" ref={mapSlot.ref} className="finger-controls relative min-h-0 flex-1 overflow-hidden" />
 
       {!sideways && bar}
 

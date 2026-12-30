@@ -48,6 +48,12 @@ afterEach(() => {
   window.history.pushState({}, '', '/');
 });
 
+/** Fill a box in one go, as a password manager or a paste does: each letter typed would draw the whole page. */
+async function fill(placeholder: string, text: string) {
+  await userEvent.click(screen.getByPlaceholderText(placeholder));
+  await userEvent.paste(text);
+}
+
 describe('what Change Password says', () => {
   it('ties a second password that differs to its box', async () => {
     client.defaults.adapter = async (config: InternalAxiosRequestConfig) => ({
@@ -59,15 +65,16 @@ describe('what Change Password says', () => {
       </MemoryRouter>
     );
     const repeat = screen.getByPlaceholderText('Repeat new password');
-    await userEvent.type(screen.getByPlaceholderText('At least 12 characters'), 'Another1!Password');
-    await userEvent.type(repeat, 'Another');
+    await fill('At least 12 characters', 'Another1!Password');
+    await fill('Repeat new password', 'Another1!Passwor');
 
     expect(repeat).toHaveAttribute('aria-invalid', 'true');
     expect(repeat).toHaveAccessibleDescription('Passwords do not match');
     // It changes with each letter typed, so it does not interrupt.
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
-    await userEvent.type(repeat, '1!Password');
+    await userEvent.type(repeat, 'd');
+    expect(repeat).toHaveValue('Another1!Password');
     expect(repeat).not.toHaveAttribute('aria-invalid', 'true');
   });
 
@@ -81,9 +88,9 @@ describe('what Change Password says', () => {
       </MemoryRouter>
     );
     const regions = Array.from(document.querySelectorAll('[aria-live="polite"]'));
-    await userEvent.type(screen.getByPlaceholderText('Current password'), 'MyPassword123!');
-    await userEvent.type(screen.getByPlaceholderText('At least 12 characters'), 'Another1!Password');
-    await userEvent.type(screen.getByPlaceholderText('Repeat new password'), 'Another1!Password');
+    await fill('Current password', 'MyPassword123!');
+    await fill('At least 12 characters', 'Another1!Password');
+    await fill('Repeat new password', 'Another1!Password');
     await userEvent.click(screen.getByRole('button', { name: 'Change Password' }));
 
     const note = await screen.findByText('Password changed successfully!');
@@ -112,9 +119,9 @@ describe('Change Password with a wrong current password', () => {
         <ProfilePage />
       </MemoryRouter>
     );
-    await userEvent.type(screen.getByPlaceholderText('Current password'), 'Mistyped1!Password');
-    await userEvent.type(screen.getByPlaceholderText('At least 12 characters'), 'Another1!Password');
-    await userEvent.type(screen.getByPlaceholderText('Repeat new password'), 'Another1!Password');
+    await fill('Current password', 'Mistyped1!Password');
+    await fill('At least 12 characters', 'Another1!Password');
+    await fill('Repeat new password', 'Another1!Password');
     await userEvent.click(screen.getByRole('button', { name: 'Change Password' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Current password is incorrect');

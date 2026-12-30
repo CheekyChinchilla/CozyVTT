@@ -18,7 +18,7 @@ import { useParams } from 'react-router';
 import type { Socket } from 'socket.io-client';
 import { isRefusedSignIn } from '@/services/refusedSignIn';
 import socketClient from '@/services/socket';
-import { errorMessage, errorSummary } from '@/utils/errors';
+import { errorSummary, messageFor } from '@/utils/errors';
 import { keepSessionAlive, SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
 import { useSignedOut } from '@/hooks/useSignedOut';
 import type { AccessRevoked } from '@/types';
@@ -276,10 +276,10 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
       // A socket whose connect failed is often still being retried by
       // socket.io, and its lifecycle is already followed (onCreated), so the
       // badge moves on by itself when it gets through.
-      console.error('[WebSocket] Connection failed:', errorMessage(err));
+      console.error('[WebSocket] Connection failed:', errorSummary(err));
       if (isMountedRef.current) {
         setStatus('error');
-        setError(errorMessage(err) || 'Failed to connect to campaign');
+        setError(messageFor(err) || 'Failed to connect to campaign. Trying again.');
         connectedCampaignRef.current = null;
         // A connect that got no answer at all leaves no socket to retry:
         // try again, waiting longer each time up to 30 seconds.

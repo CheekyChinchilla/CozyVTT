@@ -11,7 +11,8 @@
 // shell lives one level up instead of behind `showSearch`-style flags.
 // ============================================
 
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useFocusFirstLoaded } from '@/hooks/useFocusFirstLoaded';
 import { assetDirectory } from '@/utils/assetUrl';
 import { Check, Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
@@ -19,6 +20,11 @@ import type { Asset } from '@/types';
 import { AssetType } from '@/types';
 import { Button } from '@/components/ui';
 import { useDebounce } from '@/hooks/useDebounce';
+import { useStableHandler } from '@/hooks/useStableHandler';
+import { PICTURE_CHOSEN } from '@/components/common/choice';
+import LoadFailed from '@/components/common/LoadFailed';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { namesApart } from '@/utils/namesApart';
 
 /** Serving sub-route for each asset type — see GET /api/assets/{dir}/:id. */
 export interface AssetGridProps {
@@ -62,8 +68,6 @@ export interface AssetGridProps {
   gapClass?: string;
   /** Suppress the empty state when a leadingItem still makes the grid useful. */
   hideEmptyMessage?: boolean;
-  /** Told when the grid's own fetch fails, so the parent can say so. */
-  onLoadError?: (error: unknown) => void;
 }
 
 const COLUMN_CLASS: Record<number, string> = {
@@ -71,6 +75,66 @@ const COLUMN_CLASS: Record<number, string> = {
   4: 'grid-cols-4',
   5: 'grid-cols-5',
 };
+
+interface AssetTileProps {
+  asset: Asset;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
+  dir: ReturnType<typeof assetDirectory>;
+  isSelected: boolean;
+  /** Its thumbnail did not load. */
+  failed: boolean;
+  showName: boolean;
+  checkSize: string;
+  onPick: (asset: Asset, wasSelected: boolean) => void;
+  onFail: (assetId: string) => void;
+}
+
+/** One picture, drawn again only when something of its own changes. */
+const AssetTile = memo(function AssetTile({ asset, called, dir, isSelected, failed, showName, checkSize, onPick, onFail }: AssetTileProps) {
+  return (
+    <button
+      type="button"
+      title={asset.name}
+      aria-label={called}
+      aria-pressed={isSelected}
+      onClick={() => onPick(asset, isSelected)}
+      className={`relative rounded-cozy overflow-hidden transition-all aspect-square ${
+        isSelected
+          ? PICTURE_CHOSEN
+          : 'border-2 border-transparent hover:border-brand-ink'
+      }`}
+    >
+      {/* A thumbnail that fails to load is shown as the asset's name,
+          rendered by React as text, so a name like `<img onerror=...>`
+          is never markup. Kept in state: the fallback used to replace
+          the button's children itself, React's selection overlay among
+          them, and React then failed to remove that overlay. */}
+      {failed ? (
+        <span className="flex w-full h-full items-center justify-center bg-moss-green/10 text-xs text-stone-gray p-1 text-center">
+          {asset.name}
+        </span>
+      ) : (
+        <img
+          src={dir === 'maps' || dir === 'tokens' ? api.getAssetThumbnailUrl(asset.id, dir) : api.getAssetUrl(asset.id, dir)}
+          alt={asset.name}
+          className="w-full h-full object-cover"
+          onError={() => onFail(asset.id)}
+        />
+      )}
+      {isSelected && (
+        <div className="absolute inset-0 bg-moss-green/25 flex items-center justify-center">
+          <Check className={`${checkSize} text-brand-ink drop-shadow-sm`} />
+        </div>
+      )}
+      {showName && (
+        <div className="absolute bottom-0 inset-x-0 bg-black/70 px-1 py-0.5">
+          <p className="text-white text-xs truncate">{asset.name}</p>
+        </div>
+      )}
+    </button>
+  );
+});
 
 export default function AssetGrid({
   type,
@@ -85,7 +149,6 @@ export default function AssetGrid({
   onAssetsLoaded,
   limit = 50,
   prepend,
-  onLoadError,
   leadingItem,
   gapClass = 'gap-2',
   hideEmptyMessage = false,
@@ -96,6 +159,10 @@ export default function AssetGrid({
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
+  // The page that could not be loaded, with the server's reason where it gave one.
+  const [notLoaded, setNotLoaded] = useState<{ page: 'first' | 'more'; reason: string } | null>(null);
+  // Counted, to ask for the first again.
+  const [tries, setTries] = useState(0);
   // Which fetch is the latest, so an answer to an older search is dropped.
   const latest = useRef(0);
   // Thumbnails that failed to load, shown as their names instead.
@@ -106,7 +173,6 @@ export default function AssetGrid({
 
   // Callers pass inline closures; read at the answer, they never refetch.
   const assetsLoaded = useEffectEvent((assets: Asset[]) => onAssetsLoaded?.(assets));
-  const loadFailed = useEffectEvent((error: unknown) => onLoadError?.(error));
 
   useEffect(() => {
     if (controlled) return;
@@ -117,25 +183,27 @@ export default function AssetGrid({
       .then((res) => {
         if (fetchId !== latest.current) return;
         setFetched(res.assets);
+        setNotLoaded(null);
         setPage(1);
         setTotalPages(res.pagination?.totalPages ?? 1);
         assetsLoaded(res.assets);
       })
       .catch((error: unknown) => {
-        // Not fatal: the empty state covers it and the upload path still
-        // works. The parent says why, where it wants to.
-        if (fetchId === latest.current) loadFailed(error);
+        if (fetchId !== latest.current) return;
+        console.error('Failed to load the pictures:', errorSummary(error));
+        setNotLoaded({ page: 'first', reason: apiErrorMessage(error) ?? '' });
       })
       .finally(() => {
         if (fetchId === latest.current) setLoading(false);
       });
     return () => { latest.current += 1; };
-  }, [type, limit, controlled, serverSearch]);
+  }, [type, limit, controlled, serverSearch, tries]);
 
   // Offered only once the first page of the current search is in (see the
   // button below), and dropped if a new search starts meanwhile, so a page is
   // only ever added to the results of the search it belongs to.
   const loadMore = async () => {
+    loadingMoreRows();
     const fetchId = latest.current;
     const next = page + 1;
     setLoadingMore(true);
@@ -146,25 +214,36 @@ export default function AssetGrid({
       const all = [...fetched, ...res.assets.filter((a) => !known.has(a.id))];
       setFetched(all);
       setPage(next);
+      setNotLoaded(null);
       setTotalPages(res.pagination?.totalPages ?? next);
       onAssetsLoaded?.(all);
     } catch (error: unknown) {
       // What is shown stays, and Load more can be pressed again.
-      onLoadError?.(error);
+      console.error('Failed to load more pictures:', errorSummary(error));
+      if (fetchId === latest.current) setNotLoaded({ page: 'more', reason: apiErrorMessage(error) ?? '' });
     } finally {
       setLoadingMore(false);
     }
   };
 
-  const extra = (prepend ?? []).filter((a) => !fetched.some((f) => f.id === a.id));
-  const assets = controlled ? providedAssets : [...extra, ...fetched];
-  // The server has searched the grid's own fetch already.
-  const filtered = controlled && search
-    ? assets.filter((a) => a.name.toLowerCase().includes(search.toLowerCase()))
-    : assets;
+  const filtered = useMemo(() => {
+    const extra = (prepend ?? []).filter((a) => !fetched.some((f) => f.id === a.id));
+    const assets = controlled ? providedAssets : [...extra, ...fetched];
+    // The server has searched the grid's own fetch already.
+    return controlled && search
+      ? assets.filter((a) => a.name.toLowerCase().includes(search.toLowerCase()))
+      : assets;
+  }, [prepend, fetched, controlled, providedAssets, search]);
+  const called = useMemo(() => namesApart(filtered.map((asset) => asset.name)), [filtered]);
+  const { listRef, loadingMore: loadingMoreRows } = useFocusFirstLoaded(filtered.length + (leadingItem ? 1 : 0));
   const searching = controlled ? !!search : !!serverSearch;
 
-  if (loading && assets.length === 0) {
+  // The same functions at each draw: Load more takes the grid to hundreds, and
+  // a letter typed in the form around it draws the grid.
+  const pick = useStableHandler((asset: Asset, wasSelected: boolean) => onSelect(wasSelected ? null : asset));
+  const pictureFailed = useCallback((assetId: string) => setFailed((prev) => new Set(prev).add(assetId)), []);
+
+  if (loading && filtered.length === 0) {
     return (
       <div className="flex justify-center py-4">
         <Loader2 className="w-6 h-6 text-brand-ink animate-spin" />
@@ -172,13 +251,18 @@ export default function AssetGrid({
     );
   }
 
-  const emptyNote = filtered.length === 0 && !hideEmptyMessage && (
+  const failedNote = notLoaded?.page === 'first' && (
+    <LoadFailed onRetry={() => setTries((n) => n + 1)} className="py-2">
+      {`The pictures could not be loaded. ${notLoaded.reason}`.trim()}
+    </LoadFailed>
+  );
+  const emptyNote = filtered.length === 0 && (failedNote || !hideEmptyMessage) && (failedNote || (
     <p className="text-center text-sm text-stone-gray py-4">
       {searching
         ? 'No results for your search.'
         : emptyMessage ?? 'No assets found. Upload one to get started.'}
     </p>
-  );
+  ));
   if (emptyNote && !leadingItem) return emptyNote;
 
   const dir = assetDirectory(type);
@@ -186,58 +270,31 @@ export default function AssetGrid({
   const checkSize = columns >= 5 ? 'w-3 h-3' : columns === 4 ? 'w-4 h-4' : 'w-6 h-6';
 
   return (
-    <div className={`${maxHeightClass} overflow-y-auto p-0.5`}>
-      <div className={`grid ${COLUMN_CLASS[columns]} ${gapClass}`}>
+    <div className={`${maxHeightClass} overflow-y-auto p-1`}>
+      <div ref={listRef} className={`grid ${COLUMN_CLASS[columns]} ${gapClass}`}>
         {leadingItem}
-        {filtered.map((asset) => {
-          const isSelected = selectedId === asset.id;
-          return (
-            <button
-              key={asset.id}
-              type="button"
-              title={asset.name}
-              onClick={() => onSelect(isSelected ? null : asset)}
-              className={`relative rounded-cozy overflow-hidden border-2 transition-all aspect-square ${
-                isSelected
-                  ? 'border-moss-green ring-2 ring-moss-green/30'
-                  : 'border-transparent hover:border-moss-green/40'
-              }`}
-            >
-              {/* A thumbnail that fails to load is shown as the asset's name,
-                  rendered by React as text, so a name like `<img onerror=...>`
-                  is never markup. Kept in state: the fallback used to replace
-                  the button's children itself, React's selection overlay among
-                  them, and React then failed to remove that overlay. */}
-              {failed.has(asset.id) ? (
-                <span className="flex w-full h-full items-center justify-center bg-moss-green/10 text-xs text-stone-gray p-1 text-center">
-                  {asset.name}
-                </span>
-              ) : (
-                <img
-                  src={dir === 'maps' || dir === 'tokens' ? api.getAssetThumbnailUrl(asset.id, dir) : api.getAssetUrl(asset.id, dir)}
-                  alt={asset.name}
-                  className="w-full h-full object-cover"
-                  onError={() => setFailed((prev) => new Set(prev).add(asset.id))}
-                />
-              )}
-              {isSelected && (
-                <div className="absolute inset-0 bg-moss-green/25 flex items-center justify-center">
-                  <Check className={`${checkSize} text-brand-ink drop-shadow-sm`} />
-                </div>
-              )}
-              {showNames && (
-                <div className="absolute bottom-0 inset-x-0 bg-black/70 px-1 py-0.5">
-                  <p className="text-white text-xs truncate">{asset.name}</p>
-                </div>
-              )}
-            </button>
-          );
-        })}
+        {filtered.map((asset, index) => (
+          <AssetTile
+            key={asset.id}
+            asset={asset}
+            called={called[index]}
+            dir={dir}
+            isSelected={selectedId === asset.id}
+            failed={failed.has(asset.id)}
+            showName={showNames}
+            checkSize={checkSize}
+            onPick={pick}
+            onFail={pictureFailed}
+          />
+        ))}
       </div>
-      {emptyNote}
+      {emptyNote || failedNote}
+      {notLoaded?.page === 'more' && (
+        <p role="alert" className="pt-2 text-center text-sm text-danger-ink">{`More pictures could not be loaded. ${notLoaded.reason || 'Press Load more to try again.'}`}</p>
+      )}
       {!controlled && !loading && page < totalPages && (
         <div className="flex justify-center pt-2">
-          <Button type="button" variant="secondary" size="sm" onClick={loadMore} disabled={loadingMore}>
+          <Button type="button" variant="secondary" size="sm" onClick={loadMore} busy={loadingMore}>
             {loadingMore ? 'Loading…' : 'Load more'}
           </Button>
         </div>

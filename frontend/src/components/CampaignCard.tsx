@@ -5,18 +5,22 @@
 // ============================================
 
 import { useNavigate } from 'react-router';
+import { formatDaysAgo } from '@/utils/format';
 import { CAMPAIGN_ROLE_LABEL, campaignGmName, campaignOwnerName, ownerDiffersFromGm } from '@/utils/campaignRoles';
 import { CampaignRole } from '@/types';
 import type { CampaignStatus, ListedCampaign } from '@/types';
 import { Users, Calendar, Crown, Eye, Gamepad2, KeyRound} from 'lucide-react';
+import WhichOf from '@/components/common/WhichOf';
 import GameSystemBadge from './common/GameSystemBadge';
 
 interface CampaignCardProps {
   campaign: ListedCampaign;
+  /** Its name, told apart from another campaign's of that name (namesApart). */
+  called: string;
   userRole: CampaignRole;
 }
 
-export default function CampaignCard({ campaign, userRole }: CampaignCardProps) {
+export default function CampaignCard({ campaign, called, userRole }: CampaignCardProps) {
   const navigate = useNavigate();
 
   // Get status badge styling
@@ -74,23 +78,6 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
     return badges[role] || badges.PLAYER;
   };
 
-  // Format date
-  const formatDate = (dateString: string | null) => {
-    if (!dateString) return 'Never';
-
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Yesterday';
-    if (diffDays < 7) return `${diffDays} days ago`;
-    if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`;
-    if (diffDays < 365) return `${Math.floor(diffDays / 30)} months ago`;
-    return `${Math.floor(diffDays / 365)} years ago`;
-  };
-
   const statusBadge = getStatusBadge(campaign.status);
   const roleBadge = getRoleBadge(userRole);
   const RoleIcon = roleBadge.icon;
@@ -110,7 +97,7 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
       onClick={() => navigate(`/campaigns/${campaign.id}`)}
       className="group relative glass-panel p-6 text-left transition-all duration-300
                  hover:scale-105 hover:shadow-xl hover:shadow-moss-green/20
-                 focus:outline-hidden focus:ring-2 focus:ring-moss-green/50 focus:scale-105
+                 focus-visible:scale-105
                  active:scale-100"
       style={{
         transformStyle: 'preserve-3d',
@@ -127,7 +114,7 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
       {/* Campaign Name */}
       <h3 className="text-xl font-semibold text-brand-ink mb-2 pr-20
                      group-hover:text-spirit-ink transition-colors">
-        {campaign.name}
+        {campaign.name}<WhichOf name={campaign.name} called={called} />
       </h3>
 
       {/* Description */}
@@ -175,7 +162,7 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
         <div className="flex items-center gap-2 text-stone-gray">
           <Calendar className="w-4 h-4 text-accent-ink" />
           <span className="text-warm-gray">Last played:</span>
-          <span className="text-stone-gray font-medium">{formatDate(campaign.lastPlayedAt)}</span>
+          <span className="text-stone-gray font-medium">{campaign.lastPlayedAt ? formatDaysAgo(campaign.lastPlayedAt) : 'Never'}</span>
         </div>
       </div>
 

@@ -19,7 +19,8 @@ import { recordDrawing, nextFrame, pictures, type Call } from '@/test/recordingC
 import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { contact, mouse } from '@/test/pointer';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
-import { hasUnsavedWork, isSignedOut, reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
+import { isSignedOut, reportSignedIn, reportSignedOut } from '@/services/signInEnded';
+import { hasUnsavedWork } from '@/services/unsavedWork';
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>();

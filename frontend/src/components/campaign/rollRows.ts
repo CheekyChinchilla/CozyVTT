@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useLayoutEffect, useRef, type FocusEvent, type RefObject } from 'react';
+import { isFocusOnNothing } from '@/utils/focusLost';
 
 /**
  * A key for each of `items` that stays with it while the list changes around
@@ -35,8 +36,7 @@ export function useFocusKeptInDialog(dialogRef: RefObject<HTMLElement | null>, a
   const lastFocused = useRef<Element | null>(null);
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
-    const lost = document.activeElement === null || document.activeElement === document.body;
-    if (active && dialog !== null && lost && lastFocused.current !== null && !lastFocused.current.isConnected) dialog.focus();
+    if (active && dialog !== null && isFocusOnNothing() && lastFocused.current !== null && !lastFocused.current.isConnected) dialog.focus();
   });
   return useCallback((event: FocusEvent) => { lastFocused.current = event.target; }, []);
 }

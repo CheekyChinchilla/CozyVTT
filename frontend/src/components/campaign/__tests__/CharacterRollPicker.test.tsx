@@ -519,7 +519,7 @@ describe('the heading over a character\'s first group of rolls', () => {
 it('tells a screen reader whether the roll modes are open, and calls the list no menu', async () => {
   render(<CharacterRollPicker character={maren} onRoll={vi.fn()} onClose={vi.fn()} anchorX={0} anchorY={0} />);
   const control = () => screen.getByRole('button', { name: 'Roll mode: Normal' });
-  // A menu would promise arrow keys, which these plain buttons do not have.
+  // A menu would promise items of a menu, and these are plain buttons.
   expect(control()).not.toHaveAttribute('aria-haspopup');
   await expectFolds(control, () => screen.getByRole('button', { name: 'Fortune' }), false);
 });

@@ -18,9 +18,10 @@ import { SESSION_KEEPALIVE_MS } from '@/services/sessionKeepAlive';
 
 let campaigns: Campaign[] = [];
 let manager = false;
+let refused = false;
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me', platformRole: 'USER', globalAssetManager: manager } }) }));
 vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }) }));
-vi.mock('@/services/campaign.service', () => ({ default: { getCampaigns: () => Promise.resolve(campaigns) } }));
+vi.mock('@/services/campaign.service', () => ({ default: { getCampaigns: () => refused ? Promise.reject(new Error('no answer')) : Promise.resolve(campaigns) } }));
 const uploadAsset = vi.fn();
 vi.mock('@/services/api', () => ({ api: { uploadAsset: (form: FormData, onProgress?: (percent: number) => void) => uploadAsset(form, onProgress) } }));
 
@@ -446,5 +447,21 @@ describe('what the upload dialog says about its choices and tags', () => {
 
     expect(screen.queryByRole('button', { name: 'Remove tag cave' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove tag night' })).toBeInTheDocument();
+  });
+});
+
+// Opened outside a campaign it asks for the user's campaigns. A failure said
+// nothing: Campaign was missing from the choices, as for someone with none.
+describe('when the campaigns cannot be loaded', () => {
+  it('says so, and offers them once asked again', async () => {
+    refused = true;
+    campaigns = [campaign('run', 'GM')];
+    open();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your campaigns could not be loaded');
+    expect(screen.queryByText('Campaign')).not.toBeInTheDocument();
+    refused = false;
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
+    expect(await screen.findByText('Campaign')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

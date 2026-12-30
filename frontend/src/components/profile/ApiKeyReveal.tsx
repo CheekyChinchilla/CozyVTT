@@ -3,13 +3,16 @@
 //
 // The server keeps only the key's hash, so this is the person's only chance
 // to copy it. Escape and the close button do nothing here; Done is the way
-// out, so a stray key press cannot throw the key away.
+// out, and the keyboard starts on Copy, so a stray key press cannot throw the
+// key away. Leaving the page asks first.
 // ============================================
 
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle, Copy, KeyRound } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
+import ShownOnceGuard from '@/components/common/ShownOnceGuard';
+import { useOnceSeen } from '@/hooks/useOnceSeen';
 import { copyText } from '@/utils/clipboard';
 
 interface ApiKeyRevealProps {
@@ -23,6 +26,7 @@ interface ApiKeyRevealProps {
 
 export default function ApiKeyReveal({ secret, name, replaced = false, onDone }: ApiKeyRevealProps) {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const onceSeen = useOnceSeen(secret);
 
   const copy = async () => {
     if (!secret) return;
@@ -37,6 +41,7 @@ export default function ApiKeyReveal({ secret, name, replaced = false, onDone }:
   };
 
   return (
+    <>
     <Modal
       open={secret !== null}
       onClose={() => undefined}
@@ -44,7 +49,7 @@ export default function ApiKeyReveal({ secret, name, replaced = false, onDone }:
       title={replaced ? 'Your new key' : 'Your API key'}
       icon={KeyRound}
       footer={
-        <Button onClick={done} data-autofocus>
+        <Button onClick={() => onceSeen(done)}>
           Done
         </Button>
       }
@@ -64,6 +69,7 @@ export default function ApiKeyReveal({ secret, name, replaced = false, onDone }:
             <button
               type="button"
               onClick={copy}
+              data-autofocus
               className="touch-target flex items-center justify-center gap-1 text-xs text-brand-ink hover:text-ink"
             >
               {copyState === 'copied' ? <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -93,5 +99,7 @@ export default function ApiKeyReveal({ secret, name, replaced = false, onDone }:
         </p>
       </div>
     </Modal>
+    <ShownOnceGuard showing={secret !== null} what="the API key" />
+    </>
   );
 }

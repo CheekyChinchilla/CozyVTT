@@ -9,11 +9,12 @@
  * shows the server's sentence, not its short label.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { Asset } from '@/types';
 import { AssetScope, AssetType } from '@/types';
+import { watchRowDraws } from '@/test/rowDraws';
 import AdminPage from '../AdminPage';
 
 const showToast = vi.fn();
@@ -121,6 +122,22 @@ describe('the Assets tab', () => {
 
     expect(screen.getByText('Global Forest')).toBeInTheDocument();
     expect(screen.queryByText('Personal Cave')).toBeNull();
+  });
+
+  it('draws no asset again for a letter in its search box, and searches once typing pauses', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => asset(`m-${i}`, i === 0 ? 'Personal Cave' : `Cave ${i}`, AssetScope.USER));
+    const drawn = watchRowDraws(many, 'fileSize');
+    api.listAssets.mockImplementation(async (params: { search?: string }) => page(params.search ? many.slice(3, 4) : many));
+    await openAssets();
+    await screen.findByText('Cave 24');
+    drawn();
+
+    const search = screen.getByRole('textbox', { name: 'Search assets' });
+    fireEvent.change(search, { target: { value: 'Cave 3' } });
+    expect(drawn()).toBe(0);
+    await waitFor(() => expect(screen.queryByText('Cave 24')).toBeNull());
+    expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'Cave 3' }));
+    expect(search).toHaveValue('Cave 3');
   });
 
   it("shows the server's sentence when a scope change fails", async () => {

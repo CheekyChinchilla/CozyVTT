@@ -69,7 +69,7 @@ describe('Remove Avatar', () => {
 
     // Other sections may hold an alert of their own, with no server to answer them.
     await vi.waitFor(() =>
-      expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContain('Failed to remove avatar')
+      expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContain('Failed to remove avatar. Try again.')
     );
   });
 

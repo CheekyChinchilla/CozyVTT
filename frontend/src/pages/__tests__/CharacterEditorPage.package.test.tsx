@@ -142,3 +142,12 @@ it('discards a value no longer on the sheet, and the editor\'s next save goes on
   await vi.waitFor(() => expect(h.updateCharacter).toHaveBeenCalled());
   expect((h.updateCharacter.mock.calls[0][1] as { updatedAt?: string }).updatedAt).toBe('2026-01-01T00:00:07.000Z');
 });
+
+it('asks before Cancel drops a change, and goes back to the sheet with the keyboard on Edit', async () => {
+  h.getCharacter.mockResolvedValue(stored(null));
+  fireEvent.change(await openPage(), { target: { value: 'Mind the tide.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard Changes?' })).getByRole('button', { name: 'Discard' }));
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus());
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Wren Tallow$/);
+});

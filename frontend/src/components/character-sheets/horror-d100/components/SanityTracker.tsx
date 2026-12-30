@@ -100,7 +100,7 @@ export const SanityTracker: React.FC<SanityTrackerProps> = ({
               aria-label="Current Sanity"
               value={current}
               onChange={(v: number) => onChange?.current(Math.min(v, maximum))}
-              className="w-full text-center text-xl font-bold text-ink bg-transparent border-none focus:outline-hidden focus:ring-2 focus:ring-brand rounded-sm"
+              className="w-full text-center text-xl font-bold text-ink bg-transparent field-line"
               min={0}
               // A number typed stops at the maximum. One stored above it is
               // left as it is when the box only loses focus.
@@ -120,7 +120,7 @@ export const SanityTracker: React.FC<SanityTrackerProps> = ({
               aria-label="Starting Sanity"
               value={starting}
               onChange={(v: number) => onChange?.starting(Math.min(v, 99))}
-              className="w-full text-center text-xl font-bold text-ink bg-transparent border-none focus:outline-hidden focus:ring-2 focus:ring-brand rounded-sm"
+              className="w-full text-center text-xl font-bold text-ink bg-transparent field-line"
               min={0}
               max={99}
               fallback={0}

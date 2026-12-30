@@ -7,14 +7,16 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Upload, AlertCircle, CheckCircle, FileText } from 'lucide-react';
-import { fileNamesPackage, GAME_SYSTEMS_UNCHECKED, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
+import { fileNamesPackage, GAME_SYSTEMS_UNCHECKED, NOT_A_CHARACTER, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
 import { fetchGameSystemsNow } from '@/hooks/queries';
 import { queryClient } from '@/lib/queryClient';
+import ErrorLine from '@/components/common/ErrorLine';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import type { SystemId } from '@/types';
 import { Button, Modal } from '@/components/ui';
 import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
-import { apiErrorMessage, errorMessage } from '@/utils/errors';
+import { messageFor } from '@/utils/errors';
+import { isFocusOnNothing } from '@/utils/focusLost';
 import { saidByNotice } from '@/utils/signedOut';
 import type { CharacterData } from '@/types';
 import { canNamePackage } from '@/constants/game-systems';
@@ -91,8 +93,7 @@ export default function ImportCharacterModal({
   const closeRef = useRef<HTMLButtonElement>(null);
   const told = keptOff !== null;
   useEffect(() => {
-    const focused = document.activeElement;
-    if (told && (focused === null || focused === document.body)) closeRef.current?.focus();
+    if (told && isFocusOnNothing()) closeRef.current?.focus();
   }, [told]);
 
   // Handle file selection
@@ -126,7 +127,7 @@ export default function ImportCharacterModal({
       const validation = validateImportedCharacter(jsonData);
 
       if (!validation.valid) {
-        setError(validation.error || 'Invalid character data');
+        setError(validation.error || NOT_A_CHARACTER);
         return;
       }
 
@@ -145,7 +146,7 @@ export default function ImportCharacterModal({
         }
       }
     } catch (err: unknown) {
-      if (current()) setError(errorMessage(err) || 'Failed to read file');
+      if (current()) setError(messageFor(err) || 'Failed to read file. Choose it again, or another one.');
     } finally {
       if (current()) setIsLoading(false);
     }
@@ -208,9 +209,7 @@ export default function ImportCharacterModal({
     } catch (err: unknown) {
       if (saidByNotice(err)) return;
       setError(
-        apiErrorMessage(err) ||
-          errorMessage(err) ||
-          `Failed to import ${noun.toLowerCase()}`
+        messageFor(err) || `Failed to import ${noun.toLowerCase()}. Try again.`
       );
     } finally {
       setIsLoading(false);
@@ -285,13 +284,13 @@ export default function ImportCharacterModal({
         <KeptWhileSignedOut typed={previewData !== null && keptOff === null} then={`then come back and press ${isTemplate ? 'Publish as Template' : 'Import Character'}.`} />
         {/* Error Display */}
         {error && (
-          <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">
+          <ErrorLine className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-danger-ink shrink-0 mt-0.5" />
             <div>
               <h4 className="font-semibold text-danger-ink mb-1">Import Error</h4>
               <p className="text-sm text-ink">{error}</p>
             </div>
-          </div>
+          </ErrorLine>
         )}
 
         {/* What the server kept off the sheet it imported. It stays in the page, so that a screen reader reads what comes into it. */}
@@ -377,8 +376,8 @@ export default function ImportCharacterModal({
                     value={importName}
                     onChange={(e) => setImportName(e.target.value)}
                     maxLength={SHEET_NAME_MAX}
-                    className="w-full px-3 py-2 rounded-lg border border-moss-green/30 bg-paper text-ink
-                             focus:outline-hidden focus:ring-2 focus:ring-moss-green/50"
+                    className="w-full px-3 py-2 rounded-lg field-edge bg-paper text-ink
+                            "
                   />
                 </div>
 
@@ -395,8 +394,8 @@ export default function ImportCharacterModal({
                       rows={2}
                       maxLength={TEMPLATE_DESCRIPTION_MAX}
                       placeholder="What this template is for, and who it suits."
-                      className="w-full px-3 py-2 rounded-lg border border-moss-green/30 bg-paper text-ink
-                               focus:outline-hidden focus:ring-2 focus:ring-moss-green/50 resize-none"
+                      className="w-full px-3 py-2 rounded-lg field-edge bg-paper text-ink
+                               resize-none"
                     />
                   </div>
                 )}
@@ -438,7 +437,8 @@ export default function ImportCharacterModal({
               </Button>
               <Button
                 onClick={handleImport}
-                disabled={isLoading || !importName.trim()}
+                busy={isLoading}
+                disabled={!importName.trim()}
                 className="flex items-center gap-2"
               >
                 {isLoading ? (

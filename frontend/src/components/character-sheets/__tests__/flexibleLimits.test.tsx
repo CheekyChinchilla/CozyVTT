@@ -27,6 +27,13 @@ import {
 } from '@/constants/sheetLimits';
 import { listFullMessage } from '../ListLimitNote';
 
+// The real limit of a list or table draws 1,000 rows, which takes over a second
+// in jsdom with coverage on. The editors take it from this module, so it is
+// made small here; that it is the server's is checked with the server's own.
+vi.mock('@/constants/sheetLimits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/constants/sheetLimits')>()),
+  FLEXIBLE_MAX_ROWS: 12,
+}));
 vi.mock('@/hooks/queries', () => ({
   useServerConfigQuery: () => ({ data: undefined }),
 }));
@@ -59,15 +66,20 @@ describe('the Flexible editor', () => {
   });
 });
 
+it('names each box of the Flexible editor by its section, stat, column or row', () => {
+  render(<FlexibleCharacterSheetEdit character={character} onSave={vi.fn()} onCancel={vi.fn()} />);
+  const names = [...document.querySelectorAll('input:not([type="file"]), textarea')].map((box) => box.getAttribute('aria-label'));
+  expect(names).toEqual([
+    'Section title, section 1', 'Name of stat 1 of Stats', 'Value of Str in Stats', 'Section title, section 2', 'Kit, entry 1',
+    'Section title, section 3', 'Story', 'Section title, section 4', 'Name of column 1 of Gear', 'Item, row 1 of Gear',
+  ]);
+  expect(screen.getAllByTitle('Remove section').map((button) => button.getAttribute('aria-label'))).toEqual(
+    ['Remove section Stats', 'Remove section Kit', 'Remove section Story', 'Remove section Gear'],
+  );
+});
+
 const many = <T,>(count: number, make: (index: number) => T): T[] => Array.from({ length: count }, (_, index) => make(index));
 const full = (max: number) => screen.getByText(listFullMessage(max));
-
-// A list or table at its limit draws 1,000 rows, which takes a second or two in
-// jsdom and several on a busy CI runner with coverage on; finding a button by
-// its role walks every row as well, so these two find their buttons by text or
-// title and have longer to run.
-const bigList = { timeout: 20_000 };
-const button = (name: RegExp) => screen.getByText(name).closest('button');
 
 describe('the Flexible editor add buttons', () => {
   it('add no section past the most a sheet keeps', () => {
@@ -85,30 +97,36 @@ describe('the Flexible editor add buttons', () => {
 
   it('add no stat past the most a section keeps', () => {
     const section = { id: 's1', title: 'Stats', type: 'stats', fields: many(FLEXIBLE_MAX_FIELDS, (i) => ({ id: `f${i}`, name: `Stat ${i}`, value: 10, modifier: 0 })) } as StatsSection;
-    render(<StatsEditor section={section} onUpdate={vi.fn()} />);
+    render(<StatsEditor called="Stats" section={section} onUpdate={vi.fn()} />);
     expect(screen.getByRole('button', { name: /Add Stat/ })).toBeDisabled();
     expect(full(FLEXIBLE_MAX_FIELDS)).toBeInTheDocument();
   });
 
-  it('add no list entry past the most a list keeps', bigList, () => {
-    const section = { id: 's2', title: 'Kit', type: 'list', items: many(FLEXIBLE_MAX_ROWS, (i) => ({ id: `i${i}`, text: `Item ${i}`, checked: false })) } as ListSection;
-    render(<ListEditor section={section} onUpdate={vi.fn()} />);
-    expect(button(/Add Item/)).toBeDisabled();
+  it('add no list entry past the most a list keeps', () => {
+    const list = (count: number) => ({ id: 's2', title: 'Kit', type: 'list', items: many(count, (i) => ({ id: `i${i}`, text: `Item ${i}`, checked: false })) }) satisfies ListSection;
+    const { rerender } = render(<ListEditor called="Kit" section={list(FLEXIBLE_MAX_ROWS - 1)} onUpdate={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /Add Item/ })).toBeEnabled();
+
+    rerender(<ListEditor called="Kit" section={list(FLEXIBLE_MAX_ROWS)} onUpdate={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /Add Item/ })).toBeDisabled();
     expect(full(FLEXIBLE_MAX_ROWS)).toBeInTheDocument();
   });
 
-  it('add no column or row past the most a table keeps', bigList, () => {
+  it('add no column past the most a table keeps', () => {
     const columns = many(FLEXIBLE_MAX_COLUMNS, (i) => ({ id: `c${i}`, name: `Col ${i}` }));
-    const section = { id: 's4', title: 'Gear', type: 'table', columns, rows: [] } as TableSection;
-    const { unmount } = render(<TableEditor section={section} onUpdate={vi.fn()} />);
+    render(<TableEditor called="Gear" section={{ id: 's4', title: 'Gear', type: 'table', columns, rows: [] }} onUpdate={vi.fn()} />);
     expect(screen.getByTitle('Add column')).toBeDisabled();
     expect(full(FLEXIBLE_MAX_COLUMNS)).toBeInTheDocument();
-    expect(button(/Add Row/)).toBeEnabled();
-    unmount();
+    expect(screen.getByRole('button', { name: /Add Row/ })).toBeEnabled();
+  });
 
-    const rows = many(FLEXIBLE_MAX_ROWS, (i) => ({ id: `r${i}`, cells: { c1: '' } }));
-    render(<TableEditor section={{ ...section, columns: [{ id: 'c1', name: 'Item' }], rows }} onUpdate={vi.fn()} />);
-    expect(button(/Add Row/)).toBeDisabled();
+  it('add no row past the most a table keeps', () => {
+    const table = (count: number) => ({ id: 's4', title: 'Gear', type: 'table', columns: [{ id: 'c1', name: 'Item' }], rows: many(count, (i) => ({ id: `r${i}`, cells: { c1: '' } })) }) satisfies TableSection;
+    const { rerender } = render(<TableEditor called="Gear" section={table(FLEXIBLE_MAX_ROWS - 1)} onUpdate={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /Add Row/ })).toBeEnabled();
+
+    rerender(<TableEditor called="Gear" section={table(FLEXIBLE_MAX_ROWS)} onUpdate={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /Add Row/ })).toBeDisabled();
     expect(full(FLEXIBLE_MAX_ROWS)).toBeInTheDocument();
     expect(screen.getByTitle('Add column')).toBeEnabled();
   });

@@ -32,9 +32,9 @@ import { memoryDraftStore, type MemoryDraftStore } from '@/test/memoryDraftStore
 import { draftKey, draftTime, DRAFT_INTERVAL_MS, DRAFT_LOOKUP_MS, DRAFTS_FULL, DRAFTS_UNAVAILABLE } from '../map/paint/paintDrafts';
 import { qoiDecodeInto, qoiEncode } from '../map/paint/qoi';
 import { viewedMapGuards } from '@/test/viewedMapContext';
-import { leavePageWith } from '@/services/pageLeave';
 import { onSheetEntry } from '@/components/campaign/compact/sheetHistory';
-import { hasUnsavedWork, reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
+import { reportSignedIn, reportSignedOut } from '@/services/signInEnded';
+import { hasUnsavedWork, leavePageWith } from '@/services/unsavedWork';
 import type { ViewedMapChange } from '@/contexts/CampaignContext';
 import { LayoutProvider } from '@/contexts/LayoutContext';
 
@@ -2826,7 +2826,7 @@ describe('drafts', () => {
     act(() => { window.dispatchEvent(new Event('pagehide')); });
     await settle();
     expect(screen.getByText(DRAFTS_UNAVAILABLE)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close notification' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Close notification: / }));
     await waitFor(() => expect(screen.queryByText(DRAFTS_UNAVAILABLE)).toBeNull());
     drag({ clientX: 400, clientY: 400 }, { clientX: 500, clientY: 500 });
     act(() => { window.dispatchEvent(new Event('pagehide')); });

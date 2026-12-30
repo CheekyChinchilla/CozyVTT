@@ -27,7 +27,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DRAWING_LIMITS, type DrawingKind } from '@/constants/drawingLimits';
 import { askWhetherSignedInAgain } from '@/services/sessionKeepAlive';
-import { isSignedOut } from '@/services/unsavedWork';
+import { isSignedOut } from '@/services/signInEnded';
 import type { Drawing, DrawingPreview } from '@/types/drawings';
 import { canEraseDrawing, eraseRefusal } from '@/utils/drawingRules';
 import { douglasPeucker } from '@/utils/geometry';

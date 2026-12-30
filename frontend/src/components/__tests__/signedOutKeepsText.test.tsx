@@ -13,7 +13,7 @@ import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { standInServer, type Asked, type ServerStandIn } from '@/test/serverStandIn';
-import { isSignedOut } from '@/services/unsavedWork';
+import { isSignedOut } from '@/services/signInEnded';
 import { FANTASY_D20_BLANK_SHEET, fantasyD20Character } from '@/components/character-sheets/fantasy-d20/__tests__/fantasyD20Fixture';
 import CharacterSheetEditorModal from '@/components/character/CharacterSheetEditorModal';
 import CharacterTemplateEditorModal from '@/components/character/CharacterTemplateEditorModal';

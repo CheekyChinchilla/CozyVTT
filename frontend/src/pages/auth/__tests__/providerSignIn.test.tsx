@@ -10,7 +10,10 @@ import { forgetSignedOut, rememberSignedOut } from '@/services/signedOut';
 import type { SignInOptions } from '@/types';
 
 const loadPage = vi.fn();
-vi.mock('@/services/pageLoad', () => ({ loadPage: (url: string) => loadPage(url) }));
+vi.mock('@/services/pageLoad', async (original) => ({
+  ...await original<typeof import('@/services/pageLoad')>(),
+  loadPage: (url: string) => loadPage(url),
+}));
 const auth = vi.hoisted(() => ({ authenticated: false, loading: false, mfaPending: false, login: vi.fn() }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }));
 const api = vi.hoisted(() => ({ getRegistrationStatus: vi.fn(), getSignInOptions: vi.fn() }));

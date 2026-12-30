@@ -52,10 +52,24 @@ export class SavedAndNotSent extends Error {}
 /** Thrown for a download that stopped before all of it had arrived, which no answer says: the server ended it, or the connection was lost. */
 export class DownloadCutOff extends Error {}
 
-/** `err.response.data.message` when it is a string, or what SavedAndNotSent or DownloadCutOff says. */
+/**
+ * Whether the web proxy in front of CozyVTT refused what was sent for its
+ * size: it answers with a page of its own, before the server has seen
+ * anything. CozyVTT's own refusal has a message with the limit in it.
+ */
+export function isTooLargeForProxy(err: unknown): boolean {
+  const response = errorResponse(err);
+  return response?.status === 413 && typeof response.data?.message !== 'string';
+}
+
+/** Said of what a proxy refused for its size: the same again is refused again. */
+const TOO_LARGE_FOR_PROXY = 'That is larger than this server takes. Send something smaller, or ask its administrator to raise the limit.';
+
+/** `err.response.data.message` when it is a string, or ours where a proxy refused the size and sent none, or what SavedAndNotSent or DownloadCutOff says. */
 export function apiErrorMessage(err: unknown): string | undefined {
   if (err instanceof SavedAndNotSent || err instanceof DownloadCutOff) return err.message;
   const message = errorResponse(err)?.data?.message;
+  if (isTooLargeForProxy(err)) return TOO_LARGE_FOR_PROXY;
   return typeof message === 'string' ? message : undefined;
 }
 
@@ -190,7 +204,19 @@ export function apiAssetInUse(err: unknown): { usage: AssetUse[]; omitted: numbe
   return { usage, omitted };
 }
 
-/** `err.message` when the thrown value is a real Error, or carries a string message. */
+/** An error whose message is a sentence of ours, written for the person who will read it. */
+export class SaidError extends Error {}
+
+/**
+ * What a caught error has to say to a person: the server's sentence, or our
+ * own (`SaidError`). Undefined for any other, whose message is the browser's or
+ * a library's ("Request failed with status code 401"): say what failed instead.
+ */
+export function messageFor(err: unknown): string | undefined {
+  return apiErrorMessage(err) ?? (err instanceof SaidError ? err.message : undefined);
+}
+
+/** `err.message` when the thrown value is a real Error, or carries a string message. For the log alone; `messageFor` is for the screen. */
 export function errorMessage(err: unknown): string | undefined {
   if (err instanceof Error) return err.message;
   if (err && typeof err === 'object') {
@@ -199,6 +225,12 @@ export function errorMessage(err: unknown): string | undefined {
   }
   return undefined;
 }
+
+/** What a request fails with once the server has not answered it in the time it has (services/api.ts). */
+export const NO_ANSWER_IN_TIME = 'The server did not answer in time. Check your connection, then try again.';
+
+/** Those words where that is why it failed, for a form that has none of its own for it. */
+export const noAnswerInTime = (err: unknown): string | undefined => (errorMessage(err) === NO_ANSWER_IN_TIME ? NO_ANSWER_IN_TIME : undefined);
 
 /**
  * A line to log for a caught error: its status and the server's message, or

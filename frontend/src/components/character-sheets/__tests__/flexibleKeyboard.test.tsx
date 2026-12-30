@@ -39,8 +39,8 @@ it('shows every remove button that waits for the pointer while it has the keyboa
 
 it('names a list entry\'s tick after its entry, and says whether it is ticked', () => {
   render(<FlexibleCharacterSheetEdit character={character} onSave={vi.fn()} onCancel={vi.fn()} />);
-  expect(screen.getByRole('button', { name: 'Rope done' })).toHaveAttribute('aria-pressed', 'true');
-  expect(screen.getByRole('button', { name: 'Entry 2 done' })).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.getByRole('button', { name: 'Rope done in Kit' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'entry 2 done in Kit' })).toHaveAttribute('aria-pressed', 'false');
 });
 
 it('names each section\'s button after it, and says whether the section is open', async () => {

@@ -3,16 +3,20 @@
 // Displays character info with glassmorphism style
 // ============================================
 
-import { memo, useId, useState } from 'react';
+import { memo, useId, useRef, useState } from 'react';
 import type { CharacterSummary, ListedCampaign } from '@/types';
 import { User, Calendar, Link2, MoreVertical, Edit, Copy, Trash2, FileDown, Link as LinkIcon } from 'lucide-react';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
+import { formatDaysAgo } from '@/utils/format';
 import { titleWhenCut } from '@/utils/titleWhenCut';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMotionExit } from '@/utils/motion';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 interface CharacterCardProps {
   character: CharacterSummary;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   campaign?: ListedCampaign | null;
   /** Clicking the card body — opens the sheet to read. */
   onView: (character: CharacterSummary) => void;
@@ -27,6 +31,7 @@ interface CharacterCardProps {
 
 function CharacterCardInner({
   character,
+  called,
   campaign,
   onView,
   onEdit,
@@ -38,22 +43,10 @@ function CharacterCardInner({
 }: CharacterCardProps) {
   const [showMenu, setShowMenu] = useState(false);
   const menuId = useId();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  useSmallMenu({ open: showMenu, menuRef, openerRef: menuButtonRef, onClose: () => setShowMenu(false) });
   const menuExit = useMotionExit({ opacity: 0, scale: 0.95, y: -10 });
-
-  // Format date
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Yesterday';
-    if (diffDays < 7) return `${diffDays} days ago`;
-    if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`;
-    if (diffDays < 365) return `${Math.floor(diffDays / 30)} months ago`;
-    return `${Math.floor(diffDays / 365)} years ago`;
-  };
 
   // Handle card click — opens the sheet to read, not to edit. Editing is a
   // deliberate step from the Edit button on the sheet or in this card's menu.
@@ -86,36 +79,35 @@ function CharacterCardInner({
       {/* Backdrop to close menu */}
       {showMenu && (
         <div
+          aria-hidden="true"
           className="fixed inset-0 z-10"
           onClick={handleClickOutside}
         />
       )}
 
+      {/* A press anywhere on the card opens the sheet; the keyboard's way to
+          do so is the button in it, which has the ring of the whole card and
+          stands beside the menu's button. */}
       <div
         onClick={handleCardClick}
         className={`group relative glass-panel p-6 text-left transition-all duration-300
                    hover:scale-105 hover:shadow-xl hover:shadow-moss-green/20
-                   focus:outline-hidden focus:ring-2 focus:ring-moss-green/50 focus:scale-105
+                   has-[>button:focus-visible]:scale-105
                    active:scale-100 w-full cursor-pointer ${showMenu ? 'z-50' : 'z-0'}`}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            handleCardClick();
-          }
-        }}
         style={{
           transformStyle: 'preserve-3d',
         }}
       >
+        {/* A key on it is a click, which the card around it answers. Pointers go straight through it. */}
+        <button type="button" aria-label={called} className="pointer-events-none absolute -inset-px rounded-cozy" />
+
         {/* Actions Menu Button (Top Right) */}
         <div className="absolute top-4 right-4 z-20">
           <button
+            ref={menuButtonRef}
             onClick={handleMenuToggle}
-            className="p-2 rounded-lg hover:bg-warm-gray/20 transition-colors
-                     focus:outline-hidden focus:ring-2 focus:ring-moss-green/50"
-            aria-label="Character actions"
+            className="p-2 rounded-lg hover:bg-warm-gray/20 transition-colors"
+            aria-label={`Character actions for ${called}`}
             aria-expanded={showMenu}
             aria-controls={menuId}
             type="button"
@@ -127,12 +119,13 @@ function CharacterCardInner({
           <AnimatePresence>
             {showMenu && (
               <motion.div
+                ref={menuRef}
                 id={menuId}
                 initial={{ opacity: 0, scale: 0.95, y: -10 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={menuExit}
                 transition={{ duration: 0.15 }}
-                className="absolute right-0 mt-2 w-48 rounded-lg shadow-xl z-50
+                className="focus-inside absolute right-0 mt-2 w-48 rounded-lg shadow-xl z-50
                            bg-surface-light/95 backdrop-blur-cozy border border-brand/20"
               >
                 <div className="py-1">
@@ -250,7 +243,7 @@ function CharacterCardInner({
           <div className="flex items-center gap-2 text-stone-gray">
             <Calendar className="w-4 h-4 text-accent-ink" />
             <span className="text-warm-gray">Updated:</span>
-            <span className="text-stone-gray font-medium">{formatDate(character.updatedAt)}</span>
+            <span className="text-stone-gray font-medium">{formatDaysAgo(character.updatedAt)}</span>
           </div>
         </div>
 

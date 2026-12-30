@@ -15,7 +15,7 @@ import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { standInServer, type Asked, type ServerStandIn } from '@/test/serverStandIn';
-import { isSignedOut } from '@/services/unsavedWork';
+import { isSignedOut } from '@/services/signInEnded';
 import CreateCampaignModal from '@/components/CreateCampaignModal';
 import DocumentReader from '@/components/documents/DocumentReader';
 import NewDocumentDialog from '@/components/documents/NewDocumentDialog';
@@ -135,7 +135,7 @@ const FORMS: [what: string, form: Form][] = [
   }],
   ['a recap', {
     open: async () => { show(<SessionHistory />); fireEvent.click(await screen.findByLabelText('Edit notes for session 3')); },
-    box: () => screen.getByLabelText('Notes for session 3'), save: () => press('Save notes'), saved: ['PUT', '/sessions/s-1/notes'],
+    box: () => screen.getByLabelText('Notes for session 3'), save: () => press('Save notes for session 3'), saved: ['PUT', '/sessions/s-1/notes'],
   }],
   ['the notes a session is ended with', {
     open: async () => { table.activeSession = session; show(<SessionControls />); press('End Session'); await screen.findByRole('dialog', { name: 'End Session' }); },

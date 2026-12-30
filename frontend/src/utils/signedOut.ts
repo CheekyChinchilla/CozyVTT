@@ -7,7 +7,8 @@
  * tab shares the session with this one, and Save then works.
  */
 
-import { isSignedOut } from '@/services/unsavedWork';
+import { isSignedOut } from '@/services/signInEnded';
+import { hasSignedOutNotice } from '@/services/unsavedWork';
 import { signInHasEnded } from './errors';
 
 /** Marks the notice, for whoever pressed a button far below it. */
@@ -20,7 +21,7 @@ export const NOTICE_MARK = 'data-signed-out-notice';
  * be a long way below it.
  */
 export function saidByNotice(err: unknown): boolean {
-  if (!isSignedOut() || !signInHasEnded(err)) return false;
+  if (!isSignedOut() || !hasSignedOutNotice() || !signInHasEnded(err)) return false;
   // Once it is drawn: the refusal that brings it up is still being answered here.
   setTimeout(() => {
     const notices = document.querySelectorAll(`[${NOTICE_MARK}]`);

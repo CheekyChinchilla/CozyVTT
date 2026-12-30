@@ -8,9 +8,10 @@
 
 import { describe, it, expect } from 'vitest';
 import indexCss from '../index.css?raw';
-import { BROWSER_DARK_BOX, PRESET_THEMES, pageEnd, type ThemeColors } from '@/themes';
+import { PRESET_THEMES, pageEnd, type ThemeColors } from '@/themes';
 import { AA_TEXT, contrastRatioChannels, over } from '@/utils/color';
 import { DARK_TOOL_PANELS, classLists, colourNamed, contrastOn, fillOver, wordsOnFills, type WordsOnFill } from '@/test/classColours';
+import { contrastOfDrawn, drawnFields } from '@/test/nestedColours';
 
 const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/__tests__/**', '!/src/test/**'], { query: '?raw', import: 'default', eager: true });
 
@@ -86,15 +87,51 @@ const boxesWithAHint = (source: string): string[] => (source.match(/<(?:input|te
 
 // An empty box says what it is for, or how, in its placeholder.
 describe('the hint an empty box shows', () => {
-  const hint = /textarea::placeholder \{\s*color: var\(--color-([\w-]+)\);/.exec(indexCss)?.[1] ?? '';
+  /** The boxes whose colour falls below 4.5:1 in them, on the page or the paper. */
+  const faintIn = (measured: { place: string; colour: string; fills: string[] }[], theme: ThemeColors): string[] => [...new Set(measured.flatMap(({ place, colour, fills }) => {
+    const grounds = isOnPaper(place) ? [theme.paper] : [theme.bgBase, theme.bgSurface, theme.paper, pageEnd(theme)];
+    const lowest = Math.min(...grounds.map((ground) => contrastOfDrawn({ colour, fills }, ground, theme)));
+    return lowest < AA_TEXT ? [`${place} ${colour} on ${fills.join(' on ')}: ${lowest.toFixed(2)}`] : [];
+  }))];
+  const rule = /input::placeholder,\s*textarea::placeholder \{([^}]*)\}/.exec(indexCss)?.[1] ?? '';
+  const hint = /color: var\(--color-([\w-]+)\);/.exec(rule)?.[1] ?? '';
+  const shared = Object.values(import.meta.glob<string>(['/src/**/editorBoxes.ts', '/src/**/scoreBox.ts'], { query: '?raw', import: 'default', eager: true })).join('\n');
+  const boxes = Object.entries(sources).filter(([file]) => !DARK_TOOL_PANELS.includes(file)).flatMap(([file, source]) =>
+    drawnFields(source, shared).flatMap(({ line, beside, ...box }) => (beside ? [{ ...box, place: `${file.replace('/src/', '')}:${line}`, fills: beside.inside }] : [])));
+  // The flexible sheet's editor is one sheet of paper, and its boxes are clear.
+  const isOnPaper = (place: string) => place.startsWith('components/character-sheets/flexible/');
 
-  // The page and the paper, a box's own part-clear fills over them, an inset
-  // panel or a row under the pointer behind a clear box, and the fill that a
-  // box with none gets from the browser.
-  it.each(PRESET_THEMES.map((theme) => [theme.name, theme] as const))('reads in every box in %s', (_name, { colors, category }) => {
-    const pages = [colors.bgBase, colors.bgSurface, colors.paper, pageEnd(colors)];
-    const boxes = [...pages, ...['paper/80', 'parchment/60', 'ink/5'].flatMap((fill) => pages.map((page) => fillOver(fill, page, colors))), category === 'dark' ? BROWSER_DARK_BOX : '255 255 255'];
-    for (const box of boxes) expect(contrastRatioChannels(colourNamed(hint, colors), box), box).toBeGreaterThanOrEqual(AA_TEXT);
+  // Every box, on the page and the paper: its own part-clear fill over them,
+  // an inset panel behind a clear box, and the fill that a box with none gets
+  // from the browser.
+  it.each(PRESET_THEMES.map((theme) => [theme.name, theme] as const))('reads in every box in %s', (_name, { colors }) => {
+    const empty = boxes.filter(({ hasHint }) => hasHint);
+    expect(new Set(empty.map(({ place }) => place)).size).toBeGreaterThan(150);
+    expect(faintIn(empty.map((box) => ({ ...box, colour: hint })), colors)).toEqual([]);
+  });
+
+  // A dropdown with no fill of its own had the browser's, a middle grey in a
+  // dark theme: 3.8:1 under the words picked in it.
+  it.each(PRESET_THEMES.map((theme) => [theme.name, theme] as const))('leaves what is typed or picked there to read in %s', (_name, { colors }) => {
+    expect(new Set(boxes.filter(({ isDropdown }) => isDropdown).map(({ place }) => place)).size).toBeGreaterThan(40);
+    expect(faintIn(boxes, colors)).toEqual([]);
+    expect(indexCss).toMatch(/\n {2}select \{\s*background-color: field;/);
+  });
+
+  // Nearly as dark as the words typed, and as heavy as them in the large box
+  // for a name, it made an empty form look filled in.
+  it.each(PRESET_THEMES.map((theme) => [theme.name, theme] as const))('is told from what is typed there in %s', (_name, { colors }) => {
+    const [value, softer] = ['ink', hint].map((name) => contrastRatioChannels(colourNamed(name, colors), colors.paper));
+    expect(value / softer).toBeGreaterThanOrEqual(1.7);
+    expect(softer).toBeLessThan(6.1);
+    expect(rule).toMatch(/font-style: italic;/);
+    expect(rule).toMatch(/font-weight: 400;/);
+  });
+
+  it('has the one colour, but on the dark tool panels and on a sheet\'s header', () => {
+    const named = Object.entries(sources).filter(([file]) => !DARK_TOOL_PANELS.includes(file)).flatMap(([file, source]) =>
+      (source.match(/\bplaceholder(?::text)?-[a-z][\w/-]*/g) ?? []).map((one) => `${file.replace('/src/', '')} ${one}`));
+    expect(named.filter((one) => !one.startsWith('utils/themeColor.ts placeholder-current/'))).toEqual([]);
   });
 
   it('is named by a box in the dark tool panels, whose fill is not the theme\'s', () => {

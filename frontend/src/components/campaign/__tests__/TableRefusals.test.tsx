@@ -27,7 +27,8 @@ vi.mock('@/contexts/WebSocketContext', () => ({
 }));
 
 import TableRefusals from '../TableRefusals';
-import { holdUnsavedWork, reportSignedOut } from '@/services/unsavedWork';
+import { reportSignedIn, reportSignedOut } from '@/services/signInEnded';
+import { holdUnsavedWork } from '@/services/unsavedWork';
 
 beforeEach(() => {
   showToast.mockReset();
@@ -68,6 +69,7 @@ it('says once that things were not sent while it is on the screen, and why, long
     reportSignedOut();
     act(() => { onNotSent!(); onNotSent!(); });
     release();
+    reportSignedIn();
     expect(showToast).toHaveBeenCalledTimes(2);
     expect(showToast).toHaveBeenLastCalledWith('You are signed out, so that was not sent. Sign in again, then do it again.', 'error', 10_000);
 

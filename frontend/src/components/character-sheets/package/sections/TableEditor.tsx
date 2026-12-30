@@ -34,8 +34,9 @@ import { fixedRowName, freeRowName, ownKeys, storedText } from '../sheetValues';
 import { movedRow, rowsOf, withKey, type SheetEditing } from '../sheetEdits';
 import { SectionFrame } from './SectionFrame';
 import { PACKAGE_TABLE, PACKAGE_TABLE_LABEL } from './tableClasses';
+import { namesApart } from '@/utils/namesApart';
 
-const ROW_BUTTON = 'touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand';
+const ROW_BUTTON = 'touch-target inline-flex items-center justify-center p-1 rounded-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink';
 
 /** A free row's cell: a block on a card below `sm`, a table cell from there up. */
 const CARD_CELL = 'block sm:table-cell pb-2 sm:px-2 sm:py-1 sm:pb-1';
@@ -94,6 +95,7 @@ function FixedRows({ section, editing }: { section: PackageTableSection; editing
 function FreeRows({ section, editing }: { section: PackageTableSection; editing: SheetEditing }) {
   const rows = rowsOf(editing.reading.stored.get(section.id));
   const seen = new Set<string>();
+  const called = namesApart(rows.map((entry, index) => freeRowName(section, ownKeys(entry), index)));
   const changeRows = (next: (rows: readonly unknown[]) => unknown[]) => editing.change(section.id, (stored) => next(rowsOf(stored)));
   return (
     <tbody className="block sm:table-row-group">
@@ -104,7 +106,7 @@ function FreeRows({ section, editing }: { section: PackageTableSection; editing:
         const own = typeof id === 'string' && !seen.has(id) ? id : null;
         const key = own !== null ? `id:${own}` : `at:${index}`;
         if (typeof id === 'string') seen.add(id);
-        const name = freeRowName(section, cells, index);
+        const name = called[index];
         const place = `${section.title} ${index + 1}`;
         const cell = (column: PackageColumn): ReactNode => (column.type === 'label' ? null : (
           <CellInput
@@ -175,7 +177,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, editing, maxR
     <SectionFrame title={section.title} gmOnly={section.gmOnly === true}>
       <div className="p-4 space-y-3">
         {showsTable ? (
-          <div className="relative overflow-x-auto">
+          <div className="relative -m-1 overflow-x-auto p-1">
             <table className={fixed ? PACKAGE_TABLE : `${PACKAGE_TABLE} block sm:table`}>
               <Head columns={section.columns} actions={!fixed} />
               {fixed ? <FixedRows section={section} editing={editing} /> : <FreeRows section={section} editing={editing} />}
@@ -190,6 +192,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, editing, maxR
               type="button"
               onClick={() => editing.change(section.id, (stored) => (listIsFull(rowsOf(stored), maxRows) ? stored : [...rowsOf(stored), { id: randomId() }]))}
               disabled={full}
+              aria-label={`Add Row: ${section.title}`}
               className={`flex items-center gap-2 px-4 py-2 pointer-coarse:min-h-11 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
             >
               <Plus className="w-4 h-4" aria-hidden="true" />

@@ -12,7 +12,10 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }));
 const api = vi.hoisted(() => ({ getSignInOptions: vi.fn(), connectProvider: vi.fn() }));
 vi.mock('@/services/api', () => ({ api }));
 const loadPage = vi.fn();
-vi.mock('@/services/pageLoad', () => ({ loadPage: (url: string) => loadPage(url) }));
+vi.mock('@/services/pageLoad', async (original) => ({
+  ...await original<typeof import('@/services/pageLoad')>(),
+  loadPage: (url: string) => loadPage(url),
+}));
 
 import ProviderSection from '../ProviderSection';
 
@@ -28,7 +31,7 @@ it('goes to the provider once the password is right', async () => {
   api.connectProvider.mockRejectedValueOnce({ response: { status: 401, data: { message: 'Current password is incorrect' } } });
   api.connectProvider.mockResolvedValueOnce('https://id.example.com/authorize');
   open();
-  fireEvent.change(await screen.findByLabelText('Current Password'), { target: { value: 'secret' } });
+  fireEvent.change(await screen.findByLabelText(/^Current Password/), { target: { value: 'secret' } });
   fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Current password is incorrect');
   expect(loadPage).not.toHaveBeenCalled();
@@ -49,4 +52,13 @@ it('is not shown without a provider', async () => {
   const page = open();
   await waitFor(() => expect(api.getSignInOptions).toHaveBeenCalled());
   expect(page.container).toBeEmptyDOMElement();
+});
+
+it('says so when it cannot be told whether there is one, and asks again', async () => {
+  api.getSignInOptions.mockRejectedValueOnce(new Error('no answer'));
+  open();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Whether this server has a sign-in provider could not be read.');
+  fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
+  expect(await screen.findByRole('button', { name: 'Connect' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

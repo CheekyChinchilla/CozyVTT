@@ -8,12 +8,14 @@ import { X } from 'lucide-react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useScrollLock } from '@/hooks/useScrollLock';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
+import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useToast } from '@/contexts/ToastContext';
 import { api } from '@/services/api';
 import type { Character } from '@/types';
-import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
+import DiscardSheetChanges from './DiscardSheetChanges';
 import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
 
 // The editor of each game system
@@ -24,11 +26,10 @@ import { discardKeepsForm, packageStaleSaveKeys } from '../character-sheets/pack
 import { isBuiltInOrNoSystem } from '@/constants/game-systems';
 import { systemEntry } from '@/game-systems/registry';
 import { apiErrorMessage, apiValidationIssues, errorSummary, signInHasEnded } from '@/utils/errors';
-import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
+import { sheetNotSaved } from '@/utils/sheetSaveRefusal';
 import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
 import { saidByNotice } from '@/utils/signedOut';
-import { reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
 import type { CharacterData } from '@/types';
 
 interface CharacterSheetEditorModalProps {
@@ -53,6 +54,9 @@ export default function CharacterSheetEditorModal({
   const [confirmClose, setConfirmClose] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const signedOut = useUnsavedWorkGuard(hasUnsavedChanges);
+  // Leaving the page takes the window's changes with it. On a phone the
+  // browser's Back closes the window (useFocusTrap), which asks itself.
+  const leaving = useLeaveQuestion(hasUnsavedChanges, { holdBack: !useCompactLayout() });
   const { showToast } = useToast();
   // The version the editor's form was made from: the one it opened, then the
   // one each save stored while the editor stays open. The character handed in
@@ -123,7 +127,6 @@ export default function CharacterSheetEditorModal({
         saved = stored;
         carriedOver = true;
       }
-      reportSignedIn();
       // The editor closes through onDone once it holds nothing unsaved. With
       // something typed while this save was in flight it stays open, and its
       // next save is made from the version just stored. After changes were
@@ -145,7 +148,6 @@ export default function CharacterSheetEditorModal({
       // Signed out meanwhile: the editor stays open with the changes, and the
       // notice says how to save them.
       if (signInHasEnded(error)) {
-        reportSignedOut();
         saidByNotice(error);
         throw error;
       }
@@ -156,14 +158,7 @@ export default function CharacterSheetEditorModal({
       // Say which boxes the server refused, so the player knows what to fix.
       const validationErrors = apiValidationIssues(error);
       if (validationErrors) console.error('Validation errors:', validationErrors);
-      showToast(
-        refusedSaveMessage(
-          validationErrors ?? [],
-          apiErrorMessage(error),
-          'Failed to save character. Please try again.'
-        ),
-        'error'
-      );
+      showToast(sheetNotSaved(error, 'The character could not be saved. Please try again.'), 'error');
       // Thrown on so the sheet knows nothing was saved: it keeps its unsaved
       // changes, and leaving still asks before discarding them.
       throw error;
@@ -183,7 +178,7 @@ export default function CharacterSheetEditorModal({
 
   // Escape does what Cancel does. While a question is up, Escape is its to
   // answer, so this one stands aside.
-  const modalRef = useFocusTrap(true, confirmClose || staleSave.asking ? undefined : handleCancel);
+  const modalRef = useFocusTrap(true, confirmClose || leaving.asking || staleSave.asking ? undefined : handleCancel);
   // The page under the window keeps still while it is open.
   useScrollLock(true);
 
@@ -216,6 +211,7 @@ export default function CharacterSheetEditorModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="character-sheet-editor-title"
+        data-sheet-window=""
         className={SHEET_SHELL_DIALOG}
       >
         {/* Close button, in flow rather than absolute. It used to be
@@ -250,7 +246,7 @@ export default function CharacterSheetEditorModal({
         {/* Editor Content. A sheet the editor cannot draw fails here, inside
             the dialog, and not across the whole page. Not reset when the
             character is refreshed: that would throw away the edits. */}
-        <div className="flex-1 overflow-y-auto">
+        <div className="relative flex-1 overflow-y-auto">
           <CharacterSheetErrorBoundary>{renderCharacterEditor()}</CharacterSheetErrorBoundary>
         </div>
       </div>
@@ -259,15 +255,10 @@ export default function CharacterSheetEditorModal({
     )}
     {/* The question is a Modal on the overlay layer (z-60), portaled to the
         body after this dialog, so it is drawn over it. */}
-    <ConfirmDialog
-      isOpen={confirmClose}
-      title="Discard Changes?"
-      message="Are you sure you want to cancel? Any unsaved changes will be lost."
-      confirmLabel="Discard"
-      cancelLabel="Keep Editing"
-      variant="warning"
-      onConfirm={onClose}
-      onCancel={() => setConfirmClose(false)}
+    <DiscardSheetChanges
+      isOpen={confirmClose || leaving.asking}
+      onDiscard={() => (leaving.asking ? leaving.answer(true) : onClose())}
+      onKeep={() => (leaving.asking ? leaving.answer(false) : setConfirmClose(false))}
     />
     {staleSave.dialog}
     </>

@@ -28,7 +28,7 @@ function tooFaint({ drawn, groundsOf }: typeof app, theme: ThemeColors): string[
     return onOthers.length === 0 ? [] : groundsOf(component).flatMap((ground) => onOthers.flatMap(({ what, line, colour, fills }) => {
       const [drawnIn, on] = [colour ?? ground.colour, isSolid(fills[0]) ? fills : [...ground.fills, ...fills]];
       if (!drawnIn || ground.path.length === 0) return [];
-      const lowest = Math.min(...(on.some((fill) => DARK.test(fill)) ? maps : pages).map((under) => contrastOfDrawn({ what, line, colour: drawnIn, fills: on }, under, theme)));
+      const lowest = Math.min(...(on.some((fill) => DARK.test(fill)) ? maps : pages).map((under) => contrastOfDrawn({ colour: drawnIn, fills: on }, under, theme)));
       return lowest < LEAST[what] ? [`${component.replace('/src/', '')}:${line} ${what} ${drawnIn} on ${on.join(' on ')}: ${lowest.toFixed(2)}, put at ${ground.path[0]}`] : [];
     }));
   });

@@ -9,6 +9,7 @@ import { Sword, Zap, Dices } from 'lucide-react';
 import type { FifthEditionAttack } from '@/types/game-systems/fifthEdition';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { attackPurpose, damagePurpose } from '@/utils/rollPurposes';
+import { namesApart } from '@/utils/namesApart';
 import { notARoll, ROLL_FOCUS_RING, rollControl, rollTarget, sheetRoll } from '../../useSheetRolls';
 
 /**
@@ -34,9 +35,11 @@ interface AttacksListProps {
  */
 const AttackRow: React.FC<{
   attack: Attack;
+  /** Its name, told apart from another attack's of that name (namesApart). */
+  called: string;
   onRollAttack?: (expression: string, purpose: string) => void;
   onRollDamage?: (expression: string, purpose: string) => void;
-}> = ({ attack, onRollAttack, onRollDamage }) => {
+}> = ({ attack, called, onRollAttack, onRollDamage }) => {
   const formatBonus = (bonus: number): string => {
     return bonus >= 0 ? `+${bonus}` : `${bonus}`;
   };
@@ -94,7 +97,7 @@ const AttackRow: React.FC<{
             reaches the card, which rolls the attack. */}
         <div
           className={isClickable ? `rounded-sm ${ROLL_FOCUS_RING}` : undefined}
-          {...(isClickable ? rollControl(`Roll ${attackRollPurpose}, ${formatBonus(attack.attackBonus)}`) : undefined)}
+          {...(isClickable ? rollControl(`Roll ${attackPurpose(called)}, ${formatBonus(attack.attackBonus)}`) : undefined)}
         >
           <span className="text-xs text-ink-muted">Attack</span>
           <div className="font-semibold text-accent-ink">
@@ -107,7 +110,7 @@ const AttackRow: React.FC<{
           className={rollsDamage ? `cursor-pointer hover:text-danger-ink rounded-sm ${ROLL_FOCUS_RING}` : damageProblem ? 'cursor-default' : ''}
           onClick={onRollDamage && attack.damageRoll ? handleDamageClick : undefined}
           title={rollsDamage ? `Click to roll damage: ${attack.damageRoll}` : undefined}
-          {...(rollsDamage ? { ...sheetRoll, ...rollControl(`Roll ${damagePurpose(attack.name)}, ${attack.damageRoll}`) } : undefined)}
+          {...(rollsDamage ? { ...sheetRoll, ...rollControl(`Roll ${damagePurpose(called)}, ${attack.damageRoll}`) } : undefined)}
           {...(damageProblem ? notARoll(damageProblem) : undefined)}
         >
           <span className="text-xs text-ink-muted">Damage</span>
@@ -139,9 +142,10 @@ const AttackRow: React.FC<{
         <div className="mt-2 space-y-1">
           {(attack.additionalDamage ?? [])
             .filter((entry) => entry.damageRoll?.trim())
-            .map((entry, idx) => {
+            .map((entry, idx, lines) => {
               const roll = (entry.damageRoll ?? '').trim();
               const label = entry.label?.trim() || 'Alternate';
+              const calledLine = namesApart(lines.map((line) => line.label?.trim() || 'Alternate'))[idx];
               const problem = onRollDamage ? diceExpressionProblem(roll) : null;
               const rollable = !!onRollDamage && problem === null;
               return (
@@ -160,7 +164,7 @@ const AttackRow: React.FC<{
                   }
                   title={rollable ? `Click to roll ${label}: ${roll}` : undefined}
                   {...(problem ? notARoll(problem) : undefined)}
-                  {...(rollable ? { ...sheetRoll, ...rollControl(`Roll ${damagePurpose(attack.name, label)}, ${roll}`) } : undefined)}
+                  {...(rollable ? { ...sheetRoll, ...rollControl(`Roll ${damagePurpose(called, calledLine)}, ${roll}`) } : undefined)}
                 >
                   <span className="text-xs text-ink-muted">{label}</span>
                   <span className="font-semibold text-ink-secondary">{roll}</span>
@@ -211,10 +215,11 @@ export const AttacksList: React.FC<AttacksListProps> = ({ attacks, onRollAttack,
     );
   }
 
+  const names = namesApart(attacks.map((attack) => attack.name));
   return (
     <div className="space-y-3">
       {attacks.map((attack, index) => (
-        <AttackRow key={index} attack={attack} onRollAttack={onRollAttack} onRollDamage={onRollDamage} />
+        <AttackRow key={index} attack={attack} called={names[index]} onRollAttack={onRollAttack} onRollDamage={onRollDamage} />
       ))}
     </div>
   );

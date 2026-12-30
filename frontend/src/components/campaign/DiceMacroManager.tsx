@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 import { Dices, Plus, Pencil, Trash2, Loader2, Check, X } from 'lucide-react';
+import LoadFailed from '@/components/common/LoadFailed';
 import { Button, Modal, Input } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
@@ -26,6 +27,16 @@ import { saidByNotice } from '@/utils/signedOut';
 import { savedRollDetail } from '@/utils/savedRolls';
 import { MAX_MACRO_CHARACTER_NAME_LENGTH, MAX_MACRO_EXPRESSION_LENGTH, MAX_MACRO_NAME_LENGTH, MAX_MACRO_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import type { DiceMacro } from '@/types';
+import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
+
+/** What is typed in a saved roll's boxes. */
+interface MacroEdit {
+  name: string;
+  expression: string;
+  characterName: string;
+  purpose: string;
+}
 
 interface DiceMacroManagerProps {
   isOpen: boolean;
@@ -54,22 +65,23 @@ export default function DiceMacroManager({
   const [newPurpose, setNewPurpose] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editExpression, setEditExpression] = useState('');
-  const [editCharacter, setEditCharacter] = useState('');
-  const [editPurpose, setEditPurpose] = useState('');
+  // What is typed in each saved roll that is open to be edited. Opening one
+  // leaves the others open, with what was typed in them.
+  const [edits, setEdits] = useState<ReadonlyMap<string, MacroEdit>>(new Map());
 
   const [macroToDelete, setMacroToDelete] = useState<DiceMacro | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const edited = macros.find((macro) => macro.id === editingId);
+  const isEdited = (macro: DiceMacro) => {
+    const edit = edits.get(macro.id);
+    return edit !== undefined && (edit.name !== macro.name || edit.expression !== macro.expression
+      || edit.characterName !== (macro.characterName ?? '') || edit.purpose !== (macro.purpose ?? ''));
+  };
   // The expression box opens with what the dice panel's holds, which stays there.
   const typed = isOpen && (
     [newName, newCharacter, newPurpose].some((text) => text.trim() !== '')
     || newExpression.trim() !== initialExpression.trim()
-    || (edited !== undefined && (editName !== edited.name || editExpression !== edited.expression
-      || editCharacter !== (edited.characterName ?? '') || editPurpose !== (edited.purpose ?? '')))
+    || macros.some(isEdited)
   );
   const signedOut = useUnsavedWorkGuard(typed, { ofCampaign: true });
 
@@ -81,14 +93,17 @@ export default function DiceMacroManager({
     [onMacrosChanged]
   );
 
+  /** The saved rolls could not be read, for this reason. */
+  const [notLoaded, setNotLoaded] = useState<string | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const { macros: fetched } = await api.listDiceMacros(campaignId);
       publish(fetched);
+      setNotLoaded(null);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not load your macros.');
+      setNotLoaded(apiErrorMessage(err) ?? '');
     } finally {
       setLoading(false);
     }
@@ -103,7 +118,7 @@ export default function DiceMacroManager({
     setNewExpression(initialExpression.trim());
     setNewCharacter('');
     setNewPurpose('');
-    setEditingId(null);
+    setEdits(new Map());
     setError(null);
   }, [isOpen, load, initialExpression]);
 
@@ -128,40 +143,38 @@ export default function DiceMacroManager({
       if (saidByNotice(err)) return;
       // The server's wording explains itself — "Too many dice. Maximum 100 per
       // expression." — so it is shown rather than replaced with something vague.
-      setError(apiErrorMessage(err) ?? 'Could not save that macro.');
+      setError(apiErrorMessage(err) ?? 'Could not save that macro. Try again.');
     } finally {
       setSaving(false);
     }
   };
 
+  const typeEdit = (id: string, typed: MacroEdit) => setEdits((prev) => new Map(prev).set(id, typed));
+  const closeEdit = (id: string) => setEdits((prev) => new Map([...prev].filter(([one]) => one !== id)));
+
   const startEditing = (macro: DiceMacro) => {
-    setEditingId(macro.id);
-    setEditName(macro.name);
-    setEditExpression(macro.expression);
-    setEditCharacter(macro.characterName ?? '');
-    setEditPurpose(macro.purpose ?? '');
+    typeEdit(macro.id, { name: macro.name, expression: macro.expression, characterName: macro.characterName ?? '', purpose: macro.purpose ?? '' });
     setError(null);
   };
 
-  const handleSaveEdit = async () => {
-    if (!editingId) return;
+  const handleSaveEdit = async (id: string, typed: MacroEdit) => {
     setSaving(true);
     setError(null);
     try {
       // An empty character or purpose is sent as it is, which clears it.
-      const { macro } = await api.updateDiceMacro(campaignId, editingId, {
-        name: editName.trim(),
-        expression: editExpression.trim(),
-        characterName: editCharacter.trim(),
-        purpose: editPurpose.trim(),
+      const { macro } = await api.updateDiceMacro(campaignId, id, {
+        name: typed.name.trim(),
+        expression: typed.expression.trim(),
+        characterName: typed.characterName.trim(),
+        purpose: typed.purpose.trim(),
       });
       // Replaced in place: the order is the order of the buttons, and an edit
       // must not move one.
       publish(macros.map((m) => (m.id === macro.id ? macro : m)));
-      setEditingId(null);
+      closeEdit(id);
     } catch (err) {
       if (saidByNotice(err)) return;
-      setError(apiErrorMessage(err) ?? 'Could not save that change.');
+      setError(apiErrorMessage(err) ?? 'Could not save that change. Try again.');
     } finally {
       setSaving(false);
     }
@@ -177,7 +190,7 @@ export default function DiceMacroManager({
       await api.deleteDiceMacro(campaignId, doomed.id);
       publish(macros.filter((m) => m.id !== doomed.id));
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not delete that macro.');
+      setError(apiErrorMessage(err) ?? 'Could not delete that macro. Try again.');
     } finally {
       setDeletingId(null);
     }
@@ -191,6 +204,8 @@ export default function DiceMacroManager({
       void handleAdd();
     }
   };
+
+  const called = namesApart(macros.map((macro) => macro.name));
 
   return (
     <>
@@ -213,71 +228,75 @@ export default function DiceMacroManager({
             </p>
           )}
 
+          {notLoaded !== null && <LoadFailed onRetry={load} className="text-xs">{`Your saved rolls could not be loaded. ${notLoaded}`.trim()}</LoadFailed>}
+
           {/* Existing macros */}
           {loading ? (
             <div className="flex items-center gap-2 text-xs text-ink-secondary">
               <Loader2 className="w-4 h-4 animate-spin" />
               Loading your macros…
             </div>
-          ) : macros.length === 0 ? (
+          ) : macros.length === 0 ? notLoaded === null && (
             <p className="text-xs text-ink-secondary italic">
               Nothing saved yet. Add a roll below and it will appear in the dice panel.
             </p>
           ) : (
             // Edit, Delete, Save and Cancel are a 16 px icon each: 44 by 44 on a touch screen.
             <ul className="space-y-1.5">
-              {macros.map((macro) => (
+              {macros.map((macro, index) => {
+                const edit = edits.get(macro.id);
+                return (
                 <li
                   key={macro.id}
                   className="flex items-center gap-2 p-2 rounded-lg border border-moss-green/20 bg-surface/40"
                 >
-                  {editingId === macro.id ? (
+                  {edit ? (
                     <>
                       <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <Input
-                          value={editName}
+                          value={edit.name}
                           maxLength={MAX_MACRO_NAME_LENGTH}
-                          onChange={(e) => setEditName(e.target.value)}
-                          aria-label={`Name for ${macro.name}`}
+                          onChange={(e) => typeEdit(macro.id, { ...edit, name: e.target.value })}
+                          aria-label={`Name for ${called[index]}`}
                           className="min-w-0"
                         />
                         <Input
-                          value={editExpression}
+                          value={edit.expression}
                           maxLength={MAX_MACRO_EXPRESSION_LENGTH}
-                          onChange={(e) => setEditExpression(e.target.value)}
-                          aria-label={`Expression for ${macro.name}`}
+                          onChange={(e) => typeEdit(macro.id, { ...edit, expression: e.target.value })}
+                          aria-label={`Expression for ${called[index]}`}
                           className="min-w-0 font-mono"
                         />
                         <Input
-                          value={editCharacter}
-                          onChange={(e) => setEditCharacter(e.target.value)}
+                          value={edit.characterName}
+                          onChange={(e) => typeEdit(macro.id, { ...edit, characterName: e.target.value })}
                           placeholder="Character (optional)"
-                          aria-label={`Character for ${macro.name}`}
+                          aria-label={`Character for ${called[index]}`}
                           maxLength={MAX_MACRO_CHARACTER_NAME_LENGTH}
                           className="min-w-0"
                         />
                         <Input
-                          value={editPurpose}
-                          onChange={(e) => setEditPurpose(e.target.value)}
+                          value={edit.purpose}
+                          onChange={(e) => typeEdit(macro.id, { ...edit, purpose: e.target.value })}
                           placeholder="Purpose (optional)"
-                          aria-label={`Purpose for ${macro.name}`}
+                          aria-label={`Purpose for ${called[index]}`}
                           maxLength={MAX_MACRO_PURPOSE_LENGTH}
                           className="min-w-0"
                         />
                       </div>
                       <button
                         type="button"
-                        onClick={handleSaveEdit}
-                        disabled={saving}
-                        aria-label={`Save changes to ${macro.name}`}
+                        onClick={unlessBusy(saving, () => void handleSaveEdit(macro.id, edit))}
+                        aria-disabled={saving}
+                        aria-label={`Save changes to ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-success-ink hover:bg-success/10 disabled:opacity-40"
                       >
                         {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                       </button>
                       <button
                         type="button"
-                        onClick={() => setEditingId(null)}
-                        aria-label="Cancel editing"
+                        onClick={() => closeEdit(macro.id)}
+                        aria-label={`Cancel editing ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-ink-secondary hover:bg-surface"
                       >
                         <X className="w-4 h-4" />
@@ -297,16 +316,16 @@ export default function DiceMacroManager({
                       <button
                         type="button"
                         onClick={() => startEditing(macro)}
-                        aria-label={`Edit ${macro.name}`}
+                        aria-label={`Edit ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-ink-secondary hover:bg-surface"
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => setMacroToDelete(macro)}
-                        disabled={deletingId === macro.id}
-                        aria-label={`Delete ${macro.name}`}
+                        onClick={unlessBusy(deletingId === macro.id, () => setMacroToDelete(macro))}
+                        aria-disabled={deletingId === macro.id}
+                        aria-label={`Delete ${called[index]}`}
                         className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 disabled:opacity-40"
                       >
                         {deletingId === macro.id ? (
@@ -318,7 +337,8 @@ export default function DiceMacroManager({
                     </>
                   )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
 
@@ -367,7 +387,8 @@ export default function DiceMacroManager({
               <Button
                 type="button"
                 onClick={handleAdd}
-                disabled={!canAdd}
+                busy={saving}
+                disabled={!canAdd && !saving}
                 variant="secondary"
                 className="flex items-center gap-2 shrink-0"
               >

@@ -59,10 +59,10 @@ export default function HpAmountBox({ label, words = HIT_POINT_WORDS, onApply, c
         aria-label={`${words.text.charAt(0).toUpperCase()}${words.text.slice(1)} to change, ${label}`}
         className={`input-cozy touch-target ${roomy ? 'min-w-16 max-w-full text-ellipsis' : 'w-16'} shrink-0 px-2 py-1 text-center text-xs`}
       />
-      <Button type="button" variant="danger" size="sm" disabled={amount < 1} onClick={() => apply(-1)} className="text-xs">
+      <Button type="button" variant="danger" size="sm" disabled={amount < 1} aria-label={`Damage ${label}`} onClick={() => apply(-1)} className="text-xs">
         Damage
       </Button>
-      <Button type="button" variant="secondary" size="sm" disabled={amount < 1} onClick={() => apply(1)} className="text-xs">
+      <Button type="button" variant="secondary" size="sm" disabled={amount < 1} aria-label={`Heal ${label}`} onClick={() => apply(1)} className="text-xs">
         Heal
       </Button>
     </div>

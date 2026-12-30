@@ -12,12 +12,11 @@ import { apiErrorMessage, apiErrorStatus } from './errors';
 export function downloadFailure(err: unknown, what: string): string {
   const said = apiErrorMessage(err);
   if (said) return said;
-  const failed = `Failed to ${what}.`;
   const status = apiErrorStatus(err);
   if (status !== undefined) {
-    return `${failed} Something in front of the server, such as a proxy, answered in its place (error ${status}). Try again in a moment, and tell whoever runs this server if it goes on.`;
+    return `Failed to ${what}. Something in front of the server, such as a proxy, answered in its place (error ${status}). Try again in a moment, and tell whoever runs this server if it goes on.`;
   }
   // The browser's word for a file it could not write, as on a full disk.
-  if (err instanceof DOMException) return `${failed} The file could not be written. Check that there is room for it, then try again.`;
-  return `${failed} No answer came from the server. Check your connection, then try again.`;
+  if (err instanceof DOMException) return `Failed to ${what}. The file could not be written. Check that there is room for it, then try again.`;
+  return `Failed to ${what}. No answer came from the server. Check your connection, then try again.`;
 }

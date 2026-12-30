@@ -15,7 +15,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { standInServer, type Asked, type ServerStandIn } from '@/test/serverStandIn';
 import { api } from '@/services/api';
-import { hasUnsavedWork, isSignedOut } from '@/services/unsavedWork';
+import { isSignedOut } from '@/services/signInEnded';
+import { hasUnsavedWork } from '@/services/unsavedWork';
 import SignInPanel from '@/components/admin/SignInPanel';
 import AssetUploadModal from '@/components/assets/AssetUploadModal';
 import CampaignImportDialog from '@/components/campaign/CampaignImportDialog';
@@ -223,20 +224,20 @@ const KINDS: [what: string, kind: Kind][] = [
     box: () => screen.getByLabelText('Current password'), typed: PASSWORD, save: () => press('Regenerate'), saved: ['POST', '/regenerate'],
   }],
   ['a new email address', {
-    open: async () => { await openProfile(); press(/^Change Email/i); write(within(formOf('Change Email')).getByLabelText('Current Password'), PASSWORD); },
+    open: async () => { await openProfile(); press(/^Change Email/i); write(within(formOf('Change Email')).getByLabelText(/^Current Password/), PASSWORD); },
     box: () => screen.getByLabelText('New Email Address'), typed: 'quiet.forge@example.test', save: () => press('Change Email'), saved: ['PUT', '/users/u-1'],
   }],
   ['the password a provider is connected with', {
     open: openProfile,
-    box: () => within(formOf('Connect')).getByLabelText('Current Password'), typed: PASSWORD, save: () => press('Connect'), saved: ['POST', '/openid/connect'],
+    box: () => within(formOf('Connect')).getByLabelText(/^Current Password/), typed: PASSWORD, save: () => press('Connect'), saved: ['POST', '/openid/connect'],
   }],
   ['a new password', {
     open: async () => { await openProfile(); write(screen.getByLabelText('New Password'), PASSWORD); write(screen.getByLabelText('Confirm New Password'), PASSWORD); },
-    box: () => within(formOf('Change Password')).getByLabelText('Current Password'), typed: 'Marsh-Heron-12!', save: () => press('Change Password'), saved: ['POST', '/auth/change-password'],
+    box: () => within(formOf('Change Password')).getByLabelText(/^Current Password/), typed: 'Marsh-Heron-12!', save: () => press('Change Password'), saved: ['POST', '/auth/change-password'],
   }],
   ['turning off two-factor authentication', {
     open: async () => { await openProfile(); press('Disable'); write(screen.getByLabelText('Authentication Code'), '123456'); },
-    box: () => within(formOf('Disable MFA')).getByLabelText('Current Password'), typed: PASSWORD, save: () => press('Disable MFA'), saved: ['POST', '/mfa/disable'],
+    box: () => within(formOf('Disable MFA')).getByLabelText(/^Current Password/), typed: PASSWORD, save: () => press('Disable MFA'), saved: ['POST', '/mfa/disable'],
   }],
   ['new backup codes', {
     open: async () => { await openProfile(); press('Backup Codes'); },

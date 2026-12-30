@@ -10,7 +10,7 @@
  * it was stored until they change it.
  */
 
-import React, { useState, useEffect, useRef, useId } from 'react';
+import React, { useState, useRef, useId } from 'react';
 import {
   User,
   Target,
@@ -48,8 +48,7 @@ import { OriginalValues } from './components/OriginalValues';
 import NumberField from '../../ui/NumberField';
 import ListField, { parseLineList, formatLineList } from '../../ui/ListField';
 import { LIMIT_NOTE_CLASS } from './limitNoteClass';
-import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
-import { toStoredHexColor, HEX_COLOUR_HINT, headerInk, headerGradient } from '@/utils/themeColor';
+import { openedColour, toStoredHexColor, HEX_COLOUR_HINT, headerInk, headerGradient } from '@/utils/themeColor';
 import {
   HORROR_D100_CHARACTERISTIC_ROLLS,
   horrorD100DamageModifier,
@@ -69,7 +68,7 @@ import {
   withHorrorD100Edu,
   withHorrorD100Skills,
 } from './sheetForm';
-import { formatPossessions, parsePossessions, possessionFits } from './possessions';
+import { formatPossessions, namedPossessions, parsePossessions, possessionFits } from './possessions';
 import { HORROR_D100_VALUE_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
@@ -79,6 +78,12 @@ import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { COLOR_PRESETS } from './colorPresets';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
+import SheetRefusals from '../SheetRefusals';
+import { askedAsItOpens, askedBox, stillAsked, type Refusals } from '../refusals';
+import { useSheetChanges } from '../useSheetChanges';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
+import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface HorrorD100CharacterEditorProps {
   onDirtyChange?: (dirty: boolean) => void;
@@ -98,10 +103,38 @@ interface HorrorD100CharacterEditorProps {
 type TabId = 'overview' | 'skills' | 'combat' | 'possessions' | 'story';
 
 /** The required names Save checks, whose old messages a new check replaces. */
-const REQUIRED_NAMES_CHECKED = { profession: true, era: true, characteristics: true };
+const REQUIRED_NAMES_CHECKED = { characterName: true, profession: true, era: true, characteristics: true };
 
 /** Where Save keeps what is wrong with a list's names: "weapons.2.name". */
 const LIST_NAME_ERROR = /^(weapons|armor)\.(\d+)\.name$/;
+
+/** Whether a message is about something Save asks for. */
+const isAsked = (key: string): boolean => key in REQUIRED_NAMES_CHECKED || LIST_NAME_ERROR.test(key);
+
+/** The tab a box Save asks about is on; the header's are on none. */
+function tabOfError(key: string): TabId | null {
+  if (key === 'characteristics') return 'overview';
+  return LIST_NAME_ERROR.test(key) ? 'combat' : null;
+}
+
+/** What the server requires and the sheet lacks, by the box it is typed in, with what to say of it. */
+function unfilled(sheet: HorrorD100FormData): Refusals {
+  const blank = (value: string | undefined) => (value ?? '').trim() === '';
+  const missing: Refusals = {};
+  if (blank(sheet.characterName)) missing.characterName = 'Character name is required';
+  if (blank(sheet.profession)) missing.profession = 'Profession is required';
+  if (blank(sheet.era)) missing.era = 'Era is required';
+  // A characteristic the sheet lacks is typed, never taken for 0.
+  const absent = horrorD100MissingCharacteristics(sheet);
+  if (absent.length > 0) missing.characteristics = `Type a value for each characteristic: ${listed(absent)} ${absent.length === 1 ? 'is' : 'are'} missing`;
+  (sheet.weapons ?? []).forEach((weapon, i) => {
+    if (blank(weapon.name)) missing[`weapons.${i}.name`] = 'Name this weapon, or remove it';
+  });
+  (sheet.armor ?? []).forEach((piece, i) => {
+    if (blank(piece.name)) missing[`armor.${i}.name`] = 'Name this armor, or remove it';
+  });
+  return missing;
+}
 
 const TABS: SheetTab<TabId>[] = [
   { id: 'overview', label: 'Overview', icon: User },
@@ -152,19 +185,22 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const sheetTabsId = useId();
   const [isSaving, setIsSaving] = useState(false);
-  const [themeColor, setThemeColor] = useState(COLOR_PRESETS[0]);
-  const [isCustomColor, setIsCustomColor] = useState(false);
-  const [customColorHex, setCustomColorHex] = useState('');
-  // A saved preset name the list no longer has. It is drawn as the first
-  // preset and saved back as it was, until another colour is picked, so
-  // opening and saving a sheet leaves it alone.
-  const [unlistedColor, setUnlistedColor] = useState<string | null>(null);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const colorPickerId = useId();
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const colorPickerRef = useRef<HTMLDivElement>(null);
+  const colorButtonRef = useRef<HTMLButtonElement>(null);
+  useSmallMenu({ open: showColorPicker, menuRef: colorPickerRef, openerRef: colorButtonRef, onClose: () => setShowColorPicker(false) });
   const { data: serverConfig } = useServerConfigQuery();
 
   const data = character.data as HorrorD100Sheet;
+  // The sheet's saved colour, read once as the editor opens. The character
+  // handed in is refreshed while the editor is open, and following it put a
+  // colour saved elsewhere over the one the user had picked.
+  const [savedColour] = useState(() => openedColour(COLOR_PRESETS, data.themeColor));
+  const [themeColor, setThemeColor] = useState(savedColour.preset);
+  const [customColorHex, setCustomColorHex] = useState(savedColour.custom);
+  const [isCustomColor, setIsCustomColor] = useState(savedColour.custom !== '');
+  const [unlistedColor, setUnlistedColor] = useState(savedColour.unlisted);
   // The GM is sent the notes field always, and nobody else ever is.
   const gmNotesShown = typeof data.notes === 'string';
 
@@ -174,6 +210,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   // the characteristics for the screen and for Save, so it follows them
   // until the player types in it.
   const [formData, setFormData] = useState<HorrorD100FormData>(() => horrorD100FormSheet(data));
+  const [said, setErrors] = useState<Refusals>(() => askedAsItOpens(unfilled(formData)));
+  const errors = stillAsked(said, unfilled(formData), isAsked);
 
   // Age is asked in the header. A sheet can also store one under Appearance,
   // which is shown there as it was typed; the box for it is offered only on a
@@ -183,29 +221,10 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
     return stored !== undefined && stored !== null && String(stored) !== '';
   });
 
-  // Report the first edit up to whoever is hosting this sheet, so leaving with
-  // unsaved work can be caught. One effect on the whole form rather than a call
-  // in each of the ~40 field handlers: it cannot be forgotten when a field is
-  // added, and it catches changes made any way at all. The initial render is
-  // skipped, and the flag is reset after a successful save.
-  //
-  // Until the first real interaction the baseline simply follows the form, so
-  // anything that settles as the editor mounts (the header colour read from
-  // the sheet) is not taken for an edit. From the first interaction onwards
-  // the baseline is frozen and edits are measured against it, which also means
-  // typing a value and putting it back reads as clean, as it should.
-  const dirtyRef = useRef(false);
   // The EDU the sheet held when Use EDU was last unticked in this edit, so
   // ticking it again puts it back. Undefined until then: a sheet with no EDU
   // takes it up at 10.
   const droppedEduRef = useRef<number | undefined>(undefined);
-  const hasInteractedRef = useRef(false);
-  const cleanSnapshotRef = useRef<string | null>(null);
-
-  // Capture-phase, so it runs before the field's own handler updates state.
-  // Pointer events are included because plenty of edits here are button
-  // presses (add a skill, adjust a track) rather than typing.
-  const noteInteraction = () => { hasInteractedRef.current = true; };
 
   // Token image state
   const [tokenImageFile, setTokenImageFile] = useState<File | null>(null);
@@ -213,33 +232,10 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
     character.tokenImageUrl
   );
 
-  // The header colour and a newly chosen token picture are kept outside the
-  // form, and are unsaved changes too.
-  const snapshotOf = (form: typeof formData, theme: string, picture: File | null) => JSON.stringify({
-    formData: form,
-    themeColor: theme,
-    tokenImage: picture ? `${picture.name}:${picture.size}:${picture.lastModified}` : null,
-  });
   const themeChoice = isCustomColor ? customColorHex : (unlistedColor ?? themeColor.name);
-  const sheetSnapshot = snapshotOf(formData, themeChoice, tokenImageFile);
-  if (cleanSnapshotRef.current === null) {
-    cleanSnapshotRef.current = sheetSnapshot;
-  }
-  // Always the current state, for reading inside async callbacks.
-  const latestSnapshotRef = useRef(sheetSnapshot);
-  latestSnapshotRef.current = sheetSnapshot;
-
-  useEffect(() => {
-    if (!hasInteractedRef.current) {
-      cleanSnapshotRef.current = sheetSnapshot;
-      return;
-    }
-    const dirty = sheetSnapshot !== cleanSnapshotRef.current;
-    if (dirty !== dirtyRef.current) {
-      dirtyRef.current = dirty;
-      onDirtyChange?.(dirty);
-    }
-  }, [sheetSnapshot, onDirtyChange]);
+  const saving = useSheetChanges({
+    form: formData, colour: themeChoice, picture: tokenImageFile, setPicture: setTokenImageFile, onDirtyChange, onDone,
+  });
 
   // Handle token image selection
   const handleTokenImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -262,28 +258,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
 
   // Handle save
   const handleSave = async () => {
-    // A completed save means nothing is pending any more.
-    // Unless the sheet was edited again while the save was in flight, which the
-    // recheck preserves.
-    const savedSnapshot = sheetSnapshot;
-    const savedForm = formData;
-    const savedTheme = themeChoice;
-    const uploadedPicture = tokenImageFile;
-    const markClean = () => {
-      const stillDirty = latestSnapshotRef.current !== savedSnapshot;
-      // A picture that went up with this save is on the character now, so the
-      // next save must not upload it again. One chosen while saving stays.
-      if (uploadedPicture) {
-        setTokenImageFile((current) => (current === uploadedPicture ? null : current));
-        cleanSnapshotRef.current = snapshotOf(savedForm, savedTheme, null);
-      } else {
-        cleanSnapshotRef.current = savedSnapshot;
-      }
-      dirtyRef.current = stillDirty;
-      onDirtyChange?.(stillDirty);
-      // Typed while the save was in flight: the editor keeps it, unsaved.
-      if (!stillDirty) onDone?.();
-    };
+    const saved = saving();
     // The server refuses a colour it cannot read, and the whole save with it.
     if (isCustomColor && customColorHex !== '' && !toStoredHexColor(customColorHex)) {
       setErrors((prev) => ({ ...prev, themeColor: HEX_COLOUR_HINT }));
@@ -291,26 +266,14 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
       return;
     }
     // Names the server requires: say which are missing, and open the tab of the first.
-    const blank = (value: string | undefined) => (value ?? '').trim() === '';
-    const missing: Record<string, string> = {};
-    if (blank(formData.profession)) missing.profession = 'Profession is required';
-    if (blank(formData.era)) missing.era = 'Era is required';
-    // A characteristic the sheet lacks is typed, never taken for 0.
-    const absent = horrorD100MissingCharacteristics(formData);
-    if (absent.length > 0) missing.characteristics = `Type a value for each characteristic: ${listed(absent)} ${absent.length === 1 ? 'is' : 'are'} missing`;
-    (formData.weapons ?? []).forEach((weapon, i) => {
-      if (blank(weapon.name)) missing[`weapons.${i}.name`] = 'Name this weapon, or remove it';
-    });
-    (formData.armor ?? []).forEach((piece, i) => {
-      if (blank(piece.name)) missing[`armor.${i}.name`] = 'Name this armor, or remove it';
-    });
+    const missing = unfilled(formData);
     setErrors((prev) => {
-      const kept = Object.fromEntries(Object.entries(prev).filter(([key]) => !(key in REQUIRED_NAMES_CHECKED) && !LIST_NAME_ERROR.test(key)));
+      const kept = Object.fromEntries(Object.entries(prev).filter(([key]) => !isAsked(key)));
       return { ...kept, ...missing };
     });
     if (Object.keys(missing).length > 0) {
-      if (missing.characteristics) setActiveTab('overview');
-      else if (Object.keys(missing).some((key) => LIST_NAME_ERROR.test(key))) setActiveTab('combat');
+      const onTab = Object.keys(missing).map(tabOfError).find((tab): tab is TabId => tab !== null);
+      if (onTab) setActiveTab(onTab);
       return;
     }
     const sheetToSave = horrorD100SheetToSave(formData);
@@ -321,6 +284,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
       // a characteristic are held within what a sheet stores here, once.
       const updatedData = {
         ...sheetToSave,
+        ...(sheetToSave.possessions ? { possessions: namedPossessions(sheetToSave.possessions) } : {}),
         themeColor: isCustomColor ? (toStoredHexColor(customColorHex) ?? '') : (unlistedColor ?? themeColor.name),
       };
 
@@ -331,7 +295,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           newTokenImageUrl = await uploadTokenPicture(tokenImageFile, formData.characterName || 'Character', character.campaignId);
         } catch (uploadError: unknown) {
           console.error('Error uploading token image:', errorSummary(uploadError));
-          if (!saidByNotice(uploadError)) setErrors((prev) => ({ ...prev, tokenImage: apiErrorMessage(uploadError) || 'Failed to upload token image' }));
+          if (!saidByNotice(uploadError)) setErrors((prev) => ({ ...prev, tokenImage: apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.' }));
           setIsSaving(false);
           return;
         }
@@ -339,35 +303,14 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
 
       // Pass the tokenImageUrl as a separate parameter if it was uploaded
       await onSave(updatedData, true, newTokenImageUrl);
-      markClean();
+      saved();
     } catch (error) {
+      // The window or page around the sheet has said why.
       console.error('Failed to save character:', errorSummary(error));
-      if (!saidByNotice(error)) setErrors((prev) => ({ ...prev, submit: 'Failed to save character. Please try again.' }));
     } finally {
       setIsSaving(false);
     }
   };
-
-  // Load saved color preference from character metadata
-  useEffect(() => {
-    if (formData.themeColor) {
-      const savedColor = COLOR_PRESETS.find(c => c.name === formData.themeColor);
-      if (savedColor) {
-        setThemeColor(savedColor);
-        setIsCustomColor(false);
-      } else {
-        // Custom hex colour, a three-digit one expanded, so it opens as itself
-        // rather than as the default preset.
-        const hex = toStoredHexColor(formData.themeColor);
-        if (hex) {
-          setCustomColorHex(hex);
-          setIsCustomColor(true);
-        } else if (THEME_COLOR_PATTERN.test(formData.themeColor)) {
-          setUnlistedColor(formData.themeColor);
-        }
-      }
-    }
-  }, [formData.themeColor]);
 
   // Handle custom color change
   const handleCustomColorChange = (hex: string) => {
@@ -386,6 +329,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   };
 
   // Render header with save/cancel buttons
+  const contactNames = namesApart((formData.contacts ?? []).map((contact, index) => contact.name || `contact ${index + 1}`));
+
   const renderHeader = () => {
     // Determine the current background style
     const headerStyle = isCustomColor
@@ -397,13 +342,14 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
     const ink = headerInk(isCustomColor ? customColorHex : themeColor.hex);
     const age = splitStoredAge(formData.age);
     const headerClasses = isCustomColor
-      ? `${ink.text} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${ink.border}`
-      : `bg-linear-to-r/srgb ${themeColor.from} ${themeColor.via} ${themeColor.to} ${ink.text} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${themeColor.border}`;
+      ? `${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${ink.border}`
+      : `bg-linear-to-r/srgb ${themeColor.from} ${themeColor.via} ${themeColor.to} ${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${themeColor.border}`;
 
     return (
       <div data-sheet-header className={headerClasses} style={headerStyle}>
         {/* Color Picker Button */}
         <button
+          ref={colorButtonRef}
           onClick={() => setShowColorPicker(!showColorPicker)}
           className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`}
           title="Change theme color"
@@ -415,7 +361,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
 
         {/* Color Picker Dropdown */}
         {showColorPicker && (
-          <div id={colorPickerId} className="absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
+          <div ref={colorPickerRef} id={colorPickerId} className="focus-on-page absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
             <h4 className="font-semibold mb-3">Theme Color</h4>
 
             {/* Preset Colors */}
@@ -427,11 +373,11 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                   aria-pressed={!isCustomColor && themeColor.name === color.name}
                   className={`px-2 py-2 rounded-lg text-sm font-medium transition-all ${
                     !isCustomColor && themeColor.name === color.name
-                      ? 'ring-2 ring-brand bg-ink/10'
+                      ? 'inset-ring-2 inset-ring-brand-ink bg-ink/10'
                       : 'hover:bg-ink/5'
                   }`}
                 >
-                  <div className={`w-full h-6 rounded-sm mb-1 bg-linear-to-r/srgb ${color.from} ${color.to}`} />
+                  <div className={`w-full h-6 rounded-sm mb-1 border border-field-edge bg-linear-to-r/srgb ${color.from} ${color.to}`} />
                   <div className="text-xs">{color.name}</div>
                 </button>
               ))}
@@ -447,7 +393,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                   type="color"
                   value={customColorHex || '#14532d'}
                   onChange={(e) => handleCustomColorChange(e.target.value)}
-                  className="w-12 h-12 rounded-sm cursor-pointer border-2 border-ink/20"
+                  className="w-12 h-12 rounded-sm cursor-pointer border-2 border-field-edge"
                   title="Pick a custom color"
                 />
 
@@ -468,7 +414,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                     aria-label="Custom colour hex code"
                     aria-invalid={!!errors.themeColor}
                     aria-describedby={errors.themeColor ? `${colorPickerId}-error` : undefined}
-                    className="w-full px-3 py-2 border border-ink/20 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-3 py-2 field-edge rounded-lg text-sm"
                   />
                   <div className="text-xs text-ink-muted mt-1">Enter hex code (e.g., #14532d)</div>
                   {errors.themeColor && <div id={`${colorPickerId}-error`} role="alert" className="text-xs text-danger-ink mt-1">{errors.themeColor}</div>}
@@ -479,7 +425,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               {isCustomColor && customColorHex && /^#[0-9A-Fa-f]{6}$/.test(customColorHex) && (
                 <div className="flex items-center space-x-2 p-2 bg-ink/5 rounded-sm">
                   <div
-                    className="w-8 h-8 rounded-sm"
+                    className="w-8 h-8 rounded-sm border border-field-edge"
                     style={{ background: headerGradient(customColorHex) }}
                   />
                   <span className="text-sm font-medium">Custom: {customColorHex}</span>
@@ -494,8 +440,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
         {/* Fixed colours: the header is the player's colour, not the theme's. */}
         <button
           type="button"
-          onClick={handleSave}
-          disabled={isSaving}
+          onClick={unlessBusy(isSaving, handleSave)}
+          aria-disabled={isSaving}
           className="px-4 py-2 bg-white text-black hover:bg-white/90 rounded-lg transition-colors flex items-center space-x-2 font-medium shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Save className="w-4 h-4" />
@@ -548,7 +494,8 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             maxLength={SHEET_NAME_MAX}
             placeholder="Character Name"
             aria-label="Character name"
-            className={`text-3xl font-bold border-2 ${ink.boxEdge} ${ink.box} rounded-sm px-3 py-1 w-full ${ink.text}`}
+            {...askedBox(errors, 'characterName')}
+            className={`text-3xl font-bold ${errors.characterName ? ink.boxRefused : `${ink.box} border-2 ${ink.boxEdge} ${ink.text}`} rounded-sm px-3 py-1 w-full`}
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -564,7 +511,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Profession"
               aria-label="Profession"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              aria-invalid={!!errors.profession}
+              {...askedBox(errors, 'profession')}
               className={`text-sm ${errors.profession ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${ink.text}`} rounded-sm px-2 py-1`}
             />
             <input
@@ -574,7 +521,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Era (e.g., 1920s)"
               aria-label="Era"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              aria-invalid={!!errors.era}
+              {...askedBox(errors, 'era')}
               className={`text-sm ${errors.era ? ink.boxRefused : `${ink.box} border ${ink.boxEdge} ${ink.text}`} rounded-sm px-2 py-1`}
             />
           </div>
@@ -676,7 +623,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               const edu = droppedEduRef.current;
               setFormData((prev) => withHorrorD100Edu(prev, e.target.checked, edu));
             }}
-            className="rounded-sm border-ink/20 accent-brand focus:ring-brand"
+            className="rounded-sm border-ink/20"
           />
           Use EDU, the optional characteristic for education
         </label>
@@ -766,7 +713,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 const hitPoints = withHorrorD100MissingBlocks(prev).hitPoints;
                 return hitPoints ? { ...prev, hitPoints: { ...hitPoints, current: v } } : prev;
               })}
-              className="w-full text-center text-2xl font-bold text-danger-ink border-none bg-transparent focus:outline-hidden focus:ring-2 focus:ring-brand rounded-sm"
+              className="w-full text-center text-2xl font-bold text-danger-ink field-line bg-transparent"
               fallback={shown.hitPoints ? 0 : null}
             />
           </div>
@@ -779,7 +726,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 const powerPoints = withHorrorD100MissingBlocks(prev).powerPoints;
                 return powerPoints ? { ...prev, powerPoints: { ...powerPoints, current: v } } : prev;
               })}
-              className="w-full text-center text-2xl font-bold text-spirit-ink border-none bg-transparent focus:outline-hidden focus:ring-2 focus:ring-brand rounded-sm"
+              className="w-full text-center text-2xl font-bold text-spirit-ink field-line bg-transparent"
               min={0}
               fallback={shown.powerPoints ? 0 : null}
             />
@@ -791,7 +738,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               id="horror-d100-move"
               value={shown.move}
               onChange={(v: number) => setFormData((prev) => ({ ...prev, move: v }))}
-              className="w-full text-center text-2xl font-bold text-ink border-none bg-transparent focus:outline-hidden focus:ring-2 focus:ring-brand rounded-sm"
+              className="w-full text-center text-2xl font-bold text-ink field-line bg-transparent"
               min={0}
               max={HORROR_D100_VALUE_MAX}
               fallback={0}
@@ -813,7 +760,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 type="checkbox"
                 checked={formData.conditions?.[key] ?? false}
                 onChange={(e) => setFormData((prev) => ({ ...prev, conditions: { ...prev.conditions, [key]: e.target.checked } }))}
-                className="rounded-sm border-ink/20 accent-danger focus:ring-brand"
+                className="rounded-sm border-ink/20 accent-danger-ink"
               />
               {label}
             </label>
@@ -878,7 +825,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               value={formData.wealth?.level || ''}
               onChange={(e) => setWealth('level', e.target.value)}
               placeholder="e.g., Average, Affluent"
-              className="w-full bg-paper border border-ink/20 rounded-sm px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full bg-paper field-edge rounded-sm px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -887,7 +834,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               id="horror-d100-cash"
               value={formData.wealth?.cash}
               onChange={(v: number) => setWealth('cash', v)}
-              className="w-full bg-paper border border-ink/20 rounded-sm px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full bg-paper field-edge rounded-sm px-3 py-2 text-sm"
               min={0}
               // Cash can hold a part of a coin, which the sheet stores as it is.
               integer={false}
@@ -905,7 +852,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             onChange={(e) => setWealth('assets', e.target.value)}
             placeholder="Describe assets, property, investments..."
             rows={2}
-            className="w-full bg-paper border border-ink/20 rounded-sm px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full bg-paper field-edge rounded-sm px-3 py-2 text-sm"
           />
         </div>
         <div className="mt-3">
@@ -916,7 +863,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             onChange={(e) => setWealth('notes', e.target.value)}
             rows={2}
             maxLength={SHEET_LONG_TEXT_MAX}
-            className="w-full bg-paper border border-ink/20 rounded-sm px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full bg-paper field-edge rounded-sm px-3 py-2 text-sm"
           />
         </div>
       </div>
@@ -936,7 +883,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           noteClassName={LIMIT_NOTE_CLASS}
           placeholder="List possessions, one per line. Format: Item Name - Notes"
           rows={8}
-          className="w-full bg-paper border border-ink/20 rounded-sm px-3 py-2 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-brand"
+          className="w-full bg-paper field-edge rounded-sm px-3 py-2 text-sm font-mono"
         />
       </div>
 
@@ -974,7 +921,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                     aria-label={`Name of contact ${index + 1}`}
                     placeholder="Name"
                     maxLength={SHEET_SHORT_TEXT_MAX}
-                    className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm text-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm text-sm font-semibold"
                   />
                   <input
                     type="text"
@@ -983,12 +930,12 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                     aria-label={`Role of contact ${index + 1}`}
                     placeholder="Role"
                     maxLength={SHEET_SHORT_TEXT_MAX}
-                    className="order-last w-full sm:order-none sm:w-40 px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="order-last w-full sm:order-none sm:w-40 px-2 py-1 field-edge rounded-sm text-sm"
                   />
                   <button
                     type="button"
                     onClick={() => setFormData((prev) => ({ ...prev, contacts: (prev.contacts ?? []).filter((_, i) => i !== index) }))}
-                    aria-label={`Remove ${contact.name || `contact ${index + 1}`}`}
+                    aria-label={`Remove ${contactNames[index]}`}
                     className="touch-target inline-flex items-center justify-center p-1 rounded-sm text-danger-ink hover:bg-danger/10"
                   >
                     <X className="w-4 h-4" />
@@ -1001,7 +948,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                   placeholder="Notes"
                   rows={2}
                   maxLength={SHEET_LONG_TEXT_MAX}
-                  className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="w-full px-2 py-1 field-edge rounded-sm text-sm"
                 />
               </div>
             );
@@ -1036,7 +983,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           max={SHEET_LIST_MAX}
           noteClassName={LIMIT_NOTE_CLASS}
           placeholder={'A scar above the left eyebrow\nAlways wears a grey scarf'}
-          className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+          className="w-full px-2 py-1 field-edge rounded-sm text-sm"
         />
       </div>
 
@@ -1053,7 +1000,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 type="text"
                 value={formData.appearance?.[key] ?? ''}
                 onChange={(e) => setFormData((prev) => ({ ...prev, appearance: { ...prev.appearance, [key]: e.target.value } }))}
-                className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="w-full px-2 py-1 field-edge rounded-sm text-sm"
               />
             </div>
           ))}
@@ -1075,7 +1022,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           max={SHEET_LIST_MAX}
           noteClassName={LIMIT_NOTE_CLASS}
           placeholder={'Call the Grey Lantern\nWard of Ash'}
-          className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+          className="w-full px-2 py-1 field-edge rounded-sm text-sm"
         />
       </div>
 
@@ -1094,7 +1041,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             placeholder="Notes kept by the GM about this character"
             aria-label="GM's Notes"
             maxLength={SHEET_LONG_TEXT_MAX}
-            className="w-full bg-paper border border-ink/20 rounded-md p-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full bg-paper field-edge rounded-md p-3 text-sm"
           />
         </div>
       )}
@@ -1107,47 +1054,24 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   );
 
   // Main render
-  const refusals = [
-    ...new Set(
-      Object.entries(errors)
-        .filter(([key, message]) => message && (key in REQUIRED_NAMES_CHECKED || LIST_NAME_ERROR.test(key)))
-        .map(([, message]) => message)
-    ),
-  ];
+  const refusals = Object.fromEntries(Object.entries(errors).filter(([key]) => isAsked(key)));
 
   return (
-    <div
-      className="bg-paper border-2 border-ink/10 rounded-lg overflow-hidden shadow-lg"
-      onInputCapture={noteInteraction}
-      onChangeCapture={noteInteraction}
-      onPointerDownCapture={noteInteraction}
-    >
+    <div className="bg-paper border-2 border-ink/10 rounded-lg overflow-hidden shadow-lg">
       {renderHeader()}
       <SheetTabs id={sheetTabsId} tabs={TABS} active={activeTab} onSelect={setActiveTab} underline={isCustomColor ? customColorHex : themeColor.hex} />
-      {refusals.length > 0 && (
-        <div role="alert" className="mx-3 sm:mx-6 mt-4 px-3 py-2 text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg">
-          <p className="font-semibold">This sheet can&apos;t be saved yet:</p>
-          <ul className="list-disc pl-5">
-            {refusals.map((message) => (
-              <li key={message}>{message}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <SheetRefusals refusals={refusals} tabs={TABS} tabOf={tabOfError} onOpenTab={setActiveTab} />
       {/* From sm up a tab scrolls in a box of its own, under the header and
           the tabs. On a phone the sheet scrolls as one, in the shell's own
           scroller, with no second scroller inside it sized from a 100vh that
           is taller than the part of the screen the browser shows. */}
-      <div data-sheet-body {...sheetTabPanel(sheetTabsId, activeTab)} className="p-3 sm:p-6 bg-paper sm:max-h-[calc(100vh-200px)] sm:overflow-y-auto">
+      <div data-sheet-body {...sheetTabPanel(sheetTabsId, activeTab)} className="relative p-3 sm:p-6 bg-paper sm:max-h-[calc(100vh-200px)] sm:overflow-y-auto">
         {activeTab === 'overview' && renderOverviewTab()}
         {activeTab === 'skills' && renderSkillsTab()}
         {activeTab === 'combat' && renderCombatTab()}
         {activeTab === 'possessions' && renderPossessionsTab()}
         {activeTab === 'story' && renderStoryTab()}
       </div>
-      {errors.submit && (
-        <div className="px-3 sm:px-6 py-3 text-sm text-danger-ink bg-paper">{errors.submit}</div>
-      )}
     </div>
   );
 };

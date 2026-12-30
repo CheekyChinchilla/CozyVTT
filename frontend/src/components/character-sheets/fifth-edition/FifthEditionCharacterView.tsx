@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useEffect, useId } from 'react';
+import { namesApart } from '@/utils/namesApart';
 import {
   Heart,
   Shield,
@@ -36,13 +37,13 @@ import {
   hasSpellcasting,
   exhaustionLevel,
   exhaustionEffects,
-  readCustomSkills,
   fifthEditionCustomSkillBonus,
   fifthEditionSkillBonus,
   fifthEditionSaveBonus,
 } from '../../../utils/rules/fifthEdition';
 import { fifthEditionInitiativeAdvantage, fifthEditionInitiativeModifier } from '../../../utils/rules/initiative';
 import { collectSheetFeatures } from '../../../utils/featureEntries';
+import { nameOr, namelessFeatures, ownSkillsShown } from '../unnamed';
 import { readProficiencyGroups } from '../../../utils/proficiencies';
 import { isHexColor } from '@/utils/styleAllowlists';
 import { COLOR_PRESETS } from './colorPresets';
@@ -54,6 +55,8 @@ import type { RollMode } from '@/utils/rollModes';
 interface FifthEditionCharacterViewProps {
   character: Character;
   onEdit?: () => void;
+  /** The Edit button, which has the keyboard once the editor closes. */
+  editRef?: React.Ref<HTMLButtonElement>;
   /** Called when the user clicks a rollable stat. Omit outside campaign context. */
   onRoll?: SheetRollHandler;
   /** The sheet's Roll mode, for every d20 test a click rolls. Normal without one. */
@@ -79,7 +82,7 @@ const TABS: SheetTab<TabId>[] = [
 /**
  * FifthEditionCharacterView - Read-only 5E character sheet
  */
-export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps> = ({ character, onEdit, onRoll, rollMode, onSpendHitDie }) => {
+export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps> = ({ character, onEdit, editRef, onRoll, rollMode, onSpendHitDie }) => {
   const [activeTab, setActiveTab] = useState<TabId>('stats');
   const sheetTabsId = useId();
   const data = character.data as FifthEditionCharacterData;
@@ -127,14 +130,15 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
     // editor chooses it.
     const ink = headerInk(isCustomColor ? customColorHex : themeColor.hex);
     const headerClasses = isCustomColor
-      ? `${ink.text} p-3 sm:p-6 rounded-t-lg relative`
-      : `bg-linear-to-r/srgb ${themeColor.from} ${themeColor.to} ${ink.text} p-3 sm:p-6 rounded-t-lg relative`;
+      ? `${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative`
+      : `bg-linear-to-r/srgb ${themeColor.from} ${themeColor.to} ${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative`;
 
     return (
       <div data-sheet-header className={headerClasses} style={headerStyle}>
         {/* Edit Button */}
         {onEdit && (
           <button
+            ref={editRef}
             onClick={onEdit}
             className={`ml-auto mb-3 w-fit sm:absolute sm:top-4 sm:right-4 sm:mb-0 px-4 py-2 ${ink.button} rounded-lg transition-colors flex items-center space-x-2 font-medium`}
             title="Edit character"
@@ -285,7 +289,7 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
               // Derived here for the same reason: the bonus follows the
               // character's ability scores and level rather than being stored
               // and going stale.
-              customSkills={readCustomSkills(data).map((custom) => ({
+              customSkills={ownSkillsShown(data).map((custom) => ({
                 name: custom.name,
                 proficient: custom.proficient === true,
                 expertise: custom.expertise === true,
@@ -376,7 +380,7 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
         <div className="bg-ink/5 border border-ink/10 rounded-lg p-4">
           <h3 className="text-lg font-semibold text-ink mb-3">Hit Dice</h3>
           <div className="flex flex-wrap gap-3">
-            {data.hitDice!.map((hd, idx) => {
+            {data.hitDice!.map((hd, idx, pools) => {
               // `total` is the pool ("5d10"), so spending rolls one die plus
               // Constitution — never the stored string, which would roll all
               // five. A pool with nothing left, or a total that is not a die,
@@ -391,6 +395,7 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
               const spent = !!onRoll && !spendable && die !== null;
               const expr = die === null ? '' : spendRoll(die, con);
               const purpose = `Spend a Hit Die${hd.class ? ` (${hd.class})` : ''}`;
+              const called = pools.length === 1 && !hd.class ? '' : ` (${namesApart(pools.map((pool) => pool.class || 'pool'))[idx]})`;
               return (
                 <div
                   key={idx}
@@ -399,8 +404,8 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
                   }`}
                   onClick={spendable ? () => spendHitDie(expr, purpose, idx) : undefined}
                   title={spendable ? `Spend one hit die: roll ${expr}` : undefined}
-                  {...(spendable ? { ...sheetRoll, ...rollControl(`${purpose}: roll ${expr}`) } : undefined)}
-                  {...(spent ? { role: 'button', tabIndex: 0, 'aria-disabled': true, 'aria-label': `${purpose}: none left` } : undefined)}
+                  {...(spendable ? { ...sheetRoll, ...rollControl(`Spend a Hit Die${called}: roll ${expr}`) } : undefined)}
+                  {...(spent ? { role: 'button', tabIndex: 0, 'aria-disabled': true, 'aria-label': `Spend a Hit Die${called}: none left` } : undefined)}
                 >
                   <div className="text-xs text-ink-muted capitalize">{hd.class}</div>
                   <div className="font-semibold text-ink flex items-center gap-1">
@@ -428,8 +433,8 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
                     key={i}
                     className={`w-8 h-8 rounded-full border-2 ${
                       i <= data.deathSaves!.successes
-                        ? 'bg-success border-success'
-                        : 'bg-paper border-ink/20'
+                        ? 'bg-success border-success-ink'
+                        : 'bg-paper border-field-edge'
                     }`}
                   />
                 ))}
@@ -443,8 +448,8 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
                     key={i}
                     className={`w-8 h-8 rounded-full border-2 ${
                       i <= data.deathSaves!.failures
-                        ? 'bg-danger border-danger'
-                        : 'bg-paper border-ink/20'
+                        ? 'bg-danger border-danger-ink'
+                        : 'bg-paper border-field-edge'
                     }`}
                   />
                 ))}
@@ -543,7 +548,8 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
     // Druidic, anything homebrew — was shown under Weapons.
     const proficiencies = readProficiencyGroups(data);
     const hasProficiencies = Object.values(proficiencies).some((group) => group.trim().length > 0);
-    const features = collectSheetFeatures(data);
+    // One with text and no name comes after the rest, as in the editor.
+    const features = [...collectSheetFeatures(data), ...namelessFeatures(data.featuresAndTraits, (data as { features?: unknown }).features)];
 
     return (
       <div className="space-y-6">
@@ -621,7 +627,7 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
                 <span className="text-accent-ink mt-1">•</span>
                 <div className="text-ink-secondary">
                   <span className={feature.description ? 'font-semibold' : undefined}>
-                    {feature.name}
+                    {nameOr(feature.name, 'feature')}
                   </span>
                   {feature.description && (
                     <p className="text-sm text-ink-secondary whitespace-pre-wrap mt-0.5">

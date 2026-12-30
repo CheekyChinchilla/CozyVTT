@@ -14,6 +14,7 @@ import AssetPicker from '@/components/assets/AssetPicker';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { MAP_LIMITS } from '@/constants/mapLimits';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button, Modal } from '@/components/ui';
 import { extractAssetId } from '@/utils/assetUrl';
@@ -339,7 +340,8 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
       <Button
         type="button"
         onClick={handleSubmit}
-        disabled={!canSubmit}
+        busy={isSubmitting}
+        disabled={!canSubmit && !isSubmitting}
         className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -352,13 +354,13 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
     <>
     <Modal open onClose={handleClose} title="Edit Map" icon={MapPin} size="xl" closeDisabled={isSubmitting} fitViewport footer={footer}>
             {/* Body: it scrolls, between the header and the Modal's footer */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-6">
+            <div className="flex-1 min-h-0 -m-1 p-1 overflow-y-auto overscroll-contain space-y-6">
               <p className="text-xs text-ink-muted -mt-4 truncate">{map.name}</p>
               {signedOut && <SignedOutNotice className="mb-0" then="then come back and press Save Changes." />}
               {error && (
-                <div role="alert" className="p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
+                <ErrorLine className="p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
                   {error}
-                </div>
+                </ErrorLine>
               )}
 
               <AssetPicker
@@ -501,7 +503,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           type="checkbox"
                           checked={lightingEnabled}
                           onChange={(e) => edit({ lightingEnabled: e.target.checked })}
-                          className="w-4 h-4 accent-moss-green"
+                          className="w-4 h-4"
                           aria-label="Enable dynamic lighting"
                         />
                         <div>
@@ -520,7 +522,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           checked={globalIllumination}
                           disabled={!lightingEnabled}
                           onChange={(e) => edit({ globalIllumination: e.target.checked })}
-                          className="w-4 h-4 accent-moss-green"
+                          className="w-4 h-4"
                           aria-label="Global Illumination"
                         />
                         <div>
@@ -539,7 +541,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           checked={explorationEnabled}
                           disabled={!lightingEnabled}
                           onChange={(e) => edit({ explorationEnabled: e.target.checked })}
-                          className="w-4 h-4 accent-moss-green"
+                          className="w-4 h-4"
                           aria-label="Remember explored areas"
                         />
                         <div>
@@ -559,7 +561,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                           type="checkbox"
                           checked={fogEnabled}
                           onChange={(e) => edit({ fogEnabled: e.target.checked })}
-                          className="w-4 h-4 accent-moss-green"
+                          className="w-4 h-4"
                           aria-label="Fog of war on this map"
                         />
                         <div>

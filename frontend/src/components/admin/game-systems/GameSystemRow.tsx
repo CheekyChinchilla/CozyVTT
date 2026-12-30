@@ -36,14 +36,19 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** A system's name in the list: a built-in one's own, or the one its package gives. */
+export const shownSystemName = (system: AdminGameSystem): string => (system.builtIn ? gameSystemName(system.id) : system.name ?? system.id);
+
 interface GameSystemRowProps {
   system: AdminGameSystem;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   onChanged: (id: string) => void;
   /** Opens the Admin Panel's Backups tab, which the removal's confirmation offers. */
   onOpenBackups?: () => void;
 }
 
-export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRowProps) {
+export function GameSystemRow({ system, called, onChanged, onOpenBackups }: GameSystemRowProps) {
   const { showToast } = useToast();
   const [busy, setBusy] = useState<'enable' | 'counting' | 'remove' | null>(null);
   const [refusal, setRefusal] = useState<GameSystemRefusal | null>(null);
@@ -51,7 +56,7 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
   const [restoring, setRestoring] = useState(false);
   /** What the server said is on the package, while its removal is being confirmed. */
   const [removal, setRemoval] = useState<RemovalPreview | null>(null);
-  const name = system.builtIn ? gameSystemName(system.id) : system.name ?? system.id;
+  const name = shownSystemName(system);
 
   const setEnabled = async (enabled: boolean) => {
     setRefusal(null);
@@ -61,7 +66,7 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
       showToast(message, 'success');
       onChanged(system.id);
     } catch (err) {
-      setRefusal(readRefusal(err, 'Failed to change the game system'));
+      setRefusal(readRefusal(err, 'Failed to change the game system. Try again.'));
       if (listIsStale(err)) onChanged(system.id);
     } finally {
       setBusy(null);
@@ -75,7 +80,7 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
     try {
       setRemoval(await adminService.gameSystemRemoval(system.id));
     } catch (err) {
-      setRefusal(readRefusal(err, 'Failed to count what is on the game system'));
+      setRefusal(readRefusal(err, 'Failed to count what is on the game system. Try again.'));
       if (listIsStale(err)) onChanged(system.id);
     } finally {
       setBusy(null);
@@ -96,7 +101,7 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
       // Signed out with the id typed: the dialog says so and keeps it, to remove once signed in again.
       if (convert && saidByNotice(err)) return;
       setRemoval(null);
-      setRefusal(readRefusal(err, 'Failed to remove the game system'));
+      setRefusal(readRefusal(err, 'Failed to remove the game system. Try again.'));
       onChanged(system.id);
     } finally {
       setBusy(null);
@@ -149,8 +154,8 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
         <div className="flex flex-wrap items-center gap-2">
           <Button
             onClick={() => { void setEnabled(!system.enabled); }}
-            disabled={busy !== null}
-            aria-label={`${system.enabled ? 'Disable' : 'Enable'} ${name}`}
+            busy={busy !== null}
+            aria-label={`${system.enabled ? 'Disable' : 'Enable'} ${called}`}
             variant="secondary" className="flex items-center gap-1.5 text-xs py-1 px-2"
           >
             {busy === 'enable' ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Power className="w-3 h-3" aria-hidden="true" />}
@@ -158,7 +163,7 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
           </Button>
           <Button
             onClick={() => setUpdating((open) => !open)}
-            aria-label={`Update ${name}`}
+            aria-label={`Update ${called}`}
             aria-expanded={updating}
             variant="secondary" className="flex items-center gap-1.5 text-xs py-1 px-2"
           >
@@ -168,7 +173,7 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
           {system.previousVersion !== null && (
             <Button
               onClick={() => setRestoring((open) => !open)}
-              aria-label={`Restore version ${system.previousVersion} of ${name}`}
+              aria-label={`Restore version ${system.previousVersion} of ${called}`}
               aria-expanded={restoring}
               variant="secondary" className="flex items-center gap-1.5 text-xs py-1 px-2 wrap-anywhere"
             >
@@ -178,8 +183,8 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
           )}
           <Button
             onClick={() => { void askToRemove(); }}
-            disabled={busy !== null}
-            aria-label={`Remove ${name}`}
+            busy={busy !== null}
+            aria-label={`Remove ${called}`}
             variant="danger" className="flex items-center gap-1.5 text-xs py-1 px-2"
           >
             {busy === 'counting' || busy === 'remove' ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Trash2 className="w-3 h-3" aria-hidden="true" />}
@@ -192,15 +197,15 @@ export function GameSystemRow({ system, onChanged, onOpenBackups }: GameSystemRo
 
       {restoring && !system.builtIn && system.previousVersion !== null && (
         <div className="border border-moss-green/20 rounded-lg p-3 space-y-2">
-          <RestorePanel system={system} name={name} version={system.previousVersion} onChanged={onChanged} onOpenBackups={onOpenBackups} />
-          <Button onClick={() => setRestoring(false)} variant="ghost" className="text-xs py-1 px-2">Close</Button>
+          <RestorePanel system={system} name={called} version={system.previousVersion} onChanged={onChanged} onOpenBackups={onOpenBackups} />
+          <Button onClick={() => setRestoring(false)} aria-label={`Close the restore of ${called}`} variant="ghost" className="text-xs py-1 px-2">Close</Button>
         </div>
       )}
 
       {updating && !system.builtIn && (
         <div className="border border-moss-green/20 rounded-lg p-3 space-y-2">
-          <PackageFilePanel mode={{ kind: 'update', system, name }} onChanged={onChanged} onOpenBackups={onOpenBackups} />
-          <Button onClick={() => setUpdating(false)} variant="ghost" className="text-xs py-1 px-2">Close</Button>
+          <PackageFilePanel mode={{ kind: 'update', system, name: called }} onChanged={onChanged} onOpenBackups={onOpenBackups} />
+          <Button onClick={() => setUpdating(false)} aria-label={`Close the update of ${called}`} variant="ghost" className="text-xs py-1 px-2">Close</Button>
         </div>
       )}
 

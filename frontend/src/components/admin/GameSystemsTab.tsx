@@ -15,11 +15,13 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2, Package, RefreshCw } from 'lucide-react';
+import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import { refetchAfterGameSystemChange, useAdminGameSystemsQuery } from '@/hooks/queries';
 import { apiErrorMessage } from '@/utils/errors';
-import { GameSystemRow } from './game-systems/GameSystemRow';
+import { GameSystemRow, shownSystemName } from './game-systems/GameSystemRow';
 import { PackageFilePanel } from './game-systems/PackageFilePanel';
+import { namesApart } from '@/utils/namesApart';
 
 /** The guide for writing a package, on the project's repository. */
 const PACKAGE_GUIDE = 'https://github.com/CheekyChinchilla/CozyVTT/blob/main/docs/GAME_SYSTEM_PACKAGES.md';
@@ -34,13 +36,15 @@ export default function GameSystemsTab({ onOpenBackups }: GameSystemsTabProps = 
   const { data: systems, isLoading, isFetching, error, refetch } = useAdminGameSystemsQuery();
   const onChanged = (id: string) => { void refetchAfterGameSystemChange(client, id); };
 
+  const called = namesApart((systems ?? []).map(shownSystemName));
+
   return (
     <div className="max-w-4xl space-y-6">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xl font-semibold text-brand-ink">Game Systems</h2>
         <Button
           onClick={() => { void refetch(); }}
-          disabled={isFetching}
+          busy={isFetching}
           variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
@@ -66,16 +70,16 @@ export default function GameSystemsTab({ onOpenBackups }: GameSystemsTabProps = 
           <h3 id="game-systems-installed" className="font-semibold text-brand-ink text-sm">Installed game systems</h3>
         </div>
         {error ? (
-          <div role="alert" className="m-4 bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
-            {apiErrorMessage(error) || 'Failed to list the game systems'}
-          </div>
+          <ErrorLine className="m-4 bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
+            {apiErrorMessage(error) || 'Failed to list the game systems. Reload the page to try again.'}
+          </ErrorLine>
         ) : isLoading || !systems ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-6 h-6 text-brand-ink animate-spin" aria-label="Loading" />
           </div>
         ) : (
           <ul aria-label="Game systems">
-            {systems.map((system) => <GameSystemRow key={system.id} system={system} onChanged={onChanged} onOpenBackups={onOpenBackups} />)}
+            {systems.map((system, index) => <GameSystemRow key={system.id} system={system} called={called[index]} onChanged={onChanged} onOpenBackups={onOpenBackups} />)}
           </ul>
         )}
       </section>

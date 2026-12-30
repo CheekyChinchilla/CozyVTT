@@ -142,6 +142,7 @@ vi.mock('@/services/api', () => {
 
 import MapCanvas from '../MapCanvas';
 import { useGameStore } from '@/stores/gameStore';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 
 function mapNamed(id: string, extra: Partial<CampaignMap> = {}): CampaignMap {
   return {
@@ -1004,6 +1005,177 @@ describe('Enter', () => {
   });
 });
 
+describe("D, a door's menu", () => {
+  /** A dialog open over the map. */
+  function Trap() {
+    return <div ref={useFocusTrap(true)}><button>In the dialog</button></div>;
+  }
+  // Middles at (125, 100), (525, 100) and (125, 900).
+  const door = (id: string, x: number, y: number, type = 'door-closed') => ({ id, x1: x, y1: y, x2: x + 50, y2: y, type });
+  const doors = [door('low', 100, 900), door('right', 500, 100, 'door-open'), door('left', 100, 100)];
+  const withDoors = (extra: Partial<CampaignMap> = {}) =>
+    h.set({ currentMap: mapNamed('map-a', { wallSegments: doors as CampaignMap['wallSegments'], ...extra }) });
+  const menu = () => screen.queryByRole('group', { name: / of \d+$/ });
+  const pressD = async (opts: { repeat?: boolean } = {}) => {
+    let used = false;
+    await act(async () => { used = !press('d', opts); });
+    return used;
+  };
+  const escape = () => { fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' }); };
+
+  it('opens it at the door, with the keyboard on its first item, and a choice changes the door', async () => {
+    withDoors();
+    render(<MapCanvas />);
+
+    expect(await pressD()).toBe(true);
+
+    expect(menu()).toHaveAccessibleName('Closed door, 1 of 3');
+    expect(menu()!.style.left).toBe('125px');
+    expect(menu()!.style.top).toBe('100px');
+    const open = screen.getByRole('button', { name: 'Open Door' });
+    expect(open).toHaveFocus();
+
+    fireEvent.click(open);
+    expect(sentOf('wall:update')).toEqual([expect.objectContaining({ segment: expect.objectContaining({ id: 'left', type: 'door-open' }) })]);
+    expect(menu()).toBeNull();
+    expect(theMap()).toHaveFocus();
+  });
+
+  it('goes on to the next door each time, round to the first, and Escape hands the keys back', async () => {
+    withDoors();
+    render(<MapCanvas />);
+    const names: Array<string | null | undefined> = [];
+    for (let i = 0; i < 4; i += 1) {
+      await pressD();
+      names.push(menu()?.getAttribute('aria-label'));
+      escape();
+      expect(menu()).toBeNull();
+      expect(theMap()).toHaveFocus();
+    }
+    expect(names).toEqual(['Closed door, 1 of 3', 'Open door, 2 of 3', 'Closed door, 3 of 3', 'Closed door, 1 of 3']);
+  });
+
+  // D did nothing until Escape had closed the menu.
+  it('goes on to the next door from an open menu, in a menu of its own', async () => {
+    withDoors();
+    render(<MapCanvas />);
+    await pressD();
+    const names: Array<string | null | undefined> = [];
+    for (let i = 0; i < 3; i += 1) {
+      const last = menu();
+      let used = false;
+      await act(async () => { used = pressOn(document.activeElement as Element, 'd'); });
+      expect(used).toBe(true);
+      expect(menu()).not.toBe(last);
+      expect(menu()).toContainElement(document.activeElement as HTMLElement);
+      expect(document.activeElement).toHaveTextContent(/^(Open|Close) Door$/);
+      names.push(menu()?.getAttribute('aria-label'));
+    }
+    expect(names).toEqual(['Open door, 2 of 3', 'Closed door, 3 of 3', 'Closed door, 1 of 3']);
+
+    escape();
+    expect(menu()).toBeNull();
+    expect(theMap()).toHaveFocus();
+  });
+
+  it('leaves the open menu as it is while D is held, and with a dialog over the map', async () => {
+    withDoors();
+    render(<MapCanvas />);
+    await pressD();
+    await act(async () => { pressOn(document.activeElement as Element, 'd', { repeat: true }); });
+    expect(menu()).toHaveAccessibleName('Closed door, 1 of 3');
+
+    const dialog = render(<Trap />);
+    const item = screen.getByRole('button', { name: 'Open Door' });
+    item.focus();
+    expect(pressOn(item, 'd')).toBe(false);
+    expect(menu()).toHaveAccessibleName('Closed door, 1 of 3');
+    dialog.unmount();
+  });
+
+  it('starts at the door nearest the selected token, and again once it has moved', async () => {
+    withDoors();
+    render(<MapCanvas />);
+    show(token('tok-goblin', 'Goblin', 9, 17));
+    select('tok-goblin');
+    await pressD();
+    expect(menu()).toHaveAccessibleName('Open door, 1 of 3');
+    escape();
+    expect(selected()).toBe('tok-goblin');
+
+    press('ArrowLeft', { shiftKey: true });
+    await pressD();
+
+    expect(menu()).toHaveAccessibleName('Closed door, 1 of 3');
+    expect(menu()!.style.left).toBe('125px');
+  });
+
+  it('gives a player the doors they can see, and a spectator none', async () => {
+    h.set({ userRole: 'PLAYER' });
+    withDoors();
+    const { unmount } = render(<MapCanvas />);
+    await pressD();
+    expect(menu()).toHaveAccessibleName('Closed door, 1 of 3');
+    expect(screen.queryByRole('button', { name: 'Lock Door' })).not.toBeInTheDocument();
+    unmount();
+
+    // Lit, and with no token to see through, none is in sight.
+    withDoors({ lightingEnabled: true });
+    const lit = render(<MapCanvas />);
+    expect(await pressD()).toBe(false);
+    expect(menu()).toBeNull();
+    lit.unmount();
+
+    h.set({ userRole: 'SPECTATOR' });
+    withDoors();
+    render(<MapCanvas />);
+    expect(await pressD()).toBe(false);
+    expect(menu()).toBeNull();
+  });
+
+  it('puts the keyboard in the menu of a door locked to a player, which has nothing to press', async () => {
+    h.set({ userRole: 'PLAYER', currentMap: mapNamed('map-a', { wallSegments: [door('shut', 100, 100, 'door-locked')] as CampaignMap['wallSegments'] }) });
+    render(<MapCanvas />);
+    await pressD();
+
+    expect(menu()).toHaveAccessibleName('Locked door, 1 of 1');
+    expect(menu()).toHaveFocus();
+    escape();
+    expect(theMap()).toHaveFocus();
+  });
+
+  it('opens nothing while the key is held, or with a wall tool up', async () => {
+    withDoors();
+    render(<MapCanvas />);
+    expect(await pressD({ repeat: true })).toBe(true);
+    expect(menu()).toBeNull();
+
+    fireEvent.click(screen.getByText('Walls'));
+    fireEvent.click(screen.getByLabelText('Wall draw mode'));
+    expect(await pressD()).toBe(false);
+    expect(menu()).toBeNull();
+  });
+
+  it('opens nothing while Draw is on', async () => {
+    withDoors();
+    render(<MapCanvas />);
+    fireEvent.click(screen.getByRole('button', { name: /^Draw/ }));
+    expect(await pressD()).toBe(false);
+    expect(menu()).toBeNull();
+  });
+
+  it('is a letter like any other in a text box, and in the page beside the map', () => {
+    withDoors();
+    render(<><MapCanvas /><input aria-label="Message" /></>);
+    const box = screen.getByRole('textbox', { name: 'Message' });
+    box.focus();
+    expect(pressOn(box, 'd')).toBe(false);
+    box.blur();
+    expect(pressOn(document.body, 'd')).toBe(false);
+    expect(menu()).toBeNull();
+  });
+});
+
 describe('Enter on a token out of sight', () => {
   const page = { left: 100, top: 50, width: 800, height: 600 };
   const rectOf = (r: { left: number; top: number; width: number; height: number }) =>
@@ -1073,6 +1245,21 @@ describe('Enter on a token out of sight', () => {
     await act(async () => { press('Enter'); });
 
     expect(menuAt()).toEqual({ left: page.left + page.width / 2, top: page.top + page.height / 2 });
+  });
+
+  it("pans a door out of sight into the view, and holds its menu inside the map", async () => {
+    // The door's middle is (975, 975), past the view's right and bottom edges.
+    h.set({ currentMap: mapNamed('map-a', { wallSegments: [{ id: 'd1', x1: 950, y1: 975, x2: 1000, y2: 975, type: 'door-closed' }] }) });
+    render(<MapCanvas />);
+
+    await act(async () => { press('d'); });
+
+    const menu = screen.getByRole('group', { name: 'Closed door, 1 of 1' });
+    expect(parseFloat(menu.style.left)).toBe(page.left + page.width - 160);
+    expect(parseFloat(menu.style.top)).toBe(page.top + page.height - 240);
+    // Two squares inside both edges: the door is under the pointer there.
+    mouse.move(surface(), { clientX: page.left + 700, clientY: page.top + 500 });
+    expect(surface().className).toContain('cursor-pointer');
   });
 
   it('pans a token an arrow walks out of the view back into it', () => {

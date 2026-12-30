@@ -17,6 +17,7 @@ import ThemePicker, { DEFAULT_CUSTOM_COLORS, type ThemePickerColors } from '@/co
 import { AssetType } from '@/types';
 import type { UserPreferences } from '@/types';
 import { useServerConfigQuery } from '@/hooks/queries';
+import { useLeavePage } from '@/hooks/useLeaveGuard';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import {
   Upload,
@@ -37,15 +38,19 @@ import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
+import ErrorLine from '@/components/common/ErrorLine';
 import { AboutButton } from '@/components/common/AboutDialog';
+import SignInAgain from '@/components/common/SignInAgain';
 import { cn } from '@/utils/cn';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useSignedOut } from '@/hooks/useSignedOut';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { SIDEWAYS_QUERY } from '@/constants/layout';
 import { apiErrorMessage, signInHasEnded } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
 import { isStrongPassword } from '@/utils/validation';
 import { BIO_MAX_LENGTH, DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** How long a dragged custom colour has to stay put before it is saved. */
 const PREFS_SAVE_DELAY_MS = 400;
@@ -250,7 +255,7 @@ function AvatarCropModal({ imageSrc, onConfirm, onClose }: AvatarCropModalProps)
             onKeyDown={handleKeyDown}
             className={cn(
               'relative aspect-square rounded-full overflow-hidden border-2 border-moss-green/30',
-              'touch-none cursor-grab active:cursor-grabbing focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand',
+              'touch-none cursor-grab active:cursor-grabbing focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink',
               sideways ? 'w-[min(300px,calc(90dvh-7.5rem))]' : 'w-[min(300px,100%,calc(90dvh-18rem))]'
             )}
           >
@@ -281,7 +286,7 @@ function AvatarCropModal({ imageSrc, onConfirm, onClose }: AvatarCropModalProps)
               step={0.05}
               value={zoom}
               onChange={(e) => handleZoomChange(Number(e.target.value))}
-              className="flex-1 min-w-0 accent-moss-green touch-target"
+              className="flex-1 min-w-0 touch-target"
             />
             <ZoomIn className="w-4 h-4 text-stone-gray shrink-0" aria-hidden="true" />
           </div>
@@ -320,7 +325,7 @@ function SaveBar({
 }) {
   return (
     <div className="flex items-center gap-3 pt-4 border-t border-moss-green/10 mt-4">
-      {error && <p role="alert" className="text-xs text-danger-ink flex-1">{error}</p>}
+      {error && <p role="alert" className="text-xs text-danger-ink flex-1 has-[.notice-target]:py-3">{error}<SignInAgain /></p>}
       {/* It stays in the page, so that a screen reader reads what comes into it.
           With nothing to say it holds the buttons to the right. */}
       <p
@@ -334,10 +339,10 @@ function SaveBar({
           </>
         ) : null}
       </p>
-      <Button type="button" onClick={onCancel} disabled={saving} variant="secondary" className="text-sm py-1.5 px-3">
+      <Button type="button" onClick={onCancel} disabled={saving} aria-label="Cancel editing your profile" variant="secondary" className="text-sm py-1.5 px-3">
         Cancel
       </Button>
-      <Button type="button" onClick={onSave} disabled={saving} className="text-sm py-1.5 px-3 flex items-center gap-2">
+      <Button type="button" onClick={onSave} busy={saving} className="text-sm py-1.5 px-3 flex items-center gap-2">
         {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
         Save Changes
       </Button>
@@ -362,6 +367,7 @@ export default function ProfilePage() {
   const { data: serverConfig } = useServerConfigQuery();
   const { appearance: systemAppearance, applyUserPreferences } = useTheme();
   const navigate = useNavigate();
+  const leavePage = useLeavePage();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // The labels below name their boxes by ids made from this.
@@ -431,8 +437,7 @@ export default function ProfilePage() {
 
   // ── Logout ──
   const handleLogout = async () => {
-    await logout();
-    navigate('/auth/login');
+    if (await logout()) navigate('/auth/login', { replace: true });
   };
 
   // ──────────────────────────────────────────
@@ -480,7 +485,7 @@ export default function ProfilePage() {
       setTimeout(() => { setProfileSuccess(''); setEditingProfile(false); }, 1500);
     } catch (err) {
       if (saidByNotice(err)) return;
-      setProfileError(apiErrorMessage(err) || 'Failed to update profile');
+      setProfileError(apiErrorMessage(err) || 'Failed to update profile. Try again.');
     } finally {
       setProfileSaving(false);
     }
@@ -527,6 +532,7 @@ export default function ProfilePage() {
     }
 
     setAvatarUploading(true);
+    setAvatarError('');
     try {
       const file = new File([blob], 'avatar.jpg', { type: 'image/jpeg' });
       // Show preview immediately
@@ -536,7 +542,7 @@ export default function ProfilePage() {
       setAvatarSuccess('Avatar updated!');
       setTimeout(() => setAvatarSuccess(''), 3000);
     } catch (err) {
-      setAvatarError(apiErrorMessage(err) || 'Failed to upload avatar');
+      setAvatarError(apiErrorMessage(err) || 'Failed to upload avatar. Try again.');
       setAvatarPreview(null);
     } finally {
       setAvatarUploading(false);
@@ -554,7 +560,7 @@ export default function ProfilePage() {
       setAvatarSuccess('Avatar removed');
       setTimeout(() => setAvatarSuccess(''), 3000);
     } catch (err) {
-      setAvatarError(apiErrorMessage(err) || 'Failed to remove avatar');
+      setAvatarError(apiErrorMessage(err) || 'Failed to remove avatar. Try again.');
     } finally {
       setAvatarUploading(false);
     }
@@ -584,7 +590,7 @@ export default function ProfilePage() {
       setTimeout(() => setPwSuccess(''), 4000);
     } catch (err) {
       if (saidByNotice(err)) return;
-      setPwError(apiErrorMessage(err) || 'Failed to change password');
+      setPwError(apiErrorMessage(err) || 'Failed to change password. Try again.');
     } finally {
       setPwSaving(false);
     }
@@ -604,7 +610,7 @@ export default function ProfilePage() {
         prefsRef.current = fetched ?? {};
         setPrefs(prefsRef.current);
       } catch (err) {
-        if (!cancelled) setPrefsError(apiErrorMessage(err) || 'Failed to load preferences');
+        if (!cancelled) setPrefsError(apiErrorMessage(err) || 'Failed to load preferences. Reload the page to try again.');
       } finally {
         if (!cancelled) setPrefsLoaded(true);
       }
@@ -643,7 +649,7 @@ export default function ProfilePage() {
           setPrefsUnsaved(true);
         } else if (count === saveCountRef.current) {
           setPrefsUnsaved(Object.keys(unsentPrefsRef.current).length > 0);
-          setPrefsError(apiErrorMessage(err) || 'Failed to save preferences');
+          setPrefsError(apiErrorMessage(err) || 'Failed to save preferences. Try again.');
         }
       } finally {
         if (count === saveCountRef.current) setPrefsSaving(false);
@@ -695,11 +701,12 @@ export default function ProfilePage() {
   const sendUnsentPrefsRef = useRef(sendUnsentPrefs);
   sendUnsentPrefsRef.current = sendUnsentPrefs;
   useEffect(() => () => sendUnsentPrefsRef.current(), []);
-  const wasSignedOut = useRef(signedOut);
+  const isSignedOut = useSignedOut();
+  const wasSignedOut = useRef(isSignedOut);
   useEffect(() => {
-    if (wasSignedOut.current && !signedOut) sendUnsentPrefsRef.current();
-    wasSignedOut.current = signedOut;
-  }, [signedOut]);
+    if (wasSignedOut.current && !isSignedOut) sendUnsentPrefsRef.current();
+    wasSignedOut.current = isSignedOut;
+  }, [isSignedOut]);
 
   useEffect(() => {
     return () => {
@@ -725,11 +732,11 @@ export default function ProfilePage() {
     setDeleting(true);
     try {
       await profileService.deleteAccount(deletePassword);
-      await logout();
-      navigate('/auth/login');
+      await logout({ accountGone: true });
+      navigate('/auth/login', { replace: true });
     } catch (err) {
       if (saidByNotice(err)) return;
-      setDeleteError(apiErrorMessage(err) || 'Failed to delete account');
+      setDeleteError(apiErrorMessage(err) || 'Failed to delete account. Try again.');
     } finally {
       setDeleting(false);
     }
@@ -751,7 +758,7 @@ export default function ProfilePage() {
       <header className="bg-moss-green/10 border-b border-moss-green/20">
         <div className="max-w-4xl mx-auto px-4 py-5 flex items-center gap-4">
           <button
-            onClick={() => navigate('/dashboard')}
+            onClick={() => leavePage('/dashboard')}
             className="p-2 rounded-lg hover:bg-moss-green/10 transition-colors text-brand-ink"
             aria-label="Back to dashboard"
           >
@@ -777,7 +784,7 @@ export default function ProfilePage() {
             )}
           </div>
 
-          {signedOut && profileUnsaved && <SignedOutNotice then="then come back and press Save Changes." />}
+          {signedOut && <SignedOutNotice then="then come back and press Save Changes." />}
 
           <div className="flex items-start gap-6">
             {/* Avatar */}
@@ -787,7 +794,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 aria-label={avatarDisplayUrl ? 'Change avatar' : 'Choose avatar'}
-                className="relative group block cursor-pointer rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+                className="relative group block cursor-pointer rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                 onClick={() => fileInputRef.current?.click()}
               >
                 {avatarDisplayUrl ? (
@@ -819,14 +826,14 @@ export default function ProfilePage() {
               {avatarDisplayUrl && !avatarPreview && (
                 <button
                   type="button"
-                  onClick={handleRemoveAvatar}
-                  disabled={avatarUploading}
+                  onClick={unlessBusy(avatarUploading, handleRemoveAvatar)}
+                  aria-disabled={avatarUploading}
                   className="mt-2 block w-20 text-center text-xs text-stone-gray hover:text-danger-ink underline disabled:opacity-50"
                 >
                   Remove Avatar
                 </button>
               )}
-              {avatarError && <p role="alert" className="mt-1 text-xs text-danger-ink max-w-20">{avatarError}</p>}
+              {avatarError && <p role="alert" className="mt-1 text-xs text-danger-ink max-w-20 has-[.notice-target]:py-3">{avatarError}<SignInAgain /></p>}
               <p aria-live="polite" aria-atomic="true" className={avatarSuccess ? 'mt-1 text-xs text-brand-ink flex items-center gap-1' : 'empty:no-room'}>
                 {avatarSuccess ? (
                   <>
@@ -946,7 +953,7 @@ export default function ProfilePage() {
             <form onSubmit={handleChangePassword} className="space-y-3 max-w-sm">
               <KeptWhileSignedOut typed={pwCurrent !== '' || pwNew !== '' || pwConfirm !== ''} then="then come back and press Change Password." />
               {pwError && (
-                <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}</div>
+                <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}<SignInAgain /></ErrorLine>
               )}
               <div
                 aria-live="polite"
@@ -1013,7 +1020,7 @@ export default function ProfilePage() {
                   type="password"
                   value={pwConfirm}
                   onChange={(e) => setPwConfirm(e.target.value)}
-                  className={`input-cozy w-full ${pwConfirm && pwNew !== pwConfirm ? 'border-danger/60' : ''}`}
+                  className="input-cozy w-full"
                   placeholder="Repeat new password"
                   autoComplete="new-password"
                   aria-invalid={!!pwConfirm && pwNew !== pwConfirm}
@@ -1026,7 +1033,8 @@ export default function ProfilePage() {
 
               <Button
                 type="submit"
-                disabled={pwSaving || !pwCurrent || !pwNew || !pwConfirm}
+                busy={pwSaving}
+                disabled={!pwCurrent || !pwNew || !pwConfirm}
                 className="text-sm py-2 px-4 flex items-center gap-2"
               >
                 {pwSaving && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -1063,9 +1071,9 @@ export default function ProfilePage() {
             then="then come back: they are saved by themselves."
           />
           {prefsError && (
-            <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
-              {prefsError}
-            </div>
+            <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
+              {prefsError}<SignInAgain />
+            </ErrorLine>
           )}
 
           {!prefsLoaded ? (
@@ -1159,7 +1167,7 @@ export default function ProfilePage() {
 
                 <KeptWhileSignedOut typed={deletePassword !== '' || deleteConfirmText !== ''} then="then come back and press Delete My Account." />
                 {deleteError && (
-                  <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-2">{deleteError}</p>
+                  <ErrorLine className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-3">{deleteError}<SignInAgain /></ErrorLine>
                 )}
 
                 <div>
@@ -1173,7 +1181,7 @@ export default function ProfilePage() {
                     aria-label="Type DELETE to confirm"
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
-                    className="input-cozy w-full border-danger/30 focus:ring-danger"
+                    className="input-cozy w-full"
                     placeholder="DELETE"
                     autoComplete="off"
                   />
@@ -1185,7 +1193,7 @@ export default function ProfilePage() {
                     id={`${fieldId}-delete-password`}
                     value={deletePassword}
                     onValue={setDeletePassword}
-                    className="input-cozy w-full border-danger/30 focus:ring-danger"
+                    className="input-cozy w-full"
                     placeholder="Enter your password"
                   />
                 </div>
@@ -1195,13 +1203,16 @@ export default function ProfilePage() {
                     type="button"
                     onClick={() => { setDeleteConfirmOpen(false); setDeletePassword(''); setDeleteConfirmText(''); setDeleteError(''); }}
                     disabled={deleting}
+                    aria-label="Cancel deleting your account"
                     variant="secondary" className="flex-1 text-sm"
                   >
                     Cancel
                   </Button>
                   <button
                     type="submit"
-                    disabled={deleting || deleteConfirmText !== 'DELETE' || !deletePassword}
+                    aria-disabled={deleting}
+                    disabled={deleteConfirmText !== 'DELETE' || !deletePassword}
+                    onClick={unlessBusy(deleting)}
                     className="flex-1 flex items-center justify-center gap-2 py-2 px-4 rounded-lg bg-danger-fill hover:bg-danger-fill text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {deleting && <Loader2 className="w-4 h-4 animate-spin" />}

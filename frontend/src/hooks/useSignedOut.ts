@@ -1,13 +1,5 @@
-import { useEffect, useState } from 'react';
-import { isSignedOut, subscribeSignedOut } from '@/services/unsavedWork';
+import { useSyncExternalStore } from 'react';
+import { isSignedOut, subscribeSignedOut } from '@/services/signInEnded';
 
-/** Whether the browser was signed out while something on the page was unsaved, which keeps the page where it is (services/unsavedWork). */
-export function useSignedOut(): boolean {
-  const [signedOut, setSignedOut] = useState(isSignedOut);
-  useEffect(() => {
-    // It may have changed between the first draw and here.
-    setSignedOut(isSignedOut());
-    return subscribeSignedOut(setSignedOut);
-  }, []);
-  return signedOut;
-}
+/** Whether the server has said that this browser is not signed in, on a page that stayed where it is (services/signInEnded). */
+export const useSignedOut = (): boolean => useSyncExternalStore(subscribeSignedOut, isSignedOut);

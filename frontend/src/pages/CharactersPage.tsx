@@ -11,6 +11,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { Plus, LogOut, Loader2, RefreshCw, Upload } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import characterService from '@/services/character.service';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useCampaignsQuery, useCharactersQuery, queryKeys, refetchGameSystemsAfterRefusal, toCharacterSummary } from '@/hooks/queries';
 import CharacterCard from '@/components/character/CharacterCard';
 import NewCharacterModal, { type TemplatePublishFailure } from '@/components/character/NewCharacterModal';
@@ -18,6 +19,7 @@ import DeleteCharacterModal from '@/components/character/DeleteCharacterModal';
 import AssignCharacterModal from '@/components/character/AssignCharacterModal';
 import ImportCharacterModal from '@/components/character/ImportCharacterModal';
 import CharacterSheetViewerModal from '@/components/character/CharacterSheetViewerModal';
+import ErrorLine from '@/components/common/ErrorLine';
 import EmptyState from '@/components/common/EmptyState';
 import type { Character, CharacterSummary, ListedCampaign } from '@/types';
 import Button from '@/components/ui/Button';
@@ -26,6 +28,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
 import { canEditCharacterIn } from '@/services/permissions';
 import type { CharacterData } from '@/types';
+import { namesApart } from '@/utils/namesApart';
 
 export default function CharactersPage() {
   const { logout, user } = useAuth();
@@ -50,7 +53,7 @@ export default function CharactersPage() {
   const loading = charactersQuery.isPending || campaignsQuery.isPending;
   const queryError = charactersQuery.error || campaignsQuery.error;
   const error = queryError
-    ? (apiErrorMessage(queryError) || 'Failed to load characters')
+    ? (apiErrorMessage(queryError) || 'Failed to load characters. Reload the page to try again.')
     : '';
 
   const loadData = () => {
@@ -93,7 +96,7 @@ export default function CharactersPage() {
     try {
       setViewingCharacter(await characterService.getCharacter(character.id));
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to open the character', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to open the character. Try again.', 'error');
     }
   };
 
@@ -107,7 +110,7 @@ export default function CharactersPage() {
       setCharactersData((prev) => [toCharacterSummary(copiedCharacter), ...prev]);
       showSuccess(`${character.name} copied successfully`);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to copy character', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to copy character. Try again.', 'error');
       void refetchGameSystemsAfterRefusal(queryClient, err, character.gameSystem);
     }
   };
@@ -192,6 +195,16 @@ export default function CharactersPage() {
     return campaigns.find((c) => c.id === character.campaignId) || null;
   };
 
+  // The same functions at each draw, so a card is drawn again only for its own character.
+  const viewCard = useStableHandler(handleView);
+  const editCard = useStableHandler(handleEdit);
+  const copyCard = useStableHandler(handleCopy);
+  const deleteCard = useStableHandler(handleDeleteClick);
+  const assignCard = useStableHandler(handleAssignClick);
+  const exportCard = useStableHandler(handleExport);
+
+  const called = namesApart(characters.map((character) => character.name));
+
   return (
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
       {/* Header */}
@@ -230,7 +243,7 @@ export default function CharactersPage() {
 
               <Button
                 onClick={loadData}
-                disabled={loading}
+                busy={loading}
                 variant="secondary" className="flex items-center gap-2"
                 aria-label={loading ? 'Refreshing characters' : 'Refresh characters'}
                 aria-busy={loading}
@@ -288,9 +301,9 @@ export default function CharactersPage() {
 
             {/* Error Message */}
             {error && (
-              <div role="alert" className="mb-6 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
+              <ErrorLine className="mb-6 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
                 <p className="text-sm text-danger-ink font-medium">{error}</p>
-              </div>
+              </ErrorLine>
             )}
 
             {/* Loading State */}
@@ -302,7 +315,7 @@ export default function CharactersPage() {
             )}
 
             {/* Empty State */}
-            {!loading && characters.length === 0 && (
+            {!loading && !charactersQuery.isError && characters.length === 0 && (
               <EmptyState
                 title="No characters yet"
                 description="Create your first character to get started! You can create characters for any of your campaigns or prepare them for future adventures."
@@ -321,18 +334,19 @@ export default function CharactersPage() {
             {/* Character Grid */}
             {!loading && characters.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {characters.map((character) => (
+                {characters.map((character, index) => (
                   <CharacterCard
                     key={character.id}
                     character={character}
+                    called={called[index]}
                     campaign={getCharacterCampaign(character)}
-                    onView={handleView}
-                    onEdit={handleEdit}
+                    onView={viewCard}
+                    onEdit={editCard}
                     canEdit={user ? canEditCharacterIn(user, character, getCharacterCampaign(character)) : false}
-                    onCopy={handleCopy}
-                    onDelete={handleDeleteClick}
-                    onAssign={handleAssignClick}
-                    onExport={handleExport}
+                    onCopy={copyCard}
+                    onDelete={deleteCard}
+                    onAssign={assignCard}
+                    onExport={exportCard}
                   />
                 ))}
               </div>

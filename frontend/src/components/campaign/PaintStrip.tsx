@@ -24,7 +24,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { Download, Loader2, Redo2, Undo2 } from 'lucide-react';
-import ToolStrip, { CHIP, HEADER_BUTTON, squareButton } from '@/components/campaign/compact/ToolStrip';
+import ToolStrip, { CHIP, CHIP_ROUND_A_BOX, HEADER_BUTTON, squareButton } from '@/components/campaign/compact/ToolStrip';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { cn } from '@/utils/cn';
@@ -34,9 +34,12 @@ import { PAINT_STAMPS, STAMP_SIZE } from './map/paint/paintStamps';
 import { PAINT_TEXTURES } from './map/paint/paintTextures';
 import { labelFontSize } from './map/drawingGeometry';
 import { HINTS, nameOf, nextTurn, SELECTION_BUTTONS, squaresLabel, TEXTURED_TOOLS, textureOf, turnLabel, WIDTHLESS_TOOLS, SLOTS, STYLES, TOOLS, type PaintControlsProps, type Slot } from './PaintControls';
+import { PICKER, PICKER_CHOSEN, SWATCH, SWATCH_CHOSEN } from '@/components/common/swatch';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** A slider a finger can take. */
-const SLIDER = 'h-11 w-full accent-brand';
+const SLIDER = 'h-11 w-full';
 
 /** What the pop-over's button says: the colour and the width, the eraser's width alone, a stamp's size, or the colour alone. */
 function overLabel(tool: PaintTool, colour: string, width: number, stampSize: number): { aria: string; shown: string } {
@@ -51,11 +54,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
   const [overOpen, setOverOpen] = useState(false);
   const overRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  /** Close the pop-over, the keyboard back on its button. */
-  const closeOver = () => {
-    setOverOpen(false);
-    toggleRef.current?.focus({ preventScroll: true });
-  };
+  useSmallMenu({ open: overOpen, menuRef: overRef, openerRef: toggleRef, onClose: () => setOverOpen(false) });
   // Open, it has the keyboard, and a press anywhere else (the map, the
   // strip) closes it.
   useEffect(() => {
@@ -102,9 +101,10 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
       </button>
       <button
         type="button"
-        onClick={onSave}
-        disabled={!unsaved || saving}
-        className={cn(HEADER_BUTTON, 'gap-1.5 border border-brand bg-brand/15 text-brand-ink')}
+        onClick={unlessBusy(saving, onSave)}
+        aria-disabled={saving}
+        disabled={!unsaved}
+        className={cn(HEADER_BUTTON, 'gap-1.5 border border-brand-ink bg-brand/15 text-brand-ink')}
       >
         {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
         {saving ? 'Saving…' : 'Save'}
@@ -114,7 +114,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
         onClick={onClose}
         aria-label="Done painting"
         title="Put Mapmaker away; what is not saved stays on the map"
-        className={cn(HEADER_BUTTON, 'border border-ink/15 bg-paper text-ink hover:bg-ink/5')}
+        className={cn(HEADER_BUTTON, 'border border-field-edge bg-paper text-ink hover:bg-ink/5')}
       >
         Done
       </button>
@@ -132,12 +132,6 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
       id={overId}
       role="group"
       aria-label="Colour and width"
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.preventDefault();
-        e.stopPropagation();
-        closeOver();
-      }}
       className="absolute bottom-full left-[max(1rem,env(safe-area-inset-left))] z-10 mb-2 flex max-h-[calc(50cqh-1rem)] w-[min(22rem,calc(100cqw-2rem))] flex-col gap-2 overflow-y-auto overscroll-contain rounded-cozy border border-brand/20 bg-surface-light p-2 shadow-2xl short:w-[min(40rem,calc(100cqw-2rem))] short:flex-row short:items-start"
     >
       <div className="flex flex-col gap-2 short:w-60 short:shrink-0">
@@ -152,10 +146,10 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
               onClick={() => setSlot(which)}
               className={cn(
                 'inline-flex min-h-11 items-center gap-2 rounded-cozy border px-2 text-sm',
-                slot === which ? 'border-brand bg-brand/15 text-brand-ink' : 'border-ink/15 bg-paper text-ink'
+                slot === which ? 'border-brand-ink bg-brand/15 text-brand-ink' : 'border-field-edge bg-paper text-ink'
               )}
             >
-              <span aria-hidden="true" className="block size-5 rounded-sm border border-ink/30" style={{ backgroundColor: settings[which] }} />
+              <span aria-hidden="true" className="block size-5 rounded-sm border border-field-edge" style={{ backgroundColor: settings[which] }} />
               {label}
             </button>
           ))}
@@ -206,23 +200,20 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
             title={colour.name}
             onClick={() => {
               onSettingsChange({ [slot]: colour.value });
-              closeOver();
+              setOverOpen(false);
             }}
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
           >
             <span
               aria-hidden="true"
-              className={cn('block size-7 rounded-full border-2', chosen === colour.value ? 'border-brand scale-110' : 'border-ink/30')}
+              className={cn('block size-7 rounded-full border-2', chosen === colour.value ? SWATCH_CHOSEN : SWATCH)}
               style={{ backgroundColor: colour.value }}
             />
           </button>
         ))}
         <label
           title="Another colour"
-          className={cn(
-            'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand',
-            custom && 'ring-2 ring-brand'
-          )}
+          className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-ink [&_:focus-visible]:outline-hidden"
         >
           <input
             type="color"
@@ -232,7 +223,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
               const colour = pickedColour(e.target.value);
               if (colour) onSettingsChange({ [slot]: colour });
             }}
-            className="size-7 cursor-pointer border-0 bg-transparent p-0"
+            className={cn('size-7 cursor-pointer rounded-sm bg-transparent p-0', custom ? PICKER_CHOSEN : PICKER)}
           />
         </label>
       </div>}
@@ -256,20 +247,20 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
           aria-expanded={overOpen}
           aria-controls={overOpen ? overId : undefined}
           aria-label={overLabel(tool, nameOf(settings.colour), settings.width, settings.stampSize).aria}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-ink/15 bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-field-edge bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
         >
           <span aria-hidden="true" className="relative block size-7">
-            <span className="absolute right-0 bottom-0 block size-5 rounded-sm border border-ink/30" style={{ backgroundColor: settings.second }} />
-            <span className="absolute top-0 left-0 block size-5 rounded-sm border border-ink/30" style={{ backgroundColor: settings.colour }} />
+            <span className="absolute right-0 bottom-0 block size-5 rounded-sm border border-field-edge" style={{ backgroundColor: settings.second }} />
+            <span className="absolute top-0 left-0 block size-5 rounded-sm border border-field-edge" style={{ backgroundColor: settings.colour }} />
           </span>
           {overLabel(tool, nameOf(settings.colour), settings.width, settings.stampSize).shown}
         </button>
       </div>
 
       {TEXTURED_TOOLS.has(tool) && (
-        <label className={CHIP}>
+        <label className={CHIP_ROUND_A_BOX}>
           Texture
-          <select value={settings.texture ?? ''} onChange={(e) => onSettingsChange({ texture: textureOf(e.target.value) })} className="min-h-9 rounded-cozy border border-ink/15 bg-paper px-2 text-sm text-ink">
+          <select value={settings.texture ?? ''} onChange={(e) => onSettingsChange({ texture: textureOf(e.target.value) })} className="min-h-9 rounded-cozy field-edge bg-paper px-2 text-sm text-ink">
             <option value="">None</option>
             {PAINT_TEXTURES.map(({ kind, label }) => <option key={kind} value={kind}>{label}</option>)}
           </select>
@@ -279,7 +270,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
       {tool === 'stamp' && (
         <div role="group" aria-label="Stamp" className="flex flex-wrap gap-2 pr-2">
           {PAINT_STAMPS.map(({ kind, label }) => (
-            <button key={kind} type="button" aria-pressed={settings.stamp === kind} onClick={() => onSettingsChange({ stamp: kind })} className={cn(CHIP, 'aria-pressed:border-brand aria-pressed:bg-brand/15')}>
+            <button key={kind} type="button" aria-pressed={settings.stamp === kind} onClick={() => onSettingsChange({ stamp: kind })} className={cn(CHIP, 'aria-pressed:border-brand-ink aria-pressed:bg-brand/15')}>
               {label}
             </button>
           ))}
@@ -287,7 +278,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
             {turnLabel(settings.turn)}
           </button>
           <label className={CHIP}>
-            <input type="checkbox" checked={settings.stampSnap} onChange={(e) => onSettingsChange({ stampSnap: e.target.checked })} className="accent-brand" />
+            <input type="checkbox" checked={settings.stampSnap} onChange={(e) => onSettingsChange({ stampSnap: e.target.checked })} />
             Snap to grid
           </label>
         </div>
@@ -312,7 +303,6 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
                 name="paint-strip-shape-style"
                 checked={settings.style === style}
                 onChange={() => onSettingsChange({ style })}
-                className="accent-brand"
               />
               {label}
             </label>
@@ -324,12 +314,12 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
         <div className="flex flex-wrap gap-2 pr-2">
           {tool === 'line' && (
             <label className={CHIP}>
-              <input type="checkbox" checked={settings.straight} onChange={(e) => onSettingsChange({ straight: e.target.checked })} className="accent-brand" />
+              <input type="checkbox" checked={settings.straight} onChange={(e) => onSettingsChange({ straight: e.target.checked })} />
               15 degree steps
             </label>
           )}
           <label className={CHIP}>
-            <input type="checkbox" checked={settings.snap} onChange={(e) => onSettingsChange({ snap: e.target.checked })} className="accent-brand" />
+            <input type="checkbox" checked={settings.snap} onChange={(e) => onSettingsChange({ snap: e.target.checked })} />
             Snap to grid
           </label>
         </div>
@@ -359,7 +349,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
           type="button"
           onClick={onDownload}
           title="Save the picture as it is now on this device, as a PNG: a way to keep paint that cannot be saved to the map"
-          className={cn(HEADER_BUTTON, 'gap-2 border border-ink/15 bg-paper text-ink hover:bg-ink/5')}
+          className={cn(HEADER_BUTTON, 'gap-2 border border-field-edge bg-paper text-ink hover:bg-ink/5')}
         >
           <Download className="h-4 w-4" aria-hidden="true" />
           Download picture

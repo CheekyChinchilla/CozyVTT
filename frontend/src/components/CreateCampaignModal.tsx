@@ -4,6 +4,8 @@
 // ============================================
 
 import { useState, useCallback, FormEvent } from 'react';
+import ErrorLine from '@/components/common/ErrorLine';
+import GameSystemsNotLoaded from '@/components/common/GameSystemsNotLoaded';
 import { Plus } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import campaignService from '@/services/campaign.service';
@@ -86,7 +88,7 @@ export default function CreateCampaignModal({
       onClose();
     } catch (err) {
       if (saidByNotice(err)) return;
-      setError(apiErrorMessage(err) || 'Failed to create campaign');
+      setError(apiErrorMessage(err) || 'Failed to create campaign. Try again.');
       // A package refused here may have been disabled since the list was
       // fetched: the list is fetched again, and a package it no longer
       // offers is no longer chosen. The server's message stays shown.
@@ -104,12 +106,11 @@ export default function CreateCampaignModal({
 
       {/* Error Alert */}
       {error && (
-        <div
-          role="alert"
+        <ErrorLine
           className="mb-4 bg-danger/10 border border-danger/30 rounded-lg p-4"
         >
           <p className="text-sm text-danger-ink font-medium">{error}</p>
-        </div>
+        </ErrorLine>
       )}
 
       {/* Form */}
@@ -151,6 +152,7 @@ export default function CreateCampaignModal({
             </Select>
           )}
         </Field>
+        <GameSystemsNotLoaded />
 
         {chosen.kind === 'package' && (
           <div className="rounded-lg p-3 border border-ink/10 space-y-2">

@@ -12,8 +12,10 @@ import { useState, FormEvent, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { KeyRound, ArrowLeft, CheckCircle, AlertCircle } from 'lucide-react';
 import authService from '@/services/auth.service';
+import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import { PASSWORD_REQUIREMENTS } from '@/utils/validation';
+import { apiErrorMessage } from '@/utils/errors';
 
 interface ResetPasswordPageProps {
   /** Render invitation copy instead of password-reset copy (route: /accept-invite) */
@@ -71,7 +73,7 @@ export default function ResetPasswordPage({ invite = false }: ResetPasswordPageP
       await authService.resetPassword(token, password);
       setSuccess(true);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
+      const msg = apiErrorMessage(err);
       setError(
         msg ||
           (invite
@@ -136,10 +138,10 @@ export default function ResetPasswordPage({ invite = false }: ResetPasswordPageP
             </div>
 
             {error && (
-              <div role="alert" className="flex items-start gap-2 bg-danger/10 border border-danger/30 rounded-lg p-3">
+              <ErrorLine className="flex items-start gap-2 bg-danger/10 border border-danger/30 rounded-lg p-3">
                 <AlertCircle className="w-4 h-4 text-danger-ink mt-0.5 shrink-0" />
                 <p className="text-sm text-danger-ink">{error}</p>
-              </div>
+              </ErrorLine>
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -158,7 +160,7 @@ export default function ResetPasswordPage({ invite = false }: ResetPasswordPageP
                     setPassword(e.target.value);
                     setFieldErrors((prev) => ({ ...prev, password: undefined }));
                   }}
-                  className={`input-cozy w-full ${fieldErrors.password ? 'border-danger/60 focus:ring-danger' : ''}`}
+                  className="input-cozy w-full"
                   disabled={loading}
                   aria-required="true"
                   aria-invalid={!!fieldErrors.password}
@@ -195,7 +197,7 @@ export default function ResetPasswordPage({ invite = false }: ResetPasswordPageP
                     setConfirmPassword(e.target.value);
                     setFieldErrors((prev) => ({ ...prev, confirm: undefined }));
                   }}
-                  className={`input-cozy w-full ${fieldErrors.confirm ? 'border-danger/60 focus:ring-danger' : ''}`}
+                  className="input-cozy w-full"
                   disabled={loading}
                   aria-required="true"
                   aria-invalid={!!fieldErrors.confirm}
@@ -208,7 +210,8 @@ export default function ResetPasswordPage({ invite = false }: ResetPasswordPageP
 
               <Button
                 type="submit"
-                disabled={loading || !allRequirementsMet || password !== confirmPassword}
+                busy={loading}
+                disabled={!allRequirementsMet || password !== confirmPassword}
                 className="w-full"
               >
                 {loading ? (

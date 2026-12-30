@@ -16,6 +16,7 @@ import { Button, Modal } from '@/components/ui';
 import { listed } from '@/utils/format';
 import { leavingQuestion, type PaintLeaveAnswer, type PaintLeaving } from './map/paint/usePaintGuards';
 import type { PaintLeftover } from './map/paint/usePaintSurface';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 const DISCARD_LINK = 'touch-target text-sm text-danger-ink underline underline-offset-2 hover:no-underline disabled:opacity-50';
 
@@ -89,7 +90,7 @@ export function PaintLeaveQuestion({ leaving, mapName, overwrites, answering, on
       onConfirm={() => onAnswer('save')}
       onCancel={() => onAnswer('later')}
     >
-      <button type="button" onClick={() => onAnswer('discard')} disabled={answering} className={DISCARD_LINK}>
+      <button type="button" onClick={unlessBusy(answering, () => onAnswer('discard'))} aria-disabled={answering} className={DISCARD_LINK}>
         Discard my painting
       </button>
     </ConfirmDialog>

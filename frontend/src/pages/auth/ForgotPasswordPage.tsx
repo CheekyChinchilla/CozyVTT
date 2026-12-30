@@ -152,7 +152,7 @@ export default function ForgotPasswordPage() {
                     setEmail(e.target.value);
                     setEmailError('');
                   }}
-                  className={`input-cozy w-full ${emailError ? 'border-danger/60 focus:ring-danger' : ''}`}
+                  className="input-cozy w-full"
                   placeholder="your@email.com"
                   disabled={loading}
                   aria-required="true"
@@ -166,7 +166,7 @@ export default function ForgotPasswordPage() {
 
               <Button
                 type="submit"
-                disabled={loading}
+                busy={loading}
                 className="w-full"
               >
                 {loading ? (

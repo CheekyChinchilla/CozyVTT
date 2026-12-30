@@ -7,6 +7,8 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 
 interface SectionHeaderProps {
   title: string;
+  /** Its name for its button, told apart from another of the same name. */
+  called?: string;
   isCollapsed?: boolean;
   onToggle?: () => void;
   showToggle?: boolean;
@@ -16,6 +18,7 @@ interface SectionHeaderProps {
 
 export const SectionHeader: React.FC<SectionHeaderProps> = ({
   title,
+  called = title,
   isCollapsed = false,
   onToggle,
   showToggle = true,
@@ -33,7 +36,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
         <button
           type="button"
           className="p-1 rounded-sm hover:bg-moss-green/10 transition-colors"
-          aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${title} section`}
+          aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${called} section`}
           aria-expanded={!isCollapsed}
           aria-controls={controls}
         >

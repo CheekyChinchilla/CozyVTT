@@ -31,11 +31,16 @@ vi.mock('@/services/character.service', () => ({
   default: { getCharacter: vi.fn(), updateCharacter: vi.fn(), exportCharacterJSON: vi.fn() },
 }));
 
+import { reportSignedIn, reportSignedOut } from '@/services/signInEnded';
 import characterService from '@/services/character.service';
 
 const getCharacter = characterService.getCharacter as ReturnType<typeof vi.fn>;
 const updateCharacter = characterService.updateCharacter as ReturnType<typeof vi.fn>;
-const signedOut = { response: { status: 401, data: { error: 'Unauthorized', code: 'NOT_SIGNED_IN', message: 'You must be logged in to access this resource' } } };
+/** Refuses a save as the API client does with the sign-in over. */
+const signedOut = async () => {
+  reportSignedOut();
+  throw Object.assign(new Error('refused'), { response: { status: 401, data: { error: 'Unauthorized', code: 'NOT_SIGNED_IN', message: 'You must be logged in to access this resource' } } });
+};
 
 function renderPage() {
   return render(
@@ -51,6 +56,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  reportSignedIn();
   showToast.mockReset();
   getCharacter.mockReset().mockResolvedValue(fantasyD20Character());
   updateCharacter.mockReset();
@@ -58,7 +64,7 @@ beforeEach(() => {
 
 describe('saving from the full-page editor while signed out', () => {
   it('keeps the editor and the edits, and says how to carry on', async () => {
-    updateCharacter.mockRejectedValue(signedOut);
+    updateCharacter.mockImplementation(signedOut);
     renderPage();
 
     const name = (await screen.findByPlaceholderText('Character Name')) as HTMLInputElement;
@@ -72,7 +78,7 @@ describe('saving from the full-page editor while signed out', () => {
   });
 
   it('saves with the same button once signed in again, and the notice goes', async () => {
-    updateCharacter.mockRejectedValueOnce(signedOut).mockResolvedValueOnce(fantasyD20Character());
+    updateCharacter.mockImplementationOnce(signedOut).mockResolvedValueOnce(fantasyD20Character());
     renderPage();
 
     const name = (await screen.findByPlaceholderText('Character Name')) as HTMLInputElement;

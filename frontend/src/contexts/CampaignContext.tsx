@@ -448,8 +448,9 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
           putTableMap(map);
           showTokensOf(map);
           setPlayerSpiritVisible(spiritVisible ?? false);
-        } catch {
+        } catch (err) {
           if (!isNewest()) return;
+          console.error("[CampaignContext] Failed to load the table's map:", errorSummary(err));
           // Fall back to embedded map metadata (no tokens) if the fetch fails
           const mapMeta = data.maps?.find((m: { id: string }) => m.id === data.currentMapId);
           if (mapMeta) {
@@ -500,12 +501,12 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
       // Handle specific errors
       if (apiErrorStatus(err) === 403) {
         setError('You do not have permission to view this campaign');
-        redirectTimer.current = setTimeout(() => navigate('/dashboard'), 2000);
+        redirectTimer.current = setTimeout(() => navigate('/dashboard', { replace: true }), 2000);
       } else if (apiErrorStatus(err) === 404) {
         setError('Campaign not found');
-        redirectTimer.current = setTimeout(() => navigate('/dashboard'), 2000);
+        redirectTimer.current = setTimeout(() => navigate('/dashboard', { replace: true }), 2000);
       } else {
-        setError(apiErrorMessage(err) || 'Failed to load campaign');
+        setError(apiErrorMessage(err) || 'Failed to load campaign. Reload the page to try again.');
       }
     } finally {
       if (isNewest()) setLoading(false);

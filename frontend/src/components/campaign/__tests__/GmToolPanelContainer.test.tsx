@@ -85,6 +85,40 @@ describe('GmToolPanelContainer', () => {
     // Set from the same number the corner's reach is worked out from.
     expect((container.firstElementChild as HTMLElement).style.width).toBe('200px');
   });
+
+  // A scrollbar with room of its own took 15 of the 200 pixels, so the stack
+  // scrolled sideways and Mapmaker's heading was cut.
+  // The room it has is kept while nothing scrolls: the stack moved to the left
+  // by the bar's width whenever a panel opened that was taller than the map.
+  it('is wider by the room of a scrollbar, kept whether it scrolls or not, so the panels keep their width and their place', () => {
+    let bar = 15;
+    const reports: (() => void)[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(report: () => void) { reports.push(report); }
+      observe() {}
+      disconnect() {}
+    });
+    const outer = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) { return parseFloat(this.style.width) || 0; });
+    const inner = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return (parseFloat(this.style.width) || bar) - bar; });
+    try {
+      const beside = { bottom: 68, buttonsRight: 540, width: 754, wrapped: false };
+      const { container } = render(<GmToolPanelContainer containerRef={createRef<HTMLDivElement>()} band={beside}><p>Mapmaker</p></GmToolPanelContainer>);
+      const stack = container.firstElementChild as HTMLElement;
+      expect(stack).toHaveClass('[scrollbar-gutter:stable]');
+      expect(stack.style.width).toBe('215px');
+      // The toolbar reaches the wider stack, so it starts under it.
+      expect(stack.style.top).toBe('76px');
+      // Where the browser lays its bar over the page, it has none.
+      bar = 0;
+      act(() => reports.forEach((report) => report()));
+      expect(stack.style.width).toBe('200px');
+      expect(stack.style.top).toBe('3.5rem');
+    } finally {
+      outer.mockRestore();
+      inner.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 const classesOf = (el: Element) => el.className.split(/\s+/);

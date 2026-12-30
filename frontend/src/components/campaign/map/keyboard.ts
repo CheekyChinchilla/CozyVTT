@@ -56,12 +56,13 @@ export const SHIFT_SQUARES = 5;
 /** A held arrow key moves a token at most once in this many milliseconds. */
 export const ARROW_REPEAT_MS = 120;
 
-/** What a token key asks the map to do with the selected token. */
+/** What a key asks the map to do: with the selected token, with a door, or show the shortcuts. */
 export type MapKeyAction =
   | { kind: 'move'; key: ArrowKey; squares: number }
   | { kind: 'turn'; step: 1 | -1 }
   | { kind: 'step'; direction: StepDirection }
   | { kind: 'menu' }
+  | { kind: 'door' }
   | { kind: 'shortcuts' };
 
 /** The parts of a key press the map reads. */
@@ -82,6 +83,8 @@ const TURNS: ReadonlyMap<string, 1 | -1> = new Map([['[', -1], [']', 1]]);
 const STEPS: ReadonlyMap<string, StepDirection> = new Map([[',', -1], ['<', -1], ['.', 1], ['>', 1]]);
 /** Shift+/ on a US keyboard, Shift+, on a French one: the key is ? either way. */
 const SHORTCUTS_KEY = '?';
+/** Opens a door's menu; a capital as Caps Lock types it. */
+const DOOR_KEYS: ReadonlySet<string> = new Set(['d', 'D']);
 
 /**
  * The action a key asks for, or null when the key is not one of the map's.
@@ -95,6 +98,9 @@ export function mapKeyAction(e: KeyPress): MapKeyAction | null {
   }
   if (e.key === 'Enter') {
     return e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ? null : { kind: 'menu' };
+  }
+  if (DOOR_KEYS.has(e.key)) {
+    return e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ? null : { kind: 'door' };
   }
   const step = TURNS.get(e.key);
   if (step !== undefined) return punctuationFree(e) ? { kind: 'turn', step } : null;
@@ -151,6 +157,7 @@ export const MAP_SHORTCUTS: readonly MapShortcut[] = [
   { keys: ['Shift + arrow keys'], does: 'Move the selected token five squares or hexes, or as far on a map with no grid', who: 'actors' },
   { keys: ['[', ']'], does: 'Turn the selected token 45 degrees anticlockwise or clockwise', who: 'actors' },
   { keys: ['Enter'], does: "Open the selected token's menu", who: 'everyone' },
+  { keys: ['D'], does: 'Open the menu of the door nearest the selected token, then the next nearest', who: 'actors' },
   { keys: ['Esc'], does: 'Let go of one thing: the menu, the armed Ping, a held token, the tool, then the selection', who: 'everyone' },
   { keys: ['Tab'], does: 'Ping the map where the pointer is', who: 'everyone' },
   { keys: ['Double tap'], does: 'Ping the map, on a touch screen, where there is no token or door and no tool is up', who: 'everyone' },
@@ -194,7 +201,7 @@ export const MAP_SHORTCUTS: readonly MapShortcut[] = [
  * keys in words, which read better than the symbols. A backend check holds
  * it to MAP_SHORTCUTS, so a token key added there must be named here too.
  */
-export const MAP_KEYS_HINT = 'Click a token, or press full stop or comma, to select one. Arrow keys move it, five steps with Shift, square brackets turn it, and Enter opens its menu. Escape lets go. Question mark lists every key. Shift+Tab leaves the map.';
+export const MAP_KEYS_HINT = 'Click a token, or press full stop or comma, to select one. Arrow keys move it, five steps with Shift, square brackets turn it, and Enter opens its menu. D opens the menu of a door, and pressed again of the next one. Escape lets go. Question mark lists every key. Shift+Tab leaves the map.';
 
 /** The shortcuts that do something for a viewer of this role. */
 export function shortcutsFor(role: string | null | undefined): MapShortcut[] {

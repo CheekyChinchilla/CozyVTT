@@ -10,11 +10,13 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CreatureTemplate, TokenTemplate } from '@/types';
 import { TokenType, TokenDisposition } from '@/types';
 import { waitForDialogFocus } from '@/test/dialogFocus';
+import { goBack, historySettles, onAPageWithOneBefore, reloadAsks } from '@/test/leavingAPage';
+import { LayoutProvider } from '@/contexts/LayoutContext';
 import { COMPACT_LAYOUT_QUERY } from '@/constants/layout';
 import CreatureLibrary from '../CreatureLibrary';
 import TokenTemplateLibrary from '../TokenTemplateLibrary';
@@ -91,7 +93,9 @@ beforeEach(() => {
   api.listCampaigns.mockResolvedValue({ campaigns: [] });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  cleanup();
+  await act(historySettles);
   vi.unstubAllGlobals();
 });
 
@@ -104,14 +108,14 @@ describe.each(LIBRARIES)('$library, with something typed', ({ Library, create, h
   const nameBox = () => screen.getByPlaceholderText(nameHint);
   const form = (name: string) => screen.queryByRole('heading', { name });
 
-  async function open() {
+  async function open(compact = false) {
     onClose.mockClear();
-    render(<Library isOpen onClose={onClose} />);
+    render(<LayoutProvider compact={compact}><Library isOpen onClose={onClose} /></LayoutProvider>);
     await waitForDialogFocus();
     await screen.findByText('Boss Bat');
   }
-  async function openCreate(typed = 'Mud Toad') {
-    await open();
+  async function openCreate(typed = 'Mud Toad', compact = false) {
+    await open(compact);
     await userEvent.click(screen.getByRole('button', { name: create }));
     if (typed) await userEvent.type(nameBox(), typed);
   }
@@ -156,6 +160,37 @@ describe.each(LIBRARIES)('$library, with something typed', ({ Library, create, h
     expect(onClose).not.toHaveBeenCalled();
     await answer('Discard');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks as the page is left by the browser\'s Back, and before a reload', async () => {
+    onAPageWithOneBefore('/campaign/1');
+    await openCreate('');
+    expect(reloadAsks()).toBe(false);
+    await userEvent.type(nameBox(), 'Mud Toad');
+    expect(reloadAsks()).toBe(true);
+
+    await act(goBack);
+    expect(question()).toBeVisible();
+    await answer('Keep editing');
+    await waitFor(() => expect(question()).toBeNull());
+    expect(nameBox()).toHaveValue('Mud Toad');
+    expect(window.location.pathname).toBe('/campaign/1');
+
+    await act(goBack);
+    await answer('Discard');
+    await waitFor(() => expect(window.location.pathname).toBe('/before'));
+  });
+
+  it('asks on a phone\'s Back as the panel would close', async () => {
+    screenIs('narrow');
+    onAPageWithOneBefore('/campaign/1');
+    await openCreate('Mud Toad', true);
+    await act(goBack);
+    expect(question()).toBeVisible();
+    expect(onClose).not.toHaveBeenCalled();
+    await answer('Discard');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(window.location.pathname).toBe('/campaign/1');
   });
 
   it('asks before Edit on another row takes the form over', async () => {

@@ -88,7 +88,7 @@ function BlankSheet({ summary, text }: { summary: PackageSummary; text: string |
   const notDrawn = <p className="text-xs text-warm-gray">The blank sheet cannot be drawn here.</p>;
   if (entry === null) return notDrawn;
   return (
-    <section aria-label="Blank sheet" className="max-h-[32rem] overflow-y-auto rounded-lg">
+    <section aria-label="Blank sheet" className="relative max-h-[32rem] overflow-y-auto rounded-lg">
       <ErrorBoundary fallback={notDrawn}>
         {/* The administrator sees every part, the GM's included, as the GM of a campaign on it would. */}
         <PackageSheetView character={character} entry={entry} readerIsGm />

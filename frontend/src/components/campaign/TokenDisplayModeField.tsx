@@ -7,6 +7,7 @@
 
 import { useId } from 'react';
 import type { TokenDisplayMode } from '@/types';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
 
 const MODES: readonly { mode: TokenDisplayMode; name: string; tooltip: string; meaning: string }[] = [
   { mode: 'pog', name: 'Pog', tooltip: 'Circular with border', meaning: 'Classic round token with a colored disposition ring.' },
@@ -35,8 +36,8 @@ export default function TokenDisplayModeField({ value, onChange, labelledBy }: T
             title={tooltip}
             className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
               value === mode
-                ? 'border-moss-green bg-moss-green/10 text-brand-ink font-semibold'
-                : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+                ? `${CHOICE_ON} font-semibold`
+                : CHOICE
             }`}
           >
             {name}

@@ -82,7 +82,7 @@ export default function MapLineUpField({ lineUp, picture, map, gridType, scale, 
             onChange={(e) => (e.target.checked ? onTick() : lineUp.untick())}
             aria-label={words.tick}
             aria-describedby={`${id}-tick`}
-            className="w-4 h-4 mt-0.5 shrink-0 accent-moss-green"
+            className="w-4 h-4 mt-0.5 shrink-0"
           />
           <span className="min-w-0">
             <span className="block text-sm text-stone-gray">{words.tick}</span>

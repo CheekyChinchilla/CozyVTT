@@ -13,11 +13,12 @@ import { FileText } from 'lucide-react';
 import api from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
-import { apiErrorMessage, apiValidationIssues } from '@/utils/errors';
+import { apiErrorMessage } from '@/utils/errors';
 import { saidByNotice } from '@/utils/signedOut';
-import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
+import { sheetNotSaved } from '@/utils/sheetSaveRefusal';
 import type { Character, CharacterData, CharacterTemplate } from '@/types';
 import { TEMPLATE_PICTURE_NOT_USED } from '@/utils/templatePicture';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 import Modal from '@/components/ui/Modal';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
@@ -64,12 +65,15 @@ export default function CharacterTemplateEditorModal({
   // goes ahead over a newer version only when these are still what it holds.
   const detailsBaseRef = useRef({ name: opened.name, description: opened.description ?? null });
   const staleSave = useStaleSaveReapply();
-  const unsaved = sheetDirty || name.trim() !== template.name || (description.trim() || null) !== (template.description ?? null);
-  const signedOut = useUnsavedWorkGuard(unsaved);
 
-  // Ask before closing only when sheet edits would be lost.
+  const detailsDirty = name.trim() !== template.name.trim() || description.trim() !== (template.description ?? '').trim();
+
+  // Ask before closing, or leaving the page, only when something would be lost.
+  const unsaved = sheetDirty || detailsDirty;
+  const signedOut = useUnsavedWorkGuard(unsaved);
+  const leaving = useLeaveQuestion(unsaved);
   const requestClose = () => {
-    if (sheetDirty) {
+    if (unsaved) {
       setConfirmClose(true);
       return;
     }
@@ -149,8 +153,8 @@ export default function CharacterTemplateEditorModal({
     } catch (err) {
       if (saidByNotice(err)) return;
       setError(
-        (err as { response?: { data?: { message?: string } } }).response?.data?.message ??
-          'Failed to update the template'
+        apiErrorMessage(err) ??
+          'Failed to update the template. Try again.'
       );
     } finally {
       setSavingDetails(false);
@@ -201,10 +205,7 @@ export default function CharacterTemplateEditorModal({
       if (isOutdatedSave(err) || saidByNotice(err)) throw err;
       // Name each box the server refused, as the character editors do, so
       // whoever is over a limit knows what to shorten.
-      showToast(
-        refusedSaveMessage(apiValidationIssues(err) ?? [], apiErrorMessage(err), 'Failed to save the sheet'),
-        'error'
-      );
+      showToast(sheetNotSaved(err, 'The sheet could not be saved. Please try again.'), 'error');
       throw err;
     }
     setTemplate(saved);
@@ -229,13 +230,13 @@ export default function CharacterTemplateEditorModal({
     <>
     <Modal
       open
-      onClose={confirmClose || staleSave.asking ? () => {} : requestClose}
+      onClose={confirmClose || leaving.asking || staleSave.asking ? () => {} : requestClose}
       title="Edit Template"
       icon={FileText}
       size="xl"
       closeDisabled={savingDetails}
     >
-      {signedOut && unsaved && <SignedOutNotice then="then come back and save again." />}
+      {signedOut && <SignedOutNotice then="then come back and save again." />}
       <div className="space-y-6">
         <div className="space-y-4">
           <Field label="Template name" required error={error}>
@@ -274,7 +275,6 @@ export default function CharacterTemplateEditorModal({
             character={asCharacter}
             mode="edit"
             onSave={handleSheetSave}
-            onCancel={requestClose}
             onDirtyChange={setSheetDirty}
             allowTokenPicture={false}
             // A template is in no campaign, so it has no GM to draw the GM's parts for.
@@ -287,14 +287,14 @@ export default function CharacterTemplateEditorModal({
       </div>
     </Modal>
     <ConfirmDialog
-      isOpen={confirmClose}
+      isOpen={confirmClose || leaving.asking}
       title="Discard Changes?"
-      message="The sheet has changes you haven't saved. Close it and lose them?"
+      message="The template has changes you haven't saved. Close it and lose them?"
       confirmLabel="Discard"
       cancelLabel="Keep Editing"
       variant="warning"
-      onConfirm={onClose}
-      onCancel={() => setConfirmClose(false)}
+      onConfirm={() => (leaving.asking ? leaving.answer(true) : onClose())}
+      onCancel={() => (leaving.asking ? leaving.answer(false) : setConfirmClose(false))}
     />
     {staleSave.dialog}
     </>

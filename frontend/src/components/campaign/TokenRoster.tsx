@@ -6,7 +6,7 @@
 // ============================================
 
 import { hpTier, tokenPlaceholder } from '@/utils/tokenColours';
-import { useState, useCallback, useId } from 'react';
+import { memo, useState, useCallback, useId } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -19,6 +19,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
+import { useInstalledSystems } from '@/hooks/useInstalledSystems';
+import { useStableHandler } from '@/hooks/useStableHandler';
 import { useToast } from '@/contexts/ToastContext';
 import { useGameStore, useTokenListIgnoringMovement } from '@/stores/gameStore';
 import api from '@/services/api';
@@ -31,6 +33,8 @@ import { apiErrorMessage } from '@/utils/errors';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import { tokenHitPointWords } from '@/game-systems/hitPointWords';
 import { MAP_REFRESHED, placedDrawnOn, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
+import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Props
@@ -62,14 +66,19 @@ function hpLabel(token: Token): string {
 
 interface TokenRowProps {
   token: Token;
+  /** Its name for its controls, told apart from another of the same name. */
+  called: string;
   campaignId: string;
   mapId: string;
   onEditToken?: (token: Token) => void;
 }
 
-function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
+/** Drawn again only when something of its own changes. */
+const TokenRow = memo(function TokenRow({ token, called, campaignId, mapId, onEditToken }: TokenRowProps) {
   const { campaign, viewedMap, refreshCurrentMap } = useCampaign();
   const memberships = campaign?.memberships;
+  // Its hit points are called as an installed package calls them, once its definition has come.
+  useInstalledSystems();
   const { showToast } = useToast();
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDuplicating, setIsDuplicating] = useState(false);
@@ -109,7 +118,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
       }
       // A copy is a new token, so an older one whose fields predate validation
       // is refused: say which, so the GM can fix it in Edit Token.
-      showToast(apiErrorMessage(err) || 'Failed to duplicate the token', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to duplicate the token. Try again.', 'error');
     } finally {
       setIsDuplicating(false);
     }
@@ -119,7 +128,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
     try {
       await setTokenFlag(campaignId, mapId, token, 'visible', !token.visible);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to change whether players can see the token', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to change whether players can see the token. Try again.', 'error');
     }
   }, [token, campaignId, mapId, showToast]);
 
@@ -127,7 +136,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
     try {
       await setTokenFlag(campaignId, mapId, token, 'obscured', !token.obscured);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to change whether the token\'s identity is hidden', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to change whether the token\'s identity is hidden. Try again.', 'error');
     }
   }, [token, campaignId, mapId, showToast]);
 
@@ -139,7 +148,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
       await api.deleteToken(campaignId, mapId, token.id);
       useGameStore.getState().removeToken(token.id, mapId);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to remove the token', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to remove the token. Try again.', 'error');
       setIsDeleting(false);
     }
   }, [token, campaignId, mapId, isDeleting, showToast]);
@@ -191,7 +200,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
           <button
             onClick={() => onEditToken(token)}
             title="Edit token"
-            aria-label={`Edit ${token.name}`}
+            aria-label={`Edit ${called}`}
             className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-moss-green/10 text-brand-ink transition-colors"
           >
             <Edit2 className="w-3.5 h-3.5" />
@@ -202,7 +211,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
         <button
           onClick={handleToggleVisible}
           title={token.visible ? 'Hide from players' : 'Show to players'}
-          aria-label={token.visible ? `Hide ${token.name} from players` : `Show ${token.name} to players`}
+          aria-label={token.visible ? `Hide ${called} from players` : `Show ${called} to players`}
           className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-moss-green/10 text-stone-gray transition-colors"
         >
           {token.visible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -212,7 +221,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
         <button
           onClick={handleToggleObscured}
           title={token.obscured ? 'Reveal identity' : 'Obscure identity'}
-          aria-label={token.obscured ? `Reveal identity of ${token.name}` : `Obscure identity of ${token.name}`}
+          aria-label={token.obscured ? `Reveal identity of ${called}` : `Obscure identity of ${called}`}
           className={`p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-moss-green/10 transition-colors ${token.obscured ? 'text-brand-ink' : 'text-stone-gray'}`}
         >
           <HelpCircle className="w-3.5 h-3.5" />
@@ -220,10 +229,10 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
 
         {/* Duplicate */}
         <button
-          onClick={handleDuplicate}
-          disabled={isDuplicating}
+          onClick={unlessBusy(isDuplicating, handleDuplicate)}
+          aria-disabled={isDuplicating}
           title="Duplicate token"
-          aria-label={`Duplicate ${token.name}`}
+          aria-label={`Duplicate ${called}`}
           className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-moss-green/10 text-stone-gray transition-colors disabled:opacity-40"
         >
           {isDuplicating ? (
@@ -235,10 +244,10 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
 
         {/* Remove */}
         <button
-          onClick={() => setConfirmingRemove(true)}
-          disabled={isDeleting}
+          onClick={unlessBusy(isDeleting, () => setConfirmingRemove(true))}
+          aria-disabled={isDeleting}
           title="Remove from map"
-          aria-label={`Remove ${token.name} from map`}
+          aria-label={`Remove ${called} from map`}
           className="p-1.5 touch-target inline-flex items-center justify-center rounded-sm hover:bg-danger/10 text-danger-ink transition-colors disabled:opacity-40"
         >
           {isDeleting ? (
@@ -257,7 +266,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
       />
     </div>
   );
-}
+});
 
 // ============================================
 // Sub-component: Type Group
@@ -277,6 +286,8 @@ function TokenGroup({ label, tokens, campaignId, mapId, onEditToken, defaultOpen
   const listId = useId();
   if (tokens.length === 0) return null;
 
+  const called = namesApart(tokens.map((token) => token.name));
+
   return (
     <div>
       <button
@@ -284,17 +295,18 @@ function TokenGroup({ label, tokens, campaignId, mapId, onEditToken, defaultOpen
         onClick={() => setIsOpen(!isOpen)}
         aria-expanded={isOpen}
         aria-controls={listId}
-        className="w-full flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold text-stone-gray uppercase tracking-wider hover:text-ink transition-colors"
+        className="focus-inside w-full flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold text-stone-gray uppercase tracking-wider hover:text-ink transition-colors"
       >
         {isOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
         {label} ({tokens.length})
       </button>
       {isOpen && (
         <div id={listId}>
-          {tokens.map((t) => (
+          {tokens.map((t, index) => (
             <TokenRow
               key={t.id}
               token={t}
+              called={called[index]}
               campaignId={campaignId}
               mapId={mapId}
               onEditToken={onEditToken}
@@ -317,6 +329,10 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
   const tokens = useTokenListIgnoringMovement();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const listId = useId();
+  // The same function at each draw: a map can hold a thousand tokens, and a
+  // change to one draws the list.
+  const editToken = useStableHandler((token: Token) => onEditToken?.(token));
+  const onEditRow = onEditToken && editToken;
 
   if (!viewedMap || !campaign) return null;
 
@@ -334,7 +350,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
         onClick={() => setIsCollapsed(!isCollapsed)}
         aria-expanded={!isCollapsed}
         aria-controls={listId}
-        className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-moss-green/5 transition-colors"
+        className="focus-inside w-full flex items-center justify-between px-3 py-2.5 hover:bg-moss-green/5 transition-colors"
       >
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold text-brand-ink">Token Roster</span>
@@ -355,7 +371,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
             tokens={players}
             campaignId={campaign.id}
             mapId={viewedMap.id}
-            onEditToken={onEditToken}
+            onEditToken={onEditRow}
             defaultOpen={true}
           />
           <TokenGroup
@@ -363,7 +379,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
             tokens={npcs}
             campaignId={campaign.id}
             mapId={viewedMap.id}
-            onEditToken={onEditToken}
+            onEditToken={onEditRow}
             defaultOpen={true}
           />
           <TokenGroup
@@ -371,7 +387,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
             tokens={objects}
             campaignId={campaign.id}
             mapId={viewedMap.id}
-            onEditToken={onEditToken}
+            onEditToken={onEditRow}
             defaultOpen={false}
           />
         </div>

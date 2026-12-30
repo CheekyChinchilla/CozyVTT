@@ -12,7 +12,7 @@ import {
 import { NOT_YOURS_TO_MOVE, whyNotDraw, whyNotMeasure, whyNotMove, whyNotRoll, whyOffTable } from '../whyNot';
 
 const signedOut = vi.hoisted(() => ({ now: false }));
-vi.mock('@/services/unsavedWork', () => ({ isSignedOut: () => signedOut.now }));
+vi.mock('@/services/signInEnded', () => ({ isSignedOut: () => signedOut.now }));
 
 const DOWN = 'The connection to the table is down';
 

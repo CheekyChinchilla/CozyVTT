@@ -8,7 +8,7 @@
  * panel, it is said there.
  */
 
-import { isSignedOut } from '@/services/unsavedWork';
+import { isSignedOut } from '@/services/signInEnded';
 
 const SIGNED_OUT = 'You are signed out';
 const CONNECTION_DOWN = 'The connection to the table is down';

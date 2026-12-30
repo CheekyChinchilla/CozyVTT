@@ -18,7 +18,7 @@ import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, u
 import { useMapControls } from '@/hooks/useMapControls';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { useSignedOut } from '@/hooks/useSignedOut';
-import { isSignedOut } from '@/services/unsavedWork';
+import { isSignedOut } from '@/services/signInEnded';
 import { useCoarsePointer, useMediaQuery } from '@/hooks/useMediaQuery';
 import { SHORT_SCREEN_QUERY } from '@/constants/layout';
 import type {
@@ -114,11 +114,12 @@ import { distanceText, STARTING_SCALE } from '@/utils/distance';
 import { gridTypeOf, mapScale } from '@/utils/rules/mapGrid';
 import { areaSizes } from './map/aoeSize';
 import DistanceBox from './DistanceBox';
-import type { DoorViewer } from './map/doorAccess';
+import { offeredDoorsInOrder, type DoorViewer } from './map/doorAccess';
 import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
 import { droppedPosition, exactPositionAt, gridExtentPx, gridSquaresToPx, hasGridLines, isHex, mapCells, mapGrid, measuredAt, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
+import { isAnyTrapOpen } from '@/hooks/useFocusTrap';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
 import { ownReach, placeOf, tokenCentre } from '@/utils/tokenCentre';
 import { createOwnEdits } from './map/ownEdits';
@@ -141,7 +142,8 @@ import { createTokenChanges } from './map/tokenChanges';
 import { createDrawFailures } from './map/drawFailures';
 import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
-import { doorMenuItems } from './map/doorMenuItems';
+import { useMenuOnBody } from '@/hooks/useSmallMenu';
+import { doorMenuItems, doorMenuName } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
 import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
@@ -192,10 +194,12 @@ import { drawnMapOf, pictureArea, placementOf, sizeOfPicture, STRETCHED } from '
 import { MAP_LIBRARY_TOOL } from './SessionToolbar';
 import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
+import { SPIRIT_TOOL_ON, TOOL_ON } from './map/toolOn';
 import { systemEntry } from '@/game-systems/registry';
 import { tokenHitPointWords, type HitPointWords } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { MAP_REFRESHED, placedDrawnOn, readAgainAfterUpdate } from './npc-stat-blocks/statBlockReload';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
 
 /** Returns the accent color for the spirit layer style string. Used for spirit token ring. */
 function getSpiritAccentColor(style: string | null | undefined): string {
@@ -247,6 +251,23 @@ const DOCK_FOOT = 8;
  */
 const AOE_SIDE = '[--aoe-side:min(18rem,calc(100%_-_max(0.5rem,env(safe-area-inset-left))_-_max(0.5rem,env(safe-area-inset-right))_-_15.5rem))] [--beside-aoe:calc(max(0.5rem,env(safe-area-inset-left))_+_var(--aoe-side)_+_0.5rem)]';
 const DOCK_ROW_BESIDE_AOE = 'short:pl-(--beside-aoe)';
+
+/**
+ * Where a menu opened at page point `at` stands: flipped to stay on the
+ * screen, or, opened by a key at a token or a door, which may be near any
+ * edge of the map, held inside the map on all four.
+ */
+function menuPlace(at: { x: number; y: number; fromKeyboard?: boolean }, menu: HTMLElement, map: HTMLElement | null): { x: number; y: number } {
+  const size = menu.getBoundingClientRect();
+  const area = at.fromKeyboard ? map?.getBoundingClientRect() : undefined;
+  if (area && area.width > 0 && area.height > 0) {
+    return {
+      x: Math.max(area.left, Math.min(at.x, area.right - size.width)),
+      y: Math.max(area.top, Math.min(at.y, area.bottom - size.height)),
+    };
+  }
+  return flipOntoScreen(at, size, { width: window.innerWidth, height: window.innerHeight });
+}
 
 /** The screen's pixel ratio; 1 where there is no window to ask. */
 function readDeviceRatio(): number {
@@ -455,11 +476,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     fromKeyboard?: boolean;
   } | null>(null);
 
-  // Door context menu state (right-click on a door segment)
+  // Door context menu state (right-click on a door segment). One opened by
+  // D is held inside the map, and says which of the doors offered it is.
   const [doorContextMenu, setDoorContextMenu] = useState<{
     door: WallSegment;
     x: number; // viewport x
     y: number; // viewport y
+    fromKeyboard?: { place: number; of: number; middle: { x: number; y: number } };
   } | null>(null);
   const doorMenuRef = useRef<HTMLDivElement>(null);
   const [doorMenuPos, setDoorMenuPos] = useState<{ x: number; y: number } | null>(null);
@@ -479,6 +502,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     setTokenMenuSubmenu(null);
     if (hadFocus) layersRef.current?.focus({ preventScroll: true });
   }, []);
+  useMenuOnBody({ open: contextMenu !== null && !compact, menuRef: contextMenuRef, onLeave: closeTokenMenu });
+  const leaveDoorMenu = () => {
+    if (doorMenuRef.current?.contains(document.activeElement)) layersRef.current?.focus({ preventScroll: true });
+    setDoorContextMenu(null);
+  };
+  useMenuOnBody({ open: doorContextMenu !== null && !compact, menuRef: doorMenuRef, onLeave: leaveDoorMenu });
   // The token whose Remove from Map is waiting for confirmation.
   const [removingToken, setRemovingToken] = useState<Token | null>(null);
   const [isMoveToMapLoading, setIsMoveToMapLoading] = useState(false);
@@ -764,7 +793,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
   // The fog boxes (map/tools/useFogTool.ts).
   const { tool: fogTool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag, fogWholeMap } = useFogTool({
-    isGM, map: currentMap, fogMode, fogState, setFogState, edits: mapEdits, mapControls, rightPanActiveRef, markDirty,
+    isGM, map: currentMap, fogMode, setFogMode, fogState, setFogState, edits: mapEdits, mapControls, rightPanActiveRef, markDirty,
   });
 
   // The map's drawings and the strokes on their way (map/useMapDrawings.ts),
@@ -1423,7 +1452,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   turnRefusedRef.current = (err) => {
     // Shown as it is made, as a move is, so it is told of as one where the sign-in or the connection has gone.
     if (isSignedOut() || (apiErrorStatus(err) === undefined && socket?.isAtTable() === false)) socket?.sayNotSent();
-    else showToast(apiErrorMessage(err) || 'Could not turn the token', 'error');
+    else showToast(apiErrorMessage(err) || 'Could not turn the token. Try again.', 'error');
   };
   /**
    * A token's turns, sent one at a time (map/tokenChanges.ts), told each
@@ -1910,10 +1939,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         return;
       }
       // The tools are asked in this order. The measuring tools come last on
-      // purpose: the AoE template is not mutually exclusive with the wall
-      // and light tools, so it can sit armed while a wall is half-drawn.
+      // purpose: the ruler and the AoE template are not mutually exclusive with
+      // the wall and light tools, so one can sit armed while a wall is half-drawn.
       // Esc has to cancel the more transient thing first, or it would
-      // quietly close the template instead.
+      // put that away instead.
       for (const tool of [paint.tool, fogTool, wallTool, lightTool, drawTool.tool, measuring]) {
         if (tool.escape?.()) return;
       }
@@ -1935,11 +1964,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     if (!isGM || !currentMap) return;
 
     const isCtrl = e.ctrlKey || e.metaKey;
+    // Shift or Caps Lock types a capital.
+    const letter = e.key.toLowerCase();
 
-    if (isCtrl && e.key === 'z' && !e.shiftKey) {
+    if (isCtrl && letter === 'z' && !e.shiftKey) {
       e.preventDefault();
       wallUndoKey();
-    } else if (isCtrl && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+    } else if (isCtrl && (letter === 'y' || (letter === 'z' && e.shiftKey))) {
       e.preventDefault();
       wallRedoKey();
     }
@@ -2015,6 +2046,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     tokenTakesClick: (at) => draggedToken !== null || getMovableTokenAt(at) !== null,
     carryWallHistory, canSend: mapEdits.canSend, sendWall, showToast, markDirty,
   });
+
+  /** The door whose menu is open, drawn lit as one pointed at is. */
+  const menuDoorId = doorContextMenu?.door.id ?? null;
 
   /**
    * Draw the TERRAIN layer (bottom canvas): map image, grid, manual fog,
@@ -2277,9 +2311,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           wallSegments,
           isGM: renderIsGM,
           wallColor,
-          hoveredWallId,
+          hoveredWallId: hoveredWallId ?? menuDoorId,
           selectedWallIds,
-          hoveredDoorId,
+          hoveredDoorId: menuDoorId ?? hoveredDoorId,
           showEndpoints: wallMode !== null,
           dragEndpoint: wallDragEndpointRef.current?.point ?? null,
           selectedEndpoint,
@@ -2472,7 +2506,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         drawPings(ctx, { pings, now: Date.now(), reducedMotion: prefersReducedMotion }, viewport);
       }
     });
-  }, [currentMap, mapShown, mapControls.zoom, mapControls.panOffset, dpr, campaign?.gameSystem, tokens, lightSources, selectedLightId, lightMode, wallSegments, wallColor, hoveredWallId, selectedWallIds, hoveredDoorId, wallMode, selectedEndpoint, wallInProgress, wallType, brushSize, splitHoverPoint, polygonPoints, showRuler, rulerColor, effectiveRulerOrigin, rulerEnd, rulerStartByTouch, showAoE, aoeConfig, aoeAnchor, aoeSnap, hoverCoords, fogMode, isGM, fogState, viewerRevealed, viewerOwn, previewing, ruleFor, ownTokenCells, tokenDrawState, explorationEnabled, exploringAs, exploredCells, exploredRaster, socket, fogDragCurrent, wallMarquee, pings, prefersReducedMotion, POLYGON_CLOSE_RADIUS, WALL_ERASE_RADIUS, addExplored, aoeAimRef, aoeAltHeldRef, findWallAtPoint, fogDragAnchorRef, revealOpacityRef, snapPoint, wallBrushPointsRef, wallDragEndpointRef, wallErasedIdsRef, mapDrawings.previews, mapDrawings.drawings, drawingCache, canvasSize.width, canvasSize.height, drawTool, paintStrokes, drawFailures]);
+  }, [currentMap, mapShown, mapControls.zoom, mapControls.panOffset, dpr, campaign?.gameSystem, tokens, lightSources, selectedLightId, lightMode, wallSegments, wallColor, hoveredWallId, selectedWallIds, hoveredDoorId, menuDoorId, wallMode, selectedEndpoint, wallInProgress, wallType, brushSize, splitHoverPoint, polygonPoints, showRuler, rulerColor, effectiveRulerOrigin, rulerEnd, rulerStartByTouch, showAoE, aoeConfig, aoeAnchor, aoeSnap, hoverCoords, fogMode, isGM, fogState, viewerRevealed, viewerOwn, previewing, ruleFor, ownTokenCells, tokenDrawState, explorationEnabled, exploringAs, exploredCells, exploredRaster, socket, fogDragCurrent, wallMarquee, pings, prefersReducedMotion, POLYGON_CLOSE_RADIUS, WALL_ERASE_RADIUS, addExplored, aoeAimRef, aoeAltHeldRef, findWallAtPoint, fogDragAnchorRef, revealOpacityRef, snapPoint, wallBrushPointsRef, wallDragEndpointRef, wallErasedIdsRef, mapDrawings.previews, mapDrawings.drawings, drawingCache, canvasSize.width, canvasSize.height, drawTool, paintStrokes, drawFailures]);
 
   // ── Layer draw dispatch + dirty-flag scheduling ──────────
   // A single rAF coalesces every repaint request; only the dirty layers
@@ -2532,7 +2566,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // Overlay content — walls, lights, GM tools, measurement, pings, fog cursor.
   useEffect(() => {
     markDirty('overlay');
-  }, [markDirty, wallSegments, wallColor, wallMode, wallInProgress, polygonPoints, hoveredWallId, selectedWallIds, hoveredDoorId, splitHoverPoint, selectedEndpoint, wallType, snapToGrid, brushSize, lightSources, selectedLightId, lightMode, gmPreviewPlayerView, showRuler, rulerOrigin, rulerEnd, rulerStartByTouch, rulerColor, effectiveRulerOrigin, showAoE, aoeConfig, aoeAnchor, aoeSnap, fogMode, fogDragCurrent, fogState, viewerRevealed, previewing, ownTokenCells, exploredRaster, pings, mapDrawings.drawings]);
+  }, [markDirty, wallSegments, wallColor, wallMode, wallInProgress, polygonPoints, hoveredWallId, selectedWallIds, hoveredDoorId, menuDoorId, splitHoverPoint, selectedEndpoint, wallType, snapToGrid, brushSize, lightSources, selectedLightId, lightMode, gmPreviewPlayerView, showRuler, rulerOrigin, rulerEnd, rulerStartByTouch, rulerColor, effectiveRulerOrigin, showAoE, aoeConfig, aoeAnchor, aoeSnap, fogMode, fogDragCurrent, fogState, viewerRevealed, previewing, ownTokenCells, exploredRaster, pings, mapDrawings.drawings]);
 
   // ============================================
   // Token Hit Testing
@@ -2704,7 +2738,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       // A creature under the player's fog still holds its square, but the
       // note names only one this screen draws, so it gives none away.
       const seen = blockedBy.find((t) => drawnIds.has(t.id));
-      showToast(standingThereNote(seen ? tokenDisplayName(seen) : null, currentMap.gridType), 'info');
+      showToast(standingThereNote(seen ? { name: tokenDisplayName(seen), size: seen.size } : null, token, currentMap.gridType), 'info');
       if (draggedToken?.id === token.id) cancelHold();
       markDirty('tokens');
       return false;
@@ -3526,7 +3560,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       );
       useGameStore.getState().addToken(result.token, currentMap.id);
     } catch (err) {
-      showToast(apiErrorMessage(err) || `Could not place ${dragData.name} on the map`, 'error');
+      showToast(apiErrorMessage(err) || `Could not place ${dragData.name} on the map. Try again.`, 'error');
     }
   };
 
@@ -3578,7 +3612,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       await api.updateToken(campaign.id, currentMap.id, target.tokenId, { hp });
       useGameStore.getState().patchToken(target.tokenId, { hp }, currentMap.id);
     } catch (err) {
-      showToast(apiErrorMessage(err) || `Could not give the token temporary ${words.text}`, 'error');
+      showToast(apiErrorMessage(err) || `Could not give the token temporary ${words.text}. Try again.`, 'error');
     }
   };
 
@@ -3632,15 +3666,18 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const selectedShown = (): Token | undefined =>
     selectedTokenId && drawnIds.has(selectedTokenId) ? useGameStore.getState().tokens[selectedTokenId] : undefined;
 
-  /**
-   * Pan just enough to bring a token's centre two squares inside the view (at
-   * least 48 px, `keepInViewMargin`), and
-   * say how far it panned, in canvas pixels.
-   */
+  /** `keepPointInView` for a token's centre; one with no place on the map pans nothing. */
   const keepInView = (token: Token, area: { width: number; height: number } = canvasSize): { dx: number; dy: number } => {
-    if (!currentMap) return { dx: 0, dy: 0 };
-    const centre = tokenCentre(token, currentMap.gridSize, currentMap.height);
-    if (!centre) return { dx: 0, dy: 0 };
+    const centre = currentMap && tokenCentre(token, currentMap.gridSize, currentMap.height);
+    return centre ? keepPointInView(centre, area) : { dx: 0, dy: 0 };
+  };
+
+  /**
+   * Pan just enough to bring a point of the map two squares inside the view
+   * (at least 48 px, `keepInViewMargin`), and say how far it panned, in
+   * canvas pixels.
+   */
+  const keepPointInView = (centre: { x: number; y: number }, area: { width: number; height: number } = canvasSize): { dx: number; dy: number } => {
     const onScreen = {
       x: centre.x * mapControls.zoom + mapControls.panOffset.x,
       y: centre.y * mapControls.zoom + mapControls.panOffset.y,
@@ -3695,15 +3732,16 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   };
 
   /**
-   * Pan `token` into the part of the map its action sheet leaves: above the
-   * sheet's top on the compact layout, left of its left side on a phone held
-   * sideways. A turn pressed in the sheet must be seen. A sheet that covers
-   * the whole map leaves nothing to pan into.
+   * Pan what an action sheet is on into the part of the map the sheet
+   * leaves, with `keep`: above the sheet's top on the compact layout, left of
+   * its left side on a phone held sideways. A turn pressed in a token's sheet
+   * must be seen, and which door D has come to. A sheet that covers the whole
+   * map leaves nothing to pan into.
    */
-  const keepInViewBeside = (token: Token, edge: SheetEdge) => {
+  const keepInViewBeside = (edge: SheetEdge, keep: (area: { width: number; height: number }) => void) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
-    keepInView(token, edge.side === 'right'
+    keep(edge.side === 'right'
       ? { width: Math.min(canvasSize.width, edge.at - rect.left), height: canvasSize.height }
       : { width: canvasSize.width, height: Math.min(canvasSize.height, edge.at - rect.top) });
   };
@@ -3731,16 +3769,63 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     setContextMenu({ token, x, y, fromKeyboard: true });
   };
 
+  /** The door D last opened the menu of, and where the selected token stood then. */
+  const lastDoorRef = useRef<{ id: string; standing: string } | null>(null);
+
+  /**
+   * Open the menu of the next door the map offers this viewer, as a
+   * right-click on it does, with the cursor on its first item: the nearest to
+   * the selected token first and then the ones further off, or with none
+   * selected by row from the top. Pressed again it goes on to the next door,
+   * and starts over once the token has moved. False when a tool has
+   * the map (a GM's, Draw or Mapmaker), as a right-click opens nothing then,
+   * or no door is offered.
+   */
+  const openNextDoorMenu = (repeat: boolean): boolean => {
+    if (!canvasRef.current || !currentMap || inputOwner !== null) return false;
+    const selected = selectedShown();
+    const from = selected ? tokenCentre(selected, currentMap.gridSize, currentMap.height) : null;
+    const doors = offeredDoorsInOrder(wallSegments, doorViewer(), from);
+    if (doors.length === 0) return false;
+    if (repeat) return true;
+    const standing = selected && from ? `${selected.id} ${from.x} ${from.y}` : '';
+    const last = lastDoorRef.current?.standing === standing ? lastDoorRef.current.id : null;
+    const at = (doors.findIndex(({ door }) => door.id === last) + 1) % doors.length;
+    const { door, middle } = doors[at];
+    lastDoorRef.current = { id: door.id, standing };
+    if (draggedToken) cancelHold();
+    closeTokenMenu();
+    const { dx, dy } = keepPointInView(middle);
+    const rect = canvasRef.current.getBoundingClientRect();
+    // From the menu of another door, this one shows once it has its own place.
+    setDoorMenuPos(null);
+    setDoorContextMenu({
+      door,
+      x: rect.left + middle.x * mapControls.zoom + mapControls.panOffset.x + dx,
+      y: rect.top + middle.y * mapControls.zoom + mapControls.panOffset.y + dy,
+      fromKeyboard: { place: at + 1, of: doors.length, middle },
+    });
+    return true;
+  };
+
   /**
    * The keys that act on the selected token: the arrows move it, [ and ]
-   * turn it, , and . step the selection, Enter opens its menu; and ? asks
-   * for the shortcuts window. True when the map used the key; only then is
+   * turn it, , and . step the selection, Enter opens its menu; D opens a
+   * door's menu, and from it the next door's; and ? asks for the shortcuts window. True when the map used the key; only then is
    * the browser kept from doing anything with it. A held [, ], , . or ?
    * acts once per press, and a held arrow at the pacer's rate.
    */
   const tokenKey = (e: KeyboardEvent): boolean => {
     const action = mapKeyAction(e);
-    if (!action || !keyBelongsToMap(e, layersRef.current, contextMenuRef.current)) return false;
+    if (!action) return false;
+    // D is not a key of a door menu's own items, so it goes on from one door to the next.
+    // On the compact layout the menu is an action sheet, which is a dialog itself: the only one the keyboard can be in.
+    const focused = document.activeElement;
+    const doorHasFocus = compact
+      ? doorContextMenu !== null && focused !== null && focused.closest('[data-action-sheet]') !== null
+      : !isAnyTrapOpen() && doorMenuRef.current !== null && doorMenuRef.current.contains(focused);
+    const inDoorMenu = action.kind === 'door' && !e.defaultPrevented && doorHasFocus;
+    if (!inDoorMenu && !keyBelongsToMap(e, layersRef.current, contextMenuRef.current)) return false;
     const selected = selectedShown();
     switch (action.kind) {
       case 'move':
@@ -3757,6 +3842,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       case 'menu':
         if (!selected || !tokenMenuHasItems(selected, tokenMenuView(selected))) return false;
         if (!e.repeat) openTokenMenuAt(selected);
+        break;
+      case 'door':
+        if (!openNextDoorMenu(e.repeat)) return false;
         break;
       case 'shortcuts':
         if (!onShowShortcuts) return false;
@@ -3809,7 +3897,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         setViewingSheet({ character, tokenId: token.id });
       } catch (err) {
         console.error('Failed to load character sheet:', errorSummary(err));
-        showToast(apiErrorMessage(err) || 'Could not open that character sheet.', 'error');
+        showToast(apiErrorMessage(err) || 'Could not open that character sheet. Try again.', 'error');
       }
     },
     rollCharacter: (token) => {
@@ -3853,7 +3941,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         }
         // A copy is a new token, so an older one whose fields predate
         // validation is refused: say which, so the GM can fix it in Edit Token.
-        showToast(apiErrorMessage(err) || 'Failed to duplicate the token', 'error');
+        showToast(apiErrorMessage(err) || 'Failed to duplicate the token. Try again.', 'error');
       }
     },
     saveAsTemplate: async (token) => {
@@ -3876,7 +3964,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         const note = newSizeNote(token.size, 'template');
         if (note) showToast(note, 'warning');
       } catch (err) {
-        showToast(apiErrorMessage(err) || 'Could not save the token as a template', 'error');
+        showToast(apiErrorMessage(err) || 'Could not save the token as a template. Try again.', 'error');
       }
     },
     setVisible: async (token, visible) => {
@@ -3884,7 +3972,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       try {
         await setTokenFlag(campaign.id, currentMap.id, token, 'visible', visible);
       } catch (err) {
-        showToast(apiErrorMessage(err) || (visible ? 'Could not show the token to players' : 'Could not hide the token from players'), 'error');
+        showToast(apiErrorMessage(err) || (visible ? 'Could not show the token to players. Try again.' : 'Could not hide the token from players. Try again.'), 'error');
       }
     },
     setObscured: async (token, obscured) => {
@@ -3892,7 +3980,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       try {
         await setTokenFlag(campaign.id, currentMap.id, token, 'obscured', obscured);
       } catch (err) {
-        showToast(apiErrorMessage(err) || (obscured ? "Could not obscure the token's identity" : "Could not reveal the token's identity"), 'error');
+        showToast(apiErrorMessage(err) || (obscured ? "Could not obscure the token's identity. Try again." : "Could not reveal the token's identity. Try again."), 'error');
       }
     },
     setLayer: async (token, layer) => {
@@ -3903,8 +3991,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         useGameStore.getState().patchToken(token.id, { layer }, currentMap.id);
       } catch (err) {
         showToast(apiErrorMessage(err) || (layer === TokenLayer.SPIRIT
-          ? 'Could not send the token to the spirit realm'
-          : 'Could not return the token to the material plane'), 'error');
+          ? 'Could not send the token to the spirit realm. Try again.'
+          : 'Could not return the token to the material plane. Try again.'), 'error');
       } finally {
         setIsMovingTokenLayer(false);
       }
@@ -3918,7 +4006,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         await api.moveTokens(campaign.id, currentMap.id, [token.id], mapId);
         useGameStore.getState().removeToken(token.id, currentMap.id);
       } catch (err) {
-        showToast(apiErrorMessage(err) || 'Failed to move the token to that map', 'error');
+        showToast(apiErrorMessage(err) || 'Failed to move the token to that map. Try again.', 'error');
       } finally {
         setIsMoveToMapLoading(false);
       }
@@ -4104,27 +4192,17 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       setContextMenuPos(null);
       return;
     }
-    const rect = contextMenuRef.current.getBoundingClientRect();
-    let { x: adjustedX, y: adjustedY } = flipOntoScreen(contextMenu, rect, { width: window.innerWidth, height: window.innerHeight });
-    // A menu opened by Enter sits at a token, which may be near any edge of
-    // the map: it is held inside the map on all four.
-    const area = contextMenu.fromKeyboard ? canvasRef.current?.getBoundingClientRect() : undefined;
-    if (area && area.width > 0 && area.height > 0) {
-      adjustedX = Math.max(area.left, Math.min(contextMenu.x, area.right - rect.width));
-      adjustedY = Math.max(area.top, Math.min(contextMenu.y, area.bottom - rect.height));
-    }
-    setContextMenuPos({ x: adjustedX, y: adjustedY });
+    setContextMenuPos(menuPlace(contextMenu, contextMenuRef.current, canvasRef.current));
     // `compact`: a menu open as the layout turns from the compact one, which
     // drew it as an action sheet, is placed as the popover and shown.
   }, [contextMenu, tokenMenuSubmenu, compact]);
-  // The door menu is placed as the token menu is, flipped to stay on the screen.
+  // The door menu is placed as the token menu is.
   useEffect(() => {
     if (!doorContextMenu || !doorMenuRef.current) {
       setDoorMenuPos(null);
       return;
     }
-    const rect = doorMenuRef.current.getBoundingClientRect();
-    setDoorMenuPos(flipOntoScreen(doorContextMenu, rect, { width: window.innerWidth, height: window.innerHeight }));
+    setDoorMenuPos(menuPlace({ ...doorContextMenu, fromKeyboard: doorContextMenu.fromKeyboard !== undefined }, doorMenuRef.current, canvasRef.current));
   }, [doorContextMenu, compact]);
 
   // A menu opened from the keyboard puts the cursor on its first item once
@@ -4134,6 +4212,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     focusMenuOnOpenRef.current = false;
     contextMenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
   }, [contextMenuPos]);
+  // So does a door's, opened by D. A locked door gives a player nothing to
+  // press, only a line to read: the menu itself takes the keyboard then.
+  const doorMenuByKey = doorContextMenu?.fromKeyboard !== undefined;
+  useEffect(() => {
+    if (!doorMenuPos || !doorMenuByKey) return;
+    (doorMenuRef.current?.querySelector<HTMLButtonElement>('button') ?? doorMenuRef.current)?.focus();
+  }, [doorMenuPos, doorMenuByKey]);
 
   // (Token tween + fog reveal rAF loops live in ./map/useMapAnimations)
 
@@ -4374,7 +4459,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const pingButton = (
     <Button
       onClick={() => setPingArmed((armed) => !armed)}
-      variant="secondary" iconOnly className={pingArmed ? 'bg-moss-green/20' : undefined}
+      variant="secondary" iconOnly className={pingArmed ? TOOL_ON : undefined}
       aria-label="Ping"
       aria-pressed={pingArmed}
       title="Ping: tap or click the map to show everyone a spot"
@@ -4388,7 +4473,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     <Button
       ref={drawButtonRef}
       onClick={toggleDraw}
-      variant="secondary" iconOnly className={drawKind ? 'bg-moss-green/20' : undefined}
+      variant="secondary" iconOnly className={drawKind ? TOOL_ON : undefined}
       aria-label="Draw"
       aria-pressed={drawKind !== null}
       title={eraseOnly ? `Draw: erase your own drawings. ${notDrawing}.` : 'Draw: a pen, shapes, labels and the laser pointer'}
@@ -4401,7 +4486,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const paintButton = paintOffered && (
     <Button
       onClick={togglePaint}
-      variant="secondary" iconOnly className={paint.on ? 'bg-moss-green/20' : undefined}
+      variant="secondary" iconOnly className={paint.on ? TOOL_ON : undefined}
       aria-label="Mapmaker"
       aria-pressed={paint.on}
       title="Mapmaker: draw on the map's picture, on your screen until it is saved"
@@ -4423,7 +4508,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           value={previewSelection ? encodePreviewSelection(previewSelection) : ''}
           onChange={(e) => setPreviewSelection(decodePreviewSelection(e.target.value))}
           aria-label="Player or token to preview as"
-          className="touch-target min-w-11 shrink px-2 py-1.5 rounded-sm text-xs bg-surface text-ink border border-ink-secondary"
+          className="touch-target min-w-11 shrink px-2 py-1.5 rounded-sm text-xs bg-surface text-ink field-edge"
         >
           {previewChoices.length === 0 && <option value="">Nothing to preview</option>}
           {/* Looks through whichever token is selected, as , and . step. */}
@@ -4653,7 +4738,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         role="application"
         aria-label="Map"
         aria-describedby={mapHintId}
-        className="absolute inset-0 select-none [-webkit-touch-callout:none] outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+        className="absolute inset-0 select-none [-webkit-touch-callout:none] outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-ink"
         style={{
           // Re-checked here as well as on the server: a filter is CSS.
           filter: activeVibeEffect && isSafeVibeFilter(activeVibeEffect.filter) ? activeVibeEffect.filter : undefined,
@@ -4832,9 +4917,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             {hasGrid && (
               <Button
                 onClick={mapControlActions.toggleGrid}
-                variant="secondary" iconOnly className={showGrid ? 'bg-moss-green/20' : undefined}
+                variant="secondary" iconOnly className={showGrid ? TOOL_ON : undefined}
                 title="Toggle Grid"
                 aria-label="Toggle Grid"
+                aria-pressed={showGrid}
               >
                 <Grid3x3 className="w-4 h-4" />
               </Button>
@@ -4861,7 +4947,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               {!paint.on && (<>
               <Button
                 onClick={mapControlActions.toggleRuler}
-                variant="secondary" iconOnly className={showRuler ? 'bg-moss-green/20' : undefined}
+                variant="secondary" iconOnly className={showRuler ? TOOL_ON : undefined}
                 aria-pressed={showRuler}
                 title="Ruler - measure distance"
                 aria-label="Ruler - measure distance"
@@ -4882,7 +4968,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               {/* Toggle AoE tool */}
               <Button
                 onClick={mapControlActions.toggleAoE}
-                variant="secondary" iconOnly className={showAoE ? 'bg-moss-green/20' : undefined}
+                variant="secondary" iconOnly className={showAoE ? TOOL_ON : undefined}
                 aria-pressed={showAoE}
                 title="AoE Shape - area of effect overlay"
                 aria-label="AoE Shape - area of effect overlay"
@@ -4903,11 +4989,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               <div className="w-px h-6 bg-moss-green/20" />
               <Button
                 onClick={mapControlActions.toggleSpiritTokens}
-                variant="secondary" iconOnly className={gmShowSpiritTokens ? 'group bg-spirit-purple/15' : undefined}
+                variant="secondary" iconOnly className={gmShowSpiritTokens ? SPIRIT_TOOL_ON : undefined}
+                aria-pressed={gmShowSpiritTokens}
                 title={spiritTokensLabel}
                 aria-label={spiritTokensLabel}
               >
-                <Ghost className={`w-4 h-4 ${gmShowSpiritTokens ? 'text-spirit-ink group-hover:text-brand-text' : ''}`} />
+                <Ghost className="w-4 h-4" />
               </Button>
             </div>
           )}
@@ -5021,7 +5108,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 // Say why: a map stored larger than the size limits is
                 // refused fog, and the box would otherwise just untick.
                 if (!(err instanceof SavedAndNotSent)) updateMap(mapId, (latest) => ({ ...latest, fogEnabled: before }));
-                showToast(apiErrorMessage(err) || 'Could not change fog of war for this map', 'error');
+                showToast(apiErrorMessage(err) || 'Could not change fog of war for this map. Try again.', 'error');
               }
             }}
             onCollapse={() => {
@@ -5077,7 +5164,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 await mapService.updateMap(campaign.id, mapId, { globalIllumination: on });
               } catch (err) {
                 if (!(err instanceof SavedAndNotSent)) updateMap(mapId, (latest) => ({ ...latest, globalIllumination: before }));
-                showToast(apiErrorMessage(err) || 'Could not change Global Illumination', 'error');
+                showToast(apiErrorMessage(err) || 'Could not change Global Illumination. Try again.', 'error');
               }
             }}
             placementDefaults={lightPlacementDefaults}
@@ -5111,7 +5198,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             }
           }}
           onBlur={() => drawTool.commitText()}
-          className="absolute z-20 m-0 p-0 min-w-24 bg-parchment/40 border border-dashed border-brand rounded-sm outline-hidden"
+          className="absolute z-20 m-0 p-0 min-w-24 bg-parchment/40 border border-dashed border-brand-ink rounded-sm focus-on-map"
           style={{
             left: drawTool.textBox.at[0] * mapControls.zoom + mapControls.panOffset.x,
             top: drawTool.textBox.at[1] * mapControls.zoom + mapControls.panOffset.y,
@@ -5156,7 +5243,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             }
           }}
           onBlur={() => paint.commitText()}
-          className="absolute z-20 m-0 p-0 min-w-24 bg-parchment/40 border border-dashed border-brand rounded-sm outline-hidden"
+          className="absolute z-20 m-0 p-0 min-w-24 bg-parchment/40 border border-dashed border-brand-ink rounded-sm focus-on-map"
           style={{
             left: paint.textBox.at[0] * mapControls.zoom + mapControls.panOffset.x,
             top: paint.textBox.at[1] * mapControls.zoom + mapControls.panOffset.y,
@@ -5213,11 +5300,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             {(['sphere', 'cone', 'line', 'cube'] as AoEShape[]).map((shape) => (
               <button
                 key={shape}
+                aria-pressed={aoeConfig.shape === shape}
                 onClick={() => setAoEConfig((prev) => ({ ...prev, shape }))}
                 className={`touch-target text-xs px-2 py-1 rounded border transition-colors capitalize ${
                   aoeConfig.shape === shape
-                    ? 'bg-moss-green/15 border-moss-green/60 text-brand-ink font-medium'
-                    : 'border-stone-gray/30 text-stone-gray hover:border-moss-green/40 hover:text-brand-ink'
+                    ? `${CHOICE_ON} font-medium`
+                    : `${CHOICE} hover:text-brand-ink`
                 }`}
               >
                 {shape === 'sphere' ? 'Circle' : shape.charAt(0).toUpperCase() + shape.slice(1)}
@@ -5300,7 +5388,6 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 type="checkbox"
                 checked={aoeSnap}
                 onChange={(e) => setAoESnap(e.target.checked)}
-                className="accent-moss-green"
               />
               <span className="text-xs font-medium text-stone-gray">Snap to grid</span>
             </label>
@@ -5417,7 +5504,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <div className={`absolute inset-0 flex items-center justify-center ${shownImageState === 'kept' ? 'pointer-events-none' : 'bg-parchment/80'}`}>
           <div role="alert" className="glass-panel bg-parchment p-4 text-center">
             <p className="text-sm text-danger-ink mb-2">{imageError}</p>
-            <p className="text-xs text-stone-gray">Check map image URL</p>
+            <p className="text-xs text-stone-gray">Reload the page to try again.</p>
           </div>
         </div>
       )}
@@ -5476,14 +5563,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           leading={<TokenSheetPicture token={contextMenu.token} imageSrc={cachedTokenImage(contextMenu.token, tokenImages)?.src} />}
           items={tokenMenuItems(contextMenu.token, { ...tokenMenuView(contextMenu.token), actions: tokenMenuActions })}
           onClose={closeTokenMenu}
-          onPlaced={(edge) => keepInViewBeside(contextMenu.token, edge)}
+          onPlaced={(edge) => keepInViewBeside(edge, (area) => keepInView(contextMenu.token, area))}
         />
       )}
       {contextMenu && !compact && (
         <FloatingLayer>
           <div
             ref={contextMenuRef}
-            className="fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
+            className="focus-inside fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
             style={{
               left: `${contextMenuPos ? contextMenuPos.x : contextMenu.x}px`,
               top: `${contextMenuPos ? contextMenuPos.y : contextMenu.y}px`,
@@ -5581,7 +5668,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             await api.deleteToken(campaign.id, currentMap.id, token.id);
             useGameStore.getState().removeToken(token.id, currentMap.id);
           } catch (err) {
-            showToast(apiErrorMessage(err) || 'Failed to remove the token', 'error');
+            showToast(apiErrorMessage(err) || 'Failed to remove the token. Try again.', 'error');
           }
         }}
       />
@@ -5681,22 +5768,31 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           map/doorMenuItems.ts. Same flex-column sizing as the token menu
           above, drawn on the body and placed as it is; see the notes there. */}
       {doorContextMenu && compact && (() => {
-        const menu = headedMenu(doorMenuItems(doorContextMenu.door, { role: userRole, actions: { setType: setDoorType } }), 'Door');
+        const { door, fromKeyboard } = doorContextMenu;
+        const menu = headedMenu(doorMenuItems(door, { role: userRole, actions: { setType: setDoorType } }), 'Door');
         return (
           <ActionSheet
+            // Another door's menu is another sheet, so its name is read out.
+            key={door.id}
             open
-            title={menu.title}
+            title={fromKeyboard ? `${menu.title}, ${fromKeyboard.place} of ${fromKeyboard.of}` : menu.title}
             leading={menu.mark ? <span aria-hidden="true" className="text-2xl leading-none">{menu.mark}</span> : undefined}
             items={menu.items}
             onClose={() => setDoorContextMenu(null)}
+            onPlaced={fromKeyboard && ((edge) => keepInViewBeside(edge, (area) => { keepPointInView(fromKeyboard.middle, area); }))}
           />
         );
       })()}
       {doorContextMenu && !compact && (
         <FloatingLayer>
           <div
+            // Another door's menu is another element, so its name is read out.
+            key={doorContextMenu.door.id}
             ref={doorMenuRef}
-            className="fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
+            role="group"
+            aria-label={doorMenuName(doorContextMenu.door, doorContextMenu.fromKeyboard)}
+            tabIndex={-1}
+            className="focus-inside fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
             style={{
               left: `${doorMenuPos ? doorMenuPos.x : doorContextMenu.x}px`,
               top: `${doorMenuPos ? doorMenuPos.y : doorContextMenu.y}px`,
@@ -5706,7 +5802,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           >
             <MapMenuRows
               items={doorMenuItems(doorContextMenu.door, { role: userRole, actions: { setType: setDoorType } })}
-              onClose={() => setDoorContextMenu(null)}
+              onClose={leaveDoorMenu}
             />
           </div>
         </FloatingLayer>

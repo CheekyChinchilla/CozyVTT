@@ -125,6 +125,13 @@ describe('the light colour box', () => {
     expect(onDefaultsChange).toHaveBeenLastCalledWith({ brightRadius: 4, dimRadius: 8, color: '#ff9933' });
   });
 
+  // The hex box beside it asked for all the room, and left it a sliver.
+  it('keeps the picker beside it its full width', () => {
+    const { box } = renderColour();
+    expect(screen.getByTitle('Pick custom color')).toHaveClass('w-5', 'shrink-0', 'p-0');
+    expect(box).toHaveClass('min-w-0', 'flex-1');
+  });
+
   it('takes a colour typed without the #', async () => {
     const { onDefaultsChange, box } = renderColour();
     await userEvent.clear(box);

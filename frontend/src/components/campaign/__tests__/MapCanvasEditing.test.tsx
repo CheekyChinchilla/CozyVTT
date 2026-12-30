@@ -148,7 +148,8 @@ vi.mock('@/services/api', () => {
 
 import MapCanvas from '../MapCanvas';
 import { useGameStore } from '@/stores/gameStore';
-import { holdUnsavedWork, reportSignedOut } from '@/services/unsavedWork';
+import { reportSignedIn, reportSignedOut } from '@/services/signInEnded';
+import { holdUnsavedWork } from '@/services/unsavedWork';
 import type { Token } from '@/types';
 
 const wall = (id: string, x: number, type: WallSegment['type'] = 'wall'): WallSegment => ({ id, x1: x, y1: 100, x2: x + 100, y2: 100, type });
@@ -662,7 +663,7 @@ describe("the token menu's Rotate Left and Rotate Right", () => {
 
   it.each([
     ['the connection is down', () => { h.table.joined = false; return () => undefined; }, new Error('Network Error')],
-    ['the sign-in has ended', () => { const release = holdUnsavedWork(); reportSignedOut(); return release; }, { response: { status: 401, data: { message: 'No' } } }],
+    ['the sign-in has ended', () => { const release = holdUnsavedWork(); reportSignedOut(); return () => { release(); reportSignedIn(); }; }, { response: { status: 401, data: { message: 'No' } } }],
   ])('puts the token back and has it told of as anything not sent is, where %s', async (_why, leave, refusal) => {
     h.updateToken.mockRejectedValue(refusal);
     render(<MapCanvas />);

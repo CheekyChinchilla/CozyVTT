@@ -5,14 +5,17 @@
  * Cancel, the form's X, Back to the list, closing the panel, Edit on another
  * row, the button for a new one. The panel sends each through `leave`, which
  * goes at once from a form left as it opened and otherwise asks first, as the
- * character sheet's editor and a document do. The form says whether it holds
+ * character sheet's editor and a document do. Leaving the page asks too
+ * (useLeaveQuestion). The form says whether it holds
  * anything unsaved through `useReportUnsaved`; a save closes it without
  * asking.
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
+import { useCompactLayout } from '@/contexts/LayoutContext';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 
 export interface UnsavedForm {
   /** For the form's `useReportUnsaved`. */
@@ -25,12 +28,17 @@ export interface UnsavedForm {
 
 /** `thing` is what the form makes, as its message names it: "creature". */
 export function useUnsavedForm(thing: string): UnsavedForm {
+  // The ref is read by the way out pressed, before a render brings the state.
   const unsaved = useRef(false);
+  const [holdsWork, setHoldsWork] = useState(false);
+  // On the compact layout the browser's Back closes the panel, which asks as it does.
+  const page = useLeaveQuestion(holdsWork, { holdBack: !useCompactLayout() });
   // What was asked for, while the question is up.
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
 
   const onUnsavedChange = useCallback((now: boolean) => {
     unsaved.current = now;
+    setHoldsWork(now);
     // A save under way may close the form with the question up.
     if (!now) setLeaving(null);
   }, []);
@@ -42,19 +50,27 @@ export function useUnsavedForm(thing: string): UnsavedForm {
 
   const question = (
     <ConfirmDialog
-      isOpen={leaving !== null}
+      isOpen={leaving !== null || page.asking}
       title="Discard your changes?"
       message={`What you changed in this ${thing} has not been saved. If you leave it now, it is lost.`}
       confirmLabel="Discard"
       cancelLabel="Keep editing"
       variant="danger"
       onConfirm={() => {
+        setLeaving(null);
+        if (page.asking) {
+          page.answer(true);
+          return;
+        }
         // Answered: the panel's own way out does not ask again as it slides away.
         unsaved.current = false;
-        setLeaving(null);
+        setHoldsWork(false);
         leaving?.();
       }}
-      onCancel={() => setLeaving(null)}
+      onCancel={() => {
+        setLeaving(null);
+        page.answer(false);
+      }}
     />
   );
 
@@ -71,7 +87,8 @@ export function useReportUnsaved(fields: readonly unknown[], changedElsewhere: b
   const now = JSON.stringify(fields);
   const [opened] = useState(now);
   const unsaved = changedElsewhere || now !== opened;
-  useEffect(() => {
+  // As the change is drawn: the panel then holds the page in the same task.
+  useLayoutEffect(() => {
     onUnsavedChange(unsaved);
     return () => onUnsavedChange(false);
   }, [unsaved, onUnsavedChange]);

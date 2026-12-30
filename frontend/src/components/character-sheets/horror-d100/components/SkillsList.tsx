@@ -49,6 +49,7 @@ import type {
   HorrorD100SheetSkills,
   HorrorD100SheetSpecialty,
 } from '@/types/game-systems/horrorD100Sheet';
+import { namesApart } from '@/utils/namesApart';
 
 interface SkillsListProps {
   /** The skills block from character data; a sheet read as stored may lack some of it. */
@@ -141,11 +142,10 @@ const SkillRow: React.FC<{
   const hasNotes = typeof skill.notes === 'string' && skill.notes !== '';
   const [notesOpen, setNotesOpen] = React.useState(hasNotes);
 
-  // Ticked in a header colour: the inline style below fills it.
-  const boxClasses = ticked && tickColour
-    ? 'shadow-xs'
-    : ticked ? 'bg-accent border-accent shadow-xs' : 'border-ink/30 bg-paper shadow-inner';
-  const boxStyle = ticked && tickColour ? { backgroundColor: tickColour, borderColor: tickColour } : undefined;
+  // Ticked in a header colour: the inline style below fills it. The edge stays
+  // the theme's, for a header colour may be the sheet's own.
+  const boxClasses = `border-field-edge ${ticked ? `shadow-xs${tickColour ? '' : ' bg-accent'}` : 'bg-paper shadow-inner'}`;
+  const boxStyle = ticked && tickColour ? { backgroundColor: tickColour } : undefined;
   // The tick reads on its fill: black on a pale header colour, and on the accent as a button's label does.
   const onHeaderColour = tickColour && shouldUseWhiteText(tickColour) ? 'text-white' : 'text-black';
   const tickClass = tickColour ? onHeaderColour : 'text-accent-text';
@@ -173,7 +173,7 @@ const SkillRow: React.FC<{
             aria-checked={ticked}
             aria-label={`Experience check for ${controlName}`}
             onClick={() => onChange?.({ experienceCheck: !ticked })}
-            className={`${COLUMN.tick} h-5 rounded border-2 flex items-center justify-center transition-all cursor-pointer hover:scale-110 focus:outline-hidden focus:ring-2 focus:ring-brand ${boxClasses}`}
+            className={`${COLUMN.tick} h-5 rounded border-2 flex items-center justify-center transition-all cursor-pointer hover:scale-110 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink ${boxClasses}`}
             style={boxStyle}
           >
             {ticked && <Check className={`w-3.5 h-3.5 font-bold stroke-3 ${tickClass}`} />}
@@ -195,7 +195,7 @@ const SkillRow: React.FC<{
             as they are. */}
         <div
           className={`${COLUMN.name} flex items-center gap-1${isClickable ? ` rounded-sm ${ROLL_FOCUS_RING}` : ''}`}
-          {...(isClickable ? rollControl(`Roll ${displayName}${detail ? ` (${detail})` : ''}, target ${skill.value}%`) : undefined)}
+          {...(isClickable ? rollControl(`Roll ${controlName}${detail ? ` (${detail})` : ''}, target ${skill.value}%`) : undefined)}
         >
           {editable && nameBox ? (
             <>
@@ -207,7 +207,7 @@ const SkillRow: React.FC<{
                 aria-label={nameBox.label}
                 placeholder={nameBox.placeholder}
                 maxLength={SHEET_SHORT_TEXT_MAX}
-                className="min-w-0 flex-1 text-sm text-ink bg-paper border border-ink/20 rounded-sm px-1 py-0.5 focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="min-w-0 flex-1 text-sm text-ink bg-paper field-edge rounded-sm px-1 py-0.5"
               />
             </>
           ) : (
@@ -221,7 +221,7 @@ const SkillRow: React.FC<{
               aria-label={detailBox.label}
               placeholder={detailBox.placeholder}
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className="min-w-0 w-28 text-xs text-ink bg-paper border border-ink/20 rounded-sm px-1 py-0.5 focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="min-w-0 w-28 text-xs text-ink bg-paper field-edge rounded-sm px-1 py-0.5"
             />
           )}
           {isClickable && <Dices className="w-3 h-3 text-ink-secondary opacity-0 group-hover:opacity-60 [@media(hover:none)]:opacity-60 transition-opacity shrink-0" />}
@@ -240,7 +240,7 @@ const SkillRow: React.FC<{
               aria-label={`Value of ${controlName}`}
               value={skill.value}
               onChange={(v: number) => onChange?.({ value: v })}
-              className="w-full text-center text-sm font-semibold text-ink bg-paper border border-ink/20 rounded-sm px-1 py-0.5 focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full text-center text-sm font-semibold text-ink bg-paper field-edge rounded-sm px-1 py-0.5"
               min={0}
               max={HORROR_D100_VALUE_MAX}
               fallback={0}
@@ -292,7 +292,7 @@ const SkillRow: React.FC<{
             placeholder="Notes"
             rows={1}
             maxLength={SHEET_LONG_TEXT_MAX}
-            className="w-full text-xs text-ink bg-paper border border-ink/20 rounded-sm px-1 py-0.5 focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full text-xs text-ink bg-paper field-edge rounded-sm px-1 py-0.5"
           />
         </div>
       )}
@@ -304,7 +304,7 @@ const SkillRow: React.FC<{
 };
 
 /** An add control: a finger wide on a touch screen. */
-const ADD_BUTTON = 'touch-target inline-flex items-center justify-center gap-1 px-3 py-1 text-xs font-medium text-ink bg-paper border border-ink/20 rounded-sm hover:bg-ink/5 focus:outline-hidden focus:ring-2 focus:ring-brand disabled:opacity-50 disabled:cursor-not-allowed';
+const ADD_BUTTON = 'touch-target inline-flex items-center justify-center gap-1 px-3 py-1 text-xs font-medium text-ink bg-paper border border-ink/20 rounded-sm hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink disabled:opacity-50 disabled:cursor-not-allowed';
 
 /** One of a category's skills that come in specialties, as its add control offers it. */
 interface AddableList {
@@ -345,7 +345,7 @@ const AddToCategory: React.FC<{
           value={choice.value}
           onChange={(e) => setChosen(e.target.value)}
           aria-label={`${category} skill to add`}
-          className="min-w-0 max-w-full text-xs bg-paper border border-ink/20 rounded-sm px-1 py-1 pointer-coarse:min-h-11 focus:outline-hidden focus:ring-2 focus:ring-brand"
+          className="min-w-0 max-w-full text-xs bg-paper field-edge rounded-sm px-1 py-1 pointer-coarse:min-h-11"
         >
           {lists.map((list) => {
             const mine = choices.filter((found) => found.list === list);
@@ -372,11 +372,6 @@ const AddToCategory: React.FC<{
 /** Whether a stored entry is a skill row the list can draw. */
 function isSkill(entry: unknown): entry is HorrorD100SheetSkill {
   return typeof entry === 'object' && entry !== null && typeof (entry as { value?: unknown }).value === 'number';
-}
-
-/** Names that repeat in a list are told apart by their place in it. */
-function controlNames(names: string[]): string[] {
-  return names.map((name, index) => (names.indexOf(name) === names.lastIndexOf(name) ? name : `${name}, row ${index + 1}`));
 }
 
 /**
@@ -439,7 +434,7 @@ export const SkillsList: React.FC<SkillsListProps> = ({ skills, characteristics 
     const { name } = HORROR_D100_SPECIALISED_SKILLS[key];
     const language = key === 'languageOther';
     const names = entries.map((entry) => horrorD100SpecialtyName(key, typeof entry.specialty === 'string' ? entry.specialty : ''));
-    const controls = controlNames(names);
+    const controls = namesApart(names);
     const set = (index: number, patch: Partial<HorrorD100SheetSpecialty>) =>
       change({ [key]: entries.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)) });
     if (entries.length === 0) return null;
@@ -497,7 +492,7 @@ export const SkillsList: React.FC<SkillsListProps> = ({ skills, characteristics 
     });
 
   const ownNames = own.map((entry, index) => (typeof entry.name === 'string' && entry.name.trim() !== '' ? entry.name : `Own skill ${index + 1}`));
-  const ownControls = controlNames(ownNames);
+  const ownControls = namesApart(ownNames);
 
   return (
     <div className="space-y-6">
@@ -584,7 +579,7 @@ export const SkillsList: React.FC<SkillsListProps> = ({ skills, characteristics 
       <div className="bg-ink/5 rounded-md p-3 mt-4">
         <div className="text-xs text-ink-secondary space-y-1">
           <div className="flex items-center space-x-2">
-            <div className="w-4 h-4 rounded-sm border border-ink/20 bg-paper flex items-center justify-center shrink-0">
+            <div className="w-4 h-4 rounded-sm border border-field-edge bg-paper flex items-center justify-center shrink-0">
               <Check className="w-3 h-3 text-ink-secondary" />
             </div>
             <span>Tick a skill&apos;s experience check when you use it successfully and something is at stake, to roll for improvement later.</span>

@@ -8,9 +8,10 @@
  */
 
 import { it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { waitForDialogFocus } from '@/test/dialogFocus';
 import userEvent from '@testing-library/user-event';
+import { searchThePictures } from '@/test/pictureSearch';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
@@ -71,7 +72,7 @@ it('says when the token pictures could not be loaded', async () => {
   api.listAssets.mockRejectedValue(refusal(429, 'Too many requests, please slow down'));
   open();
   fireEvent.click(screen.getByTitle('Add a token image'));
-  await waitFor(() => expect(showToast).toHaveBeenCalledWith('Too many requests, please slow down', 'error'));
+  expect(await screen.findByText('The pictures could not be loaded. Too many requests, please slow down')).toBeInTheDocument();
 });
 
 it('asks the server for what is typed in the search box', async () => {
@@ -98,4 +99,11 @@ it('offers Load more for pictures past the first lot', async () => {
   fireEvent.click(screen.getByTitle('Add a token image'));
   fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
   expect(await screen.findByAltText('Old ogre')).toBeInTheDocument();
+});
+
+it('searches, brings more of what it found, drops a late answer and shows everything again once emptied', async () => {
+  await searchThePictures(api.listAssets, () => {
+    open();
+    fireEvent.click(screen.getByTitle('Add a token image'));
+  });
 });

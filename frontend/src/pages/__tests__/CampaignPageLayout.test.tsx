@@ -250,7 +250,7 @@ describe('the desktop arrangement, from 1,024 px wide', () => {
 
   it("asks whatever holds work on the page before the header's way to the dashboard, and stays on a no", async () => {
     const navigate = vi.spyOn(page, 'navigate');
-    const { registerLeaveGuard } = await import('@/services/pageLeave');
+    const { registerLeaveGuard } = await import('@/services/unsavedWork');
     let allow = false;
     const remove = registerLeaveGuard(() => Promise.resolve(allow));
     try {
@@ -400,14 +400,14 @@ describe('a change of arrangement', () => {
     fireEvent.click(part('Map'));
     fireEvent.click(screen.getByRole('tab', { name: 'Dice' }));
     chatArrives('mara');
-    expect(screen.getByLabelText('1 unread messages')).toBeTruthy();
+    expect(screen.getByLabelText('1 unread message')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Map Library' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit Goblin' }));
 
     arrange(true);
     expect(screen.getByRole('dialog', { name: 'Map Library' })).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Quick edit Goblin' })).toBeTruthy();
-    expect(within(bar()!).getByLabelText('1 unread messages')).toBeTruthy();
+    expect(within(bar()!).getByLabelText('1 unread message')).toBeTruthy();
     expect(part('Chat').textContent).toBe('Chat pressed 1');
     // The bar opens the panel the rail had open.
     press('Dice');
@@ -417,7 +417,7 @@ describe('a change of arrangement', () => {
     expect(part('Chat').textContent).toBe('Chat pressed 1');
     expect(part('Map').textContent).toBe('Map pressed 1');
     expect(screen.getByRole('tab', { name: /^Dice/ }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByLabelText('1 unread messages')).toBeTruthy();
+    expect(screen.getByLabelText('1 unread message')).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Map Library' })).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Quick edit Goblin' })).toBeTruthy();
   });
@@ -427,7 +427,7 @@ describe('a change of arrangement', () => {
     expect(useGameStore.getState().sessionTab).toBe('chat');
     arrange(true);
     chatArrives('mara');
-    expect(within(bar()!).getByLabelText('1 unread messages')).toBeTruthy();
+    expect(within(bar()!).getByLabelText('1 unread message')).toBeTruthy();
 
     arrange(false);
     expect(useGameStore.getState().unreadChat).toBe(0);

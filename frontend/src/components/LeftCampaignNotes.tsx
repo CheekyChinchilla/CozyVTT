@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Loader2, NotebookPen } from 'lucide-react';
+import ErrorLine from '@/components/common/ErrorLine';
 import Markdown from '@/components/common/Markdown';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
@@ -25,9 +26,11 @@ import { downloadTextFile } from '@/utils/download';
 import { leftCampaignFilename, leftCampaignMarkdown } from '@/utils/leftCampaignNotes';
 import { savedRollDetail } from '@/utils/savedRolls';
 import type { LeftCampaignDetail, LeftCampaignSummary, PersonalNoteSummary } from '@/types';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
+import LoadFailed from '@/components/common/LoadFailed';
+import { counted as count } from '@/utils/format';
 import '@/styles/note-markdown.css';
-
-const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+import { namesApart } from '@/utils/namesApart';
 
 /** The note being read, fetched when it is opened. */
 function NoteText({ campaignId, note }: { campaignId: string; note: PersonalNoteSummary }) {
@@ -37,7 +40,7 @@ function NoteText({ campaignId, note }: { campaignId: string; note: PersonalNote
       <h3 className="text-base font-semibold text-brand-ink mb-2 wrap-break-word">{note.title}</h3>
       {error ? (
         <p role="alert" className="text-sm text-danger-ink">
-          {apiErrorMessage(error) ?? 'Failed to load this note'}
+          {apiErrorMessage(error) ?? 'Failed to load this note. Reload the page to try again.'}
         </p>
       ) : !data ? (
         <p className="flex items-center gap-2 text-sm text-warm-gray">
@@ -82,7 +85,7 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
         setSelectedId(loaded.notes[0]?.id ?? null);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(apiErrorMessage(err) ?? 'Failed to load your notes');
+        if (!cancelled) setError(apiErrorMessage(err) ?? 'Failed to load your notes. Reload the page to try again.');
       });
     return () => {
       cancelled = true;
@@ -114,6 +117,8 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
     }
   };
 
+  const noteNames = namesApart((detail?.notes ?? []).map((note) => note.title));
+
   return (
     <Modal
       open={campaign !== null}
@@ -126,7 +131,7 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
           <Button variant="secondary" onClick={onClose}>
             Close
           </Button>
-          <Button onClick={() => void downloadAll()} disabled={!detail || downloading} className="flex items-center gap-2">
+          <Button onClick={() => void downloadAll()} busy={downloading} disabled={!detail} className="flex items-center gap-2">
             {downloading ? (
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
             ) : (
@@ -138,9 +143,9 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
       }
     >
       {(error || downloadError) && (
-        <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg p-3 mb-4">
+        <ErrorLine className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg p-3 mb-4">
           {error || downloadError}
-        </p>
+        </ErrorLine>
       )}
       {/* It stays in the page, so that a screen reader reads what comes into it. */}
       <div role="status" className="empty:no-room">
@@ -162,14 +167,15 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
           {detail.notes.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] gap-4">
               <ul className="space-y-1" aria-label="Your notes">
-                {detail.notes.map((note) => (
+                {detail.notes.map((note, index) => (
                   <li key={note.id}>
                     <button
                       type="button"
                       onClick={() => setSelectedId(note.id)}
+                      aria-label={noteNames[index]}
                       aria-pressed={note.id === selectedId}
-                      className={`w-full text-left text-sm px-3 py-2 rounded-lg wrap-break-word transition-colors ${
-                        note.id === selectedId ? 'bg-moss-green/15 text-brand-ink font-medium' : 'text-stone-gray hover:bg-moss-green/5'
+                      className={`w-full text-left text-sm px-3 py-2 rounded-lg border wrap-break-word transition-colors ${
+                        note.id === selectedId ? `${CHOICE_ON} font-medium` : `${CHOICE} hover:bg-moss-green/5`
                       }`}
                     >
                       {note.title}
@@ -206,10 +212,16 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
 }
 
 export default function LeftCampaignNotes() {
-  const { data: campaigns = [] } = useLeftCampaignsQuery();
+  const { data: campaigns = [], isError, refetch } = useLeftCampaignsQuery();
   const [opened, setOpened] = useState<LeftCampaignSummary | null>(null);
 
-  if (campaigns.length === 0) return null;
+  if (campaigns.length === 0) {
+    return isError ? (
+      <LoadFailed onRetry={refetch}>Your notes from campaigns you have left could not be loaded.</LoadFailed>
+    ) : null;
+  }
+
+  const called = namesApart(campaigns.map((campaign) => campaign.name));
 
   return (
     <section className="glass-panel p-6" aria-labelledby="left-campaign-notes-heading">
@@ -226,7 +238,7 @@ export default function LeftCampaignNotes() {
         read and download. If a campaign is deleted, they are deleted with it, so download anything you want to keep.
       </p>
       <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {campaigns.map((campaign) => (
+        {campaigns.map((campaign, index) => (
           <li
             key={campaign.id}
             className="flex items-center justify-between gap-3 p-4 rounded-lg bg-parchment/50 border border-moss-green/20"
@@ -240,7 +252,7 @@ export default function LeftCampaignNotes() {
             <Button
               variant="secondary"
               onClick={() => setOpened(campaign)}
-              aria-label={`Open your notes from ${campaign.name}`}
+              aria-label={`Open your notes from ${called[index]}`}
               className="shrink-0 text-sm py-1.5 px-3"
             >
               Open

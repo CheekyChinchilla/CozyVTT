@@ -20,6 +20,15 @@ import {
 const axiosError = (data: unknown, status = 400) => ({ response: { status, data } });
 
 describe('apiErrorMessage', () => {
+  it.each(['<html><body><h1>413 Request Entity Too Large</h1></body></html>', '', undefined])('says that a thing is too large where a proxy refused it with %j', (data) => {
+    expect(apiErrorMessage(axiosError(data, 413))).toMatch(/larger than this server takes.*administrator to raise the limit/);
+    expect(apiErrorMessage(axiosError(data, 413))).not.toMatch(/try again/i);
+  });
+
+  it("gives the server's own words of a size, which hold its limit", () => {
+    expect(apiErrorMessage(axiosError({ message: 'The file is larger than 25 MB.' }, 413))).toBe('The file is larger than 25 MB.');
+  });
+
   it('reads response.data.message', () => {
     expect(apiErrorMessage(axiosError({ message: 'Name already taken' }))).toBe('Name already taken');
   });

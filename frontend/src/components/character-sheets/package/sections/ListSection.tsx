@@ -29,6 +29,7 @@ export const ListSection: React.FC<{ section: PackageListSection; reading: Sheet
   <SectionFrame title={section.title} gmOnly={section.gmOnly === true}>
     <ListDisplay
       section={{ id: section.id, title: section.title, type: 'list', items: itemsOf(section, reading.stored.get(section.id)) }}
+      called={section.title}
       emptyText="Nothing listed yet."
     />
   </SectionFrame>

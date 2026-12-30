@@ -35,6 +35,9 @@ export default function DistanceBox({ value, min, max, onChange, step, nudge = 1
   // What the box holds once it is left with no number in it, and what `onChange` was last told.
   const settled = useRef(value);
   const told = useRef(value);
+  // Whether anything was typed since the box was last settled. Focus passing
+  // through is not an edit: a stored number outside the limits stays as it is.
+  const typed = useRef(false);
 
   // A value from outside, as a preset gives, takes the place of what was typed.
   useEffect(() => {
@@ -55,10 +58,12 @@ export default function DistanceBox({ value, min, max, onChange, step, nudge = 1
     if (next !== value) onChange(next);
   };
   const settle = (next: number) => {
+    typed.current = false;
     settled.current = next;
     setDraft(String(next));
     tell(next);
   };
+  const settleTyped = (text: string) => { if (typed.current) settle(read(text)); };
   const stepped = (from: number, by: 1 | -1): number => {
     if (step === undefined) return within(from + by * nudge);
     // To a thousandth of a step, so 7.5 is a whole number of steps of 0.1.
@@ -80,12 +85,13 @@ export default function DistanceBox({ value, min, max, onChange, step, nudge = 1
       aria-invalid={(draft.trim() !== '' && typedDecimal(draft) === null) || undefined}
       value={draft}
       onChange={(e) => {
+        typed.current = true;
         setDraft(e.target.value);
         tell(read(e.target.value));
       }}
-      onBlur={(e) => settle(read(e.currentTarget.value))}
+      onBlur={(e) => settleTyped(e.currentTarget.value)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') settle(read(e.currentTarget.value));
+        if (e.key === 'Enter') settleTyped(e.currentTarget.value);
         if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         e.preventDefault();

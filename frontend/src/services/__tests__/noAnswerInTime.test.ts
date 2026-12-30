@@ -1,12 +1,11 @@
 /**
- * A request the server does not answer in time says so in words a person can
- * use. The HTTP library's own message ("timeout of 30000ms exceeded") was shown
- * as it is wherever a page shows the error of a request that got no answer.
+ * A sheet whose save the server does not answer in time says so in words a
+ * person can use, where the HTTP library's own are "timeout of 30000ms exceeded".
  */
 
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '@/services/api';
-import { errorMessage } from '@/utils/errors';
+import { sheetNotSaved } from '@/utils/sheetSaveRefusal';
 
 /** A request that is sent and never answered, until the time it was given is over. */
 class NeverAnswered {
@@ -32,10 +31,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('a request that got no answer in time says so, and what to do', async () => {
+it('a save that got no answer in time says so, and what to do', async () => {
   vi.stubGlobal('XMLHttpRequest', NeverAnswered);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const failure: unknown = await api.updateCharacter('char-1', { data: {} }).then(() => null, (error: unknown) => error);
   expect(NeverAnswered.given).toEqual([30_000]);
-  expect(errorMessage(failure)).toBe('The server did not answer in time. Check your connection, then try again.');
+  expect(sheetNotSaved(failure, 'Not saved.')).toBe('The server did not answer in time. Check your connection, then try again.');
 });

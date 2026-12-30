@@ -8,6 +8,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { parsePossessions } from '../possessions';
 import { HorrorD100CharacterEditor } from '../HorrorD100CharacterEditor';
 import type { CharacterData } from '../../../../types';
 import { horrorD100Character } from './sheetFixture';
@@ -35,6 +36,15 @@ describe('possessions', () => {
     expect((onSave.mock.calls[0][0] as unknown as { possessions: unknown }).possessions).toEqual([
       { name: 'Knife', notes: 'sharp - old' },
       { name: 'Rope', notes: '' },
+    ]);
+  });
+
+  // An item sent with no name has the whole sheet refused.
+  it('names every item, one whose line begins with a dash too', () => {
+    expect(parsePossessions('  - bent\n   Rope - 50 ft\nKnife - \n  ')).toEqual([
+      { name: '- bent', notes: '' },
+      { name: 'Rope', notes: '50 ft' },
+      { name: 'Knife', notes: '' },
     ]);
   });
 });

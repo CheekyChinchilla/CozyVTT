@@ -239,7 +239,7 @@ export default function DesktopTable({
       {/* Main Content - Three Resizable Panels. Relative, so it clips what is
           absolutely placed inside it too, such as the hidden names of the
           rail's icon tabs, which otherwise widened a narrow page. */}
-      <main className="relative flex-1 min-h-0 overflow-hidden">
+      <main id="main-content" className="relative flex-1 min-h-0 overflow-hidden">
         {/* The panel library reads a number given as a size as pixels, so a
             share of the width is written as a percentage.
 
@@ -273,7 +273,7 @@ export default function DesktopTable({
             <aside ref={partySlot.ref} className="h-full overflow-y-auto p-4 bg-parchment/30 border-r border-moss-green/20" />
           </Panel>
 
-          <Separator className="w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
+          <Separator className="focus-inside w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
 
           {/* Center Panel — map canvas */}
           {/* It keeps a share of the width, so a divider carried all the way
@@ -284,7 +284,7 @@ export default function DesktopTable({
             <section ref={mapSlot.ref} className="h-full min-w-0 p-4" />
           </Panel>
 
-          <Separator className="w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
+          <Separator className="focus-inside w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
 
           {/* Right Panel — tabbed session rail (Chat / Dice / Initiative / Session) */}
           <Panel

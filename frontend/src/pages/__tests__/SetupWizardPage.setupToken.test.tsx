@@ -131,7 +131,7 @@ describe('SetupWizardPage', () => {
     expect(setupService.initializeSetup).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'admin@example.com', password: PASSWORD, displayName: 'First Admin', setupToken: TOKEN })
     );
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/dashboard', { replace: true }));
   });
 
   it('goes on by Enter in a box, one step at a time, as by Next', async () => {
