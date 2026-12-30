@@ -15,8 +15,8 @@
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
-import { CampaignRole, TokenLayer, TokenType, type CampaignMap, type RosterMember, type Token } from '@/types';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { CampaignRole, TokenLayer, TokenType, type CampaignMap, type CombatState, type RosterMember, type Token } from '@/types';
 import type { WallSegment } from '@/types/walls';
 import { contact, mouse } from '@/test/pointer';
 import { openCharacterMenu } from '@/test/characterMenuRows';
@@ -60,6 +60,9 @@ const h = vi.hoisted(() => {
       deleteToken: vi.fn(),
       getCampaignCharacters: vi.fn(),
     } as Record<string, ReturnType<typeof vi.fn>>,
+    showToast: vi.fn(),
+    /** What the client was last asked to call for an event. */
+    heard: new Map<string, (data: unknown) => void>(),
     subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; },
     snapshot: () => version,
     set(patch: Partial<typeof state>) {
@@ -70,7 +73,7 @@ const h = vi.hoisted(() => {
   };
 });
 
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => undefined }) }));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: h.showToast }) }));
 vi.mock('@/hooks/queries', async (original) => ({ ...(await original<typeof import('@/hooks/queries')>()), refetchGameSystems: h.refetchGameSystems }));
 vi.mock('@/contexts/CampaignContext', async () => {
   const { useSyncExternalStore } = await import('react');
@@ -117,7 +120,8 @@ vi.mock('@/contexts/WebSocketContext', async () => {
     emitTokenMove: record('token.move'),
     emitTokenMoveEnd: record('token.move.end'),
     emitInitiativeAdd: record('initiative.add'),
-    emitInitiativeRoll: record('initiative.roll'),
+    emitInitiativeRoll: (payload: unknown) => { h.sent.push(['initiative.roll', payload]); return true; },
+    on: (event: string, fn: (data: unknown) => void) => { h.heard.set(event, fn); },
     emitMapPing: record('map.ping'),
     emitCharacterTemporaryHp: record('character.hp.temporary'),
   } as Record<string, unknown>, {
@@ -1228,6 +1232,24 @@ describe('when the map on screen changes', () => {
     act(() => { h.set({ currentMap: mapNamed('map-b') }); });
 
     expect(openMenu()).toBeNull();
+  });
+
+  it("says what Roll Initiative from the token menu got, with the initiative order out of sight", async () => {
+    h.api.getCharacter.mockReset().mockResolvedValue({ character: { id: 'char-alice', name: 'Brannoc', gameSystem: 'FIFTH_EDITION', data: {} } });
+    const order = (initiative: number | null): CombatState => ({
+      active: false, round: 0, currentTokenId: null,
+      combatants: [{ tokenId: 'tok-hero', mapId: 'map-a', name: 'Hero', imageUrl: '', initiative, hp: null, type: 'player', disposition: null, characterId: null }],
+    });
+    render(<MapCanvas />);
+    show(hero('char-alice', 'alice'));
+    act(() => { useGameStore.getState().setCombatState(order(null)); });
+    rightClick(2, 19);
+    await choose('Roll...');
+    fireEvent.click(await screen.findByRole('button', { name: /Roll Initiative/ }));
+    expect(sentOf('initiative.roll')).toHaveLength(1);
+    h.showToast.mockClear();
+    act(() => { h.heard.get('initiative.state')?.(order(14)); });
+    await waitFor(() => expect(h.showToast.mock.calls).toEqual([['Hero Initiative: 14', 'info', 4000]]));
   });
 
   // Its Roll Initiative would send the old map's token with the new map's id.

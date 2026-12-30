@@ -8,9 +8,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CampaignRole, type RosterMember, type Token } from '@/types';
+import { CampaignRole, type DiceRolledEvent, type RosterMember, type Token } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
 import { characterMenuRows, openCharacterMenu } from '@/test/characterMenuRows';
+import { rolledEvent, showDiceLog } from '@/test/diceLog';
 
 const h = vi.hoisted(() => ({
   seat: { role: 'GM', userId: 'dm' },
@@ -23,9 +24,11 @@ const h = vi.hoisted(() => ({
   },
   emitCharacterTemporaryHp: vi.fn(),
   rollDice: vi.fn(),
+  showToast: vi.fn(),
+  heard: new Map<string, (roll: DiceRolledEvent) => void>(),
 }));
 
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => undefined }) }));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: h.showToast }) }));
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
     campaign: { id: 'c1', memberships: [{ userId: h.seat.userId, role: h.seat.role }] },
@@ -36,7 +39,7 @@ vi.mock('@/contexts/CampaignContext', () => ({
   }),
 }));
 vi.mock('@/contexts/WebSocketContext', () => ({
-  useWebSocket: () => ({ socket: { on: vi.fn(), off: vi.fn(), emitCharacterTemporaryHp: h.emitCharacterTemporaryHp, rollDice: h.rollDice } }),
+  useWebSocket: () => ({ socket: { on: (event: string, fn: (roll: DiceRolledEvent) => void) => { h.heard.set(event, fn); }, off: vi.fn(), emitCharacterTemporaryHp: h.emitCharacterTemporaryHp, rollDice: h.rollDice } }),
 }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: h.seat.userId } }) }));
 vi.mock('@/services/api', () => ({ api: h.api, default: h.api }));
@@ -194,6 +197,19 @@ describe("what a roster character's menu items do", () => {
       [{ expression: '1d100', purpose: 'Secret - target: 12', characterName: 'Ash', secret: true }],
       [{ expression: '1d100', purpose: 'Grit - target: 41', characterName: 'Ash' }],
     ]);
+  });
+
+  it.each([
+    ['says its result while the Dice log is off the screen', false, [['Grit - target: 41: 17', 'info', 4000]]],
+    ['says nothing while the Dice log is on the screen', true, []],
+  ])('a roll from Roll... %s', async (_what, logShown, said) => {
+    h.showToast.mockClear();
+    h.rollDice.mockReset().mockResolvedValue({ ok: true, id: 'r1' });
+    if (logShown) showDiceLog();
+    expect(await choose('Roll...')).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Picked roll' })); });
+    act(() => { h.heard.get('dice.rolled')?.(rolledEvent('r1', 17)); });
+    expect(h.showToast.mock.calls).toEqual(said);
   });
 
   it('Roll... tells the picker whether the reader is the GM', async () => {

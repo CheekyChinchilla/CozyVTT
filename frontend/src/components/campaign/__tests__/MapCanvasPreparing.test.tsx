@@ -18,6 +18,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, createEvent, within } from '@testing-library/react';
 import type { CampaignMap, Token } from '@/types';
+import { rolledEvent, showDiceLog } from '@/test/diceLog';
 import { mouse } from '@/test/pointer';
 import { CHARACTER_TOKEN_DRAG } from '@/utils/characterTokenDrag';
 import { SavedAndNotSent } from '@/utils/errors';
@@ -73,10 +74,11 @@ const h = vi.hoisted(() => {
     deleteToken: vi.fn().mockResolvedValue({}),
     addToken: vi.fn(),
     updateMapRequest: vi.fn().mockResolvedValue({}),
+    showToast: vi.fn(),
   };
 });
 
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => undefined }) }));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: h.showToast }) }));
 vi.mock('@/contexts/CampaignContext', async () => {
   const { useSyncExternalStore } = await import('react');
   const noop = () => undefined;
@@ -115,6 +117,7 @@ vi.mock('@/contexts/WebSocketContext', async () => {
     onMapChanged: (cb: (data: never) => void) => { h.raw.on('map.changed', cb); },
     onTokenMoved: (cb: (data: never) => void) => { h.raw.on('token.moved', cb); },
     onSpiritLayerTokenToggled: (cb: (data: never) => void) => { h.raw.on('spirit_layer.token.toggled', cb); },
+    on: (event: string, cb: (data: never) => void) => { h.raw.on(event, cb); },
     off: (event: string, cb: (data: never) => void) => { h.raw.off(event, cb); },
     emitTokenMoveStart: record('token.move.start'),
     emitTokenMove: record('token.move'),
@@ -512,6 +515,30 @@ describe("on the table's map", () => {
     const [roll] = sentOf('dice.roll') as Array<{ secret?: boolean }>;
     expect(roll.secret).toBeUndefined();
     expect(roll).toMatchObject({ tokenId: 'tok-lich', mapId: TABLE.id });
+  });
+
+  it.each([
+    ['says its result while the Dice log is off the screen', false, { 'a creature': [['Custom Roll: 17', 'info', 4000]], 'a character': [['Stealth: 17', 'info', 4000]] }],
+    ['says nothing while the Dice log is on the screen', true, { 'a creature': [], 'a character': [] }],
+  ])("a roll from a token's Roll... %s", async (_what, logShown, said) => {
+    if (logShown) showDiceLog();
+    render(<MapCanvas />);
+    show(token('tok-lich', 0, 19));
+    fireEvent.contextMenu(surface(), square(0, 19));
+    fireEvent.click(screen.getByText('Roll...'));
+    fireEvent.change(screen.getByPlaceholderText('e.g. 2d6+3'), { target: { value: '1d20' } });
+    h.showToast.mockClear();
+    await act(async () => { fireEvent.click(screen.getByTitle('Roll')); });
+    fire('dice.rolled', rolledEvent('roll-1', 17));
+    expect(h.showToast.mock.calls).toEqual(said['a creature']);
+
+    show({ ...token('tok-lich', 0, 19), characterId: 'char-lich' });
+    fireEvent.contextMenu(surface(), square(0, 19));
+    fireEvent.click(screen.getByText('Roll...'));
+    h.showToast.mockClear();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stealth' })); });
+    fire('dice.rolled', rolledEvent('roll-1', 17));
+    expect(h.showToast.mock.calls).toEqual(said['a character']);
   });
 
   it("names a character's token in its rolls, from Roll... and from its sheet", async () => {

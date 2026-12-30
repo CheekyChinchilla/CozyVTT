@@ -365,6 +365,14 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Skip to main content works on every page.** The link that comes first with **Tab** led nowhere at the table, in **Documents** and on a character's page, and after it the browser's Back had to be pressed once more on any page. Every page now has a main part a screen reader can go to.
 
+- **A roll from a menu, a stat block or a character sheet shows its result when you cannot see the Dice panel.** With the panel closed, only a roll from a sheet gave a message, and none came while a sheet covered the open panel. Your own rolls alone give one, and only the newest shows. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
+
+- **An initiative roll tells you what you got.** **Roll Initiative** closed its menu and showed nothing unless the **Initiative** or **Dice** tab was open. A message now gives the token's name and its number when you can see neither. See [Rolling Your Own Initiative](docs/PLAYER_GUIDE.md#rolling-your-own-initiative).
+
+- **A secret roll from a character sheet shows its result once.** With the **Dice** panel out of sight it opened the **Secret Roll** window and gave a message as well. Now the window alone opens.
+
+- **A message no longer covers the top of a side panel.** It came up over the **Close** button and the controls at the top of **Edit Token**, **Token Manager** and the other panels. It now stands beside the panel, or on a phone or a tablet at the foot of the screen, where the panel's last controls can be scrolled clear of it.
+
 - **A message no longer covers the buttons of a character sheet.** The messages that come up over the page lay on **Save** and **Cancel** on a phone, and on the right-hand roll buttons on a computer. Over a sheet only the newest now shows, at its foot, where a long roll is cut short and an error stays its time while you roll.
 
 - **The notice telling an administrator to set up two-factor authentication goes once it is set up.** It stayed on every page until you reloaded.

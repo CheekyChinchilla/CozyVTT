@@ -99,7 +99,7 @@ export default function CharacterSheetViewerModal({
   const ws = useOptionalWebSocket();
   const socket = ws?.socket;
   const tableRoll = useTableRoll(socket);
-  const rollFeedback = useRollFeedback(socket);
+  const rollFeedback = useRollFeedback();
   const { showToast } = useToast();
   const [character, setCharacter] = useState(initialCharacter);
   const [showEditor, setShowEditor] = useState(false);
@@ -237,16 +237,13 @@ export default function CharacterSheetViewerModal({
   // Handle click-to-roll: rolls at the table, and says so when refused.
   // Named so the panel heads the entry with the character whose sheet this
   // is, not with whoever happens to be reading it.
-  // The stat pressed pulses, and the result is said where the Dice log
-  // cannot be seen (hooks/useRollFeedback.ts).
+  // The stat pressed pulses (hooks/useRollFeedback.ts); the roll says its
+  // result, as this window covers the Dice log (hooks/useTableRoll.ts).
   // A roll of a part of a package's sheet for the GM alone is secret
   // wherever the sheet was opened (secretRoll).
   const handleRoll = (expression: string, purpose: string, secret?: boolean) => {
     rollFeedback.sent();
-    return tableRoll(
-      { expression, purpose, characterName: publicName ?? character.name, ...rolledFrom, ...secretRoll(secretRolls, secret) },
-      (id) => rollFeedback.made(id, purpose || expression),
-    );
+    return tableRoll({ expression, purpose, characterName: publicName ?? character.name, ...rolledFrom, ...secretRoll(secretRolls, secret) });
   };
 
   // Passed to the sheet views only when this viewer may roll and there is a

@@ -39,6 +39,8 @@ import { useTokenListIgnoringMovement, useCombatState, usePeekTokenId, useGameSt
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
+import { useInitiativeRoll } from '@/hooks/useInitiativeRoll';
+import { useInitiativeOnScreen } from '@/utils/diceLogOnScreen';
 import { fromToken, secretRoll } from '@/utils/secretRolls';
 import { useCoarsePointer } from '@/hooks/useMediaQuery';
 import { useLongPress } from '@/hooks/useLongPress';
@@ -256,6 +258,9 @@ const CombatantRow = memo(function CombatantRow({
   const [inputVal, setInputVal] = useState(entry.initiative !== null ? String(entry.initiative) : '');
   const inputRef = useRef<HTMLInputElement>(null);
   const valueButtonRef = useRef<HTMLButtonElement>(null);
+  // An initiative roll says its number while this one is out of sight.
+  const valueRef = useRef<HTMLDivElement>(null);
+  useInitiativeOnScreen(valueRef);
   // Enter and Escape hand the cursor back to the value; a click elsewhere
   // (the input's blur) leaves it where the click put it.
   const refocusValue = useRef(false);
@@ -457,7 +462,7 @@ const CombatantRow = memo(function CombatantRow({
       </span>
 
       {/* Initiative value — editable for GM */}
-      <div className="shrink-0 w-12 text-right">
+      <div ref={valueRef} data-initiative-of={entry.tokenId} className="shrink-0 w-12 text-right">
         {isGM && editing ? (
           <input
             ref={inputRef}
@@ -548,6 +553,7 @@ export default function InitiativeTracker() {
   const tokens = useTokenListIgnoringMovement();
   const { socket } = useWebSocket();
   const tableRoll = useTableRoll(socket);
+  const rollInitiative = useInitiativeRoll(socket, user?.id);
   // Combat state is mirrored into the game store by useInitiativeSync(), which
   // CampaignPage owns — the map's active-token ring reads the same snapshot,
   // and the subscription no longer dies with this panel.
@@ -719,7 +725,7 @@ export default function InitiativeTracker() {
 
   const handleRollForToken = useCallback((tokenId: string) => {
     const onMap = mapOf(tokenId);
-    if (!socket || !onMap) return;
+    if (!onMap) return;
 
     // No expression is sent. The server derives initiative from the combatant's
     // character sheet or stat block — it holds both, and this panel holds
@@ -729,8 +735,8 @@ export default function InitiativeTracker() {
     // This used to send a flat `1d20` for everything, so a Dexterity 20 rogue
     // rolled exactly what a Dexterity 8 wizard did.
     const token = tokens.find((t) => t.id === tokenId);
-    socket.emitInitiativeRoll({ tokenId, mapId: onMap, characterName: token ? tokenPublicName(token) : undefined });
-  }, [socket, mapOf, tokens]);
+    rollInitiative({ tokenId, mapId: onMap, characterName: token ? tokenPublicName(token) : undefined });
+  }, [rollInitiative, mapOf, tokens]);
 
   const handleStart = useCallback(() => {
     if (!socket) return;

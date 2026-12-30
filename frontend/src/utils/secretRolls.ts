@@ -16,7 +16,7 @@
  * must not put it on screen. Cheap to check, and it fails closed.
  */
 
-import type { DiceRollEvent } from '@/types';
+import type { DiceRolledEvent, DiceRollEvent } from '@/types';
 
 /** The parts of a roll this decision depends on. */
 export interface RollVisibility {
@@ -59,6 +59,16 @@ export function visibleRolls<T extends RollVisibility>(
   return rolls.filter(
     (roll) => mayDisplayRoll(roll, viewerId, isGM) && (showSecret || !roll.secret)
   );
+}
+
+/**
+ * Whether a roll of the viewer's own opens the Secret Roll window, which says
+ * that it landed and gives its result: a secret one that nobody but the GM was
+ * told of. A creature's that some players see was not hidden from them. Such a
+ * roll needs no message as well (hooks/useRollMessage.ts).
+ */
+export function opensSecretRollWindow(roll: Pick<DiceRolledEvent, 'secret' | 'heardBySome'>): boolean {
+  return roll.secret === true && !roll.heardBySome;
 }
 
 /** What a roll made from a token says of it (fromToken). */

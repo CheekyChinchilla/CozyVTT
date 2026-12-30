@@ -9,7 +9,7 @@ import { useCampaign } from '@/contexts/CampaignContext';
 import { getDiceRolls } from '@/services/dice.service';
 import { isSignedOut } from '@/services/signInEnded';
 import api from '@/services/api';
-import { mayDisplayRoll, visibleRolls } from '@/utils/secretRolls';
+import { mayDisplayRoll, visibleRolls, opensSecretRollWindow } from '@/utils/secretRolls';
 import type { DiceRolledEvent, DiceRolledSecretEvent, DiceMacro } from '@/types';
 import { MAX_EXPRESSION_LENGTH, rollDice as rollExpression } from '@/utils/dice-parser';
 import { diceExpressionProblem } from '@/utils/diceExpression';
@@ -155,7 +155,7 @@ export default function DiceRoller() {
   /** Scroll anchor, so a new roll brings the list to the bottom. */
   const rollsEndRef = useRef<HTMLDivElement>(null);
   const rollsContainerRef = useRef<HTMLDivElement>(null);
-  // A roll from a character sheet says its result while this log is off the screen.
+  // A roll made outside this panel says its result while this log is out of sight.
   useDiceLogOnScreen(rollsContainerRef);
   const wasAtBottomRef = useRef(true);
   /** Rolls that arrived live while the history was being read, by key. */
@@ -321,8 +321,7 @@ export default function DiceRoller() {
       // My own secret roll still gets its popup — a secret roll is deliberately
       // undramatic in the shared list, and the popup is the confirmation that it
       // landed. It now also joins the list, so it survives being dismissed.
-      // One made from a creature some players see was not hidden from them.
-      if (data.secret && isMine && !data.heardBySome) {
+      if (isMine && opensSecretRollWindow(data)) {
         setSecretRollResult(data);
       }
 

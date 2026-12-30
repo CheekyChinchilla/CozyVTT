@@ -233,3 +233,73 @@ it('keeps an error in sight over a sheet while its time lasts, with the newest m
     style.remove();
   }
 });
+
+/** The rules of index.css for messages over a side panel: those for any width with those of one media query, whose width jsdom would not go by. */
+async function sidePanelRules(width: '>=' | '<') {
+  const css = (await import('@/index.css?raw')).default;
+  const [, query = ''] = css.split(`@media (width ${width} theme(--breakpoint-lg)) {`);
+  const rules = (text: string, rule: RegExp) => (text.match(rule) ?? []).join(' ');
+  return `${rules(css, /^body[^{}]*\[data-slide-over[^{}]*\{[^}]*\}/gm)} ${rules(query.split('\n}')[0], /^ +body[^{}]*\{[^}]*\}/gm)}`;
+}
+
+it('stands messages beside a side panel on a wide screen, each roll in two lines at most', async () => {
+  const style = document.createElement('style');
+  style.textContent = `[data-toasts] { top: 1rem; right: 1rem; } ${await sidePanelRules('>=')}`;
+  document.head.append(style);
+  try {
+    arrive(false);
+    openIt('a panel', false);
+    act(() => { say('Not saved', 'error'); say('Strength Check: 5'); });
+    const place = () => getComputedStyle(screen.getByLabelText('Notifications'));
+    // The widest side panel is 42rem, 672px.
+    expect([place().top, place().right]).toEqual(['16px', '688px']);
+    expect(screen.getByText('Not saved')).toBeVisible();
+    expect(screen.getByText('Strength Check: 5')).toBeVisible();
+    const cut = (text: string) => getComputedStyle(screen.getByText(text)).getPropertyValue('-webkit-line-clamp');
+    expect([cut('Not saved'), cut('Strength Check: 5')]).toEqual(['none', '2']);
+
+    // One from the other edge leaves them their usual place.
+    document.querySelector('[data-slide-over]')?.setAttribute('data-slide-over', 'left');
+    expect(place().right).toBe('16px');
+  } finally {
+    style.remove();
+  }
+});
+
+it('leaves a side panel its size on a narrow screen, where one message at a time stands at the foot', async () => {
+  const style = document.createElement('style');
+  style.textContent = `[data-toasts] { top: 1rem; } [data-slide-over] { height: 100%; } ${await sidePanelRules('<')}`;
+  document.head.append(style);
+  try {
+    arrive(true);
+    openIt('a panel', true);
+    act(() => { say('Strength Check: 5'); say('Not saved', 'error'); say('Dexterity Check: 9'); });
+    expect(getComputedStyle(screen.getByRole('dialog', { name: 'Map Library' })).height).toBe('100%');
+    const place = getComputedStyle(screen.getByLabelText('Notifications'));
+    expect([place.top, place.bottom]).toEqual(['auto', '0px']);
+    expect(screen.getByText('Strength Check: 5')).not.toBeVisible();
+    expect(screen.getByText('Not saved')).toBeVisible();
+    expect(screen.getByText('Dexterity Check: 9')).not.toBeVisible();
+  } finally {
+    style.remove();
+  }
+});
+
+it('leaves room for a message at the end of what every side panel scrolls, on a narrow screen alone', async () => {
+  // jsdom has no layout and no ::after: the rule and its places are read.
+  const css = (await import('@/index.css?raw')).default;
+  const rule = /^ *\[data-panel-end\]::after \{[^}]*\}/gm;
+  const [, narrow = ''] = css.split('@media (width < theme(--breakpoint-lg)) {\n  body:has([data-slide-over])');
+  expect(css.match(rule)).toHaveLength(1);
+  expect(narrow.split('\n}')[0]?.match(rule)?.[0]).toMatch(/content: '';\s+display: block;\s+height: 4\.5rem;/);
+
+  const sources = import.meta.glob<string>(['/src/**/*.tsx', '!/src/**/__tests__/**'], { query: '?raw', import: 'default', eager: true });
+  const ends = Object.entries(sources)
+    .filter(([, source]) => /<SlideOver\s/.test(source))
+    .map(([file, source]) => [file.split('/').pop(), source.match(/ data-panel-end=/g)?.length ?? 0]);
+  // The two libraries have a list and a form, each with a scroll of its own.
+  expect(Object.fromEntries(ends)).toEqual({
+    'AssetDetailPanel.tsx': 1, 'AtmospherePanel.tsx': 1, 'CampaignSettingsModal.tsx': 1, 'CreatureLibrary.tsx': 2, 'MapManager.tsx': 1,
+    'NpcQuickEditor.tsx': 1, 'SpiritLayerControls.tsx': 1, 'TokenManager.tsx': 1, 'TokenTemplateLibrary.tsx': 2,
+  });
+});

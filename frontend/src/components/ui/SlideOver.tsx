@@ -11,6 +11,12 @@
 // page's compact layout it is on the panel's layer, before the panel: the
 // sheets there are z-50 (compact/BottomSheet.tsx), and a panel opened over
 // one must dim and block it.
+//
+// A message that comes up while a panel is open stands beside it, or on a
+// narrow screen at the foot, over the panel where the two meet
+// (`data-slide-over`, index.css). What a panel scrolls at the foot of the
+// screen takes `data-panel-end`, which leaves room at its end to scroll the
+// last controls clear of one.
 // ============================================
 
 import { createContext, useContext, useId, type HTMLAttributes, type ReactNode } from 'react';
@@ -123,6 +129,7 @@ function SlideOverPanel({ onClose, side, className, titleId, children }: SlideOv
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
+      data-slide-over={side}
       initial={{ x: offscreen, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}
       exit={panelExit}

@@ -16,15 +16,18 @@ import { contact } from '@/test/pointer';
 import InitiativeTracker from '../InitiativeTracker';
 import { LayoutProvider } from '@/contexts/LayoutContext';
 import { useGameStore } from '@/stores/gameStore';
-import type { CombatantEntry, Token } from '@/types';
+import type { CombatantEntry, DiceRolledEvent, Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { characterMenuRows, openCharacterMenu } from '@/test/characterMenuRows';
+import { rolledEvent } from '@/test/diceLog';
 import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const seat = vi.hoisted(() => ({ role: 'PLAYER', gameSystem: 'FIFTH_EDITION' as string | null }));
 const getCharacter = vi.hoisted(() => vi.fn());
 const rollDice = vi.hoisted(() => vi.fn());
+const showToast = vi.hoisted(() => vi.fn());
+const heard = vi.hoisted(() => new Map<string, (roll: DiceRolledEvent) => void>());
 
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
@@ -46,12 +49,12 @@ vi.mock('@/contexts/AuthContext', () => ({
 
 vi.mock('@/contexts/WebSocketContext', () => ({
   useWebSocket: () => ({
-    socket: { emit: vi.fn(), on: vi.fn(), off: vi.fn(), emitInitiativeRoll: vi.fn(), emitHitDiceSpend: vi.fn(), rollDice },
+    socket: { emit: vi.fn(), on: (event: string, fn: (roll: DiceRolledEvent) => void) => { heard.set(event, fn); }, off: vi.fn(), emitInitiativeRoll: vi.fn(), emitHitDiceSpend: vi.fn(), rollDice },
     isConnected: true,
   }),
 }));
 
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 
 vi.mock('@/services/api', () => ({ api: { getCharacter } }));
 
@@ -134,6 +137,19 @@ describe("a combatant's right-click menu", () => {
       ['Secret - target: 12', true],
       ['Grit - target: 41', undefined],
     ]);
+  });
+
+  it("says a roll's result while the Dice log is off the screen", async () => {
+    showToast.mockClear();
+    rollDice.mockReset().mockResolvedValue({ ok: true, id: 'r1' });
+    render(<InitiativeTracker />);
+
+    fireEvent.contextMenu(screen.getByText('Alice'));
+    fireEvent.click(menuItem('Roll...')!);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Picked secret roll' })); });
+    act(() => { heard.get('dice.rolled')?.(rolledEvent('r1', 17, { secret: true, heardBySome: true })); });
+
+    expect(showToast.mock.calls).toEqual([['Secret - target: 12: 17 (secret)', 'info', 4000]]);
   });
 
   it('tells the picker whether the reader is the GM', () => {

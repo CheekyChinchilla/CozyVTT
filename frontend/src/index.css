@@ -753,7 +753,8 @@ body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] [data-notice
   max-width: none;
   padding: 0.75rem;
 }
-body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] > [data-toast='info'] [data-notice] p {
+body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] > [data-toast='info'] [data-notice] p,
+body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] > [data-toast='info'] [data-notice] p {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -764,5 +765,47 @@ body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] > [data-toas
     bottom: 0;
     left: 0.5rem;
     max-width: calc(100vw - 7.25rem);
+  }
+}
+
+/*
+  A side panel (ui/SlideOver.tsx) has its Close at its top corner and controls
+  down its whole length. While one is open messages stand beside it: one at the
+  right edge keeps them left of the widest there is (42rem), and one at the left
+  edge is clear of their usual place. Below 1024 px there may be no room beside
+  it. One message at a time then stands at the foot of the screen, chosen as over
+  a sheet, whose rules these are otherwise, and may lie over the foot of the
+  panel. So what a panel scrolls at the foot of the screen ([data-panel-end])
+  always ends in 4.5rem of room, a message of two lines, and its last controls
+  can be scrolled clear of one. Under a question or another window over the panel,
+  messages are at the top again.
+*/
+@media (width >= theme(--breakpoint-lg)) {
+  body:has([data-slide-over='right']):not(:has([data-modal])) [data-toasts] {
+    right: 43rem;
+    max-width: calc(100vw - 44rem);
+  }
+}
+@media (width < theme(--breakpoint-lg)) {
+  body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] {
+    top: auto;
+    right: auto;
+    bottom: 0;
+    left: 0.5rem;
+    justify-content: center;
+    min-height: 4.5rem;
+    max-width: calc(100vw - 1rem);
+  }
+  body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] > :not(:last-child):not([data-toast='error']:not(:has(~ :not([data-toast='info'])))),
+  body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] > [data-toast='error']:not(:has(~ :not([data-toast='info']))) ~ * {
+    display: none;
+  }
+  body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] [data-notice] {
+    padding: 0.75rem;
+  }
+  [data-panel-end]::after {
+    content: '';
+    display: block;
+    height: 4.5rem;
   }
 }

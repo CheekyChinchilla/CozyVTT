@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CreatureLibrary from '../CreatureLibrary';
 import type { CreatureTemplate } from '@/types';
@@ -118,6 +118,16 @@ describe('the SRD credit in the Creature Library', () => {
     expect(onAPhone).toContainElement(search);
     expect(onAPhone).toContainElement(favourite);
     expect(onAPhone).not.toContainElement(screen.getByText(CREDIT));
+  });
+
+  // The list ends above the credit, clear of a message at the foot of the screen.
+  it.each([320, 0])('leaves the list its room for a message only where the credit is not under it, with %i SRD creatures', async (srdCount) => {
+    api.listCreatures.mockResolvedValue({ creatures: [creature({})], total: 1 });
+    api.getSeedStatus.mockResolvedValue({ srdCount, customCount: 1, seedInProgress: false, canSeed: false });
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    const list = (await screen.findByText('Boss Bat')).closest('.overflow-y-auto');
+    await waitFor(() => expect(screen.queryAllByText(CREDIT)).toHaveLength(srdCount ? 1 : 0));
+    expect(list?.hasAttribute('data-panel-end')).toBe(!srdCount);
   });
 
   // The SRD asks that a work say when it changed the material.

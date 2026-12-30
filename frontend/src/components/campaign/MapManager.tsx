@@ -617,7 +617,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
         </div>
 
         {/* Content */}
-        <div className="p-6">
+        <div data-panel-end="" className="p-6">
           {(error ?? tableSwitch.error) && (
             <ErrorLine className="mb-4 p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
