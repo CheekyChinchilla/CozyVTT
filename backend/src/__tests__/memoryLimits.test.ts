@@ -89,7 +89,7 @@ const heap: Record<string, number> = {
   'the server itself': SERVER,
   'maps, and the other large work done in their places': (READING.inAll + ROOMS.inAll) * MAP,
   'reads for changes': CONNECTIONS * READ_FOR_A_CHANGE,
-  'changes under way': UNDER_WAY.inAll + UNDER_WAY.forLittle,
+  'changes under way': UNDER_WAY.inAll + UNDER_WAY.forLittle + UNDER_WAY.inAllSignedOut,
   'bodies arriving': ARRIVING.atMostBytes,
   'messages arriving': MESSAGES_ARRIVING.atMostBytes,
   'what nobody has read yet': QUEUED_IN_ALL.atMostBytes,

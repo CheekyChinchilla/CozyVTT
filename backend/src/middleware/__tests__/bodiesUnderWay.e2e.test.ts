@@ -18,15 +18,17 @@
  */
 
 import { createHmac, randomUUID } from 'crypto';
+import { once } from 'events';
 import { Agent, request as httpRequest, type ClientRequest, type IncomingMessage, type Server } from 'http';
 import { connect, type AddressInfo, type Socket } from 'net';
 import { gzipSync } from 'zlib';
 import session from 'express-session';
 import { createApp } from '../../app';
 import { sessionOptions } from '../../config/sessionOptions';
-import { createTestUser, prisma, testEmail } from '../../__tests__/helpers/db';
+import { createTestUser, prisma, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { collected } from '../../__tests__/helpers/heldInMemory';
 import { soon } from '../../__tests__/helpers/soon';
+import * as changes from '../../services/changeThatWaits';
 import { bytesTaken, bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
 import { ARRIVING, bytesArriving } from '../bodiesArriving';
 import { BODY_ARRIVES, MAX_REQUEST_BODY_BYTES } from '../bodyParsers';
@@ -57,9 +59,10 @@ class HeldStore extends session.MemoryStore {
 const store = new HeldStore();
 const EMAIL = testEmail('bodies');
 let server: Server;
+let userId: string;
 
 beforeAll(async () => {
-  await createTestUser({ email: EMAIL });
+  userId = (await createTestUser({ email: EMAIL })).id;
   const app = createApp({ session: { ...sessionOptions, secret: SECRET, store }, generalApiLimiter: false, setupGate: false });
   await new Promise<void>((resolve) => { server = app.listen(0, '127.0.0.1', () => resolve()); });
 });
@@ -70,6 +73,7 @@ afterEach(async () => {
   expect([bytesUnderWay(), bytesArriving()]).toEqual([0, 0]);
 });
 afterAll(async () => {
+  await prisma.campaign.deleteMany({ where: { ownerId: userId } });
   await prisma.user.deleteMany({ where: { email: EMAIL } });
   server.closeAllConnections();
   await new Promise<void>((resolve) => { server.close(() => resolve()); });
@@ -417,6 +421,46 @@ describe('bodies that arrive', () => {
     expect(await crumbs.answer).toEqual(GIVEN_UP);
     // Each has counted for more than its one byte.
     expect(most).toBeGreaterThan(ARRIVING.each + 30 * ARRIVING.piece);
+  });
+});
+
+describe('a request whose sender hangs up while they are looked up, which nobody answers', () => {
+  /** Sent, and hung up on before the lookup goes on. */
+  async function hungUp(path: string, body: string, headers: Record<string, string>): Promise<void> {
+    store.held = 'get';
+    const connected = once(server, 'connection') as Promise<[Socket]>;
+    const { end, write } = unfinishedRequest({ 'content-length': String(body.length), cookie: cookieOf(randomUUID()), ...headers }, path);
+    write(body);
+    const [connection] = await connected;
+    await soon(() => store.waiting.length === 1);
+    const closed = once(connection, 'close');
+    end();
+    await closed;
+    store.letGo();
+  }
+  /** A campaign made by somebody signed in, sent as so many bytes. */
+  const saved = async (length: number, headers: Record<string, string> = {}) =>
+    send('POST', '/api/campaigns', { body: JSON.stringify({ name: 'Kept' }).padEnd(length), headers: { cookie: await signedIn(userId), ...headers } });
+
+  beforeEach(() => { jest.spyOn(changes, 'longestChange').mockReturnValue(300); });
+
+  it('counts for as long as a change may take and no longer, so two of them keep nobody from signing in or saving', async () => {
+    await hungUp('/api/auth/change-password', bodyOf(900_000), { cookie: await signedIn('ash') });
+    await hungUp('/api/auth/change-password', bodyOf(650_000), { cookie: await signedIn('elm') });
+    expect(bytesUnderWay()).toBe(bytesTaken(bodyOf(900_000).length) + bytesTaken(bodyOf(650_000).length));
+    await soon(() => bytesUnderWay() === 0);
+    expect((await send('POST', '/api/auth/login', { body: JSON.stringify({ email: EMAIL, password: TEST_PASSWORD }) })).status).toBe(200);
+    expect((await saved(200_000)).status).toBe(201);
+  });
+
+  it('takes no room from those who are signed in where its sender is not, whatever address they have', async () => {
+    const [address, another] = [from('203.0.113.9'), from('203.0.113.10')];
+    jest.replaceProperty(UNDER_WAY, 'ofOneSignedOut', bytesTaken(bodyOf(10_000).length));
+    jest.replaceProperty(UNDER_WAY, 'inAllSignedOut', bytesTaken(bodyOf(10_000).length));
+    jest.replaceProperty(UNDER_WAY, 'ofOne', bytesTaken(200_000));
+    await hungUp('/api/auth/login', bodyOf(10_000), address);
+    expect(await send('POST', '/api/auth/login', { body: bodyOf(100), headers: another })).toMatchObject(REFUSED);
+    expect((await saved(200_000, address)).status).toBe(201);
   });
 });
 

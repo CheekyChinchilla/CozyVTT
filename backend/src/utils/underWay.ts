@@ -23,8 +23,11 @@
  * may have, or a sight of the whole of the largest map from each of four pages.
  * `inAll`: everybody together. `forLittle`: besides that, for those who have no
  * more than `little` under way, so that those who fill the rest do not stop
- * everybody else's dragging, rolling and signing in. The two are what the other
- * limits leave of the heap (memoryLimits.test.ts).
+ * everybody else's dragging and rolling. `inAllSignedOut`: apart from both, for
+ * all who are not signed in, of whom each address may have `ofOneSignedOut`,
+ * eight sign-ins at once, so that neither they nor those who are signed in can
+ * fill the other's. The three are what the other limits leave of the heap
+ * (memoryLimits.test.ts).
  *
  * `atMostMs`: how long one counts at most, should what was begun with it never
  * end: longer than any change takes.
@@ -34,36 +37,44 @@ export const UNDER_WAY = {
   perSquare: 16,
   each: 40_000,
   ofOne: 32_000_000,
-  inAll: 48_000_000,
+  inAll: 44_000_000,
   forLittle: 8_000_000,
   little: 1_000_000,
+  ofOneSignedOut: 400_000,
+  inAllSignedOut: 4_000_000,
   atMostMs: 10 * 60_000,
 };
 
 const by = new Map<string, number>();
-let all = 0;
+const all = { signedIn: 0, signedOut: 0 };
 
 /** What is under way now, for the tests. */
-export const bytesUnderWay = (): number => all;
+export const bytesUnderWay = (): number => all.signedIn + all.signedOut;
 
 /** What one that was sent with so many bytes of JSON counts for, and with so many squares of a map besides. */
 export const bytesTaken = (sent: number, squares = 0): number =>
   UNDER_WAY.each + sent * UNDER_WAY.perByteSent + squares * UNDER_WAY.perSquare;
 
-/** Count one more thing of this person's as under way, sent with so many bytes and squares: what ends it, or null where there is no room for it. */
-export function beginUnderWay(who: string, sent: number, squares = 0): (() => void) | null {
+/**
+ * Count one more thing of this person's as under way, sent with so many bytes
+ * and squares: what ends it, or null where there is no room for it. One whose
+ * sender is still being looked up counts as one of somebody signed in.
+ */
+export function beginUnderWay(who: string, sent: number, squares = 0, room: keyof typeof all = 'signedIn'): (() => void) | null {
   const takes = bytesTaken(sent, squares);
   const theirs = (by.get(who) ?? 0) + takes;
-  const inAll = UNDER_WAY.inAll + (theirs <= UNDER_WAY.little ? UNDER_WAY.forLittle : 0);
-  if (theirs > UNDER_WAY.ofOne || all + takes > inAll) return null;
+  const [ofOne, inAll] = room === 'signedOut'
+    ? [UNDER_WAY.ofOneSignedOut, UNDER_WAY.inAllSignedOut]
+    : [UNDER_WAY.ofOne, UNDER_WAY.inAll + (theirs <= UNDER_WAY.little ? UNDER_WAY.forLittle : 0)];
+  if (theirs > ofOne || all[room] + takes > inAll) return null;
   by.set(who, theirs);
-  all += takes;
+  all[room] += takes;
   let isOver = false;
   const end = () => {
     if (isOver) return;
     isOver = true;
     clearTimeout(overdue);
-    all -= takes;
+    all[room] -= takes;
     const left = (by.get(who) ?? takes) - takes;
     if (left > 0) by.set(who, left);
     else by.delete(who);

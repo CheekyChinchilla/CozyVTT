@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { longestChange } from '../services/changeThatWaits';
 import { beginUnderWay, bytesTaken, UNDER_WAY } from '../utils/underWay';
 import { bodyLengthOf } from './bodyParsers';
 import { addressKey } from './failureLimiter';
@@ -22,10 +23,10 @@ const counted = new WeakMap<Request, () => void>();
 const isRead = (req: Request): boolean => ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
 
 /** Go on with the request counted as this one's, in place of whose it was before, or refuse it. */
-function countAs(who: string, sent: number, req: Request, res: Response, next: NextFunction): void {
+function countAs(who: string, sent: number, req: Request, res: Response, next: NextFunction, room?: 'signedOut'): void {
   const before = counted.get(req);
   before?.();
-  const end = beginUnderWay(who, sent);
+  const end = beginUnderWay(who, sent, 0, room);
   if (!end) {
     // Nothing reads it now, and the request is kept until its answer has gone.
     req.body = undefined;
@@ -37,6 +38,12 @@ function countAs(who: string, sent: number, req: Request, res: Response, next: N
   // hung up waits for its turn all the same. What goes on after the answer
   // keeps the request, so that lets go of the body.
   if (!before) res.once('prefinish', () => { counted.get(req)?.(); req.body = undefined; });
+  // One whose sender has gone may never be answered. What was begun for it has
+  // been done or given up after the longest an ordinary change may take: only
+  // a save over a file and a deletion can go on for longer.
+  const endWhereGivenUp = () => { if (!res.writableEnded) setTimeout(end, longestChange()).unref(); };
+  if (res.destroyed) endWhereGivenUp();
+  else res.once('close', endWhereGivenUp);
   next();
 }
 
@@ -49,15 +56,17 @@ export function countBodyRead(req: Request, res: Response, next: NextFunction): 
 }
 
 /**
- * Mounted once the sender is known; one who is not signed in goes on counting
- * by their address. A body of theirs that takes more than a little is let go
- * of: none of the few routes that answer them reads as much, and any other
- * tells them to sign in, as ever.
+ * Mounted once the sender is known; one who is not signed in counts by their
+ * address, apart from those there who are and from those being looked up. A
+ * body of theirs that takes more than they may have is let go of: none of the
+ * few routes that answer them reads as much, and any other tells them to sign
+ * in, as ever.
  */
 export function countChangesUnderWay(req: Request, res: Response, next: NextFunction): void {
   const userId = req.session?.userId;
-  const isLetGo = userId === undefined && bytesTaken(bodyLengthOf(req)) > UNDER_WAY.little;
+  const isLetGo = userId === undefined && bytesTaken(bodyLengthOf(req)) > UNDER_WAY.ofOneSignedOut;
   if (isLetGo) req.body = {};
   if (isRead(req) && !counted.has(req)) next();
-  else countAs(userId ?? addressOf(req), isLetGo ? 0 : bodyLengthOf(req), req, res, next);
+  else if (userId !== undefined) countAs(userId, bodyLengthOf(req), req, res, next);
+  else countAs(`signed out ${addressOf(req)}`, isLetGo ? 0 : bodyLengthOf(req), req, res, next, 'signedOut');
 }

@@ -50,6 +50,19 @@ it('has room for everybody’s up to the cap on all, and some beside it for thos
   expect(begin('yew', 10 * KB)).toBe(true);
 });
 
+it('has room for those who are not signed in that nobody else’s is, and that takes none of theirs', () => {
+  jest.replaceProperty(UNDER_WAY, 'ofOneSignedOut', 30 * KB);
+  jest.replaceProperty(UNDER_WAY, 'inAllSignedOut', 50 * KB);
+  const signedOut = (who: string, sent: number) => {
+    const end = beginUnderWay(who, sent, 0, 'signedOut');
+    if (end) ends.push(end);
+    return end !== null;
+  };
+  expect([begin('ash', 100 * KB), begin('elm', 100 * KB), begin('fir', 21 * KB)]).toEqual([true, true, false]);
+  expect([signedOut('here', 30 * KB), signedOut('here', 1), signedOut('there', 20 * KB), signedOut('there', 1)]).toEqual([true, false, true, false]);
+  expect([begin('fir', 20 * KB), begin('oak', 20 * KB)]).toEqual([true, true]);
+});
+
 it('ends each once', () => {
   const [first, second] = [beginUnderWay('ash', 50 * KB), beginUnderWay('ash', 40 * KB)];
   first?.();

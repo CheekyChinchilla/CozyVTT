@@ -342,13 +342,15 @@ info:
       squares that a live event names in its `cells` count 16 bytes each in
       place of their JSON. What one user has under way, live events included,
       may come to 32 MB of that, which is 1.1 MB of JSON, and everybody's
-      together to 48 MB, with 8 MB besides for those who have no more than 1 MB
-      under way. Changes sent one after another never come to it. A JSON body is counted once it has
-      arrived. Until the server has looked up who sent it, it counts as its
-      address's (its network's, for IPv6), and so do requests from somebody not
-      signed in, of whom a JSON body of more than 34 KB is taken as an empty
-      one. This refusal can therefore come ahead of the sign-in, the global API
-      limit (and then without `RateLimit-*` headers) and the route's own
+      together to 44 MB, with 8 MB besides for those who have no more than 1 MB
+      under way. Changes sent one after another never come to it. A JSON body
+      is counted once it has arrived. Until the server has looked up who sent
+      it, it counts as its address's (its network's, for IPv6). Requests from
+      somebody not signed in go on doing so, in room of their own: 400 KB an
+      address and 4 MB for all of them, and a JSON body of theirs of more than
+      12 KB is taken as an empty one. A request that is never answered, since
+      whoever sent it hung up, counts for 28 seconds more. This refusal can
+      therefore come ahead of the sign-in, the global API limit (and then without `RateLimit-*` headers) and the route's own
       checks. A JSON body sent with a `GET` is counted too, and that `GET`
       refused with `You have too many requests waiting already. Try again in a
       moment.`

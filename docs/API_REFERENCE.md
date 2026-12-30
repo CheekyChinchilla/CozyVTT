@@ -2422,13 +2422,16 @@ list of creatures (see [Character Endpoints](#character-endpoints)), and so does
 a moment." Each counts for the most it can take in the server's memory, 28 bytes for
 a byte of its JSON and 40 KB besides; the squares that a live event names in its
 `cells` count 16 bytes each in place of their JSON. One user may have 32 MB of
-that under way, which is 1.1 MB of JSON, and everybody 48 MB, with 8 MB besides
+that under way, which is 1.1 MB of JSON, and everybody 44 MB, with 8 MB besides
 for those who have no more than 1 MB. Changes sent one after another
 never come to it. JSON is counted once it has arrived, before the server has
 looked at who sent it, so until then it counts as that of the address it comes
 from, and this refusal comes before the sign-in and
-the route's own checks. Requests from somebody not signed in count as their
-address's too, and a JSON body of theirs over 34 KB is taken as an empty one. A `GET` sent with JSON counts as well, and is refused
+the route's own checks. Requests from somebody not signed in go on counting as
+their address's, which may have 400 KB, in 4 MB kept for all who are not signed
+in, and a JSON body of theirs over 12 KB is taken as an empty one. One that is
+never answered, since whoever sent it hung up, counts for 28 seconds more.
+A `GET` sent with JSON counts as well, and is refused
 with "You have too many requests waiting already. Try again in a moment." The WebSocket limits are not
 HTTP responses: an event past its limit is dropped, or answered with one `error`
 event, as the WebSocket guide lists.
