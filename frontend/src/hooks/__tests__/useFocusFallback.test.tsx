@@ -10,7 +10,10 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useFocusFallback } from '../useFocusFallback';
 
 const button = (name: string) => screen.getByRole('button', { name });
-const settled = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 80); }); });
+/** Longer than the fallback waits, a little at a time, since React draws as each `act` ends. */
+async function settled() {
+  for (let part = 0; part < 8; part += 1) await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 10); }); });
+}
 /** Presses the button with the keyboard on it, and `then` before anything has settled. */
 async function press(name: string, then = () => {}) {
   act(() => button(name).focus());
@@ -79,6 +82,96 @@ describe('the focus after its control has left the page', () => {
     fireEvent.click(button('Remove rope'));
     await settled();
     expect(document.body).toHaveFocus();
+  });
+
+  it('goes on once a row that fades, out of reach meanwhile, has gone', async () => {
+    render(<Rows />);
+    const row = screen.getByTestId('rope');
+    act(() => button('Remove rope').focus());
+    // As a browser does with the focus in a part made inert, and jsdom does not.
+    act(() => {
+      row.setAttribute('inert', '');
+      button('Remove rope').blur();
+    });
+    await settled();
+    expect(document.body).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove rope', hidden: true }));
+    await settled();
+    expect(screen.getByTestId('lamp')).toHaveFocus();
+  });
+
+  it('goes to what a button is in once its own press has turned it off, and stays on one soon on again', async () => {
+    function Zoom() {
+      useFocusFallback();
+      const [zoom, setZoom] = useState(1);
+      const [working, setWorking] = useState(false);
+      const work = () => { setWorking(true); setTimeout(() => setWorking(false), 5); };
+      return (
+        <main>
+          <div data-testid="tools">
+            <button type="button" disabled={zoom === 2} onClick={() => setZoom(2)}>Zoom in</button>
+            <button type="button" disabled={working} onClick={work}>Roll</button>
+          </div>
+        </main>
+      );
+    }
+    render(<Zoom />);
+    await press('Zoom in');
+    expect(screen.getByTestId('tools')).toHaveFocus();
+    await press('Roll');
+    expect(button('Roll')).toHaveFocus();
+  });
+
+  it('goes to the start of what came in its place, before what stands next', async () => {
+    function Settings() {
+      useFocusFallback();
+      const [loaded, setLoaded] = useState(false);
+      return (
+        <main>
+          {loaded ? <section key="loaded" data-testid="settings"><input aria-label="Name" /></section> : <section key="failed"><button type="button" onClick={() => setLoaded(true)}>Try again</button></section>}
+          <section>Mail</section>
+        </main>
+      );
+    }
+    render(<Settings />);
+    await press('Try again');
+    expect(screen.getByTestId('settings')).toHaveFocus();
+  });
+
+  it('stays in a sheet open over the page, whose message has gone too by then', async () => {
+    function Sheet() {
+      useFocusFallback();
+      const [state, setState] = useState<'refused' | 'sending' | 'sent'>('refused');
+      const retry = () => { setState('sending'); setTimeout(() => setState('sent'), 5); };
+      return (
+        <>
+          <main>The map</main>
+          <div role="dialog" aria-label="Chat">
+            <div role="log"><p key={state === 'sent' ? 'new' : 'old'}>Hello {state === 'refused' && <button type="button" onClick={retry}>Retry</button>}</p></div>
+          </div>
+        </>
+      );
+    }
+    render(<Sheet />);
+    await press('Retry');
+    expect(screen.getByRole('log')).toHaveFocus();
+  });
+
+  it('goes to the sheet open over the page after a question asked from it', async () => {
+    function Sheet() {
+      useFocusFallback();
+      const [asked, setAsked] = useState(true);
+      return (
+        <>
+          <main>The map</main>
+          <div role="dialog" aria-label="Party">Nobody</div>
+          {asked && <div><button type="button" onClick={() => setAsked(false)}>Yes</button></div>}
+        </>
+      );
+    }
+    render(<Sheet />);
+    await press('Yes');
+    expect(screen.getByRole('dialog')).toHaveFocus();
   });
 
   it('is left to the page that has come in its place', async () => {

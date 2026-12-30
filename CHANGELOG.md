@@ -256,7 +256,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A button that works for a moment keeps the keyboard.** **Duplicate** in the **Token Roster**, **Roll** in the **Dice** panel and others turned off while they worked, and a browser may take the keyboard off a button that is off. Each now keeps it, does nothing more until it is done, and tells a screen reader that it is off meanwhile.
 
-- **The keyboard stays near a row or a panel that goes away.** After you removed a row or an entry of a sheet, deleted a map or a document, or pressed another button that goes away with its press, the focus was on nothing, and a screen reader lost its place. It is now on the row beside it, the list, the window or the page.
+- **The keyboard stays near a row or a panel that goes away.** After you removed a row or an entry of a sheet, deleted a map or a document, or pressed another button that goes away or turns off with its press, such as **Zoom In** at its nearest, the focus was on nothing, and a screen reader lost its place. It is now on the row beside it, the list, the group of buttons, the window or the page.
 
 - **The keyboard starts on a page's title when you go to another page.** A link, a button or being sent somewhere, such as to the dashboard from a campaign you are not in, left it on nothing. A screen reader said nothing of the new page.
 

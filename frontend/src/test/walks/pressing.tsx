@@ -232,8 +232,7 @@ export async function pressEverything(path: string, { look, share: [which, of, p
       continue;
     }
     // What has no place for the focus of its own is given one a moment later.
-    // A button with nothing left to do keeps it in a browser, where jsdom has it on nothing.
-    const isLost = () => document.activeElement === document.body && !(element.isConnected && element.matches(':disabled'));
+    const isLost = () => document.activeElement === document.body;
     const settle = async () => { for (let tries = 0; tries < 20 && isLost(); tries += 1) await moment(20); };
     await settle();
     look?.();

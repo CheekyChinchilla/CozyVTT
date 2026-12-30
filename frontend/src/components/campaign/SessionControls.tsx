@@ -7,7 +7,7 @@
  * Players see a read-only session status indicator instead.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import { Play, Pause, Square, RotateCcw, Clock, Hash } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import Toast, { useToast } from '@/components/Toast';
@@ -15,6 +15,7 @@ import api from '@/services/api';
 import { CampaignStatus } from '@/types';
 import EndSessionModal from '@/components/campaign/EndSessionModal';
 import Button from '@/components/ui/Button';
+import { useFocusNext } from '@/hooks/useFocusNext';
 import { apiErrorMessage } from '@/utils/errors';
 import { unlessBusy } from '@/utils/unlessBusy';
 
@@ -64,6 +65,8 @@ export default function SessionControls() {
 
   const [isLoading, setIsLoading] = useState(false);
   const [isEndModalOpen, setIsEndModalOpen] = useState(false);
+  const panelId = useId();
+  const focusNext = useFocusNext();
 
   const status = campaign?.status ?? CampaignStatus.PREPARATION;
   // The buttons follow the open session, running or paused, and the status
@@ -141,13 +144,14 @@ export default function SessionControls() {
       updateCampaignStatus(CampaignStatus.INACTIVE);
       setActiveSession(null);
       setIsEndModalOpen(false);
+      focusNext(panelId);
       showToast(`Session ${activeSession.sessionNumber} ended.${saveState ? ' State saved.' : ''}`, 'success');
     } catch (err) {
       showToast(apiErrorMessage(err) || 'Failed to end session. Try again.', 'error');
     } finally {
       setIsLoading(false);
     }
-  }, [campaign, activeSession, isLoading, updateCampaignStatus, setActiveSession, showToast]);
+  }, [campaign, activeSession, isLoading, updateCampaignStatus, setActiveSession, showToast, focusNext, panelId]);
 
   // ============================================
   // Render
@@ -160,7 +164,7 @@ export default function SessionControls() {
 
   return (
     <>
-      <div className="glass-panel p-4 space-y-3">
+      <div id={panelId} tabIndex={-1} className="glass-panel p-4 space-y-3">
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
