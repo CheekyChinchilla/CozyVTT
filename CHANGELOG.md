@@ -367,6 +367,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A roll from a menu, a stat block or a character sheet shows its result when you cannot see the Dice panel.** With the panel closed, only a roll from a sheet gave a message, and none came while a sheet covered the open panel. Your own rolls alone give one, and only the newest shows. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
 
+- **An initiative roll tells you what you got.** **Roll Initiative** closed its menu and showed nothing unless the **Initiative** or **Dice** tab was open. A message now gives the token's name and its number when you can see neither. See [Rolling Your Own Initiative](docs/PLAYER_GUIDE.md#rolling-your-own-initiative).
+
 - **A secret roll from a character sheet shows its result once.** With the **Dice** panel out of sight it opened the **Secret Roll** window and gave a message as well. Now the window alone opens.
 
 - **A message no longer covers a side panel.** It came up over the **Close** button and the controls at the top of **Edit Token**, **Token Manager** and the other panels. It now stands beside the panel, or below it on a phone or a tablet, where the panel is a little shorter meanwhile.

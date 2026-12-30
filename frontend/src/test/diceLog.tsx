@@ -15,8 +15,8 @@ function DiceLog() {
   return <div ref={ref} />;
 }
 
-/** Puts a Dice log on the screen until the test ends. jsdom lays nothing out, so it is said to be there. */
-export function showDiceLog() {
+/** Everything `draw` puts on the page that asks whether it is on the screen is told it is, as jsdom lays nothing out. */
+export function drawnOnScreen(draw: () => void) {
   type Report = (entries: Array<Pick<IntersectionObserverEntry, 'isIntersecting' | 'target'>>) => void;
   const before = Reflect.get(globalThis, 'IntersectionObserver') as unknown;
   vi.stubGlobal('IntersectionObserver', class {
@@ -25,10 +25,15 @@ export function showDiceLog() {
     observe(target: Element) { this.report([{ isIntersecting: true, target }]); }
     disconnect() {}
   });
+  draw();
+  vi.stubGlobal('IntersectionObserver', before);
+}
+
+/** Puts a Dice log on the screen until the test ends. */
+export function showDiceLog() {
   useGameStore.getState().setSessionTab('dice');
   useGameStore.getState().setSessionShown(true);
-  render(<DiceLog />);
-  vi.stubGlobal('IntersectionObserver', before);
+  drawnOnScreen(() => { render(<DiceLog />); });
 }
 
 /** A roll as the table is told of it. */

@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { campaignHasCharacter as campaignHasTokenCharacter, canRollTokenCharacter } from '@/utils/tokenCharacter';
 import { tokenTemporaryHp, type TemporaryHpTarget } from '@/utils/temporaryHp';
 import { useTableRoll } from '@/hooks/useTableRoll';
+import { useInitiativeRoll } from '@/hooks/useInitiativeRoll';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { fromToken, secretRoll } from '@/utils/secretRolls';
@@ -321,6 +322,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const { socket, joinedEpoch, status: connection } = useWebSocket();
   const tableRoll = useTableRoll(socket);
   const { user } = useAuth();
+  const rollInitiative = useInitiativeRoll(socket, user?.id);
   const isGM = userRole === 'GM';
   // On the compact layout the token and door menus are action sheets.
   const compact = useCompactLayout();
@@ -3876,9 +3878,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
    * and the tracker's own die button cannot disagree.
    */
   const rollInitiativeForToken = (tokenId: string) => {
-    if (!socket || !currentMap) return;
+    if (!currentMap) return;
     const token = tokens.find((t) => t.id === tokenId);
-    socket.emitInitiativeRoll({
+    rollInitiative({
       tokenId,
       mapId: currentMap.id,
       characterName: token ? tokenPublicName(token) : undefined,
