@@ -44,6 +44,7 @@ import { resetAdminMfaPolicyCache, restartAdminMfaGrace } from '../services/admi
 import { DatabaseReplaced, LIVE_CHANGE, changeThatWaits } from '../services/changeThatWaits';
 import { NOT_AN_ADMIN, NotAnAdminNow, askAdminAgain, beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
 import { isAdminNow } from '../services/permissions';
+import { SIGN_IN_ASKED } from '../services/signedIn';
 import { keepSignInFromRunningOut } from '../services/signInOfRequest';
 import { buildDumpArgs, buildRestoreArgs, loadCertainlyFailed, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
@@ -72,6 +73,7 @@ import { backupsInProgress } from '../services/backupsInProgress';
 import { uploadsDiskUsage } from '../services/uploadsDisk';
 import logger from '../utils/logger';
 import { waitAMomentFor } from '../utils/backgroundWork';
+import { within } from '../utils/within';
 import { noteDone } from '../utils/whoseWork';
 import { NO_TURN, NotMade, Refused } from '../utils/refused';
 import { route, sendRefusal } from '../middleware/route';
@@ -1334,7 +1336,8 @@ function notRestored(error: unknown, why: typeof NOT_RESTORED): unknown {
 
 /** Ask that the sign-in a restore was asked with has not ended since. Throws what is answered otherwise, said as in `why`. */
 async function holdRestoreToSignIn(req: Request, why: typeof NOT_RESTORED): Promise<void> {
-  const ended = await refusalNow(req, 'signedIn', { isAfterAWait: true }).catch((err: unknown) => {
+  const asked = refusalNow(req, 'signedIn', { isAfterAWait: true });
+  const ended = await within(SIGN_IN_ASKED.atMostMs, 'Asking whether whoever asked for a restore is signed in', asked).catch((err: unknown) => {
     logger.error('Could not read the session store to ask for a sign-in again', { err });
     throw new Refused({ ...NO_TURN, message: why.signInUnread, retryAfter: RESTORE_AGAIN_SECONDS });
   });

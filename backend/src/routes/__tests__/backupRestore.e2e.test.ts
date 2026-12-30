@@ -1162,6 +1162,24 @@ describe('while a restore runs', () => {
     expect(answer).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_RESTORED.signInUnread }, again: '5' });
   });
 
+  it('replaces nothing where the server does not hear in time whether whoever asked still is signed in', async () => {
+    const { store } = sessionConfig;
+    if (!store) throw new Error('The server names no session store');
+    const read = store.get.bind(store);
+    let undo: { restore: () => void }[] = [];
+    const answer = await replacingNothing(async () => {
+      const slow = jest.spyOn(store, 'get').mockImplementation((sid, done) => { setTimeout(() => { read(sid, done); }, 1_000); });
+      // The restore's own time would run out before the store answers.
+      undo = [
+        { restore: () => { slow.mockRestore(); } },
+        jest.replaceProperty(sessions.SIGN_IN_ASKED, 'atMostMs', 100),
+        jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400),
+        jest.replaceProperty(WAITING_TRANSACTION, 'workMs', 400),
+      ];
+    }, async () => { for (const each of undo) each.restore(); });
+    expect(answer).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_RESTORED.signInUnread }, again: '5' });
+  });
+
   it('goes through for one who set a new password in the same browser meanwhile', () => withAsker(async ({ agent }) => {
     const calls = stubTools();
     const safetyCopy = holdTool('pg_dump');

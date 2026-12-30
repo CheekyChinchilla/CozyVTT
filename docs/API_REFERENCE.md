@@ -2126,7 +2126,7 @@ Whoever asked is asked for their role and their sign-in again before that, and o
 administrator any more gets `403`, one whose sign-in has ended, by signing out, a new password or its
 30-day limit for example, gets `401` with `code: "NOT_SIGNED_IN"`, and nothing is replaced. Where that
 cannot be asked, because something else has had their account for 18 seconds, too many changes wait
-already or the server cannot read the sign-in, the answer is `503`, or `429` when the changes waiting
+already or the server cannot read the sign-in within 5 seconds, the answer is `503`, or `429` when the changes waiting
 are their own, each with `Retry-After: 5`, and nothing is replaced either. Every one of these messages
 says that nothing was restored and, once the safety backup is made, that it is kept. The sign-in does not run out while
 its restore is under way.

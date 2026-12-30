@@ -17256,9 +17256,9 @@ paths:
             is an administrator, because something else had their
             account for 18 seconds or too many changes wait already (see
             Changes that wait), or whether they are signed in, because the
-            session store could not be read (`Retry-After: 5`). Nothing was
-            restored then, and the message says so and that the safety backup
-            is kept.
+            session store could not be read within 5 seconds
+            (`Retry-After: 5`). Nothing was restored then, and the message says
+            so and that the safety backup is kept.
           headers:
             Retry-After:
               description: Seconds to wait before trying again (60, or 5 where the server could not check who asked).
