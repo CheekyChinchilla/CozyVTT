@@ -727,7 +727,8 @@
   where messages come up on the other pages, and a sheet has roll buttons down
   to the bar at its foot. While one is open the newest message alone stands in
   that bar, on the left of its Close, its text cut to one line, or on a phone to
-  the two that fit, so that it never grows up over the rolls. Under a question
+  the two that fit, so that it never grows up over the rolls. An error stays its
+  time out there while rolls are made, and their newest is next. Under a question
   or another window over the sheet, whose buttons are at its foot, messages are
   at the top again. The numbers are the frame's (character/sheetShell.ts): a
   window 72rem wide and 95 percent of the screen's height at most, or on a
@@ -742,7 +743,9 @@ body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] {
   min-height: 4.5rem;
   max-width: min(36rem, 100vw - 12rem);
 }
-body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] > :not(:last-child) {
+/* One at a time: the newest, or an error that only messages of rolls (info) have come after. */
+body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] > :not(:last-child):not([data-toast='error']:not(:has(~ :not([data-toast='info'])))),
+body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] > [data-toast='error']:not(:has(~ :not([data-toast='info']))) ~ * {
   display: none;
 }
 body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] [data-notice] {

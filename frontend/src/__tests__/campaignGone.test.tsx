@@ -47,7 +47,7 @@ type Window = (typeof WINDOWS)[number];
 
 let endTable: (revoked: AccessRevoked) => void;
 let hold: (held: boolean) => void;
-let say: (message: string) => string;
+let say: ReturnType<typeof useToast>['showToast'];
 
 function CampaignPage({ compact }: { compact: boolean }) {
   endTable = useAccessRevoked();
@@ -202,6 +202,31 @@ it("cuts a long message to the lines the bar at a sheet's foot holds, with the w
     style.textContent = `${computer} ${phone}`;
     expect(lines()).toBe('2');
     expect(screen.getByRole('alert')).toHaveTextContent(long);
+  } finally {
+    style.remove();
+  }
+});
+
+it('keeps an error in sight over a sheet while its time lasts, with the newest message after it', async () => {
+  const css = await import('@/index.css?raw');
+  const style = document.createElement('style');
+  style.textContent = (css.default.match(/^body:has\(\[data-sheet-window\]\)[^{]*\{[^}]*\}/gm) ?? []).join(' ');
+  document.head.append(style);
+  try {
+    arrive(false);
+    openIt("a character's sheet", false);
+    act(() => { say('Strength Check: 5'); say('Roll not made', 'error'); say('Dexterity Check: 9'); say('Wisdom Check: 12'); });
+    const inSight = () => screen.getAllByText(/Check|Roll|[Ss]ave/).filter((message) => getComputedStyle(message.closest('[data-toasts] > *') ?? message).display !== 'none').map((message) => message.textContent);
+    expect(inSight()).toEqual(['Roll not made']);
+    act(() => { say('Save not made', 'error'); });
+    expect(inSight()).toEqual(['Save not made']);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification: Save not made' }));
+    await waitFor(() => expect(inSight()).toEqual(['Roll not made']));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification: Roll not made' }));
+    await waitFor(() => expect(inSight()).toEqual(['Wisdom Check: 12']));
+    // Only a roll waits: any other message takes the place of an error.
+    act(() => { say('Roll not made', 'error'); say('The save went through', 'success'); });
+    expect(inSight()).toEqual(['The save went through']);
   } finally {
     style.remove();
   }
