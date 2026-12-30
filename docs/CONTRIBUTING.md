@@ -54,7 +54,7 @@ If you become a collaborator, here's what the codebase expects:
 - **Long lists** — a row of a list that can grow long, or that stands beside a
   box someone types in, is a component of its own in `memo`, given a handler
   through `useStableHandler` (`frontend/src/hooks/useStableHandler.ts`): a
-  function made at each draw draws every row again. `memoisedRows.test.ts` fails
+  function made at each draw draws every row again. `markup.test.ts` fails
   on one, and `watchRowDraws` (`frontend/src/test/rowDraws.ts`) counts the rows
   drawn. A row that names an installed game system calls `useInstalledSystems` itself
 - **Tests** — new features should include tests; bug fixes should include a regression test that fails before the fix. A new HTTP route fails `backend/src/routes/__tests__/routeInventory.test.ts` until it is listed there, with the file of a test that sends a request to it, and `backend/src/routes/__tests__/apiKeyRoutes.e2e.test.ts` until it is placed for API keys: its rule in `backend/src/services/apiKeyPermissions.ts` and its line in that test's `PLACEMENTS`
@@ -123,32 +123,31 @@ What a key gives the focus is scrolled into view whole, with its ring, clear of 
 nothing of its own for it.
 
 A box that scrolls or clips needs 4 px of padding (`p-1`) around the controls in it, with `-m-1` where
-they should stay in line, or `focus-inside`. `src/test/ringRoom.ts` finds the boxes that cut a ring
-off, across the components a control is drawn through. The line of what is chosen lies inside its own
-edge, so that it is told from the ring outside.
+they should stay in line, or `focus-inside`. `src/__tests__/controlMarks.test.ts` finds a box that cuts
+a ring off in the component it is drawn in. The line of what is chosen lies inside its own edge, so that
+it is told from the ring outside.
 
 Never put a control inside another. A card that opens on a press anywhere is a plain box that takes the
 click and holds a button of its own for the keyboard, laid over the box with `pointer-events-none`,
 beside its other buttons (`components/character/CharacterCard.tsx`).
 Anything a click presses needs a control of its own for the keyboard: a button, a link, or one laid over
-it as on the card. `src/__tests__/nestedControls.test.ts` finds a control inside another anywhere in the
-app, and a box that only a click presses.
+it as on the card.
 
 A button, box, tick or list in a list's row or on a card says which one it is for in its `aria-label`, which
 starts with or holds the words on it or its label: `Set Active: Cave`, `Remove Goblin from map`,
-`Quantity: Rope`. `src/__tests__/rowNames.test.ts` finds one whose name is the same on every row.
-Take a row's name from `namesApart` (`src/utils/namesApart.ts`), which tells rows of one name apart by
-their place, `Goblin (2 of 3)`; the same test finds a row's own name used as it is, and
-`src/__tests__/repeatedRows.test.tsx` draws every list of the sheets with each row twice, to edit and to
-view, while `everyPressOnThePages.test.tsx` and `everyPressAtTheTable.test.tsx` press everything on
-each page and in each window and fail on any two controls of one name. The name of a group around them does
-not tell them apart. A button named by what is drawn in it adds its place with `WhichOf` (`src/components/common/`).
+`Quantity: Rope`. Take a row's name from `namesApart` (`src/utils/namesApart.ts`), which tells rows of one
+name apart by their place, `Goblin (2 of 3)`; `src/__tests__/repeatedRows.test.tsx` draws every list of the
+sheets with each row twice. The name of a group around them does not tell them apart. A button named by what
+is drawn in it adds its place with `WhichOf` (`src/components/common/`).
 Every other control has a name too, in each state it is drawn in: words, a label, an `aria-label` or a
-`title`. `src/__tests__/controlNames.test.ts` finds one with none, such as an icon alone.
+`title`.
+
+`src/__tests__/markup.test.ts` reads every component's source and holds it to these rules, one list with an
+example of each, and to a main part and a title on every page.
 
 The cross that empties a search box is `ClearSearch` (`src/components/common/`), which puts the focus in
 the box as it goes, and the buttons that turn a list's pages are `Pager` there, which stays drawn while a
-page is read. `src/__tests__/searchesAndPages.test.tsx` finds either drawn without them.
+page is read.
 
 A button that turns itself off needs nothing: `src/hooks/useFocusKeptOverWork.ts` gives it the focus back
 when it is on again, or, once no request is open, passes the focus to the button that does the opposite
@@ -156,12 +155,12 @@ when it is on again, or, once no request is open, passes the focus to the button
 
 Each page has an `h1`, which takes the focus as someone arrives there (`src/hooks/useFocusOnArrival.ts`),
 unless the page puts the focus somewhere itself. What a page shows in its place, a refusal or a thing that is
-gone, has one too. `src/__tests__/focusOnArrival.test.tsx` fails for a page, or one of these, without one.
+gone, has one too.
 
 A word to press in a notice (`role="alert"`, `role="status"`) is 44 by 44 pixels with `notice-target`, which
 runs 12 pixels over its line above and below. Give the notice that much padding (`py-3`, or
 `has-[.notice-target]:py-3` where the word is not always there), or part of the place is off the screen or
-under what comes next. `src/__tests__/noticeTargets.test.ts` adds up the padding round each.
+under what comes next.
 
 A failure is told in the server's sentence (`apiErrorMessage` in `src/utils/errors.ts`) or in one of ours,
 never in an error's own message, which a library or the browser worded. An error of ours with a sentence for
@@ -170,9 +169,7 @@ message on its way to a page.
 Our sentence says what failed and what to do next, `Failed to load users. Reload the page to try again.`;
 the same test finds one that stops at the first part.
 Clear it before asking the server again: `src/hooks/useMessageInSight.ts` scrolls a message that comes into
-view, and the same words left standing bring nothing. `src/__tests__/messagesInSight.test.tsx` finds a press
-that leaves them, and the two press-everything tests have the server refuse every change and find a message
-said out of sight.
+view, and the same words left standing bring nothing.
 
 Something shown once, such as a new API key, has the focus on its Copy as it comes, and the button that puts
 it away does so through `useOnceSeen` (`src/hooks/useOnceSeen.ts`), so a second Enter cannot lose it.

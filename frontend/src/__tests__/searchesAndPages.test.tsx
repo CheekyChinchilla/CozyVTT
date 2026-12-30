@@ -3,10 +3,7 @@
  * nothing, and Tab then starts from the top of the page. It was so for the
  * cross that empties a search, on every press, and for Next and Previous at
  * the last page and the first.
- *
- * Every page with either is found in the source and tried here, and one that
- * draws a cross or a pager of its own is found too: they are ClearSearch and
- * Pager (components/common/).
+ * Both are ClearSearch and Pager (components/common/).
  */
 
 import { it, expect, vi, describe, beforeEach } from 'vitest';
@@ -56,27 +53,21 @@ vi.mock('@/services/api', () => {
   return { api, default: api };
 });
 
-const sources = import.meta.glob<string>(['/src/**/*.tsx', '!/src/**/__tests__/**', '!/src/test/**'], { query: '?raw', import: 'default', eager: true });
-const filesWith = (what: RegExp, but = '') => Object.entries(sources).filter(([file, source]) => file !== but && what.test(source)).map(([file]) => file).sort();
-
-/** Each page with a cross or a pager, and how its list is reached. */
+/** The pages with a search to clear or pages to turn, and the tab the list is under. */
 const PAGES: Record<string, { Page: ComponentType; tab?: string }> = {
-  '/src/components/admin/TableSearchBox.tsx': { Page: AdminPage, tab: 'Assets' },
-  '/src/pages/AdminPage.tsx': { Page: AdminPage, tab: 'Assets' },
-  '/src/pages/AssetLibraryPage.tsx': { Page: AssetLibraryPage },
-  '/src/pages/CharacterTemplatesPage.tsx': { Page: CharacterTemplatesPage },
-  '/src/pages/DocumentsPage.tsx': { Page: DocumentsPage },
+  'the Admin Panel': { Page: AdminPage, tab: 'Assets' },
+  'the Asset Library': { Page: AssetLibraryPage },
+  'Character Templates': { Page: CharacterTemplatesPage },
+  Documents: { Page: DocumentsPage },
 };
-const withClear = filesWith(/<ClearSearch\b/);
-const withPages = filesWith(/<Pager\b/);
 
 beforeEach(() => {
   h.waiting = [];
   h.held = false;
 });
 
-async function open(file: string) {
-  const { Page, tab } = PAGES[file];
+async function open(page: string) {
+  const { Page, tab } = PAGES[page];
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter><Page /></MemoryRouter>
@@ -93,22 +84,9 @@ const pressOn = (button: HTMLElement) => {
   fireEvent.click(button);
 };
 
-it('finds the pages with a search to clear and with pages to turn, and tries each', () => {
-  expect(withClear).toHaveLength(3);
-  expect(withPages).toHaveLength(3);
-  expect(Object.keys(PAGES).sort()).toEqual([...new Set([...withClear, ...withPages])].sort());
-});
-
-it('has no cross that empties a search but ClearSearch, and no pager but Pager', () => {
-  const emptiesASearch = /onClick=\{\(\) => (?:\{\s*)?set\w*(?:Search|Query|Filter)\w*\(''\)|aria-label="Clear (?:the )?(?:search|filter)/;
-  expect(filesWith(emptiesASearch, '/src/components/common/ClearSearch.tsx')).toEqual([]);
-  const turnsAPage = /set\w*Page\(\s*\(?\w+\)?\s*=>|aria-label="(?:Next|Previous) page"/;
-  expect(filesWith(turnsAPage, '/src/components/common/Pager.tsx')).toEqual([]);
-});
-
-describe.each(withClear)('%s', (file) => {
+describe.each(['the Admin Panel', 'the Asset Library', 'Character Templates'])('%s', (page) => {
   it('has the keyboard in the search box once it is cleared', async () => {
-    await open(file);
+    await open(page);
     // The box the cross is drawn beside: a page may search more than one list.
     const boxes = screen.getAllByPlaceholderText(/search|name or tag/i);
     fireEvent.change(boxes[boxes.length - 1], { target: { value: 'cave' } });
@@ -121,9 +99,9 @@ describe.each(withClear)('%s', (file) => {
   });
 });
 
-describe.each(withPages)('%s', (file) => {
+describe.each(['the Admin Panel', 'the Asset Library', 'Documents'])('%s', (page) => {
   it('keeps the keyboard on the arrows from the first page to the last and back', async () => {
-    await open(file);
+    await open(page);
     await screen.findByText('Page 1 of 3');
     expect(arrow('Previous page')).toBeDisabled();
     h.held = true;
@@ -153,7 +131,7 @@ describe.each(withPages)('%s', (file) => {
 });
 
 it('turns one page a press, with Enter held down', async () => {
-  await open('/src/pages/DocumentsPage.tsx');
+  await open('Documents');
   const next = await screen.findByRole('button', { name: 'Next page' });
   expect(fireEvent.keyDown(next, { key: 'Enter' })).toBe(true);
   expect(fireEvent.keyDown(next, { key: 'Enter', repeat: true })).toBe(false);

@@ -1,11 +1,8 @@
 /**
- * Every way out of a page asks whatever holds work on it.
- *
- * The questions were put on one link at a time, and a link nobody had
- * thought of lost what they guard: the notice that sends an administrator to
- * set up two-factor authentication, and Sign Out. The app itself is drawn
- * here, in its own router and with its own sign-in, and every link, button
- * and menu row on its pages is pressed with a guard up.
+ * A secret shown once is asked about on the ways out of its page, and stays
+ * there with the sign-in over. The app itself is drawn here, in its own router
+ * and with its own sign-in. Every other way out is pressed with work held by
+ * npm run test:walks.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
@@ -14,7 +11,6 @@ import App from '@/App';
 import AppRouter from '@/AppRouter';
 import { queryClient } from '@/lib/queryClient';
 import { api } from '@/services/api';
-import { registerLeaveGuard } from '@/services/pageLeave';
 import { aMomentLater, historySettles, reloadAsks } from '@/test/leavingAPage';
 import { onSheetEntry } from '@/components/campaign/compact/sheetHistory';
 
@@ -155,98 +151,6 @@ afterEach(async () => {
   cleanup();
   queryClient.clear();
   await act(historySettles);
-});
-
-/**
- * The profile has a button for every theme and font, and each press draws the
- * whole page again, so its walk is made in parts, a test each. A control in
- * neither picker is in the last part, so a new one is always in some walk.
- */
-type ProfilePart = 'the first themes' | 'the other themes' | 'the fonts' | 'everything else';
-const profilePart = (element: Element): ProfilePart => {
-  const section = element.closest('section');
-  const heading = section?.querySelector('h2, h3')?.textContent;
-  if (heading === 'Font Family') return 'the fonts';
-  if (heading !== 'Color Theme') return 'everything else';
-  return [...section!.querySelectorAll('button')].findIndex((button) => button === element) < 8 ? 'the first themes' : 'the other themes';
-};
-/** Ways out each part has to have asked about. A picker's buttons lead nowhere. */
-const PROFILE: Record<ProfilePart, string[]> = {
-  'everything else': ['Sign Out', 'Set it up now', 'Back to dashboard', 'Enable'],
-  'the first themes': [],
-  'the other themes': [],
-  'the fonts': [],
-};
-
-/**
- * The Admin Panel's tabs, each with something it shows only once the server
- * has answered: a walk that did not wait for it pressed the tabs and nothing
- * in them. The first is walked with what is round the tabs.
- */
-const ADMIN_TABS: Record<string, string> = {
-  Dashboard: 'Asset Breakdown',
-  Users: 'kim@example.test',
-  Assets: 'No assets found.',
-  Settings: 'Upload Size Limits',
-  Appearance: 'Font Family',
-  Backups: 'backup-1.zip',
-  Activity: 'A user was approved',
-  'Game Systems': 'Harbour Dice',
-};
-
-const everything = 'everything';
-const PAGES = [
-  { path: '/dashboard', landmark: 'Your Campaigns', out: ['Log out of CozyVTT', 'Set it up now', 'Maren'] },
-  { path: '/characters', landmark: 'My Characters', out: ['Set it up now', 'Log out of CozyVTT'] },
-  { path: '/documents', landmark: 'Documents', out: ['Set it up now'] },
-  { path: '/assets', landmark: 'Asset Library', out: ['Set it up now'] },
-  { path: '/character-templates', landmark: 'Character Templates', out: ['Set it up now'] },
-].map((page) => ({ ...page, part: everything }));
-const WALKS = [
-  ...PAGES,
-  ...Object.keys(ADMIN_TABS).map((part) => ({ path: '/admin', landmark: 'Admin Panel', part, out: part === 'Dashboard' ? ['Set it up now', 'Back to Dashboard'] : [] })),
-  ...Object.entries(PROFILE).map(([part, out]) => ({ path: '/profile', landmark: 'Profile & Settings', part, out })),
-];
-
-describe.each(WALKS)('with work held on $path, pressing $part', ({ path, landmark, part, out }) => {
-  it('leaves by no link, button or menu row without asking', async () => {
-    await open(path, landmark);
-    if (path === '/profile') await screen.findByRole('heading', { name: 'Font Family' });
-    if (path === '/admin') {
-      fireEvent.click(screen.getByRole('tab', { name: part }));
-      await screen.findAllByText(ADMIN_TABS[part]);
-    }
-    /** Whether a control is one this walk presses. The theme and font pickers are the profile's, walked there. */
-    const inPart = (element: Element): boolean => {
-      if (path === '/profile') return profilePart(element) === part;
-      if (path !== '/admin') return true;
-      if (element.closest('[role="tablist"]') || (part === 'Appearance' && profilePart(element) !== 'everything else')) return false;
-      return part === 'Dashboard' || element.closest('[role="tabpanel"], [role="dialog"]') !== null;
-    };
-    let questions = 0;
-    const release = registerLeaveGuard(async () => { questions += 1; return false; });
-    const pressed = new Set<string>();
-    const asked: string[] = [];
-    /** What a person can press now and has not pressed: what one press opens is pressed too. The tick on a chosen theme is no part of its name. */
-    const next = () => [...document.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), [role="menuitem"], [role="tab"]')]
-      .filter(inPart)
-      .map((element) => ({ element, name: `${element.tagName} ${element.getAttribute('aria-label') ?? element.textContent}`.replace(/✓$/, '') }))
-      .find(({ element, name }) => !pressed.has(name) && element.getAttribute('target') !== '_blank' && !element.getAttribute('href')?.startsWith('#'));
-    for (let way = next(); way; way = next()) {
-      const { element, name } = way;
-      pressed.add(name);
-      const before = questions;
-      await act(async () => { fireEvent.click(element); });
-      if (questions > before) asked.push(name.replace(/^\w+ /, ''));
-      expect(window.location.pathname, name).toBe(path);
-      expect(signedOut(), name).toBe(false);
-    }
-    release();
-    // The page is still there, so the walk did not end early, and it had something to press.
-    expect(screen.getByRole('heading', { name: landmark, hidden: true })).toBeInTheDocument();
-    expect(pressed.size, [...pressed].join(', ')).toBeGreaterThan(path === '/admin' ? 0 : 5);
-    for (const name of out) expect(asked.some((way) => way.includes(name)), `${name} in ${asked.join(', ')}`).toBe(true);
-  });
 });
 
 describe('a secret shown once, and the ways out that used to lose it', () => {

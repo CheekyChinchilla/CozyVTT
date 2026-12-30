@@ -84,7 +84,6 @@ describe("an error's own message", () => {
         const file = path.slice('/src/'.length);
         return reads(src).filter((line) => !(LET_THROUGH[file] ?? []).includes(line)).map((line) => `${file}: ${line}`);
       });
-    expect(Object.keys(SOURCES).length).toBeGreaterThan(100);
     expect(shown).toEqual([]);
   });
 

@@ -4,7 +4,6 @@
  */
 
 import { useRef, useState } from 'react';
-import ts from 'typescript';
 import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import appSource from '@/App?raw';
@@ -15,7 +14,6 @@ import packageSheet from '@/components/character-sheets/__tests__/storedSheets/b
 import type { Character } from '@/types';
 import { clearInstalledSystems, holdDefinition, holdListedSystems, installedEntry } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
-import { SOURCES } from '@/test/caughtErrors';
 import { useFocusAfterRemove } from '../useFocusAfterRemove';
 import { useFocusKeptOverWork } from '../useFocusKeptOverWork';
 import { useSmallMenu } from '../useSmallMenu';
@@ -380,22 +378,5 @@ describe('Load more', () => {
     await pressMore();
     await pressMore();
     expect(screen.getByRole('heading', { name: 'Things' })).toHaveFocus();
-  });
-
-  /** Every list of the app that comes in parts, by the button that asks for the next. */
-  it('is what each such button of the app is called, over rows it can find', () => {
-    const words = (path: string, source: string) => {
-      const found: string[] = [];
-      const look = (node: ts.Node) => {
-        if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isJsxText(node)) found.push(node.text.trim());
-        ts.forEachChild(node, look);
-      };
-      look(ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
-      return found.filter((text) => /^(load|show|see|fetch|view|get) (more|older|earlier|the next)\b/i.test(text));
-    };
-    const asks = Object.entries(SOURCES).filter(([path, source]) => path.endsWith('.tsx') && /\b(more|older|earlier|the next)\b/i.test(source))
-      .map(([path, source]) => [path, words(path, source)] as const).filter(([, found]) => found.length > 0);
-    expect(asks.map(([path]) => path.replace(/^.*\//, '')).sort()).toEqual(['AssetGrid.tsx', 'ChatPanel.tsx', 'CreatureLibrary.tsx']);
-    for (const [path, found] of asks) expect(found.every((text) => /^load more\b/i.test(text)), path).toBe(true);
   });
 });

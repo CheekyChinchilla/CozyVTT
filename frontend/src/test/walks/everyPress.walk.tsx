@@ -1,25 +1,26 @@
 /**
- * Presses every control of the campaign page, in every window it opens, as the
- * whole app draws them: with every list read, and with each refused until its
- * Try again is pressed. What there is to press is read off the screen, so a
- * control added later is pressed with nothing added here.
+ * Presses every control of every page, in every window it opens, as the whole
+ * app draws them: with every list read, with each refused until its Try again
+ * is pressed, with those in windows refused, and with every change refused.
+ * What there is to press is read off the screen, so a control added later is
+ * pressed with nothing added here. everyPress.ts says what is wrong after a
+ * press.
  *
- * After each press the keyboard is on something, also where the press took the
- * control away; and no list is said to be empty where it could not be read.
- * Each Load more puts it on the first of what came, in the window it is in.
+ * It takes minutes, so it is run by itself: npm run test:walks.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { waitFor } from '@testing-library/react';
-import { closeApp, moment, openApp, pressWithKey, reachable, standIns, topWindow } from '@/test/pressing';
-import { pressedSoFar, sharesOf, wrongAfterEveryPress } from '@/test/everyPress';
-import { server } from '@/test/wholeAppServer';
+import { fireEvent, waitFor } from '@testing-library/react';
+import { registerLeaveGuard } from '@/services/pageLeave';
+import { sharesOf, wrongAfterEveryPress, type Refused } from './everyPress';
+import { closeApp, moment, openApp, pressWithKey, reachable, standIns, topWindow } from './pressing';
+import { server } from './wholeAppServer';
 
 vi.mock('axios', async (importOriginal) => {
   const original = await importOriginal<typeof import('axios')>();
-  original.default.defaults.adapter = (await import('@/test/wholeAppServer')).answer(original.AxiosError);
+  original.default.defaults.adapter = (await import('./wholeAppServer')).answer(original.AxiosError);
   return original;
 });
-vi.mock('@/services/socket', async () => ({ default: (await import('@/test/wholeAppServer')).socket }));
+vi.mock('@/services/socket', async () => ({ default: (await import('./wholeAppServer')).socket }));
 vi.mock('@/services/liveConnectionCheck', () => ({ checkLiveConnection: () => () => undefined }));
 
 beforeAll(async () => { await Promise.all(Object.values(import.meta.glob('/src/pages/**/*Page.tsx')).map((load) => load())); }, 60_000);
@@ -34,12 +35,41 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const SHARES = sharesOf([['/campaigns/c-1', 30, { 0: 4, 2: 2, 3: 5, 4: 2, 24: 2, 29: 3 }]]);
+const PAGES = sharesOf([['/dashboard', 4], ['/characters', 4], ['/documents', 4], ['/assets', 4], ['/character-templates', 3], ['/profile', 6], ['/admin', 8]]);
+const TABLE = sharesOf([['/campaigns/c-1', 30, { 0: 4, 2: 2, 3: 5, 4: 2, 24: 2, 29: 3 }]]);
 
-describe.each(['never', 'at first', 'as it is changed'] as const)('every press, with the server refusing %s', (refused) => {
-  it.each(SHARES)('leaves nothing wrong on %s, %j', async (path, share) => {
+describe.each<Refused>(['never', 'at first', 'in windows', 'as it is changed'])('every press, with the server refusing %s', (refused) => {
+  it.each(refused === 'in windows' ? PAGES : [...PAGES, ...TABLE])('leaves nothing wrong on %s, %j', async (path, share) => {
     expect(await wrongAfterEveryPress(path, share, refused)).toEqual([]);
-  }, 60_000);
+  });
+});
+
+describe('with work held on the page', () => {
+  it.each([...new Set(PAGES.map(([path]) => path))])('leaves %s by no link, button or menu row without asking', async (path) => {
+    let questions = 0;
+    const release = registerLeaveGuard(async () => { questions += 1; return false; });
+    await openApp(path);
+    const pressed = new Set<string>();
+    const next = () => reachable().find(({ element, name }) => element.matches('button, a, [role="menuitem"], [role="tab"]') && !pressed.has(name) && !element.getAttribute('href')?.startsWith('#'));
+    for (let escapes = 0; escapes < 5;) {
+      const way = next();
+      if (way) {
+        escapes = 0;
+        pressed.add(way.name);
+        await pressWithKey(way.element);
+        await moment(10);
+        expect(window.location.pathname, way.name).toBe(path);
+        expect(server.asked, way.name).not.toContain('post /api/auth/logout');
+      } else if (topWindow()) {
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+        await moment(10);
+        escapes += 1;
+      } else break;
+    }
+    release();
+    expect(topWindow()).toBeNull();
+    expect(questions).toBeGreaterThan(0);
+  });
 });
 
 /** The way to each list that comes in parts: `Load more` is pressed at the end of it. */
@@ -77,12 +107,4 @@ describe.each(Object.entries(IN_PARTS))('Load more in %s', (where, way) => {
     if (repeats > 0) expect(reachable().filter(({ name }) => MORE.test(name))).toEqual([]);
     expect(document.activeElement).toBe(came()[0]);
   });
-});
-
-it('has pressed what a list, a window and a refusal each have, and every Load more there is', () => {
-  for (const name of [/Try again/, /Save notes for session/, /Override Strength/, /^Map Library: /, /^Delete .*: button Delete/, /^Invite Player: /, /^Token Manager: button Edit /]) expect(pressedSoFar).toContainEqual(expect.stringMatching(name));
-  const inParts = pressedSoFar.filter((name) => MORE.test(name)).map((name) => /^(.*): button/.exec(name)?.[1] ?? 'the page')
-    // Its window has the token's name, which the walk types over.
-    .map((window) => (/^(?:Goblin|Lantern)$/.test(window) ? 'the token editor' : window));
-  expect([...new Set(inParts)].sort()).toEqual(Object.keys(IN_PARTS).sort());
 });

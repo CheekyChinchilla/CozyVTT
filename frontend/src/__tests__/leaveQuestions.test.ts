@@ -35,15 +35,12 @@ it('holds the page wherever closing asks before typed work is lost', () => {
   expect(asking.filter((file) => !(file in ASKS_OTHERWISE) && !/\buseLeave(?:Question|Guard)\(/.test(code(sources[file])))).toEqual([]);
 });
 
-/** Files that copy what can be shown again, with the reason. */
-const SHOWN_AGAIN: Record<string, string> = {};
-
 it('holds the page wherever a secret is shown once', () => {
   const copying = Object.entries(sources).filter(([file, source]) => file !== '/src/utils/clipboard.ts' && /\bcopyText\(|\bclipboard\.writeText\(/.test(code(source))).map(([file]) => file);
   expect(copying).toEqual(expect.arrayContaining([
     '/src/components/profile/ApiKeyReveal.tsx', '/src/components/profile/MFASection.tsx', '/src/pages/AdminPage.tsx', '/src/pages/MFASetupPage.tsx',
   ]));
-  expect(copying.filter((file) => !(file in SHOWN_AGAIN) && !/<ShownOnceGuard\b|\buseShownOnce\(/.test(code(sources[file])))).toEqual([]);
+  expect(copying.filter((file) => !/<ShownOnceGuard\b|\buseShownOnce\(/.test(code(sources[file])))).toEqual([]);
 });
 
 it('asks before a reload in one place, and for notes, which save themselves', () => {

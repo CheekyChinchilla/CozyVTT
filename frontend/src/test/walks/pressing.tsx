@@ -15,7 +15,7 @@ import AppRouter from '@/AppRouter';
 import { queryClient } from '@/lib/queryClient';
 import { useGameStore } from '@/stores/gameStore';
 import { nameOf } from '@/test/sharedNames';
-import { server } from '@/test/wholeAppServer';
+import { server } from './wholeAppServer';
 import { isShown } from '@/utils/focusLost';
 
 const FIELD = 'input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), textarea';
@@ -34,8 +34,6 @@ export const moment = (ms = 0) => act(async () => { await new Promise((resolve) 
 
 export interface Pressed {
   name: string;
-  /** Whether the control is still there. */
-  isThere: boolean;
   /** Whether the keyboard was left on nothing. */
   isLost: boolean;
   /** The boxes that went with words in them that were neither sent nor kept. */
@@ -248,7 +246,7 @@ export async function pressEverything(path: string, { look, share: [which, of, p
     for (let tries = 0; tries < 15 && unseen().length > 0; tries += 1) await moment(20);
     // A search typed just before may be answered meanwhile, and take the row away.
     await settle();
-    pressed.push({ name, unseen: unseen(), isThere: element.isConnected, isLost: document.activeElement === document.body, wordsGone: CLOSES.test(words(name)) || TAKES_AWAY.test(words(name)) ? forget() : await wordsGone(showing) });
+    pressed.push({ name, unseen: unseen(), isLost: document.activeElement === document.body, wordsGone: CLOSES.test(words(name)) || TAKES_AWAY.test(words(name)) ? forget() : await wordsGone(showing) });
     note();
   }
   throw new Error(`More than ${most} to press on ${path}`);

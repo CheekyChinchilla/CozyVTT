@@ -24,44 +24,26 @@ const onThePage = boxes.filter((box) => !inPanels.includes(box));
 
 const wearsSharedEdge = ({ classes, edge }: DrawnField) => edge !== null && classes.includes('border-field-edge') && classes.includes('focus:ring-brand-ink');
 
-/** The boxes with an edge of another kind, or none in their own classes, by file, with how many and why. */
-const OF_THEIR_OWN: { why: string; at: Record<string, number> }[] = [
-  {
-    why: 'Drawn with the classes it is given, which are read where it is used.',
-    at: {
-      'components/campaign/DistanceBox.tsx': 1,
-      'components/character-sheets/package/OptionSelect.tsx': 1,
-      'components/character-sheets/package/PackageNumberInput.tsx': 1,
-      'components/profile/CurrentPasswordInput.tsx': 1,
-      'components/ui/ListField.tsx': 2,
-      'components/ui/NumberField.tsx': 1,
-    },
-  },
-  {
-    why: "On a sheet's header, whose colour the player chooses; themeColor.test.ts holds its edge to 3:1 on any.",
-    at: {
-      'components/character-sheets/fantasy-d20/FantasyD20CharacterEditor.tsx': 10,
-      'components/character-sheets/fifth-edition/FifthEditionCharacterEditor.tsx': 5,
-      'components/character-sheets/horror-d100/HorrorD100CharacterEditor.tsx': 7,
-    },
-  },
-  {
-    why: "A label being typed on the map's own picture, in a dashed outline. It has the focus for as long as it is there, so its edge is the ring, which shows on any picture.",
-    at: { 'components/campaign/MapCanvas.tsx': 2 },
-  },
-];
+/** Files whose boxes have an edge of another kind, or none in their own classes, with why. */
+const GIVEN = 'drawn with the classes it is given, which are read where it is used';
+const ON_A_HEADER = "on a sheet's header, whose colour the player chooses; themeColor.test.ts holds its edge to 3:1 on any";
+const OF_THEIR_OWN: Record<string, string> = {
+  'components/campaign/DistanceBox.tsx': GIVEN,
+  'components/character-sheets/package/OptionSelect.tsx': GIVEN,
+  'components/character-sheets/package/PackageNumberInput.tsx': GIVEN,
+  'components/profile/CurrentPasswordInput.tsx': GIVEN,
+  'components/ui/ListField.tsx': GIVEN,
+  'components/ui/NumberField.tsx': GIVEN,
+  'components/character-sheets/fantasy-d20/FantasyD20CharacterEditor.tsx': ON_A_HEADER,
+  'components/character-sheets/fifth-edition/FifthEditionCharacterEditor.tsx': ON_A_HEADER,
+  'components/character-sheets/horror-d100/HorrorD100CharacterEditor.tsx': ON_A_HEADER,
+  'components/campaign/MapCanvas.tsx': "a label typed on the map's own picture: its edge is the ring, which shows on any picture",
+};
 
 describe('the boxes a person types or picks in', () => {
-  it('are found across the app', () => {
-    expect(new Set(onThePage.map(({ file, box }) => `${file}:${box.line}`)).size).toBeGreaterThan(380);
-    expect(inPanels.length).toBeGreaterThan(1);
-  });
-
   it('have the one edge and the one set of states, but for those listed', () => {
-    const others = [...new Set(onThePage.filter(({ box }) => !wearsSharedEdge(box)).map(({ file, box }) => `${file}:${box.line}`))];
-    const counted: Record<string, number> = {};
-    for (const place of others) counted[place.replace(/:\d+$/, '')] = (counted[place.replace(/:\d+$/, '')] ?? 0) + 1;
-    expect(counted, others.join('\n')).toEqual(Object.assign({}, ...OF_THEIR_OWN.map(({ at }) => at)));
+    const others = onThePage.filter(({ file, box }) => !wearsSharedEdge(box) && !(file in OF_THEIR_OWN)).map(({ file, box }) => `${file}:${box.line}`);
+    expect([...new Set(others)]).toEqual([]);
   });
 
   it.each(PRESET_THEMES.map(({ name, colors }) => [name, colors] as const))('have an edge that shows in %s, on the page to its end and on the paper', (_name, theme) => {

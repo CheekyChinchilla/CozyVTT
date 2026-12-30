@@ -552,6 +552,13 @@ workers a run starts with `npx vitest run --maxWorkers=2`; Vitest 5 has no
 
 Tests live alongside the components they test in `__tests__/` subdirectories or as `.test.tsx` files.
 
+`npm run test:walks` is a sweep to run before a release or after a change to a
+shared component. It draws the whole app over a stand-in server, presses every
+control on every page and in every window, with the server answering and
+refusing, and fails where a press leaves the keyboard on nothing, two controls
+have one name, or typed words are lost. It takes several minutes, so neither
+`npx vitest run` nor CI includes it. The walks are in `src/test/walks/`.
+
 ### Browser smoke tests (Playwright)
 
 `frontend/e2e/` holds a handful of end-to-end tests that drive a real browser

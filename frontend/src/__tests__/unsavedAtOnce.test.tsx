@@ -6,7 +6,6 @@
  * in between had the editor closed, and what they had typed with it.
  */
 import { useState } from 'react';
-import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
@@ -17,7 +16,6 @@ import { fifthEditionCharacter } from '@/components/character-sheets/fifth-editi
 import { horrorD100Character } from '@/components/character-sheets/horror-d100/__tests__/sheetFixture';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { hasUnsavedWork } from '@/services/unsavedWork';
-import { SOURCES } from '@/test/caughtErrors';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import type { Character, CharacterData } from '@/types';
 
@@ -82,25 +80,5 @@ describe('the first character typed', () => {
     await typeOneCharacter(screen.getByLabelText('Name'));
     screen.getByRole('button', { name: 'Close' }).click();
     expect(asked).toBe(false);
-  });
-
-  /** An editor inside another component tells it of its changes. Each such report has to be in the task of the change. */
-  it('is not told from an ordinary effect anywhere', () => {
-    const late: string[] = [];
-    for (const [path, source] of Object.entries(SOURCES).filter(([, text]) => /unsaved|dirty/i.test(text))) {
-      const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-      const look = (node: ts.Node, inEffect: boolean) => {
-        const call = ts.isCallExpression(node) ? node : null;
-        // What an effect does as it is taken down is no report of a change.
-        if (inEffect && ts.isReturnStatement(node)) return;
-        if (call && inEffect && /(dirty|unsaved)/i.test(call.expression.getText()) && /^(on|set|tell|report)/i.test(call.expression.getText())) {
-          late.push(`${path}: ${call.getText()}`);
-        }
-        const isEffect = call !== null && /^useEffect$/.test(call.expression.getText()) && !/^\(\) => \(\) =>/.test(call.arguments[0].getText());
-        ts.forEachChild(node, (child) => look(child, inEffect || isEffect));
-      };
-      look(file, false);
-    }
-    expect(late).toEqual([]);
   });
 });

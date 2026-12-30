@@ -3,9 +3,9 @@
  * wrong after each press, for a test to expect nothing.
  */
 import { queryClient } from '@/lib/queryClient';
-import { openApp, pressEverything, topWindow, type Share } from '@/test/pressing';
+import { openApp, pressEverything, topWindow, type Share } from './pressing';
 import { sharedNames } from '@/test/sharedNames';
-import { server } from '@/test/wholeAppServer';
+import { server } from './wholeAppServer';
 import { isShown } from '@/utils/focusLost';
 
 /** A page, in how many tests its controls are pressed, so that each is short, and which of them are cut in more parts for the size of the window they open. */
@@ -35,9 +35,6 @@ function emptyUnread(refused: Refused): string[] {
   return linesIn(root).map((line) => EMPTY.exec(line)?.[0]).filter((line) => line !== undefined && !KNOWN.test(line)).map((line) => `Empty, and not read: ${line}`);
 }
 
-/** What was pressed so far, for a test to see that nothing was left out. */
-export const pressedSoFar: string[] = [];
-
 const NEEDED = /auth|setup|config|campaigns\/c-1$|characters\/ch-/;
 
 /** What is wrong once the controls of one share of the page have been pressed. */
@@ -58,7 +55,6 @@ export async function wrongAfterEveryPress(path: string, share: Share, refused: 
   };
   look();
   for (const { name, isLost, wordsGone, unseen } of await pressEverything(path, { look, share })) {
-    pressedSoFar.push(name);
     wordsGone.forEach((box) => wrong.add(`Words lost from ${box} after: ${name}`));
     unseen.forEach((words) => wrong.add(`Said out of sight after ${name}: ${words}`));
     if (isLost) wrong.add(`The keyboard is on nothing after: ${name}`);

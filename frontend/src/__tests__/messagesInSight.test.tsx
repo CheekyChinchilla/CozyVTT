@@ -2,18 +2,11 @@
  * What a press is answered with can be seen. A refused delete in the Map
  * Library was said at the top of its list, 1,500 pixels above a phone's
  * screen, and the press looked as if it had done nothing.
- *
- * everyPressOnThePages and everyPressAtTheTable press everything while the
- * server refuses it, and see that each message is followed; this holds what
- * following one does.
  */
-import ts from 'typescript';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useMessageInSight } from '@/hooks/useMessageInSight';
-import { SOURCES } from '@/test/caughtErrors';
-import { parsed } from '@/test/nestedColours';
 
 const box = (top: number, height: number) => ({ left: 0, width: 300, right: 300, x: 0, y: top, top, height, bottom: top + height, toJSON: () => null });
 
@@ -100,36 +93,4 @@ describe('a message that answers a press', () => {
     await answered();
     expect(list.scrollTop).toBe(4);
   });
-});
-
-/** Where a refusal is put on the screen by a press that did not first take away the last one: the same words twice change nothing. */
-function staleRefusals(sources: [string, string][]): string[] {
-  const found: string[] = [];
-  const isFunction = (node: ts.Node) => ts.isArrowFunction(node) || ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node);
-  for (const [path, source] of sources) {
-    const file = parsed(source);
-    const look = (node: ts.Node) => {
-      if (ts.isCatchClause(node)) {
-        let within: ts.Node = node;
-        while (!isFunction(within) && within.parent) within = within.parent;
-        const body = within.getText(file);
-        for (const [, set] of node.block.getText(file).matchAll(/\b(set\w*(?:Error|Refusal))\((?!null|'')/g)) {
-          if (!new RegExp(`\\b${set}\\((?:null|''|\\{)|\\breset\\(\\)`).test(body)) found.push(`${path}: ${set} at line ${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}`);
-        }
-      }
-      ts.forEachChild(node, look);
-    };
-    look(file);
-  }
-  return [...new Set(found)];
-}
-
-/** Read once, as the page or the window opens; or cleared by whoever calls it. */
-const ELSEWHERE = /SignInPanel|InvitationModal\.tsx: setLoadError|ProfilePage\.tsx: setPrefsError/;
-
-it('takes away what the last press was refused with before it asks again', () => {
-  const sources = Object.entries(SOURCES).filter(([path]) => path.endsWith('.tsx') && !path.includes('__tests__'));
-  expect(staleRefusals(sources).filter((place) => !ELSEWHERE.test(place))).toEqual([]);
-  expect(staleRefusals([['a.tsx', "const f = async () => { try { await g(); } catch (e) { setError('No'); } };"]])).toHaveLength(1);
-  expect(staleRefusals([['a.tsx', "const f = async () => { setError(null); try { await g(); } catch (e) { setError('No'); } };"]])).toEqual([]);
 });

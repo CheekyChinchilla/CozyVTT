@@ -4,8 +4,7 @@
  * Three hit dice of one class had three buttons called "Remove Fighter hit
  * dice", and two files of one name two called "Delete map". A screen reader
  * said the same for each, and so did its list of the page's buttons. Every
- * list of a sheet is doubled here and each tab read, to edit and to view; rowNames.test.ts holds
- * the rows of every other list to it from the source.
+ * list of a sheet is doubled here and each tab read, to edit and to view.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
