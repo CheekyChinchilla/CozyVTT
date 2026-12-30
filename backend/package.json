@@ -41,7 +41,7 @@
     "helmet": "^9.0.0",
     "jose": "^6.3.0",
     "multer": "^2.5.0",
-    "nodemailer": "^10.6.4",
+    "nodemailer": "^10.6.11",
     "otplib": "^13.6.0",
     "pg": "^8.23.1",
     "prisma": "7.10.1",
@@ -71,10 +71,10 @@
     "jest-environment-node": "^30.5.2",
     "socket.io-client": "^4.8.4",
     "supertest": "^7.3.2",
-    "ts-jest": "^29.4.15",
+    "ts-jest": "^29.4.16",
     "ts-node": "^10.9.2",
     "typescript": "~6.0.3",
-    "typescript-eslint": "8.76.0"
+    "typescript-eslint": "8.77.0"
   },
   "overrides": {
     "@istanbuljs/load-nyc-config": {
