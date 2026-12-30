@@ -31,7 +31,7 @@ import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { notMade } from '../../utils/refused';
 import { gmEventRefusal, holdToGm } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
-import { isOfADatabaseReplaced } from '../../utils/keptMeanwhile';
+import { isOfADatabaseReplaced } from '../../utils/whoseWork';
 import { firstIssueMessage } from '../../validators/issueMessages';
 import { failedTo } from '../../utils/failedTo';
 

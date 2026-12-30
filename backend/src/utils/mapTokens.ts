@@ -23,7 +23,7 @@ import { isForWantOfPlace, longWork, type WorkOut } from './longWork';
 import { createTurnQueue, TurnNotInTime, WAITED_AT_MOST_MS } from './turnQueue';
 import { createWaitingRoom } from './waitingRoom';
 import { within } from './within';
-import { askBriefly, changeThatWaits, KEPT_AT_ONCE, turnThatIsWaitedFor } from '../services/changeThatWaits';
+import { askBriefly, changeThatWaits, turnThatIsWaitedFor } from '../services/changeThatWaits';
 import { notMade } from './refused';
 import { toldApart, turnOf, type ToldTo } from '../websocket/readAgain';
 
@@ -53,7 +53,7 @@ export function writersWaitingFor(mapId: string): number {
  * there may be more: a GM erasing walls sends one for each, and a turn takes
  * as long as the players' pages take to be told.
  */
-export const MAP_CHANGES_WAITING = { each: 100, all: 400, ...KEPT_AT_ONCE };
+export const MAP_CHANGES_WAITING = { each: 100, all: 400 };
 export const mapChangesWaiting = createWaitingRoom(MAP_CHANGES_WAITING);
 
 /** Who a change of a map is counted as, and how it waits for the others'. */

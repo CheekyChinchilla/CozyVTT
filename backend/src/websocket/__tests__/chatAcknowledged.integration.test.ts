@@ -130,7 +130,7 @@ describe('chat.message with an acknowledgement', () => {
     for (const [failure, error] of [
       [new WaitedTooLong(), NOT_MADE.tooLong],
       [new TooManyWaiting('yours'), NOT_MADE.yours],
-      [new TooManyWaiting('tooLarge'), NOT_MADE.tooLarge],
+      [new TooManyWaiting('everyones'), NOT_MADE.everyones],
       [new Error('the database went away'), 'Failed to send chat message. Try again in a moment.'],
     ] as const) {
       const failing = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(failure);

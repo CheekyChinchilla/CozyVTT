@@ -125,7 +125,7 @@ A change that needs something another request has for long, such as a campaign t
 
 A request that has no connection to the server's database within five seconds answers `503` with `Retry-After: 5` and "The server is busy with other requests, so nothing was done. Try again in a moment.", or for a change "The server is busy with other requests, so your change was not made. Try again in a moment.", whichever endpoint it is for. Nothing was changed, so it can be sent again. Where part of a change was made before that the answer is `500`, and does not say that nothing was done.
 
-One account may have 20 changes waiting at once, over REST and at the live table together. Past that, a request that could wait answers `429` with "You have too many changes waiting already. This one was not made: try again in a moment." All accounts together may have 100 waiting. Where all those places are taken, the account with the most waiting gives up its latest, which gets that `429`, for one from an account with fewer; where none has more, the one sent answers `503` with "The server has too many changes waiting already. This one was not made: try again in a moment." One that need not wait is made. The changes one account has waiting may also take 8 MB of the server's memory between them, by what they were sent with, and those of all accounts 16 MB; one alone is taken whatever its size. One past either answers `503` with "This change is too large to wait for others just now, so it was not made. Try again in a moment.", and so does the largest change of whoever keeps the most where all 16 MB are taken and a change comes from an account that keeps less. At the live table the same messages are sent as an `error`, once in ten seconds for each event. Changes that wait for their turn at a map are counted apart: 100 of one account, and 400 of all accounts together, with as much memory and the same answers.
+One account may have 20 changes waiting at once, over REST and at the live table together. Past that, a request that could wait answers `429` with "You have too many changes waiting already. This one was not made: try again in a moment." All accounts together may have 100 waiting. Where all those places are taken, the account with the most waiting gives up its latest, which gets that `429`, for one from an account with fewer; where none has more, the one sent answers `503` with "The server has too many changes waiting already. This one was not made: try again in a moment." One that need not wait is made. At the live table the same messages are sent as an `error`, once in ten seconds for each event. Changes that wait for their turn at a map are counted apart: 100 of one account, and 400 of all accounts together, with the same answers.
 
 Version 1.7.0 renamed the game systems to `FIFTH_EDITION`, `FANTASY_D20` and `HORROR_D100`, and the game master's role, chat message type and drawing audience to `GM`. Every request, socket event, campaign archive and character file may still give the value an older version used, and it is read as the new one; answers carry the new values. The GM's hand-over still answers at its old path, `PUT /api/campaigns/:campaignId/dm`, beside `.../gm`. Its event, `campaign.gm.transferred`, carries `previousGmId` and `newGmId`. 1.7.0 also sent that event as `campaign.dm.transferred`, both with `previousDmId` and `newDmId`, and named a pending invitation's GM as `dm` beside `gm`; 1.8.0 sends none of those.
 
@@ -2418,14 +2418,15 @@ one user that may wait for a map or for a change of a token (see
 list of creatures (see [Character Endpoints](#character-endpoints)), and so does any request but a
 `GET` that comes while too much of what its sender sent is not answered yet:
 "You have too many changes waiting already. This one was not made: try again in
-a moment." The server holds about 8 MB of one user's, which is some 1.5 MB of JSON
-for lists of walls, and 16 MB of everybody's, of which one user has at most half
-of what the others leave. Changes sent one after another
+a moment." Each counts for the most it can take in the server's memory, 28 bytes for
+a byte of its JSON and 40 KB besides. One user may have 32 MB of that under way,
+which is 1.1 MB of JSON, and everybody 48 MB, with 8 MB besides for those who have
+no more than 1 MB. Changes sent one after another
 never come to it. JSON is counted once it has arrived, before the server has
-looked at who sent it, so until then the 8 MB is
-that of the address it comes from, and this refusal comes before the sign-in and
-the route's own checks. Requests from somebody not signed in count apart, and
-take no room from anybody who is. A `GET` sent with JSON counts as well, and is refused
+looked at who sent it, so until then it counts as that of the address it comes
+from, and this refusal comes before the sign-in and
+the route's own checks. Requests from somebody not signed in count as their
+address's too, and a JSON body of theirs over 34 KB is taken as an empty one. A `GET` sent with JSON counts as well, and is refused
 with "You have too many requests waiting already. Try again in a moment." The WebSocket limits are not
 HTTP responses: an event past its limit is dropped, or answered with one `error`
 event, as the WebSocket guide lists.

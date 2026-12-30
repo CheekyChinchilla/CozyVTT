@@ -65,7 +65,6 @@ import { withSheetInHand } from '../middleware/withSheetInHand';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { uploadFailure } from '../middleware/upload';
-import { bodyKeptUntilAChange } from '../utils/keptMeanwhile';
 import {
   campaignPreviewLimiter,
   campaignImportLimiter,
@@ -2087,7 +2086,7 @@ router.post('/import/system-check', authenticated, async (req: AuthenticatedRequ
  * Requires: Authentication. Per user: CAMPAIGN_ARCHIVE_RATE_LIMIT an hour
  * (20 by default), and one archive operation at a time.
  */
-router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportLimiter, takeImportUpload, refuseWhereDatabaseWasReplaced, refuseNulCharacters, bodyKeptUntilAChange, route('import campaign', { error: 'Import Failed', message: IMPORT_FAILED_MESSAGE }, async (req, res) => {
+router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportLimiter, takeImportUpload, refuseWhereDatabaseWasReplaced, refuseNulCharacters, route('import campaign', { error: 'Import Failed', message: IMPORT_FAILED_MESSAGE }, async (req, res) => {
   const campaignName: string | undefined = typeof req.body.campaignName === 'string' ? req.body.campaignName.trim() : undefined;
   const importTokens = req.body.importTokens !== 'false'; // default true
   const userId = req.session.userId!;

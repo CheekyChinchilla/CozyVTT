@@ -467,7 +467,6 @@
         "takePackageUpload",
         "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
-        "bodyKeptUntilAChange",
         "<anonymous>"
       ]
     },
@@ -479,7 +478,6 @@
         "takePackageUpload",
         "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
-        "bodyKeptUntilAChange",
         "<anonymous>"
       ]
     },
@@ -492,7 +490,6 @@
         "takePackageUpload",
         "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
-        "bodyKeptUntilAChange",
         "<anonymous>"
       ]
     },
@@ -947,7 +944,6 @@
         "takeImportUpload",
         "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
-        "bodyKeptUntilAChange",
         "<anonymous>"
       ]
     },
@@ -1248,7 +1244,6 @@
         "<anonymous>",
         "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
-        "bodyKeptUntilAChange",
         "<anonymous>",
         "validateFileSize",
         "validateFileType",
@@ -1306,7 +1301,6 @@
         "<anonymous>",
         "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
-        "bodyKeptUntilAChange",
         "validateFileSize",
         "validateFileType",
         "<anonymous>"
@@ -1408,7 +1402,6 @@
         "receiveUvtt",
         "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
-        "bodyKeptUntilAChange",
         "<anonymous>"
       ]
     },
@@ -1877,11 +1870,6 @@
     },
     {
       "name": "sessionUnlessApiKey",
-      "path": "",
-      "route": false
-    },
-    {
-      "name": "bodyKeptUntilAChange",
       "path": "",
       "route": false
     },

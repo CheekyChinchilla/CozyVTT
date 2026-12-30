@@ -1,6 +1,6 @@
 /**
- * How many bytes a value takes in the server's memory: JSON as a client sent
- * it, or something made of the same kinds of value. A megabyte of text may take
+ * How many bytes a value takes in the server's memory: JSON that was read, or
+ * something made of the same kinds of value. A megabyte of text may take
  * twenty-eight once it is read, where it is lists inside lists, so what is held
  * is counted by what it became. Never less than V8 takes for it, whatever its
  * shape (bytesHeld.test.ts measures both), and up to three or four times as
@@ -92,6 +92,3 @@ export const bytesHeld = (value: unknown): number => bytesCounted(value, AS_KEPT
  * bytesHeld says of what is read.
  */
 export const bytesOnceStored = (value: unknown): number => bytesCounted(value, AS_STORED);
-
-/** What a change keeps of what it was sent with until it is made: that as it came, and the checked copy it is made from. */
-export const bytesHeldByChange = (sent: unknown): number => 2 * bytesHeld(sent);

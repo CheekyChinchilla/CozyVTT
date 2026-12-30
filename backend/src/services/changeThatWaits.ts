@@ -16,12 +16,11 @@
 // latest for one who has fewer, so a few accounts keep nobody else out.
 // They ask again by turns, sender after sender (utils/waitingRoom.ts). A change
 // that waits keeps all that its caller has a name for, so a caller has ids and
-// what is to be changed there, as its schema made it: no row it has read, and
-// nothing of the body or the message as it came. How much memory that takes is
-// counted (utils/keptMeanwhile.ts), and has limits of its own. One that is made
-// in one of the places maps are read in (inPlaceToRead) gives that back while it
-// waits, and has one again each time it asks: there are three, and a few
-// changes that wait would keep every table from its maps.
+// what is to be changed there, and no row it has read. What it was sent with is
+// counted until it is answered (utils/underWay.ts). One that is made in one of
+// the places maps are read in (inPlaceToRead) gives that back while it waits,
+// and has one again each time it asks: there are three, and a few changes that
+// wait would keep every table from its maps.
 //
 // A change is given its limit here and nowhere else, so none can be without
 // one: the client gives up on a transaction that has run out of time, but the
@@ -38,14 +37,13 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { errorMessage, lockWaitRanOut, noConnectionInTime } from '../utils/errors';
-import { databaseCameTo, keptWhileItWaits } from '../utils/keptMeanwhile';
 import logger from '../utils/logger';
 import { NOT_MADE, NotMade } from '../utils/refused';
 import { inSerializableTransaction, isSerializationFailure } from '../utils/serializable';
 import { isForWantOfPlace, placeInHand } from '../utils/longWork';
 import type { TurnQueue } from '../utils/turnQueue';
-import { UNDER_WAY } from '../utils/underWay';
 import { createWaitingRoom, type WaitingRoom } from '../utils/waitingRoom';
+import { databaseCameTo } from '../utils/whoseWork';
 import { orLate } from '../utils/within';
 import { databaseReplacedSince, RESTORING_MESSAGE } from './restoreState';
 
@@ -113,26 +111,15 @@ export const gaveUp = (why: string): WaitedTooLong => {
 };
 
 /**
- * How much memory the changes that wait may keep, in bytes: one sender's, and
- * everyone's. As much as all that is under way may (utils/underWay.ts), which
- * most of them count in as well: these limits are for what does not, a change
- * that goes on waiting once its request is answered and what one reads out of
- * a file it sent (keepsToo).
- */
-export const KEPT_AT_ONCE = { eachBytes: UNDER_WAY.ofOne, allBytes: UNDER_WAY.inAll };
-
-/**
  * How many changes may wait at once: of one sender, and of all of them, shared
  * out evenly where more would. One who changes things by hand has a few
  * waiting at most.
  */
-export const WAITING_AT_ONCE = { each: 20, all: 100, ...KEPT_AT_ONCE };
+export const WAITING_AT_ONCE = { each: 20, all: 100 };
 
 const waitingRoom = createWaitingRoom(WAITING_AT_ONCE);
 /** How many changes in this process wait for someone to let a row go. A test reads it to know a change has met one that is held. */
 export const changesWaiting = (): number => waitingRoom.waiting();
-/** How many bytes those changes keep. A test reads it to know that what a request brought is counted. */
-export const bytesWaiting = (): number => waitingRoom.bytes();
 
 /** What is counted for a change that names no sender. */
 const NOBODY = 'nobody';
@@ -180,7 +167,7 @@ export async function untilFree<T>(
     { until: number; isHeld: (error: unknown) => boolean; late?: (error: unknown) => unknown } & Pick<TimeToWait, 'line' | 'neverRefused'>,
 ): Promise<T> {
   const came = databaseCameTo();
-  const place = waitingRoom.enter(sender ?? NOBODY, line, neverRefused, keptWhileItWaits());
+  const place = waitingRoom.enter(sender ?? NOBODY, line, neverRefused);
   const toRead = placeInHand();
   const asked = async (): Promise<T> => {
     refuseWhereReplacedSince(came);
@@ -293,7 +280,7 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
 export async function turnThatIsWaitedFor(
   sender: string | undefined, turns: TurnQueue, key: string, until: number, { room = waitingRoom, goesAhead = false }: { room?: WaitingRoom; goesAhead?: boolean } = {},
 ): Promise<() => void> {
-  const place = room.enter(sender ?? NOBODY, undefined, false, keptWhileItWaits());
+  const place = room.enter(sender ?? NOBODY);
   try {
     if (turns.isTaken(key)) place.waits();
     const asked = turns.askFor(key, sender, goesAhead);

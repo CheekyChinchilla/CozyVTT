@@ -15,7 +15,7 @@ afterEach(() => { jest.restoreAllMocks(); });
 const failure = (work: Promise<unknown>) => work.then(() => 'made', (error: unknown) => error);
 const inAWhile = () => Date.now() + 5_000;
 
-it.each<[PastLimit, number]>([['yours', 429], ['everyones', 503], ['tooLarge', 503]])('refused for a limit is answered with its own words: %s', (limit, status) => {
+it.each<[PastLimit, number]>([['yours', 429], ['everyones', 503]])('refused for a limit is answered with its own words: %s', (limit, status) => {
   expect(new TooManyWaiting(limit).refusal).toMatchObject({ status, message: NOT_MADE[limit] });
 });
 

@@ -23,7 +23,7 @@ import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache, restartAdminMfaGrac
 import { hashResetToken, issueResetToken, RESET_LINK_TTL_MS, voidOutstandingResetLinks } from '../../services/passwordResetTokens';
 import { prisma as appPrisma } from '../../config/database';
 import * as signInSettings from '../../services/signInSettings';
-import { eventCameWith } from '../../utils/keptMeanwhile';
+import { asWorkOf } from '../../utils/whoseWork';
 
 const app = createTestApp();
 const created: string[] = [];
@@ -103,7 +103,7 @@ describe('an account made subject to the rule afresh has 7 days from then', () =
   it('but not where that was in a database that a restore has replaced since', async () => {
     const { user } = await signedIn('ADMIN', false);
     const message = `Reset the two-factor authentication of ${user.email}`;
-    await eventCameWith([{}], async () => {
+    await asWorkOf(undefined, async () => {
       await restored();
       await restartAdminMfaGrace({ targetUserId: user.id, byUserId: user.id, level: 'WARNING', message });
     });

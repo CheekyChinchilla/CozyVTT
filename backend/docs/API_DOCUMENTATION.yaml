@@ -123,15 +123,8 @@ info:
     429, for one from an account with fewer; where none has more, the one
     sent answers 503 `The server has too many changes waiting already. This
     one was not made: try again in a moment.` One that need not wait is made.
-    The changes one account has waiting may also take 8 MB of the server's
-    memory between them, by what they were sent with, and those of all
-    accounts 16 MB; one alone is taken whatever its size. One past either
-    answers 503 `This change is too large to wait for others just now, so it
-    was not made. Try again in a moment.`, and so does the largest change of
-    whoever keeps the most where all of it is taken and a change comes from
-    an account that keeps less. Changes that wait for their turn at a map are counted apart, 100
-    of one account and 400 of all accounts together, with as much memory and
-    the same answers.
+    Changes that wait for their turn at a map are counted apart, 100
+    of one account and 400 of all accounts together, with the same answers.
 
     A request holding U+0000, the null character, which the database cannot
     store, is refused with 400
@@ -344,20 +337,18 @@ info:
       changes waiting already. This one was not made: try again in a moment.' }`
       from any `/api` route that is no `GET`, with no `Retry-After`. The server
       keeps what each change was sent with until it is answered, one whose
-      connection has closed included. What one user has under way, live events
-      included, may come to 8 MB as the server holds it, with the checked copy
-      a change is made from: four to six times the length of the JSON for text,
-      a sheet or a list of walls, and up to fifty times for a list of empty
-      objects. Everybody's together may come to 16 MB, of which one user has at
-      most half of what the others leave, with 6 MB besides for those who have
-      no more than 256 KB under way. Changes sent one after another never come
-      to it. A JSON body is counted once it has arrived. Until the server has
-      looked up who sent it, it counts towards the 8 MB of its address (of its
-      network, for IPv6). This refusal can therefore come ahead of the sign-in,
-      the global API limit (and then without `RateLimit-*` headers) and the
-      route's own checks. Requests from somebody not signed in count apart, by
-      address: 2 MB together, and 1 MB besides for an address with no more than
-      40 KB. A JSON body sent with a `GET` is counted too, and that `GET`
+      connection has closed included, and counts each for the most it can take
+      in memory: 28 bytes for a byte of its JSON, and 40 KB besides. What one
+      user has under way, live events included, may come to 32 MB of that,
+      which is 1.1 MB of JSON, and everybody's together to 48 MB, with 8 MB
+      besides for those who have no more than 1 MB under way. Changes sent one
+      after another never come to it. A JSON body is counted once it has
+      arrived. Until the server has looked up who sent it, it counts as its
+      address's (its network's, for IPv6), and so do requests from somebody not
+      signed in, of whom a JSON body of more than 34 KB is taken as an empty
+      one. This refusal can therefore come ahead of the sign-in, the global API
+      limit (and then without `RateLimit-*` headers) and the route's own
+      checks. A JSON body sent with a `GET` is counted too, and that `GET`
       refused with `You have too many requests waiting already. Try again in a
       moment.`
     - **500** `{ error, message }` on an unexpected error, whatever a route

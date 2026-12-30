@@ -18,8 +18,7 @@
  *   QueueCallerLeft and never runs. A piece already running is let finish.
  *
  * A piece runs as part of the request that asked for it, and not of the one
- * whose piece ended before it: what a request brought is counted, and let go
- * of, as that request's (utils/keptMeanwhile.ts).
+ * whose piece ended before it: its work is its own sender's (utils/whoseWork.ts).
  */
 
 import { AsyncResource } from 'node:async_hooks';

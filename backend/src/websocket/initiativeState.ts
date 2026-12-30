@@ -11,7 +11,7 @@
  * on server restart — the GM can simply start a new combat.
  */
 
-import { isOfADatabaseReplaced } from '../utils/keptMeanwhile';
+import { isOfADatabaseReplaced } from '../utils/whoseWork';
 
 export interface CombatantEntry {
   tokenId: string;

@@ -85,7 +85,17 @@ export const bodyKeysReadExactly: express.RequestHandler = (req, _res, next) => 
   next();
 };
 
-const parseJson = express.json({ limit: MAX_REQUEST_BODY_BYTES, verify: keepTextWithBackslash });
+/** How long each JSON body was that has been read, unpacked where it was compressed. */
+const lengths = new WeakMap<express.Request, number>();
+export const bodyLengthOf = (req: express.Request): number => lengths.get(req) ?? 0;
+
+const parseJson = express.json({
+  limit: MAX_REQUEST_BODY_BYTES,
+  verify: (req: express.Request, res, body, encoding) => {
+    lengths.set(req, body.length);
+    keepTextWithBackslash(req, res, body, encoding);
+  },
+});
 
 /**
  * Whether the JSON parser reads this request's body: not one of another kind

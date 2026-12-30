@@ -26,7 +26,7 @@ import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db
 import { takeRows, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 import { restored } from '../../__tests__/helpers/restored';
 import { writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
-import { eventCameWith } from '../../utils/keptMeanwhile';
+import { asWorkOf } from '../../utils/whoseWork';
 
 const PNG = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
@@ -170,7 +170,7 @@ it('a campaign import that cannot take back what it saved in a database replaced
     throw new Error('ENOENT: no such file or directory');
   });
   const file = await archive([map('Cellar')]);
-  await expect(eventCameWith([{}], () => importCampaign(file, userId))).rejects.toBeInstanceOf(DatabaseReplaced);
+  await expect(asWorkOf(undefined, () => importCampaign(file, userId))).rejects.toBeInstanceOf(DatabaseReplaced);
   const { id } = await prisma.campaign.findFirstOrThrow({ where: { ownerId: userId } });
   expect(await prisma.systemLog.count({ where: { context: { path: ['campaignId'], equals: id } } })).toBe(0);
 });

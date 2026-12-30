@@ -1,18 +1,23 @@
-import { bytesHeldByChange } from '../utils/bytesHeld';
-import { TOO_LARGE_MESSAGE } from '../middleware/errorHandler';
-import { beginUnderWay, isTooLarge } from '../utils/underWay';
+import { beginUnderWay } from '../utils/underWay';
+import { MAX_SOCKET_MESSAGE_BYTES } from '../validators/mapLimits';
 import { ackFrom } from './ack';
 import type { AuthenticatedSocket } from './auth';
 import { TOO_MANY_WAITING } from './mapAccess';
-import { refuseOncePerNotice, REJOIN_EVENTS } from './shared';
+import { refuseOncePerNotice } from './shared';
 
 /** What is not counted: what socket.io itself says of the connection, and what is answered at once. */
 const NOT_COUNTED: ReadonlySet<string> = new Set(['disconnect', 'disconnecting', 'error', 'ping']);
 
-/** What there is a little more room for: what loads the map after a reconnect, and the drop of a token, which is on its square on the mover's screen already. */
-const URGENT: ReadonlySet<string> = new Set([...REJOIN_EVENTS, 'token.move.end']);
-
 type Listener = (...args: unknown[]) => unknown;
+
+/** How long a message was, which nothing says once it is read. One nested too deep to be written out again counts as the longest there may be. */
+function lengthOf(args: unknown[]): number {
+  try {
+    return Math.min(JSON.stringify(args).length, MAX_SOCKET_MESSAGE_BYTES);
+  } catch {
+    return MAX_SOCKET_MESSAGE_BYTES;
+  }
+}
 
 /**
  * Count each message this connection sends as under way until its handler is
@@ -23,11 +28,10 @@ type Listener = (...args: unknown[]) => unknown;
  */
 export function countMessagesUnderWay(socket: AuthenticatedSocket): void {
   const on = socket.on;
-  const counted = (event: string, listener: Listener): Listener => (...args) => {
-    const bytes = bytesHeldByChange(args);
-    const isOver = beginUnderWay(socket.userId ?? socket.id, bytes, { urgent: URGENT.has(event), isKnown: socket.userId !== undefined });
+  const counted = (listener: Listener): Listener => (...args) => {
+    const isOver = beginUnderWay(socket.userId ?? socket.id, lengthOf(args));
     if (!isOver) {
-      refuseOncePerNotice(socket, ackFrom(args[args.length - 1]), 'under way', isTooLarge(bytes) ? TOO_LARGE_MESSAGE : TOO_MANY_WAITING.refused);
+      refuseOncePerNotice(socket, ackFrom(args[args.length - 1]), 'under way', TOO_MANY_WAITING.refused);
       return undefined;
     }
     let work: unknown;
@@ -40,6 +44,6 @@ export function countMessagesUnderWay(socket: AuthenticatedSocket): void {
     return undefined;
   };
   socket.on = function countingMessages(this: AuthenticatedSocket, ...[event, listener]: [string, Listener]) {
-    return Reflect.apply(on, this, [event, NOT_COUNTED.has(event) ? listener : counted(event, listener)]) as AuthenticatedSocket;
+    return Reflect.apply(on, this, [event, NOT_COUNTED.has(event) ? listener : counted(listener)]) as AuthenticatedSocket;
   } as AuthenticatedSocket['on'];
 }

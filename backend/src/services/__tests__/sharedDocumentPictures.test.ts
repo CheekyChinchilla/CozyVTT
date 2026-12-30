@@ -24,7 +24,7 @@ import { Client } from 'pg';
 import type { Prisma } from '@prisma/client';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { prisma as appPrisma } from '../../config/database';
-import { eventCameWith } from '../../utils/keptMeanwhile';
+import { asWorkOf } from '../../utils/whoseWork';
 import logger from '../../utils/logger';
 import { DatabaseReplaced } from '../changeThatWaits';
 import { WRITE_BATCH } from '../../utils/writeBatches';
@@ -371,7 +371,7 @@ describe('a document stored before what it names was kept', () => {
       return keeping;
     }) as never);
     jest.spyOn(logger, 'warn').mockImplementation(() => logger);
-    await eventCameWith([{}], () => readSomeUnreadDocuments({ campaignIds: [campaignId] }));
+    await asWorkOf(undefined, () => readSomeUnreadDocuments({ campaignIds: [campaignId] }));
     expect(kept).toEqual([expect.any(DatabaseReplaced)]);
 
     await readAll();

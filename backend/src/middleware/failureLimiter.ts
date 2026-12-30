@@ -124,8 +124,6 @@ export function failureLimiter(options: FailureLimiterOptions): FailureLimiter {
   const waitMs = options.waitMs ?? FAILURE_LIMITER_WAIT_MS;
   const addresses = new Map<string, AddressState>();
   const keyOf = options.key ?? addressKey;
-  /** What each request came in under. A key read from its body cannot be read again once the request has let go of that (utils/keptMeanwhile.ts). */
-  const keys = new WeakMap<Request, string>();
 
   const stateOf = (key: string): AddressState => {
     let state = addresses.get(key);
@@ -162,7 +160,6 @@ export function failureLimiter(options: FailureLimiterOptions): FailureLimiter {
       next();
       return;
     }
-    keys.set(req, key);
     const state = stateOf(key);
 
     // Set while this request waits in the queue: the timer that ends the
@@ -203,8 +200,7 @@ export function failureLimiter(options: FailureLimiterOptions): FailureLimiter {
     };
 
     // Run as part of this request, where it waited too: what lets it in then is
-    // the end of another one, and what a request brought is counted, and let go
-    // of, as its own (utils/keptMeanwhile.ts).
+    // the end of another one, and its work is its own sender's (utils/whoseWork.ts).
     const admit = AsyncResource.bind((): void => {
       // Gone while it waited: there is nobody to answer.
       if (res.destroyed || res.writableEnded) {
@@ -257,7 +253,7 @@ export function failureLimiter(options: FailureLimiterOptions): FailureLimiter {
 
   return Object.assign(limiter, {
     recordFailure(req: Request, named?: string): void {
-      const key = named ?? keys.get(req) ?? keyOf(req);
+      const key = named ?? keyOf(req);
       if (key === null) return;
       const state = stateOf(key);
       const now = Date.now();

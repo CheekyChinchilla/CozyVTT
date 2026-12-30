@@ -35,7 +35,6 @@ import logger from '../utils/logger';
 import { refuseUnknownSystem } from '../game-systems/unknownSystem';
 import { convertedFrom, flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { cutText } from '../utils/cutText';
-import { takeSheet } from '../utils/keptMeanwhile';
 import { toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
@@ -361,7 +360,7 @@ router.post('/', authenticated, withSheetInHand('signedIn', route('create charac
 
   const owner = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
   const fromFile = entry.kind === 'package' && parsed.data.data !== undefined && packageVersion !== undefined;
-  const made = sheetOfNew(takeSheet(parsed.data), { gameSystem: finalGameSystem, packageVersion, isGm, name, ownerName: owner?.displayName ?? '' });
+  const made = sheetOfNew(parsed.data.data, { gameSystem: finalGameSystem, packageVersion, isGm, name, ownerName: owner?.displayName ?? '' });
   if (!made.ok) {
     return res.status(400).json({ error: 'Validation Error', message: made.message, validationErrors: made.validationErrors });
   }
@@ -784,7 +783,7 @@ router.put('/:id', authenticated, withSheetInHand('signedIn', route('update char
   // layout when it has none (sheetOfSave).
   let sheetData: unknown;
   if (sendsSheet) {
-    const validationResult = sheetOfSave(takeSheet(parsed.data), sheetSystem);
+    const validationResult = sheetOfSave(parsed.data.data, sheetSystem);
     if (!validationResult.success) {
       return res.status(400).json({
         error: 'Validation Error',

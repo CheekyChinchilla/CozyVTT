@@ -5,12 +5,13 @@
  */
 
 import type { NextFunction, Request, Response } from 'express';
+import { countAsItsSenders } from '../../middleware/itsSenders';
 import { refuseWhileDatabaseIsReplaced } from '../../middleware/restoreGate';
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
 import { takeRows } from '../../__tests__/helpers/lockWaits';
 import { restored } from '../../__tests__/helpers/restored';
 import { soon } from '../../__tests__/helpers/soon';
-import { bodyKeptUntilAChange, eventCameWith } from '../../utils/keptMeanwhile';
+import { asWorkOf } from '../../utils/whoseWork';
 import { changesWaiting, changeThatWaits, untilFree, WaitedTooLong } from '../changeThatWaits';
 import { beginAsAdmin } from '../platformAdmins';
 import { endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../restoreState';
@@ -30,7 +31,7 @@ function requestCame<T>(next: () => T): { goOn: () => T } {
     goOn: () => {
       let came: { value: T } | undefined;
       const go: NextFunction = () => { came = { value: next() }; };
-      void bodyKeptUntilAChange(req, res, go);
+      countAsItsSenders(req, res, go);
       if (!came) throw new Error('The request did not go on');
       return came.value;
     },
@@ -78,11 +79,11 @@ it('a change of a request that came before a load that failed is refused during 
 it('a change of an event of the live table that came before the load is refused after it', async () => {
   let goOn = () => {};
   const read = new Promise<void>((resolve) => { goOn = resolve; });
-  const answer = eventCameWith([{}], async () => { await read; return answerOf(rename('Changed')); });
+  const answer = asWorkOf(userId, async () => { await read; return answerOf(rename('Changed')); });
   await restored();
   goOn();
   expect(await answer).toEqual(REFUSED);
-  expect(await eventCameWith([{}], () => answerOf(rename('Ada')))).toBe('made');
+  expect(await asWorkOf(userId, () => answerOf(rename('Ada')))).toBe('made');
 });
 
 it('a change that waited in the database while it was replaced is undone, and what one begins that no transaction undoes is not refused after it', async () => {

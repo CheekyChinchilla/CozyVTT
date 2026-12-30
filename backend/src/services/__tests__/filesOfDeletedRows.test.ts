@@ -15,7 +15,7 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import { restored } from '../../__tests__/helpers/restored';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma as appPrisma } from '../../config/database';
-import { eventCameWith } from '../../utils/keptMeanwhile';
+import { asWorkOf } from '../../utils/whoseWork';
 import { removePersonalFiles } from '../accountDeletion';
 import { removeAvatars } from '../avatars';
 
@@ -50,8 +50,8 @@ async function personalFile(type: AssetType, uploadedById: string | null) {
 
 const DELETIONS: [what: string, type: AssetType, isOwned: boolean, remove: (id: string) => Promise<unknown>][] = [
   ['a file deleted in the library', 'MAP', true, async (id) => { expect((await agent.delete(`/api/assets/${id}`)).status).toBe(200); }],
-  ['an avatar that another replaces', 'AVATAR', true, () => eventCameWith([{}], () => removeAvatars(userId))],
-  ['a file of a deleted account', 'MAP', false, (id) => eventCameWith([{}], () => removePersonalFiles([{ id, type: 'MAP' }]))],
+  ['an avatar that another replaces', 'AVATAR', true, () => asWorkOf(undefined, () => removeAvatars(userId))],
+  ['a file of a deleted account', 'MAP', false, (id) => asWorkOf(undefined, () => removePersonalFiles([{ id, type: 'MAP' }]))],
 ];
 
 describe.each(DELETIONS)('%s', (_what, type, isOwned, remove) => {

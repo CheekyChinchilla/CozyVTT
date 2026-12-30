@@ -8,7 +8,7 @@
  */
 
 import { restored } from '../../__tests__/helpers/restored';
-import { eventCameWith } from '../../utils/keptMeanwhile';
+import { asWorkOf } from '../../utils/whoseWork';
 import { clearAllState, markPlayerRolled, playerHasRolled, projectCombatState, sortCombatants, removeCombatants, getState, setState, clearState, noteRoundTold, roundKnownTo, type CombatState, type CombatantEntry } from '../initiativeState';
 
 const hp = (current: number) => ({ current, max: 10, temp: 0 });
@@ -176,7 +176,7 @@ describe('a fight changed by an event that a restore overtook', () => {
   afterEach(() => { clearState(campaignId); });
 
   it('is not one of the restored database', async () => {
-    await eventCameWith([{}], async () => {
+    await asWorkOf(undefined, async () => {
       await restored();
       clearAllState();
       change();
@@ -186,10 +186,10 @@ describe('a fight changed by an event that a restore overtook', () => {
   });
 
   it('is not ended, where it is one of the restored database', async () => {
-    await eventCameWith([{}], async () => {
+    await asWorkOf(undefined, async () => {
       await restored();
       clearAllState();
-      await eventCameWith([{}], async () => { change(); });
+      await asWorkOf(undefined, async () => { change(); });
       clearState(campaignId);
     });
     expect(getState(campaignId).active).toBe(true);
@@ -198,12 +198,12 @@ describe('a fight changed by an event that a restore overtook', () => {
 
   it('is ended where the restore failed', async () => {
     change();
-    await eventCameWith([{}], () => restored(() => { clearState(campaignId); }, true));
+    await asWorkOf(undefined, () => restored(() => { clearState(campaignId); }, true));
     expect(getState(campaignId).active).toBe(false);
   });
 
   it('is changed where the restore failed', async () => {
-    await eventCameWith([{}], () => restored(change, true));
+    await asWorkOf(undefined, () => restored(change, true));
     expect(getState(campaignId).combatants.map(({ tokenId }) => tokenId)).toEqual(['hero']);
     expect(playerHasRolled(campaignId, 'hero')).toBe(true);
   });

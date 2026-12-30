@@ -17,7 +17,7 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import { mountedRoutes } from '../../__tests__/helpers/routeInventory';
 import * as restoreGate from '../../middleware/restoreGate';
 import { databaseWasReplaced, endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../../services/restoreState';
-import { bodyKeptUntilAChange } from '../../utils/keptMeanwhile';
+import { refuseNulCharacters } from '../../middleware/nulCharacter';
 import { getUploadsDirectory } from '../../utils/fileUtils';
 
 const app = createTestApp();
@@ -96,11 +96,11 @@ it.each<[string, () => void, () => void]>([
 it('asks so of every route that changes something with a file sent to it', () => {
   // Each reads the form's fields itself, after everything the app reads for the others.
   const routes = mountedRoutes(createApp({ session: { ...sessionOptions, secret: 'test-secret-do-not-use-in-production' } }));
-  const takingAFile = routes.filter(({ handlers }) => handlers.includes(bodyKeptUntilAChange));
+  const takingAFile = routes.filter(({ handlers }) => handlers.includes(refuseNulCharacters));
   expect(takingAFile.length).toBeGreaterThan(4);
   const unasked = takingAFile.filter(({ handlers }) => {
     const asked = handlers.indexOf(restoreGate.refuseWhereDatabaseWasReplaced);
-    return asked < 1 || asked > handlers.indexOf(bodyKeptUntilAChange);
+    return asked < 1 || asked > handlers.indexOf(refuseNulCharacters);
   });
   expect(unasked.map(({ method, path }) => `${method} ${path}`)).toEqual([]);
 });

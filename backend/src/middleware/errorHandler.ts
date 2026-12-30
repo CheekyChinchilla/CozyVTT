@@ -14,7 +14,7 @@ import { Refused } from '../utils/refused';
 import { sendFailure, sendRefusal } from './route';
 
 /** What a body past its limit answers, with 413, and one that would take more than there is ever room for (utils/underWay.ts). */
-export const TOO_LARGE_MESSAGE = 'That is too large to send in one request.';
+const TOO_LARGE_MESSAGE = 'That is too large to send in one request.';
 
 /**
  * Anything a route throws or rejects with reaches this, an Error or not:

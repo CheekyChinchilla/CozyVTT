@@ -6,10 +6,9 @@
  * it, and a server out of memory ends every table on it. So the sum is held
  * here: one that is raised past it has to take the room from another.
  *
- * What a change keeps while it waits for a row or a map (KEPT_AT_ONCE in
- * services/changeThatWaits.ts) is in the sum already: a request is under way
- * until it is answered, and a message until its handler is done
- * (whatAWaiterKeeps.e2e.test.ts), and an archive is read in its own place.
+ * What a change keeps while it waits for a row or a map is in the sum already:
+ * a request is under way until it is answered, and a message until its handler
+ * is done, and an archive is read in its own place.
  *
  * What large work has in hand is counted as the places it is done in
  * (utils/longWork.ts), whatever it is: a map, one of a campaign's as an export
@@ -51,7 +50,7 @@ import { CORNER_BYTES } from '../utils/outline';
 import { GROUNDS_KEPT, LEFT_OUT_KEPT, REACH_CORNERS_KEPT } from '../utils/spirit-layer';
 import { THUMBNAILS } from '../utils/thumbnails';
 import { MAX_TOKENS_BYTES } from '../utils/tokensHeld';
-import { UNDER_WAY, UNKNOWN_UNDER_WAY } from '../utils/underWay';
+import { UNDER_WAY } from '../utils/underWay';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
 import { HELD_BY_AN_IMPORT } from './helpers/importHeld';
 import { DRAG_SIGHTS_KEPT } from '../websocket/handlers/tokens';
@@ -91,7 +90,6 @@ const heap: Record<string, number> = {
   'maps, and the other large work done in their places': (READING.inAll + ROOMS.inAll) * MAP,
   'reads for changes': CONNECTIONS * READ_FOR_A_CHANGE,
   'changes under way': UNDER_WAY.inAll + UNDER_WAY.forLittle,
-  'the same, of those not signed in': UNKNOWN_UNDER_WAY.inAll + UNKNOWN_UNDER_WAY.forLittle,
   'bodies arriving': ARRIVING.atMostBytes,
   'messages arriving': MESSAGES_ARRIVING.atMostBytes,
   'what nobody has read yet': QUEUED_IN_ALL.atMostBytes,

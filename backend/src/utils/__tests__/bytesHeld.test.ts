@@ -1,14 +1,14 @@
 /**
- * What the server was sent is counted by the memory it takes once it is read,
- * and never for less than that, whatever shape its sender gave it: a shape
- * that was counted short would be a way past every limit on what is held.
+ * What is held is counted by the memory it takes, and never for less than that,
+ * whatever shape its sender gave it: a shape that was counted short would be a
+ * way past every limit on what is held.
  */
 
 import { setFlagsFromString } from 'v8';
 import { runInNewContext } from 'vm';
-import { WallSegmentsArraySchema } from '../../validators/walls';
-import { bytesHeld, bytesHeldByChange, bytesOnceStored } from '../bytesHeld';
+import { bytesHeld, bytesOnceStored } from '../bytesHeld';
 import { bytesOnceRead } from '../bytesOnceRead';
+import { UNDER_WAY } from '../underWay';
 
 /** What is in memory once all that nothing holds has been collected. */
 function memoryHeld(): number {
@@ -106,6 +106,8 @@ it.each(SHAPES)('counts %s for no less than it takes, and for no more than %d ti
   // And before it is read, by its text alone.
   expect(bytesOnceRead(sent)).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
   expect(bytesOnceRead(sent)).toBeLessThan(bytes * atMost + NOISE);
+  // What a request is counted for, which is told by its length alone.
+  expect(UNDER_WAY.perByteSent * sent.length).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
 });
 
 /** Numbers that look random and are the same each time, from 0 up to 1. */
@@ -183,21 +185,5 @@ describe('what is stored, once it is read again', () => {
     const [a, b] = [{ name: 'Reed', hp: { current: 3, max: 7 } }, { hp: { max: 7, current: 3 }, name: 'Reed' }];
     expect(bytesOnceStored([a, b])).toBe(bytesOnceStored([a, a]));
     expect(bytesOnceStored(b)).toBe(bytesOnceStored(a));
-  });
-});
-
-describe('what a change keeps of what it was sent with', () => {
-  const idOf = (i: number): string => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
-  it.each<[string, (i: number) => object]>([
-    ['walls', (i) => ({ id: idOf(i), x1: i + 0.5, y1: 2.25, x2: i, y2: 4, type: 'wall' })],
-    ['walls with a key each that no wall has', (i) => ({ id: idOf(i), x1: i + 0.5, y1: 2.25, x2: i, y2: 4, type: 'wall', [`k${i}`]: i })],
-  ])('is counted with its checked copy: %s', (_what, wall) => {
-    const text = JSON.stringify(Array.from({ length: 4_000 }, (_, i) => wall(i)));
-    const { bytes, value } = kept(() => {
-      const sent: unknown = JSON.parse(text);
-      return { sent, checked: WallSegmentsArraySchema.parse(sent) };
-    });
-    expect(value.checked).toHaveLength(4_000);
-    expect(bytesHeldByChange(value.sent)).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
   });
 });

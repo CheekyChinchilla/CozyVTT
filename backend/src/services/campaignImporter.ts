@@ -83,7 +83,6 @@ import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtensi
 import { errorMessage } from '../utils/errors';
 import { changeThatWaits, DatabaseReplaced } from './changeThatWaits';
 import { Refused } from '../utils/refused';
-import { keepsToo } from '../utils/keptMeanwhile';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
 import { writeSystemLog } from './systemLog';
@@ -937,8 +936,6 @@ export async function importCampaign(
     // each asset and map is given its own, a millisecond apart, in the
     // archive's order.
     const importedAt = Date.now();
-    // What this keeps while the change waits is no part of its request's body.
-    keepsToo([campaignSettings, vibeSettings, assets, directory.files, report.result()]);
     let counts: Pick<ImportResult, 'mapCount' | 'tokenCount' | 'creatureCount' | 'tokenTemplateCount'>;
     try {
       counts = await changeThatWaits(

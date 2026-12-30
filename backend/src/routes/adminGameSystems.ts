@@ -21,7 +21,6 @@ import { requireAuth, requireAdmin } from '../middleware/auth';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { sendFailure, route, sendRefusal } from '../middleware/route';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
-import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
 import { oneAtATime } from '../utils/oneAtATime';
 import { isBuiltInSystemId } from '../utils/rules/systemRules';
@@ -130,10 +129,7 @@ function readUpload(req: Request): PackageFileResult {
   const bytes = uploads.get(req)?.bytes ?? null;
   if (bytes === null) return { ok: false, issues: placedIssues([packageTooLarge()], Buffer.alloc(0)) };
   const read = readPackageFile(bytes);
-  if (!read.ok) return { ok: false, issues: placedIssues(read.issues, bytes) };
-  // Both are kept while the change that stores the package waits.
-  keepsToo([bytes, read.accepted]);
-  return read;
+  return read.ok ? read : { ok: false, issues: placedIssues(read.issues, bytes) };
 }
 
 /**
@@ -145,7 +141,7 @@ const onePackageAtATime = oneAtATime(
   'Another game system package of yours is still being read. Try again when it has finished.'
 );
 
-const takesPackage: RequestHandler[] = [onePackageAtATime, takePackageUpload, refuseWhereDatabaseWasReplaced, refuseNulCharacters, bodyKeptUntilAChange];
+const takesPackage: RequestHandler[] = [onePackageAtATime, takePackageUpload, refuseWhereDatabaseWasReplaced, refuseNulCharacters];
 
 /** The id in the address, when it could be a system's: a built-in's value or a package id. */
 function systemIdOf(req: Request): string | null {

@@ -13,7 +13,6 @@ import { holdToSignIn, mayStillOf, type MayStill } from '../middleware/stillAllo
 import { route, sendRefusal } from '../middleware/route';
 import { NOT_A_MEMBER, NO_TURN, Refused, type Refusal } from '../utils/refused';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
-import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
@@ -551,7 +550,6 @@ router.post(
   receiveUvtt,
   refuseWhereDatabaseWasReplaced,
   refuseNulCharacters,
-  bodyKeptUntilAChange,
   route('import UVTT file', MAY_BE_MADE, async (req, res) => {
     const uploaded = req.file?.path;
     // A client that gave up while its import waited is dropped from the
@@ -757,7 +755,6 @@ async function importUvttFile(req: AuthenticatedRequest, signal: AbortSignal) {
     try {
       await moveFile(picturePath, filePath);
       const { size: fileSize } = await fs.stat(filePath);
-      keepsToo([parsed.wallSegments, parsed.lightSources]);
       thumbnailPath = await generateThumbnail(filePath, userId);
       signal.throwIfAborted();
 

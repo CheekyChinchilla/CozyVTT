@@ -46,7 +46,6 @@ import {
   UpdateCharacterTemplateSchema,
 } from '../validators/characterTemplates';
 import { extractAssetId, isExactAssetAddress, normalizeAssetUrl } from '../utils/asset-urls';
-import { takeSheet } from '../utils/keptMeanwhile';
 import { toJson } from '../utils/prisma-json';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { roomForOneMore } from '../utils/ownerLimit';
@@ -371,7 +370,7 @@ router.post('/', authenticated, withSheetInHand('signedIn', route('create charac
 
   const entry = systemEntry(gameSystem);
   const fromFile = entry.kind === 'package' && parsed.data.data !== undefined && packageVersion !== undefined;
-  const sheet = sheetOfNew(takeSheet(parsed.data), gameSystem, entry, packageVersion);
+  const sheet = sheetOfNew(parsed.data.data, gameSystem, entry, packageVersion);
   if (!sheet.ok) {
     return res
       .status(400)
@@ -458,7 +457,7 @@ async function templateEdit(req: AuthenticatedRequest) {
     if (sheetUnavailable(existing.gameSystem)) {
       throw new Refused({ status: 503, error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
     }
-    const sheet = validateSheet(existing.gameSystem, takeSheet(data));
+    const sheet = validateSheet(existing.gameSystem, data.data);
     if (!sheet.ok) {
       throw new Refused({ status: 400, error: 'Validation Error', message: sheet.message, details: { validationErrors: sheet.issues } });
     }

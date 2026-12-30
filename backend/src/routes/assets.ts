@@ -10,7 +10,6 @@ import { storedFilePath } from '../utils/storedPath';
 import { UploadRequest, uploadGeneric, handleUploadError } from '../middleware/upload';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
-import { bodyKeptUntilAChange } from '../utils/keptMeanwhile';
 import { holdToSignIn } from '../middleware/stillAllowed';
 import { route, sendRefusal } from '../middleware/route';
 import { Refused, type Refusal } from '../utils/refused';
@@ -455,7 +454,6 @@ router.post(
   refuseWhereDatabaseWasReplaced,
   // The form's fields and the file's name, read only now.
   refuseNulCharacters,
-  bodyKeptUntilAChange,
   // Now validate and set asset metadata (req.body is populated)
   route('process upload request', async (req: UploadRequest, _res, next: NextFunction) => {
     try {
@@ -1060,7 +1058,6 @@ router.put(
   },
   refuseWhereDatabaseWasReplaced,
   refuseNulCharacters,
-  bodyKeptUntilAChange,
   validateFileSize,
   validateFileType,
   route('save the picture', async (req: PictureReplaceRequest, res) => {

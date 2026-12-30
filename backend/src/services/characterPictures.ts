@@ -71,7 +71,7 @@ const mayRepaint = (role: string | undefined, { isOwner }: NewPicture): boolean 
  */
 export function repaintTokensSoon(change: NewPicture): void {
   const { characterId, userId } = change;
-  // Another's end may start it, and it is counted as what its own request keeps (utils/keptMeanwhile.ts).
+  // Another's end may start it, and it is its own sender's work (utils/whoseWork.ts).
   const run = AsyncResource.bind(() => putOnTokens(change));
   const line = waiting.get(characterId);
   if (line) {
