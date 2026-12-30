@@ -16,7 +16,7 @@
 //   question (beforeunload), worded by the browser.
 // ============================================
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { isLoadingAway } from '@/services/pageLoad';
 import { registerLeaveGuard, leavePageWith } from '@/services/unsavedWork';
@@ -66,8 +66,8 @@ export function useLeaveGuard(active: boolean, ask: () => Promise<boolean>, { ho
     return leave;
   }, []);
 
-  // The page's own ways out.
-  useEffect(() => {
+  // The page's own ways out, from the moment the work is drawn.
+  useLayoutEffect(() => {
     if (!active) return undefined;
     return registerLeaveGuard(() => decide('inPlace'));
   }, [active, decide]);

@@ -10,7 +10,7 @@
  * one refused after the secret is put away goes to sign in.
  */
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 import { holdUnsavedWork } from '@/services/unsavedWork';
@@ -31,7 +31,8 @@ interface ShownOnce {
 
 export function useShownOnce({ showing, what }: ShownOnceGuardProps): ShownOnce {
   const leaving = useLeaveQuestion(showing);
-  useEffect(() => (showing ? holdUnsavedWork() : undefined), [showing]);
+  // As the secret is drawn: a request refused a moment later would take the page away.
+  useLayoutEffect(() => (showing ? holdUnsavedWork() : undefined), [showing]);
   // The button's work, while the question it raised is up.
   const [pressed, setPressed] = useState<(() => void) | null>(null);
 

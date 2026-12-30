@@ -149,6 +149,19 @@ afterEach(async () => {
   await act(historySettles);
 });
 
+/** Does `then` in the tick the secret is drawn. Call it before asking for the secret, and what it returns once that is there. */
+function asDrawn(then: () => unknown): () => Promise<void> {
+  const done = new Promise<void>((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (!document.body.innerHTML.includes('SHOWN-ONCE')) return;
+      observer.disconnect();
+      void Promise.resolve(then()).then(() => resolve());
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  return () => act(() => done);
+}
+
 describe('a secret shown once, and the ways out that used to lose it', () => {
   const question = (what: string) => screen.queryByRole('dialog', { name: `Leave without ${what}?` });
   const answer = async (what: string, name: string) => {
@@ -159,10 +172,11 @@ describe('a secret shown once, and the ways out that used to lose it', () => {
     await open('/admin', 'Admin Panel');
     fireEvent.click(screen.getByRole('tab', { name: 'Users' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Pwd, reset password: Kim' }));
+    const pressed = asDrawn(() => fireEvent.click(screen.getByRole('link', { name: 'Set it up now' })));
     press('Generate Temporary Password');
     await screen.findByText('SHOWN-ONCE');
 
-    fireEvent.click(screen.getByRole('link', { name: 'Set it up now' }));
+    await pressed();
     await waitFor(() => expect(question('the temporary password')).not.toBeNull());
     await answer('the temporary password', 'Stay');
     expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
@@ -182,10 +196,11 @@ describe('a secret shown once, and the ways out that used to lose it', () => {
     await open('/profile', 'Profile & Settings');
     press('Backup Codes');
     fireEvent.change(screen.getByPlaceholderText('Enter your password'), { target: { value: 'MyPassword123!' } });
+    const pressed = asDrawn(() => press('Sign Out'));
     press('Regenerate');
     await screen.findByText('SHOWN-ONCE');
 
-    press('Sign Out');
+    await pressed();
     await waitFor(() => expect(question('your backup codes')).not.toBeNull());
     await answer('your backup codes', 'Stay');
     expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
@@ -238,6 +253,8 @@ const askFor = {
 describe('a secret shown once, with the sign-in over', () => {
   /** What the page does with any request once the sign-in is over: it goes to sign in. */
   const refusedRequest = () => act(async () => { await api.listCampaigns().catch(() => undefined); });
+  /** The same, sent in the tick the secret is drawn. */
+  const refusedAsDrawn = () => asDrawn(() => api.listCampaigns().catch(() => undefined));
 
   // The account is read again as the codes come, and that was refused.
   it('keeps the codes of a new set-up until they are put away', async () => {
@@ -246,10 +263,11 @@ describe('a secret shown once, with the sign-in over', () => {
     fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'MyPassword123!' } });
     press('Continue');
     fireEvent.change(await screen.findByLabelText('Verification Code'), { target: { value: '123456' } });
+    const refused = refusedAsDrawn();
     press(/Verify/);
     await screen.findByText('SHOWN-ONCE');
 
-    await refusedRequest();
+    await refused();
     expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
     // Once as the app opened, and once as the codes came.
     expect(server.asked.filter((request) => request === 'get /api/auth/me')).toHaveLength(2);
@@ -270,10 +288,11 @@ describe('a secret shown once, with the sign-in over', () => {
     await open('/profile', 'Profile & Settings');
     press('Backup Codes');
     fireEvent.change(screen.getByPlaceholderText('Enter your password'), { target: { value: 'MyPassword123!' } });
+    const refused = refusedAsDrawn();
     press('Regenerate');
     await screen.findByText('SHOWN-ONCE');
 
-    await refusedRequest();
+    await refused();
     expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
     expect(loaded).toEqual([]);
 
@@ -286,10 +305,11 @@ describe('a secret shown once, with the sign-in over', () => {
     server.state.user = { ...server.root, apiKeysAllowed: true };
     server.state.endsAfter = 'post /api/api-keys';
     await open('/profile', 'Profile & Settings');
+    const refused = refusedAsDrawn();
     await askFor.apiKey();
     await screen.findByDisplayValue('SHOWN-ONCE');
 
-    await refusedRequest();
+    await refused();
     expect(screen.getByDisplayValue('SHOWN-ONCE')).toBeInTheDocument();
     expect(loaded).toEqual([]);
 
@@ -304,10 +324,11 @@ describe('a secret shown once, with the sign-in over', () => {
     await open('/admin', 'Admin Panel');
     fireEvent.click(screen.getByRole('tab', { name: 'Users' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Pwd, reset password: Kim' }));
+    const refused = refusedAsDrawn();
     press('Generate Temporary Password');
     await screen.findByText('SHOWN-ONCE');
 
-    await refusedRequest();
+    await refused();
     expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
     expect(loaded).toEqual([]);
   });
