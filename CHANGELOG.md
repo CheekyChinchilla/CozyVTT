@@ -270,7 +270,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A message about something that failed says what to do next.** Many said only that it had failed. They now say whether to try again, reload the page or choose another file, and **Settings** in the Admin Panel has **Try again** where the server's own configuration could not be read. Choosing a file that holds no character, in **Import Character**, says so in plain words.
 
-- **A message that something failed is brought into view.** In a list you had scrolled, such as the Map Library after a map could not be deleted, it came up at the top, out of sight on a phone, and the button seemed to do nothing. The list or page now scrolls to it.
+- **A message that something failed is brought into view.** In a list you had scrolled, such as the Map Library after a map could not be deleted, it came up at the top, out of sight on a phone, and the button seemed to do nothing. The list or page now scrolls to it, unless you have gone on typing or scrolling since.
 
 - **Something too large for your server says so.** When the web proxy in front of CozyVTT refused a picture or another file for its size, the message said only that it had failed. It now says that it is larger than the server takes, and that the server's administrator can raise the limit.
 

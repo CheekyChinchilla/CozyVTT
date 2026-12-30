@@ -3,8 +3,8 @@
  * it. One in the Map Library was 1,500 pixels above a phone's screen, and the
  * press looked as if it had done nothing.
  */
-import { afterEach, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import ErrorLine from '../ErrorLine';
 
 const HEIGHT = { list: 400, message: 40 };
@@ -47,4 +47,44 @@ it('moves nothing where it can be seen', () => {
   const { box, page } = refused(1700, true);
   expect(box.scrollTop).toBe(1500);
   expect(page).not.toHaveBeenCalled();
+});
+
+describe('while the person has gone on', () => {
+  /** The refusal of a form above, with a box of another form and one of its own. */
+  function forms() {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -400, 300, HEIGHT.message));
+    const page = vi.spyOn(window, 'scrollBy').mockReturnValue(undefined);
+    const draw = (error: string | null) => (
+      <>
+        <form>{error && <ErrorLine>{error}</ErrorLine>}<input aria-label="Password" /><button type="button">Change</button></form>
+        <form><textarea aria-label="Bio" /></form>
+      </>
+    );
+    const { rerender } = render(draw(null));
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    return { page, refuse: () => { rerender(draw('Wrong password.')); expect(screen.getByRole('alert')).toHaveTextContent('Wrong password.'); } };
+  }
+
+  it('moves nothing with a box of another form in use', () => {
+    const { page, refuse } = forms();
+    screen.getByLabelText('Bio').focus();
+    refuse();
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it.each(['input', 'wheel', 'touchMove'] as const)('moves nothing after a %s since the press', (own) => {
+    const { page, refuse } = forms();
+    fireEvent[own](screen.getByLabelText('Password'), { target: { value: 'x' } });
+    refuse();
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it('is scrolled to with a box of its own form in use', () => {
+    const { page, refuse } = forms();
+    fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'x' } });
+    screen.getByLabelText('Password').focus();
+    fireEvent.keyDown(screen.getByLabelText('Password'), { key: 'Enter' });
+    refuse();
+    expect(page).toHaveBeenCalled();
+  });
 });
