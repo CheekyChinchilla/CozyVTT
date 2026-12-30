@@ -139,6 +139,16 @@ describe('the result of a roll that was made', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  it('is left to the Secret Roll window, which opens for a secret roll nobody else heard', async () => {
+    await roll();
+    hear(rolledEvent('r-1', 17, { secret: true }));
+    expect(showToast).not.toHaveBeenCalled();
+
+    await roll();
+    hear(rolledEvent('r-1', 17, { secret: true, heardBySome: true }));
+    expect(showToast.mock.calls).toEqual([['Stealth: 17 (secret)', 'info', 4000]]);
+  });
+
   it('is not said while the Dice log can be seen', async () => {
     showDiceLog();
     await roll();

@@ -57,7 +57,7 @@ function hearResult(socket: typeof socketClient, say: (roll: DiceRolledEvent) =>
  * to roll on, the message says why. Made, it gives the roll's purpose, or its
  * expression where it has none, and its total, a roll that only counts
  * successes giving its count; that one is left out while the Dice log is in
- * sight, which shows it. Resolves true when the roll was made, so whatever it
+ * sight, which shows it, and for a roll the Secret Roll window gives. Resolves true when the roll was made, so whatever it
  * pays for (a hit die) is spent only then. `socket` is the page's, or none
  * where there is no table (the Characters page).
  *
@@ -83,7 +83,7 @@ export function useTableRoll(
     const result = hearResult(socket, (rolled) => {
       if (diceLogOnScreen()) return;
       const total = onlyCounts(rolled.breakdown) ? successesWord(rolled.result) : String(rolled.result);
-      giveResult(roll.purpose || roll.expression, total, rolled.secret);
+      giveResult(roll.purpose || roll.expression, total, rolled);
     });
     const answer = await socket.rollDice(roll);
     if (!answer.ok) {

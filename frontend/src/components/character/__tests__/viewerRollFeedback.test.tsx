@@ -51,7 +51,7 @@ const character = {
 } as unknown as Character;
 const membership = { userId: 'me', campaignId: 'camp-1', role: 'PLAYER', characterIds: ['char-1'] } as unknown as CampaignMembership;
 
-const rolledEvent = (id: string, result: number, purpose: string, secret = false) => rolled(id, result, { purpose, ...(secret ? { secret } : {}) });
+const rolledEvent = (id: string, result: number, purpose: string, secret = false) => rolled(id, result, { purpose, ...(secret ? { secret, heardBySome: true as const } : {}) });
 
 function open() {
   render(<CharacterSheetViewerModal character={character} campaignId="camp-1" membership={membership} onClose={() => {}} />);
@@ -128,7 +128,7 @@ describe('the result message', () => {
     expect(h.showToast).toHaveBeenCalledWith('Perception Check: 9', 'info', 4000);
   });
 
-  it('marks a secret roll as secret', async () => {
+  it('marks as secret one that some of the table heard', async () => {
     open();
     await act(async () => { fireEvent.click(screen.getByText('Perception')); });
     act(() => { h.rolled.forEach((fn) => fn(rolledEvent('roll-1', 12, 'Perception Check', true))); });

@@ -147,7 +147,7 @@ describe("a combatant's right-click menu", () => {
     fireEvent.contextMenu(screen.getByText('Alice'));
     fireEvent.click(menuItem('Roll...')!);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Picked secret roll' })); });
-    act(() => { heard.get('dice.rolled')?.(rolledEvent('r1', 17, { secret: true })); });
+    act(() => { heard.get('dice.rolled')?.(rolledEvent('r1', 17, { secret: true, heardBySome: true })); });
 
     expect(showToast.mock.calls).toEqual([['Secret - target: 12: 17 (secret)', 'info', 4000]]);
   });
