@@ -1627,7 +1627,7 @@ export default function AdminPage() {
                                         Reset MFA for <strong>{u.displayName}</strong>?
                                       </p>
                                       <p className="text-xs text-warning-ink mb-3">
-                                        This clears their authenticator app enrollment. They sign in with their password alone until they set it up again; an administrator is asked to set it up within 7 days.
+                                        This clears their authenticator app enrollment and signs them out everywhere. They sign in with their password alone until they set it up again; an administrator is asked to set it up within 7 days.
                                       </p>
                                       {resetMfaError && (
                                         <p role="alert" className="text-xs text-danger-ink mb-2">{resetMfaError}</p>

@@ -201,14 +201,31 @@ const byAdministrator = (ask: (agent: request.Agent, who: Person) => request.Tes
   return async () => (await ask(agent, who)).status;
 };
 
+const resetting = byAdministrator((agent, who) => agent.post(`/api/admin/users/${who.id}/reset-mfa`));
+
 describe.each<[string, (who: Person) => Promise<() => Promise<number>>]>([
   ...Object.entries(WAYS),
   ['two-factor sign-in is turned on', turningOn],
   ['two-factor sign-in is turned off', turningOff],
+  ['an administrator resets the two-factor sign-in', resetting],
   ['an administrator gives a temporary password', byAdministrator((agent, who) => agent.post(`/api/users/${who.id}/reset-password`))],
   ['an administrator changes the role', byAdministrator((agent, who) => agent.put(`/api/users/${who.id}`).send({ platformRole: 'ADMIN' }))],
 ])('an account whose other sign-ins end as %s', (_what, making) => {
-  const isTurnedOff = making === turningOff;
+  const isTurnedOff = making === turningOff || making === resetting;
+
+  it('has none left once that is done, nor one that waits for its code', async () => {
+    const who = await person(isTurnedOff);
+    const change = await making(who);
+    // Its owner's, where they make the change, which leaves that one.
+    const own = await sessionsOf(who);
+    const { agent } = visitor();
+    await signInWhole(agent, who);
+    if (isTurnedOff) expect((await signingIn(visitor().agent, who)).body.mfaRequired).toBe(true);
+    expect(await sessionsOf(who)).toBe(own + (isTurnedOff ? 2 : 1));
+    expect(await change()).toBe(200);
+    expect((await agent.get('/api/campaigns')).status).toBe(401);
+    expect(await sessionsOf(who)).toBe(own);
+  });
 
   it('stays as it was where they cannot be ended', async () => {
     const who = await person(isTurnedOff);

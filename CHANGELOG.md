@@ -449,6 +449,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Changing your password and signing out your other devices are now one step.** When the server could not sign them out, the password changed all the same. Now nothing changes and you can try again, and the same holds for turning two-factor sign-in on or off and for making someone an administrator.
 
+- **Resetting someone's two-factor authentication signs them out everywhere.** They sign in again with their password, as after an administrator resets that. The Admin Panel says so before you confirm.
+
 - **Nobody gets in without a code while you turn two-factor sign-in on.** Someone who knew your password and was signing in at that moment stayed signed in, and was never asked for one. Such a sign-in is now answered like a wrong password.
 
 - **A new password ends a two-factor setup that was not finished.** Someone who knew the old password, and was finishing a setup of their own as you replaced it, could leave your account asking for codes only they had. One you have open yourself ends too, and its page then has **Start again**, or **Sign in** where you are signed out.

@@ -1180,7 +1180,7 @@ deadline is checked lets the connection through there too.
 
 The admin reset routes, `POST /api/users/:id/reset-password` and
 `POST /api/admin/users/:id/reset-mfa`, ask for no password because the admin
-does not have the target's. They refuse the caller's own id (400), so a stolen
+does not have the target's. Both sign the target out everywhere. They refuse the caller's own id (400), so a stolen
 admin session cannot use them to get round the two rows above for its own
 account. Wrong passwords on `POST /api/auth/change-password`, `DELETE /api/auth/account`, the own-email change, the three API key rows, `POST /api/auth/openid/connect` and `PUT /api/admin/sign-in` above are limited to 10 per 15 minutes per
 account between them (`passwordCheckLimiter`); the two-factor routes in the table keep their
@@ -1311,7 +1311,7 @@ The routes below end a sign-in's live sockets along with it, through `endLiveSoc
 
 | Route | Which sockets end |
 |---|---|
-| `POST /api/users/:id/reset-password`, `DELETE /api/users/:id`, `PUT /api/users/:id` (platform role changed) | every socket of that user |
+| `POST /api/users/:id/reset-password`, `POST /api/admin/users/:id/reset-mfa`, `DELETE /api/users/:id`, `PUT /api/users/:id` (platform role changed) | every socket of that user |
 | `POST /api/auth/reset-password` (emailed link) | every socket of that user; this route now also destroys their login sessions |
 | `POST /api/auth/change-password`, `POST /api/auth/mfa/verify` (MFA turned on), `POST /api/auth/mfa/disable` | every socket but those of the sign-in making the change |
 | `POST /api/auth/logout` | the sockets of that sign-in only |

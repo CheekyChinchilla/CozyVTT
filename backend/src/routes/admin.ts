@@ -31,6 +31,7 @@ import { firstIssueMessage } from '../validators/issueMessages';
 import { hashPassword, sanitizeUser } from '../services/auth';
 import { LINK_NOT_SENT, beforeAnEmail, isSmtpConfigured, sendTestEmail, sendWelcomeEmail, sendInvitationEmail } from '../services/email';
 import { voidOutstandingResetLinks, issueResetToken } from '../services/passwordResetTokens';
+import { destroyUserLoginSessions, endSignInsMadeMeanwhile } from '../services/sessionStore';
 import { writeAdminLog } from '../services/systemLog';
 import { clearSignInLock } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
@@ -62,7 +63,7 @@ import {
 } from '../services/restoreState';
 import { resolveBackupDir, ensureBackupDir } from '../utils/backupDir';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
-import { endEveryLiveSocket, getSocketInstance } from '../websocket/utils';
+import { endEveryLiveSocket, endLiveSockets, getSocketInstance } from '../websocket/utils';
 import { forgetSentMessages } from '../websocket/handlers/chat';
 import { forgetUnwrittenReveals } from '../websocket/handlers/exploration';
 import { clearAllState as clearAllCombatState } from '../websocket/initiativeState';
@@ -666,7 +667,8 @@ router.delete('/users/:id/sign-in-lock', route('clear the sign-in lock', async (
 
 // ============================================
 // POST /api/admin/users/:id/reset-mfa
-// Resets MFA for a locked-out user (forces re-enrollment).
+// Resets MFA for a locked-out user (forces re-enrollment), and signs them out
+// everywhere, as a password reset does.
 // ============================================
 router.post('/users/:id/reset-mfa', route('reset MFA', async (req, res) => {
   const { id } = req.params;
@@ -692,14 +694,19 @@ router.post('/users/:id/reset-mfa', route('reset MFA', async (req, res) => {
     return res.status(400).json({ error: 'Bad Request', message: 'MFA is not enabled for this user' });
   }
 
-  await changeAsAdmin(whoSent(req), (tx) => tx.user.update({
-    where: { id },
-    data: {
-      mfaEnabled: false,
-      mfaSecret: null,
-      mfaBackupCodes: [],
-    },
-  }));
+  await changeAsAdmin(whoSent(req), async (tx) => {
+    await tx.user.update({
+      where: { id },
+      data: {
+        mfaEnabled: false,
+        mfaSecret: null,
+        mfaBackupCodes: [],
+      },
+    });
+    await destroyUserLoginSessions(id, undefined, tx);
+  });
+  await endSignInsMadeMeanwhile(id);
+  await endLiveSockets(id, 'An administrator reset your two-factor authentication. Sign in again.');
 
   // The activity-log line for the reset; its time also starts the account's
   // 7 days to set MFA up again, should it be an administrator.

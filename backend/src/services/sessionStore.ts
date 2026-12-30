@@ -19,8 +19,8 @@ import logger from '../utils/logger';
  * End every login session belonging to a user, the sign-ins waiting at the
  * two-factor step included.
  *
- * Used when a password is replaced, two-factor sign-in turned on or off, a
- * role changed, and an account deleted, each inside the change's own
+ * Used when a password is replaced, two-factor sign-in turned on, off or reset,
+ * a role changed, and an account deleted, each inside the change's own
  * transaction, through `db`, so that neither is done without the other: the
  * guards read the role from the session and nothing re-reads it, so without
  * this the person keeps whatever they had until they happen to sign out. A

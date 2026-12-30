@@ -14115,7 +14115,10 @@ paths:
       summary: Reset MFA for a locked-out user
       description: >-
         Disables TOTP and clears backup codes for a user who is locked out, turning MFA
-        off for the account. The user signs in with their password alone next time,
+        off for the account. In the same transaction, ends every login session the
+        user has, sign-ins that wait for their code included, and then their live
+        WebSocket connections (where those sessions cannot be ended the answer is 500
+        and nothing is changed). The user signs in with their password alone next time,
         and MFA stays off until they set it up again themselves. An administrator is
         held to the administrator two-factor policy (see the introduction): the reset
         gives them 7 days, then every endpoint but enrolment answers 403
