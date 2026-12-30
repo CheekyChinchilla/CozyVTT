@@ -1,8 +1,7 @@
 /**
  * A campaign's page that opens on a campaign the person may not read, or that
- * is gone, says so and goes to the dashboard. That was added after the page,
- * so Back from the dashboard opened the page that could not be read again,
- * which sent the person to the dashboard once more.
+ * is gone, says so and gives way to the dashboard, so Back does not open it
+ * again.
  */
 import { it, expect, vi, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -23,9 +22,9 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' } 
 
 import { CampaignProvider, useCampaign } from '../CampaignContext';
 
-/** The page's own words for a campaign it could not read, with its Back to Dashboard. */
+/** The page's own words for a campaign it could not read. */
 function Page() {
-  return <><p>{useCampaign().error}</p><Link to="/dashboard">Back to Dashboard</Link></>;
+  return <p>{useCampaign().error}</p>;
 }
 
 afterEach(async () => {
@@ -35,14 +34,11 @@ afterEach(async () => {
 });
 
 it.each([
-  ['may not be read', 403, 'You do not have permission to view this campaign', 'by itself'],
-  ['may not be read', 403, 'You do not have permission to view this campaign', 'by its button'],
-  ['is gone', 404, 'Campaign not found', 'by itself'],
-  ['is gone', 404, 'Campaign not found', 'by its button'],
-])('one that %s (%i, %s) is left %s, and Back does not open it again', async (_name, status, words, how) => {
+  ['may not be read', 403, 'You do not have permission to view this campaign'],
+  ['is gone', 404, 'Campaign not found'],
+])('one that %s (%i, %s) gives way to the dashboard, and Back does not open it again', async (_name, status, words) => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   getCampaign.mockRejectedValue({ response: { status, data: {} } });
-  window.history.pushState({}, '', '/before');
   window.history.pushState({}, '', '/dashboard');
   render(
     <AppRouter>
@@ -58,9 +54,9 @@ it.each([
   fireEvent.click(screen.getByRole('link', { name: 'Open it' }));
   await screen.findByText(words);
 
-  if (how === 'by its button') fireEvent.click(screen.getByRole('link', { name: 'Back to Dashboard' }));
   await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
   await act(historySettles);
   await act(goBack);
-  expect(window.location.pathname).toBe('/before');
+  expect(window.location.pathname).toBe('/dashboard');
+  expect(getCampaign).toHaveBeenCalledTimes(1);
 });

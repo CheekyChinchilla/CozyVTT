@@ -12,7 +12,10 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }));
 const api = vi.hoisted(() => ({ getSignInOptions: vi.fn(), connectProvider: vi.fn() }));
 vi.mock('@/services/api', () => ({ api }));
 const loadPage = vi.fn();
-vi.mock('@/services/pageLoad', () => ({ loadPage: (url: string) => loadPage(url) }));
+vi.mock('@/services/pageLoad', async (original) => ({
+  ...await original<typeof import('@/services/pageLoad')>(),
+  loadPage: (url: string) => loadPage(url),
+}));
 
 import ProviderSection from '../ProviderSection';
 

@@ -25,8 +25,8 @@
 //   an entry off once the page is past it, so the page's own ways out
 //   replace it (onSheetEntry), as the header's back button does. The
 //   browser's address bar and a lost sign-in, which loads the sign-in page,
-//   still leave it. A page whose campaign is gone goes with its own entry
-//   too, so the sheets' entry comes off first (offTheSheetEntry).
+//   still leave it. A page that can no longer be used goes with its own
+//   entry too, so the sheets' entry comes off first (offTheSheetEntry).
 // - A dialog (a Modal, a SlideOver, the character sheet and its editor)
 //   holds the entry on the compact layout as a sheet does, whether a sheet
 //   is under it or not: its focus trap says so as it opens (dialogOpened,
@@ -50,8 +50,6 @@
 //   Either holds until any dialog opened after it, its own question on a
 //   phone, has closed.
 // ============================================
-
-import { notePage } from '@/services/tabHistory';
 
 const MARK = 'cozyvttSheet';
 
@@ -106,7 +104,6 @@ function pushMarkedEntry(): void {
   const state: unknown = window.history.state;
   const page = typeof state === 'object' && state !== null ? state : {};
   window.history.pushState({ ...page, [MARK]: true }, '');
-  notePage(true);
 }
 
 function onPopState(): void {
@@ -156,9 +153,6 @@ function onPopState(): void {
 export function onSheetEntry(): boolean {
   return onMarkedEntry();
 }
-
-/** Whether the move the browser has just made is one of the sheets' own, or a Back that an open one takes. */
-export const isSheetsMove = (): boolean => ownBack || openSheets.length > 0;
 
 function listen(): void {
   if (listening) return;

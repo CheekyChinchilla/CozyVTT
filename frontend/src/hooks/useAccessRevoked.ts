@@ -6,11 +6,9 @@ import { useToast } from '@/contexts/ToastContext';
 import { handleUnauthorized, hasUnsavedWork, onUnsavedWorkReleased } from '@/services/unsavedWork';
 import { rememberSignInNotice } from '@/services/signInNotice';
 import { loadPage } from '@/services/pageLoad';
-import { markPageGone } from '@/services/gonePage';
-import { endPress } from '@/services/passOver';
 import { signInPath } from '@/utils/returnTo';
 import { refreshAfterLeavingCampaign } from '@/hooks/queries';
-import { onceOffTheEntry } from '@/components/campaign/compact/sheetHistory';
+import { offTheSheetEntry, onceOffTheEntry } from '@/components/campaign/compact/sheetHistory';
 import type { AccessRevoked } from '@/types';
 
 /** How long the notice of a removal, a leave or a deletion stays up. */
@@ -52,9 +50,6 @@ function onceNothingIsUnsaved(leave: () => void): () => void {
  * without them and goes, and a lost sign-in is shown in the editor, as any other lost
  * sign-in is.
  *
- * Whichever way the person then goes, Back does not lead to the campaign's
- * page again (services/gonePage).
- *
  * Returns the same handler, for the page's own Leave Campaign: the tab that
  * leaves is told by the server's answer and by its socket, in either order,
  * and a notice the page has acted on is not acted on again, so it is said
@@ -84,17 +79,14 @@ export function useAccessRevoked(): (revoked: AccessRevoked) => void {
     const notice = `${revoked.campaignId ?? ''}|${revoked.reason}`;
     if (actedOn.current === notice) return;
     actedOn.current = notice;
-    markPageGone();
-    // Taken off a page in use, the person goes to the dashboard. One that Back has
-    // just come to, and is refused, is passed over (services/passOver).
-    if (revoked.reason !== 'not-member') endPress();
     // The dashboard's lists are kept for 30 seconds: without this one fetched
     // just before would still show the campaign's card.
     refreshAfterLeavingCampaign(queryClient);
     const leave = () => {
       noLongerOpen();
       showToast(revoked.message, revoked.reason === 'left' ? 'success' : 'warning', NOTICE_MS);
-      navigate('/dashboard', { replace: true });
+      // In place of the campaign's page, with no open sheet's entry left over it.
+      offTheSheetEntry(() => navigate('/dashboard', { replace: true }));
     };
     stopWaiting.current?.();
     if (hasUnsavedWork()) {

@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
-import { isLoadingAway } from '@/services/movedByApp';
+import { isLoadingAway } from '@/services/pageLoad';
 import { registerLeaveGuard, leavePageWith } from '@/services/pageLeave';
 import { BENEATH_EVERY_SHEET, dialogOpened, onSheetEntry, type SheetEntry } from '@/components/campaign/compact/sheetHistory';
 

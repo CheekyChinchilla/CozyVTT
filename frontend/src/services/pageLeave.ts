@@ -11,8 +11,7 @@
 // ============================================
 
 import { offTheSheetEntry } from '@/components/campaign/compact/sheetHistory';
-import { beginLoadingAway } from '@/services/movedByApp';
-import { loadPage } from '@/services/pageLoad';
+import { beginLoadingAway, loadPage } from '@/services/pageLoad';
 
 /** Asked before the page is left: true to let it go, false to stay. */
 export type LeaveGuard = () => Promise<boolean>;

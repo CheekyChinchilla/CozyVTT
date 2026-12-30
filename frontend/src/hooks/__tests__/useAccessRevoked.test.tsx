@@ -29,7 +29,10 @@ vi.mock('@/services/socket', () => ({
 const showToast = vi.fn();
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast, dismissToast: vi.fn() }) }));
 const loadPage = vi.fn();
-vi.mock('@/services/pageLoad', () => ({ loadPage: (url: string) => loadPage(url) }));
+vi.mock('@/services/pageLoad', async (original) => ({
+  ...await original<typeof import('@/services/pageLoad')>(),
+  loadPage: (url: string) => loadPage(url),
+}));
 
 import { useAccessRevoked } from '../useAccessRevoked';
 import { holdUnsavedWork, isSignedOut } from '@/services/unsavedWork';

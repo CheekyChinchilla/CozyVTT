@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
-import { wasMovedHere } from '@/services/movedByApp';
 import { isFocusOnNothing, isShown } from '@/utils/focusLost';
 
 /** Long enough for a page that places the focus itself to have done so as it is drawn. */
@@ -19,13 +18,12 @@ const SETTLE_MS = 50;
  * Nothing moves where the new page, or a window over it, has the focus
  * already, once a key or the pointer is pressed, or on the page the browser
  * loaded, which it starts at its top itself. A page the app sent the person on
- * to is another, whether or not the one they asked for was ever drawn, and
- * across a full load too (services/movedByApp).
+ * to is another, whether or not the one they asked for was ever drawn.
  */
 export function useFocusOnArrival(): void {
   const { pathname } = useLocation();
   /** The page the browser loaded, until another is arrived at. */
-  const loaded = useRef<string | null>(wasMovedHere() ? null : pathname);
+  const loaded = useRef<string | null>(pathname);
   useEffect(() => {
     if (loaded.current === pathname) return undefined;
     loaded.current = null;

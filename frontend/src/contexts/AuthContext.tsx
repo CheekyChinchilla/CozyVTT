@@ -10,7 +10,6 @@ import { queryClient } from '@/lib/queryClient';
 import { apiErrorCode, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { forgetSignedOut, rememberSignedOut } from '@/services/signedOut';
 import { hasUnsavedWork, holdWhile, reportSignedOut } from '@/services/unsavedWork';
-import { forgetGonePages } from '@/services/gonePage';
 import { forgetLeaveGuards, mayLeavePage } from '@/services/pageLeave';
 import type {
   User,
@@ -265,7 +264,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setMfaPending(false);
       setMustChangePassword(false);
       forgetLeaveGuards();
-      forgetGonePages();
     }
     await forgetting;
     return true;

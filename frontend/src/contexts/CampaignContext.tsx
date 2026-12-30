@@ -24,7 +24,6 @@ import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings,
 import { queryClient } from '@/lib/queryClient';
 import { refetchGameSystems } from '@/hooks/queries';
 import socketClient from '@/services/socket';
-import { forgetGonePage, markPageGone } from '@/services/gonePage';
 import { apiErrorMessage, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { withMemberRole } from '@/utils/campaignRoles';
 import { optionalSessionStorage } from '@/utils/optionalStorage';
@@ -404,7 +403,6 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
   const loadCampaign = useCallback(async (campaignId: string) => {
     const seq = ++loadSeq.current;
     const isNewest = () => seq === loadSeq.current;
-    forgetGonePage();
     setLoading(true);
     setError(null);
     setTokensNotRead(false);
@@ -486,11 +484,9 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
 
       // Handle specific errors
       if (apiErrorStatus(err) === 403) {
-        markPageGone();
         setError('You do not have permission to view this campaign');
         redirectTimer.current = setTimeout(() => navigate('/dashboard', { replace: true }), 2000);
       } else if (apiErrorStatus(err) === 404) {
-        markPageGone();
         setError('Campaign not found');
         redirectTimer.current = setTimeout(() => navigate('/dashboard', { replace: true }), 2000);
       } else {

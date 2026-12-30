@@ -113,7 +113,8 @@ vi.mock('@/services/liveConnectionCheck', () => ({ checkLiveConnection: () => ()
 const loaded = vi.hoisted(() => [] as string[]);
 /** What stood in the way of each as it went: the browser's own question, and a history entry about to come off. */
 const inTheWay = vi.hoisted(() => [] as string[]);
-vi.mock('@/services/pageLoad', () => ({
+vi.mock('@/services/pageLoad', async (original) => ({
+  ...await original<typeof import('@/services/pageLoad')>(),
   loadPage: (url: string) => {
     loaded.push(url);
     if (reloadAsks()) inTheWay.push('the question');

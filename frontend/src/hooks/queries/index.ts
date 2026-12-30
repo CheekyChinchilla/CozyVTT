@@ -24,7 +24,6 @@ import { adminService } from '@/services/admin.service';
 import { useAuth } from '@/contexts/AuthContext';
 import { holdDefinition, holdListedSystems, listedSystem } from '@/game-systems/installedSystems';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
-import { forgetGonePage } from '@/services/gonePage';
 import { apiErrorStatus } from '@/utils/errors';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
 import { canNamePackage } from '@/constants/game-systems';
@@ -231,12 +230,7 @@ export function useGameSystemDefinitionQuery(id: string | null) {
 export function useCampaignsQuery() {
   return useQuery({
     queryKey: queryKeys.campaigns,
-    queryFn: async () => {
-      const campaigns = await campaignService.getCampaigns();
-      // One the person was taken out of and is in again can be opened by Back too.
-      campaigns.forEach(({ id }) => forgetGonePage(`/campaigns/${id}`));
-      return campaigns;
-    },
+    queryFn: () => campaignService.getCampaigns(),
   });
 }
 
