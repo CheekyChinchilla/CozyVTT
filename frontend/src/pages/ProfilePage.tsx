@@ -42,8 +42,8 @@ import { cn } from '@/utils/cn';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { SIDEWAYS_QUERY } from '@/constants/layout';
-import { apiErrorMessage } from '@/utils/errors';
-import { isSignedOutSave, saidByNotice } from '@/utils/signedOut';
+import { apiErrorMessage, signInHasEnded } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { isStrongPassword } from '@/utils/validation';
 import { BIO_MAX_LENGTH, DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 
@@ -637,7 +637,7 @@ export default function ProfilePage() {
         if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
         savedTimerRef.current = setTimeout(() => setPrefsSaved(false), 2000);
       } catch (err) {
-        if (isSignedOutSave(err)) {
+        if (signInHasEnded(err)) {
           // Sent again once signed in, beneath anything changed since.
           unsentPrefsRef.current = { ...updates, ...unsentPrefsRef.current };
           setPrefsUnsaved(true);

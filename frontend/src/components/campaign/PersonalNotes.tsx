@@ -24,8 +24,7 @@ import { useCampaign } from '@/contexts/CampaignContext';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import api from '@/services/api';
 import socketClient from '@/services/socket';
-import { apiErrorMessage } from '@/utils/errors';
-import { isSignedOutSave } from '@/utils/signedOut';
+import { apiErrorMessage, signInHasEnded } from '@/utils/errors';
 import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -161,7 +160,7 @@ export default function PersonalNotes() {
       } catch (err) {
         setError(apiErrorMessage(err) ?? 'Could not save. Your text is still here - try again.');
         setNotSaved(true);
-        return isSignedOutSave(err) ? 'signedOut' : 'failed';
+        return signInHasEnded(err) ? 'signedOut' : 'failed';
       } finally {
         setSaving(false);
       }

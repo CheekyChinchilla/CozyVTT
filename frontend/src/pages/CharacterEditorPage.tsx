@@ -24,13 +24,13 @@ import type { Character, Campaign } from '@/types';
 import { isSupportedOrNoSystem } from '@/constants/game-systems';
 import Button from '@/components/ui/Button';
 import { downloadFailure } from '@/utils/downloadFailure';
-import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary } from '@/utils/errors';
+import { apiErrorMessage, apiValidationIssues, errorMessage, errorSummary, signInHasEnded } from '@/utils/errors';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from '@/components/character/StaleSaveDialog';
 import { sheetPathLabels } from '@/components/character-sheets/package/pathLabels';
 import { discardKeepsForm, packageStaleSaveKeys } from '@/components/character-sheets/package/staleSaveKeys';
-import { isSignedOutSave, saidByNotice } from '@/utils/signedOut';
+import { saidByNotice } from '@/utils/signedOut';
 import type { CharacterData } from '@/types';
 
 export default function CharacterEditorPage() {
@@ -224,7 +224,7 @@ export default function CharacterEditorPage() {
 
         // Signed out meanwhile: the page has stayed put with the edits, and
         // the notice says how to save them.
-        if (isSignedOutSave(err)) {
+        if (signInHasEnded(err)) {
           reportSignedOut();
           saidByNotice(err);
           throw err;

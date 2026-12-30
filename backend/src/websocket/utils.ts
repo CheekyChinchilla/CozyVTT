@@ -269,17 +269,6 @@ export function sendToReadersAmong(
   return told;
 }
 
-/**
- * `work`, done once for each member it is asked for: in one pass over a
- * campaign's connections, of which one member may have many. What a member is
- * sent of a lit map takes a cast of rays from each of their tokens, and is
- * the same on every one of their pages.
- */
-export function oncePerMember<V>(work: (role: string | undefined, userId: string | undefined) => V): (socket: unknown) => V {
-  // eslint-disable-next-line require-yield -- all of it is one step
-  return oncePerMemberInSteps(function* (role, userId) { return work(role, userId); });
-}
-
 /** What oncePerMemberInSteps returns: what the work comes to for a member, with all that is left of it done at once. */
 export interface ForEachMember<V> {
   (socket: unknown): V;
@@ -287,7 +276,13 @@ export interface ForEachMember<V> {
   ahead(socket: unknown): InSteps<void>;
 }
 
-/** oncePerMember, for work done in steps (utils/inSteps.ts), which can be done ahead of asking what it comes to. */
+/**
+ * `work`, done once for each member it is asked for, in one pass over a
+ * campaign's connections, of which one member may have many. What a member is
+ * sent of a lit map takes a cast of rays from each of their tokens, and is the
+ * same on every one of their pages. It is done in steps (utils/inSteps.ts), and
+ * can be done ahead of asking what it comes to.
+ */
 export function oncePerMemberInSteps<V>(work: (role: string | undefined, userId: string | undefined) => InSteps<V>): ForEachMember<V> {
   const shares = new Map<string, { left: InSteps<V> } | { made: V }>();
   /** The next step of a member's share, and what it came to once that was the last. */

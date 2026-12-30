@@ -23,11 +23,11 @@ import { sheetPathLabels } from '../character-sheets/package/pathLabels';
 import { discardKeepsForm, packageStaleSaveKeys } from '../character-sheets/package/staleSaveKeys';
 import { isBuiltInOrNoSystem } from '@/constants/game-systems';
 import { systemEntry } from '@/game-systems/registry';
-import { apiErrorMessage, apiValidationIssues, errorSummary } from '@/utils/errors';
+import { apiErrorMessage, apiValidationIssues, errorSummary, signInHasEnded } from '@/utils/errors';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import { isOutdatedSave } from '@/utils/staleCharacter';
 import { useStaleSaveReapply } from './StaleSaveDialog';
-import { isSignedOutSave, saidByNotice } from '@/utils/signedOut';
+import { saidByNotice } from '@/utils/signedOut';
 import { reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
 import type { CharacterData } from '@/types';
 
@@ -144,7 +144,7 @@ export default function CharacterSheetEditorModal({
 
       // Signed out meanwhile: the editor stays open with the changes, and the
       // notice says how to save them.
-      if (isSignedOutSave(error)) {
+      if (signInHasEnded(error)) {
         reportSignedOut();
         saidByNotice(error);
         throw error;

@@ -22,8 +22,7 @@ import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import Modal from '@/components/ui/Modal';
 import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
-import { apiErrorMessage, apiErrorStatus, errorMessage as thrownMessage } from '@/utils/errors';
-import { isSignedOutSave } from '@/utils/signedOut';
+import { apiErrorMessage, apiErrorStatus, errorMessage as thrownMessage, signInHasEnded } from '@/utils/errors';
 import { readArchiveManifest, readArchivePackageVersion } from '@/utils/archiveManifest';
 import { formatFileSize } from '@/utils/format';
 import { CAMPAIGN_LIMITS } from '@/constants/campaignLimits';
@@ -165,7 +164,7 @@ export default function CampaignImportDialog({
       setStep('done');
     } catch (err) {
       // Signed out: the file and the name stay, to import once signed in again.
-      if (isSignedOutSave(err)) {
+      if (signInHasEnded(err)) {
         setStep('preview');
         return;
       }

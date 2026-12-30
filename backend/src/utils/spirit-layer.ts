@@ -753,16 +753,6 @@ export function wallsSentTo(role: string | undefined, walls: unknown): WallSegme
 }
 
 /**
- * Whether a map's walls replaced, from the stored list `before` to `after`,
- * changes the list anyone but the GM has. It does not when every wall they
- * are sent stays as it was, in the same order, as when the Walls panel's
- * Change type locks or unlocks closed doors.
- */
-export function wallListChangeReachesPlayers(before: unknown, after: unknown): boolean {
-  return playersWallsMark(before) !== playersWallsMark(after);
-}
-
-/**
  * What tells a list of a map's walls, as anyone but the GM is sent it, from
  * every other: the same for the same walls in the same order. Kept in place of
  * the list, which is as large as the map, by whatever waits to tell of a change
@@ -781,7 +771,7 @@ export function playersWallsMark(walls: unknown): string {
  * What a member is told of a map's walls replaced, now `after` and before that
  * the list `before` is the mark of (playersWallsMark): the GM `walls:replaced`;
  * anyone else the walls as they are sent them, and nothing when that is the list
- * they have already (wallListChangeReachesPlayers). `extra` (an operation id)
+ * they have already. `extra` (an operation id)
  * rides on the event.
  */
 export function wallsReplacedSentTo(

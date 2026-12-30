@@ -8,11 +8,7 @@
  */
 
 import { isSignedOut } from '@/services/unsavedWork';
-import { apiErrorStatus, signInHasEnded } from './errors';
-
-export function isSignedOutSave(err: unknown): boolean {
-  return apiErrorStatus(err) === 401;
-}
+import { signInHasEnded } from './errors';
 
 /** Marks the notice, for whoever pressed a button far below it. */
 export const NOTICE_MARK = 'data-signed-out-notice';

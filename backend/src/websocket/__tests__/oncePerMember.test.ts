@@ -4,13 +4,14 @@
  */
 
 import type { InSteps } from '../../utils/inSteps';
-import { oncePerMember, oncePerMemberInSteps } from '../utils';
+import { oncePerMemberInSteps } from '../utils';
 
 const page = (userId: string, role = 'PLAYER') => ({ userId, role });
 
 it('is worked out once for a member, however many pages they have, and again in another role', () => {
   const work = jest.fn((role: string | undefined, userId: string | undefined) => `${role} ${userId}`);
-  const sentTo = oncePerMember(work);
+  // eslint-disable-next-line require-yield -- all of it is one step
+  const sentTo = oncePerMemberInSteps(function* (role, userId) { return work(role, userId); });
   expect([page('a'), page('a'), page('b'), page('a', 'SPECTATOR')].map(sentTo)).toEqual(['PLAYER a', 'PLAYER a', 'PLAYER b', 'SPECTATOR a']);
   expect(work).toHaveBeenCalledTimes(3);
 });
