@@ -27,7 +27,8 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { takeFiles, takeRows, takeUnreadDocuments, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 import { soon } from '../../__tests__/helpers/soon';
 import { prisma as appPrisma } from '../../config/database';
-import { changesWaiting, NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { changesWaiting, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
 import { UNREAD_READ_AGAIN } from '../../services/sharedDocumentPictures';
 import { getFilePath } from '../../utils/fileUtils';

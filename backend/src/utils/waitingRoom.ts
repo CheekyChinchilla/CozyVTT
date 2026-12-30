@@ -19,16 +19,15 @@
  * it, and only the first of a line asks.
  */
 
+import { NOT_MADE, NotMade } from './refused';
 import { createTurnQueue } from './turnQueue';
 
 /** Which limit a change is past: how many the sender may have waiting, how many everyone may, or how much may be kept, by the sender or by everyone. */
 export type PastLimit = 'yours' | 'everyones' | 'tooLarge';
 
 /** Refused past a limit. Nothing of the change was made. */
-export class TooManyWaiting extends Error {
-  constructor(readonly limit: PastLimit) {
-    super({ yours: 'The sender has too many changes waiting', everyones: 'Too many changes are waiting', tooLarge: 'A change is too large to wait beside the others' }[limit]);
-  }
+export class TooManyWaiting extends NotMade {
+  constructor(readonly limit: PastLimit) { super(NOT_MADE[limit]); }
 }
 
 /**

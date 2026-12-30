@@ -53,7 +53,6 @@ import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
 import { refuseWhereARestoreOvertook } from './changeThatWaits';
-import { signInRefusalOf } from '../middleware/oneAfterAnother';
 import { isAdminNow } from './permissions';
 import { changeAsAdmin, holdToAdmin, type Asker } from './platformAdmins';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
@@ -68,6 +67,7 @@ import {
 } from './gameSystemRemoval';
 import type { ConversionSource, ConvertedRecord } from '../game-systems/packageConversion';
 import { provenOpenPartIds } from '../game-systems/gmOnlyMarks';
+import { Refused } from '../utils/refused';
 
 /** How many rows of each kind name a system. */
 export interface GameSystemCounts {
@@ -742,7 +742,7 @@ export async function heaviestAccountsOn(id: string, admin: Asker): Promise<Heav
     }, HEAVIEST_ACCOUNTS_TRANSACTION);
   } catch (error) {
     if (asked.admin === false) return 'notAnAdmin';
-    if (signInRefusalOf(error)) throw error;
+    if (error instanceof Refused) throw error;
     if (!asked.signedIn) logger.error('Could not read whether someone still is an administrator and signed in, so an answer names no accounts', { userId: admin.id, err: error });
     return null;
   }

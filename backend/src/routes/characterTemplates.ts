@@ -17,7 +17,7 @@ import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
-import { sendRefusal } from '../middleware/oneAfterAnother';
+import { sendRefusal } from '../middleware/route';
 import { withSheetInHand } from '../middleware/withSheetInHand';
 import { prisma } from '../config/database';
 import {
@@ -35,7 +35,7 @@ import {
 import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
 import { convertedFrom, flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
-import { DRAWN_ON_AN_EARLIER_SYSTEM, GAME_SYSTEM_CHANGED, GameSystemChanged, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
+import { DRAWN_ON_AN_EARLIER_SYSTEM, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { refusalOf, writeAsSender } from '../services/gmNow';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
@@ -432,7 +432,6 @@ router.post('/', authenticated, withSheetInHand('signedIn', async (req, res) => 
     if (error instanceof TemplateLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: TEMPLATE_LIMIT_REACHED });
     }
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     const refused = refusalOf(error);
@@ -577,7 +576,6 @@ router.put('/:id', authenticated, withSheetInHand('signedIn', async (req, res) =
     if (!written) return res.status(409).json(TEMPLATE_CHANGED);
     return res.json(servedTemplate(written));
   } catch (error) {
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     if (error instanceof NotItsEditorNow) return res.status(403).json(MAY_NOT_EDIT);
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);

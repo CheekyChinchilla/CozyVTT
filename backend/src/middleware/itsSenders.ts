@@ -1,7 +1,7 @@
 import type { ErrorRequestHandler, NextFunction, Request, Response } from 'express';
 import { noConnectionInTime } from '../utils/errors';
 import { asWorkOf, connectionsAsked, type ConnectionsAsked } from '../utils/whoseWork';
-import { NO_TURN } from './oneAfterAnother';
+import { NO_TURN } from '../utils/refused';
 
 /** After how many seconds a request may be sent again that had no connection to the database in time. */
 export const ASK_AGAIN_SECONDS = 5;

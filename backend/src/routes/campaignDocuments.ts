@@ -8,7 +8,7 @@
 import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
-import { sendRefusal } from '../middleware/oneAfterAnother';
+import { sendRefusal } from '../middleware/route';
 import { prisma } from '../config/database';
 import { canReadAsset, mayChangeAsset } from '../services/permissions';
 import { refusalOf, senderOf, writeAsGm } from '../services/gmNow';

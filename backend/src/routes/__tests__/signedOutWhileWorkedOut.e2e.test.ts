@@ -15,7 +15,7 @@ import { NOT_SIGNED_IN, signedIn as signedInTo } from '../../__tests__/helpers/s
 import { soon } from '../../__tests__/helpers/soon';
 import { prisma as appPrisma } from '../../config/database';
 import { REQUEST_WAITS } from '../../middleware/oneAfterAnother';
-import { NOT_MADE } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { READING } from '../../utils/longWork';

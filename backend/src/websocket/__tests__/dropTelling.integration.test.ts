@@ -18,7 +18,7 @@ import { whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 import { soon } from '../../__tests__/helpers/soon';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { MAP_CHANGES_WAITING, mapChangesWaiting, tellInMapTurn, withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
-import { NOT_MADE } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
 import { broadcastMapData, mapsWithUntoldNews } from '../shared';

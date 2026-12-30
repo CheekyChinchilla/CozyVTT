@@ -8,7 +8,8 @@ import { Router, Response, NextFunction } from 'express';
 import { randomUUID } from 'crypto';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
-import { oneAfterAnother, sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
+import { oneAfterAnother } from '../middleware/oneAfterAnother';
+import { sendRefusal } from '../middleware/route';
 import { requireAuth } from '../middleware/auth';
 import { prisma } from '../config/database';
 import { Prisma } from '@prisma/client';
@@ -18,11 +19,11 @@ import { canReferenceAsset, isTokenPicture } from '../services/permissions';
 import { createCreatureSchema, updateCreatureSchema } from '../validators/creatures';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import {
-  campaignSystemOf, checkedBy, labelledFor, packageHold, refuseLosing, statBlockConflict, statBlockCopyIn, statBlockWrite, writeHolding,
+  campaignSystemOf, checkedBy, labelledFor, packageHold, refuseLosing, statBlockCopyIn, statBlockWrite, writeHolding,
 } from '../services/statBlockInCampaign';
 import { toJson } from '../utils/prisma-json';
 import { lockWaitRanOut } from '../utils/errors';
-import { NOT_MADE, notMade } from '../services/changeThatWaits';
+import { NOT_MADE, NotMade, Refused } from '../utils/refused';
 import { NotAnAdminNow } from '../services/platformAdmins';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -126,13 +127,11 @@ router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest,
       return failed(502, 'Bad Gateway', error.message);
     }
     if (error instanceof NotAnAdminNow) return failed(403, 'Forbidden', SEED_ADMIN_ONLY);
-    const signedOut = signInRefusalOf(error);
-    if (signedOut) {
-      ended({ ok: false, message: signedOut.message });
-      return sendRefusal(res, signedOut);
+    if (error instanceof NotMade) return failed(503, 'Service Unavailable', error.message);
+    if (error instanceof Refused) {
+      ended({ ok: false, message: error.message });
+      return sendRefusal(res, error.refusal);
     }
-    const overtaken = notMade(error);
-    if (overtaken !== null) return failed(503, 'Service Unavailable', overtaken);
     logger.error('Error seeding SRD creatures:', error);
     if (lockWaitRanOut(error)) return failed(503, 'Service Unavailable', NOT_MADE.tooLong);
     return failed(500, 'Internal Server Error', 'The SRD creatures could not be imported. Check that the server can reach api.open5e.com.');
@@ -326,8 +325,6 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
   } catch (error) {
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
-    const conflict = statBlockConflict(error);
-    if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error creating creature template:', error);
@@ -422,8 +419,6 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
   } catch (error) {
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
-    const conflict = statBlockConflict(error);
-    if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error updating creature template:', error);
@@ -536,8 +531,6 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
   } catch (error) {
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
-    const conflict = statBlockConflict(error);
-    if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     logger.error('Error duplicating creature template:', error);

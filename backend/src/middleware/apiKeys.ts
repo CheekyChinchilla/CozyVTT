@@ -51,7 +51,7 @@ import {
   storedPermissions,
 } from '../services/apiKeys';
 import { PERMISSIONS, grantedLevel, hasLevel, routeAccess, type KeyPermissions, type PermissionSpec } from '../services/apiKeyPermissions';
-import { failedTo } from '../utils/failedTo';
+import { route } from './route';
 
 /** The 403 for a route keys may not use. */
 export const KEY_ROUTE_REFUSED = 'API keys cannot be used for this endpoint';
@@ -178,45 +178,40 @@ async function keySentWith(req: Request, now: Date, db: Prisma.TransactionClient
 }
 
 /** Check the key a request sends, and make the request its owner's. */
-export async function authenticateApiKey(req: Request, res: Response, next: NextFunction): Promise<void> {
+export const authenticateApiKey = route('check the API key', async (req: Request, res, next: NextFunction) => {
   if (!presentsApiKey(req)) {
     next();
     return;
   }
-  try {
-    const now = new Date();
-    const { row, refused } = await keySentWith(req, now);
-    if (refused) {
-      if (refused.status === 401) refuseKey(req, res, refused.message);
-      else res.status(refused.status).json({ error: refused.error, message: refused.message });
-      return;
-    }
-
-    // Written at most once a minute per key, and only if no other request
-    // wrote it since. Where something else has the key's row, such as the
-    // deletion of its account, a later request writes it: this one does not
-    // wait.
-    if (row.lastUsedAt === null || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
-      await prisma
-        .$transaction(async (tx) => {
-          const free = await tx.$queryRaw<unknown[]>`SELECT id FROM "ApiKey" WHERE id = ${row.id} FOR NO KEY UPDATE SKIP LOCKED`;
-          if (free.length === 0) return;
-          await tx.apiKey.updateMany({
-            where: { id: row.id, OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(now.getTime() - LAST_USED_THROTTLE_MS) } }] },
-            data: { lastUsedAt: now },
-          });
-        })
-        .catch((err: unknown) => logger.error('Failed to record when an API key was last used', { err, apiKeyId: row.id }));
-    }
-
-    req.apiKey = { id: row.id, userId: row.user.id, permissions: storedPermissions(row.permissions) };
-    req.session = keySession(row.user);
-    next();
-  } catch (error) {
-    logger.error('Error checking an API key', { err: error });
-    res.status(500).json({ error: 'Internal Server Error', message: failedTo('check the API key') });
+  const now = new Date();
+  const { row, refused } = await keySentWith(req, now);
+  if (refused) {
+    if (refused.status === 401) refuseKey(req, res, refused.message);
+    else res.status(refused.status).json({ error: refused.error, message: refused.message });
+    return;
   }
-}
+
+  // Written at most once a minute per key, and only if no other request
+  // wrote it since. Where something else has the key's row, such as the
+  // deletion of its account, a later request writes it: this one does not
+  // wait.
+  if (row.lastUsedAt === null || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
+    await prisma
+      .$transaction(async (tx) => {
+        const free = await tx.$queryRaw<unknown[]>`SELECT id FROM "ApiKey" WHERE id = ${row.id} FOR NO KEY UPDATE SKIP LOCKED`;
+        if (free.length === 0) return;
+        await tx.apiKey.updateMany({
+          where: { id: row.id, OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(now.getTime() - LAST_USED_THROTTLE_MS) } }] },
+          data: { lastUsedAt: now },
+        });
+      })
+      .catch((err: unknown) => logger.error('Failed to record when an API key was last used', { err, apiKeyId: row.id }));
+  }
+
+  req.apiKey = { id: row.id, userId: row.user.id, permissions: storedPermissions(row.permissions) };
+  req.session = keySession(row.user);
+  next();
+});
 
 /**
  * Refuse a change a key may not make inside a route it may use: 403, and

@@ -1,7 +1,8 @@
 import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
-import { holdToSignIn, sendRefusal } from '../middleware/oneAfterAnother';
+import { holdToSignIn } from '../middleware/oneAfterAnother';
+import { sendRefusal } from '../middleware/route';
 import { withSheetInHand } from '../middleware/withSheetInHand';
 import { prisma } from '../config/database';
 import { ownerStillIn, mayReadCharacter } from '../utils/characterCampaign';
@@ -47,7 +48,7 @@ import { getCharacterTemplate } from '../utils/character-templates';
 import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templates';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { heldPackage, systemEntry, systemIsOffered } from '../game-systems/registry';
-import { DRAWN_ON_AN_EARLIER_SYSTEM, GAME_SYSTEM_CHANGED, GameSystemChanged, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
+import { DRAWN_ON_AN_EARLIER_SYSTEM, drawnOn, GameSystemChanged, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
 import { TOO_MUCH_WITHOUT_PLACE, sheetToCreate } from '../game-systems/createdSheet';
 import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
@@ -439,7 +440,6 @@ router.post('/', authenticated, withSheetInHand('signedIn', judgedAsItIsNow(asyn
     if (error instanceof CharacterLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: CHARACTER_LIMIT_REACHED });
     }
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     const refused = refusalOf(error);
@@ -1003,7 +1003,6 @@ router.put('/:id', authenticated, withSheetInHand('signedIn', judgedAsItIsNow(as
     });
   } catch (error) {
     if (error instanceof JudgedByWhatWas) throw error;
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error updating character', { err: error });
@@ -1426,7 +1425,6 @@ router.post('/:id/copy', authenticated, withSheetInHand('signedIn', async (req, 
     if (error instanceof CharacterLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: CHARACTER_LIMIT_REACHED });
     }
-    if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
     const refused = refusalOf(error);

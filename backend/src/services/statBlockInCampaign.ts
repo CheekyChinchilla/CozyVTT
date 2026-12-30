@@ -61,8 +61,9 @@ import { heldPackage, namesAnotherPackage, statBlockEntry } from '../game-system
 import { droppedBy } from '../game-systems/creatureValues';
 import type { SystemPackage } from '../utils/rules/packageDefinition';
 import { PACKAGE_CHECKSUM_PATTERN } from '../validators/game-systems/sheetLimits';
-import { GAME_SYSTEM_BUSY, GAME_SYSTEM_CHANGED, GameSystemChanged } from './gameSystemAccess';
+import { GAME_SYSTEM_BUSY, GameSystemChanged } from './gameSystemAccess';
 import { lockWaitRanOut } from '../utils/errors';
+import { Refused } from '../utils/refused';
 import { STAT_BLOCK_FINGERPRINT_PATTERN, statBlockFingerprint } from '../utils/rules/statBlockFingerprint';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isBuiltInSystemId } from '../utils/rules/systemRules';
@@ -139,10 +140,8 @@ export const PACKAGE_ROW_WAIT_MS = 4_000;
 const PACKAGE_ROW_PAUSE_MS = 100;
 
 /** A change of the package holds its row: the write's transaction is undone, and tried again from outside it (untilPackageFree). */
-export class PackageRowBusy extends Error {
-  constructor() {
-    super('A change of the game system package holds its row');
-  }
+export class PackageRowBusy extends Refused {
+  constructor() { super(GAME_SYSTEM_BUSY); }
 }
 
 /**
@@ -225,20 +224,6 @@ async function boundLockWaits(tx: Prisma.TransactionClient): Promise<void> {
 }
 
 /**
- * The 409 answer a route gives for what a write of a stat block that holds
- * to its package met: GAME_SYSTEM_CHANGED where the package was changed
- * since the request was checked, or the save was drawn on an earlier
- * version (GameSystemChanged); GAME_SYSTEM_BUSY where a wait for a row or a
- * map ran out, or ended as a deadlock (lockWaitRanOut, the helper a change
- * of the package answers busy by too). Null for anything else.
- */
-export function statBlockConflict(error: unknown): typeof GAME_SYSTEM_CHANGED | typeof GAME_SYSTEM_BUSY | null {
-  if (error instanceof GameSystemChanged) return GAME_SYSTEM_CHANGED;
-  if (error instanceof PackageRowBusy || lockWaitRanOut(error)) return GAME_SYSTEM_BUSY;
-  return null;
-}
-
-/**
  * Takes the share lock of the package row of `hold` in `tx`, which an update
  * or a restore holding the row waits for; to be taken before any map's
  * lock, as the change takes the row before the maps. It does not wait for a
@@ -289,8 +274,13 @@ export function writeHolding<T>(sender: MapMember, hold: PackageHold | null, lab
  * that the package is busy. Between tries the write holds nothing: no
  * connection, no map's turn.
  */
-export function untilPackageFree<T>(sender: string | undefined, attempt: () => Promise<T>): Promise<T> {
-  return untilFree(sender, attempt, { until: Date.now() + PACKAGE_ROW_WAIT_MS, isHeld: (error) => error instanceof PackageRowBusy, pauseMs: PACKAGE_ROW_PAUSE_MS });
+export async function untilPackageFree<T>(sender: string | undefined, attempt: () => Promise<T>): Promise<T> {
+  try {
+    return await untilFree(sender, attempt, { until: Date.now() + PACKAGE_ROW_WAIT_MS, isHeld: (error) => error instanceof PackageRowBusy, pauseMs: PACKAGE_ROW_PAUSE_MS });
+  } catch (error) {
+    // A wait for a row or a map that ran out, or that the database ended as a deadlock.
+    throw lockWaitRanOut(error) ? new PackageRowBusy() : error;
+  }
 }
 
 /** The 400 answer for a `systemChecksum` or `drawnFrom` no such text can be, where the save's stat block is one they are read for (labelled with the package of `hold`); null otherwise, where they are not read. */

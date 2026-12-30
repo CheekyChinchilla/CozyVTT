@@ -11,17 +11,18 @@
 
 import type { Request } from 'express';
 import type { Prisma } from '@prisma/client';
-import { holdToSignIn, signInRefusalOf, waitsUntil, type AskedIn } from '../middleware/oneAfterAnother';
+import { holdToSignIn, waitsUntil, type AskedIn } from '../middleware/oneAfterAnother';
 import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
 import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
-import { changeInTurn, changeThatWaits, notMadeAnswer, WAITING_TRANSACTION, type TimeToWait } from './changeThatWaits';
+import { changeInTurn, changeThatWaits, WAITING_TRANSACTION, type TimeToWait } from './changeThatWaits';
 import type { Asker } from './platformAdmins';
+import { Refusal, Refused } from '../utils/refused';
 
 /**
  * Who sent a request, by the role it came in with (middleware/rbac.ts), for a
  * change that asks it again once it has waited, and whether they are signed in
- * still: where they are not, asking throws SentByNobodyNow (refusalOf).
+ * still: where they are not, asking throws what they are answered.
  */
 export const senderOf = (req: AuthenticatedRequest): MapMember => ({
   campaignId: req.params.campaignId, userId: req.session.userId, role: req.campaignMembership?.role,
@@ -34,31 +35,17 @@ export const senderOf = (req: AuthenticatedRequest): MapMember => ({
 /** Who sent a request, for a service whose change asks it again once it has what it waited for (services/platformAdmins.ts). */
 export const whoSent = (req: Request): Asker => ({ id: req.session.userId!, stillSentBy: (tx, asked) => holdToSignIn(req, tx, asked) });
 
-/** Thrown where the sender is not the GM any more, with the role they have: undefined where they have left the campaign. */
-export class NotTheGmNow extends Error {
+/** Thrown where the sender is not the GM any more, with the role they have: undefined where they have left the campaign. It is answered as campaignGM answers them (middleware/rbac.ts). */
+export class NotTheGmNow extends Refused {
   constructor(readonly role: string | undefined) {
-    super('The sender is no longer the GM of the campaign');
+    super(role === undefined ? NOT_A_MEMBER : { status: 403, error: 'Forbidden', message: GM_ROLE_NEEDED_MESSAGE });
   }
 }
 
-/** Thrown where the sender of a member's change has left the campaign, or been taken out, by the time it is made. */
-class NotAMemberNow extends Error {
-  constructor() {
-    super('The sender is no longer in the campaign');
-  }
-}
-
-export const NOT_THE_GM = { status: 403, error: 'Forbidden', message: GM_ROLE_NEEDED_MESSAGE } as const;
 export const NOT_A_MEMBER = { status: 403, error: 'Forbidden', message: NOT_A_MEMBER_MESSAGE } as const;
 
-/** What a route answers a sender who is not the GM any more: what campaignGM answers them (middleware/rbac.ts). */
-export const gmRefusalFor = (role: string | undefined): typeof NOT_THE_GM | typeof NOT_A_MEMBER => (role === undefined ? NOT_A_MEMBER : NOT_THE_GM);
-
-/** What a route answers for an error it caught: that its sender is not the GM or a member any more, or not signed in, or that its change could not wait (notMadeAnswer). Null for any other error. */
-export const refusalOf = (error: unknown): { status: number; error: string; code?: string; message: string } | null => {
-  if (error instanceof NotTheGmNow) return gmRefusalFor(error.role);
-  return error instanceof NotAMemberNow ? NOT_A_MEMBER : signInRefusalOf(error) ?? notMadeAnswer(error);
-};
+/** What a route answers for an error it caught, where that is a refusal; null for any other. */
+export const refusalOf = (error: unknown): Refusal | null => (error instanceof Refused ? error.refusal : null);
 
 /** What an event answers for an error its handler caught, where its sender is not the GM any more: `gmOnly`, or that they are in no campaign. Null for any other error. */
 export const gmEventRefusal = (error: unknown, gmOnly: string): string | null => (error instanceof NotTheGmNow ? refusalFor(error.role, gmOnly) : null);
@@ -113,11 +100,11 @@ export function writeAsGm<T>(sender: MapMember, write: (tx: Prisma.TransactionCl
   }, time);
 }
 
-/** Store, change or remove something of a member's own in the campaign, as writeAsGm does for its GM: whether they are still in it is asked once it is written. Throws NotAMemberNow, having changed nothing. */
+/** Store, change or remove something of a member's own in the campaign, as writeAsGm does for its GM: whether they are still in it is asked once it is written. One who is not is refused, having changed nothing. */
 export function writeAsMember<T>(sender: MapMember, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   return changeThatWaits(sender.userId, async (tx) => {
     const written = await write(tx);
-    if ((await roleNow(tx, sender)) === undefined) throw new NotAMemberNow();
+    if ((await roleNow(tx, sender)) === undefined) throw new Refused(NOT_A_MEMBER);
     return written;
   });
 }
@@ -125,8 +112,8 @@ export function writeAsMember<T>(sender: MapMember, write: (tx: Prisma.Transacti
 /**
  * Store, change or remove something of its sender's own: a note, a macro,
  * their profile. The write waits as writeAsGm's does, and whether they are
- * signed in still is asked once it is written. Throws SentByNobodyNow, having
- * changed nothing.
+ * signed in still is asked once it is written. One who is not is refused,
+ * having changed nothing.
  */
 export function writeAsSender<T>(req: Request, write: (tx: Prisma.TransactionClient) => Promise<T>, time: TimeToWait = {}): Promise<T> {
   return changeThatWaits(req.session.userId, async (tx) => {

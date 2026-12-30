@@ -14,7 +14,8 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
-import { LIVE_CHANGE, NOT_MADE } from '../../services/changeThatWaits';
+import { LIVE_CHANGE } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { readFog, toJson } from '../../utils/prisma-json';
 import { takeRows, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';

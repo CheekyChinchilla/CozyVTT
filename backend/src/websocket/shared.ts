@@ -11,7 +11,7 @@ import type { Map as MapRow, Prisma } from '@prisma/client';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import { refuseRequest, type SocketAck } from './ack';
-import { notMade } from '../services/changeThatWaits';
+import { notMade } from '../utils/refused';
 import { TooManyWaiting } from '../utils/waitingRoom';
 import { filterMapChange, filterMapData, lightListChangeReachesPlayers, planesOn, PLANES_SELECT, wallsReplacedSentTo, wallsSentTo, type TokenChanged } from '../utils/spirit-layer';
 import { bytesHeld } from '../utils/bytesHeld';

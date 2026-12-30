@@ -25,7 +25,8 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { sessionOf, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { restored } from '../../__tests__/helpers/restored';
 import { prisma as appPrisma } from '../../config/database';
-import { NOT_MADE, WAITING_AT_ONCE } from '../../services/changeThatWaits';
+import { WAITING_AT_ONCE } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
 import * as permissions from '../../services/permissions';
 import { RESTORING_MESSAGE } from '../../services/restoreState';

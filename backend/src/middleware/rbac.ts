@@ -2,7 +2,8 @@ import { Request, Response, NextFunction } from 'express';
 import { CampaignRole } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
-import { notSignedIn, sendRefusal } from './auth';
+import { notSignedIn } from './auth';
+import { route, sendRefusal } from './route';
 import { failedTo } from '../utils/failedTo';
 
 /**
@@ -48,64 +49,52 @@ export const GM_ROLE_NEEDED_MESSAGE = 'This action requires the GM role';
  * The campaign comes from the route's `:campaignId` only (directly, or through
  * a mount with `mergeParams`). The request body never chooses it.
  */
-export async function loadCampaignMembership(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-) {
-  try {
-    const userId = req.session.userId;
-    const campaignId = req.params.campaignId;
+export const loadCampaignMembership = route('verify campaign membership', async (req, res, next: NextFunction) => {
+  const userId = req.session.userId;
+  const campaignId = req.params.campaignId;
 
-    if (!userId) {
-      return sendRefusal(res, notSignedIn(req.session, 'Authentication required'));
-    }
+  if (!userId) {
+    return sendRefusal(res, notSignedIn(req.session, 'Authentication required'));
+  }
 
-    if (!campaignId) {
-      return res.status(400).json({
-        error: 'Bad Request',
-        message: 'Campaign ID is required',
-      });
-    }
-
-    // Find user's membership in this campaign
-    const membership = await prisma.campaignMembership.findUnique({
-      where: {
-        userId_campaignId: {
-          userId,
-          campaignId,
-        },
-      },
-    });
-
-    if (!membership) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: NOT_A_MEMBER_MESSAGE,
-      });
-    }
-
-    // Attach membership to request
-    req.campaignMembership = {
-      role: membership.role,
-      characterIds: membership.characterIds,
-      campaignId: membership.campaignId,
-    };
-
-    return next();
-  } catch (error) {
-    logger.error('Error loading campaign membership', { err: error });
-    return res.status(500).json({
-      error: 'Internal Server Error',
-      message: failedTo('verify campaign membership'),
+  if (!campaignId) {
+    return res.status(400).json({
+      error: 'Bad Request',
+      message: 'Campaign ID is required',
     });
   }
-}
+
+  // Find user's membership in this campaign
+  const membership = await prisma.campaignMembership.findUnique({
+    where: {
+      userId_campaignId: {
+        userId,
+        campaignId,
+      },
+    },
+  });
+
+  if (!membership) {
+    return res.status(403).json({
+      error: 'Forbidden',
+      message: NOT_A_MEMBER_MESSAGE,
+    });
+  }
+
+  // Attach membership to request
+  req.campaignMembership = {
+    role: membership.role,
+    characterIds: membership.characterIds,
+    campaignId: membership.campaignId,
+  };
+
+  return next();
+});
 
 /** The route has one of the guards below without loadCampaignMembership before it, which is a mistake in the route. */
 function membershipNotLoaded(req: Request, res: Response): Response {
   logger.error('Campaign membership not loaded: loadCampaignMembership has to come before this guard', { method: req.method, route: `${req.baseUrl}${req.path}` });
-  return res.status(500).json({ error: 'Internal Server Error', message: failedTo('verify campaign membership') });
+  return sendRefusal(res, { status: 500, error: 'Internal Server Error', message: failedTo('verify campaign membership') });
 }
 
 /**

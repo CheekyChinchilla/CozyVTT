@@ -15,7 +15,7 @@
 import { randomUUID } from 'crypto';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
-import { NOT_MADE } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';

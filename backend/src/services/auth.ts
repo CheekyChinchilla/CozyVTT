@@ -2,13 +2,13 @@ import argon2 from 'argon2';
 import crypto from 'crypto';
 import type { Response } from 'express';
 import { prisma } from '../config/database';
-import { sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
-import { changeThatWaits, notMadeAnswer, theServerFor } from './changeThatWaits';
-import { NotAnAdminNow, NOT_AN_ADMIN_MESSAGE } from './platformAdmins';
+import { sendRefusal } from '../middleware/route';
+import { changeThatWaits, theServerFor } from './changeThatWaits';
 import { User, PlatformRole, type Prisma } from '@prisma/client';
 import { validatePasswordStrength, validateEmail } from '../utils/validation';
 import { parseDisplayName } from '../validators/users';
 import logger from '../utils/logger';
+import { Refused } from '../utils/refused';
 
 /**
  * Authentication Service
@@ -99,13 +99,10 @@ export const SERVER_BUSY_MESSAGE = 'The server is busy, try again in a moment.';
 
 /**
  * No turn to hash or check a password came: too many waiting, or the wait ran
- * out. Every route that hashes answers it with 503 (answeredBusy).
+ * out.
  */
-export class ServerBusyError extends Error {
-  constructor() {
-    super(SERVER_BUSY_MESSAGE);
-    this.name = 'ServerBusyError';
-  }
+export class ServerBusyError extends Refused {
+  constructor() { super({ status: 503, error: 'Service Unavailable', message: SERVER_BUSY_MESSAGE, retryAfter: 5 }); }
 }
 
 let hashesRunning = 0;
@@ -188,28 +185,10 @@ export async function firstMatchingHash(hashes: string[], password: string): Pro
   });
 }
 
-/**
- * Answer a request whose change of an account was not made because of what
- * came first, and say whether `error` was such: more passwords are being
- * hashed than may wait (ServerBusyError), something else had the account's row
- * for too long (notMadeAnswer), or whoever asked is no administrator any more
- * or not signed in (SentByNobodyNow). Every route that hashes or checks a password, or changes an account,
- * asks this first in its catch.
- */
+/** Answer a request that is refused (Refused), and say whether `error` was such. */
 export function answeredBusy(res: Response, error: unknown): boolean {
-  if (error instanceof NotAnAdminNow) {
-    res.status(403).json({ error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE });
-    return true;
-  }
-  const refused = signInRefusalOf(error) ?? notMadeAnswer(error);
-  if (refused !== null) {
-    sendRefusal(res, refused);
-    return true;
-  }
-  if (!(error instanceof ServerBusyError)) return false;
-  res.setHeader('Retry-After', '5');
-  res.status(503).json({ error: 'Service Unavailable', message: SERVER_BUSY_MESSAGE });
-  return true;
+  if (error instanceof Refused) sendRefusal(res, error.refusal);
+  return error instanceof Refused;
 }
 
 /** A registration checked and hashed, ready to be written. */

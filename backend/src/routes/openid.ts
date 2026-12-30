@@ -12,7 +12,7 @@
  * address says is ever shown as text: anyone can make such a link.
  */
 
-import type {} from '../types/express';
+import type { } from '../types/express';
 import { Router, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
@@ -21,7 +21,7 @@ import { holdForMfa, passwordMark, signIn } from './auth';
 import { requireAuth } from '../middleware/auth';
 import { passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
-import { signInRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
+import { signInRefusal } from '../middleware/oneAfterAnother';
 import { answeredBusy } from '../services/auth';
 import { DatabaseReplaced } from '../services/changeThatWaits';
 import { confirmIdentity, PasswordReplaced } from '../services/confirmIdentity';
@@ -34,6 +34,7 @@ import { isSameOriginPath } from '../utils/validation';
 import { ConnectProviderSchema } from '../validators/signInSettings';
 import logger from '../utils/logger';
 import { failedTo } from '../utils/failedTo';
+import { Refused } from '../utils/refused';
 
 const router = Router();
 
@@ -279,7 +280,7 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
       return failed(error.reason);
     }
     // Signed out while the provider was asked, or while the account's row was waited for: as one who comes back signed out.
-    if (signInRefusalOf(error)) return failed('expired');
+    if (error instanceof Refused && error.refusal.status === 401) return failed('expired');
     logger.error('A sign-in through the OpenID Connect provider failed', { err: error });
     return failed('provider');
   }

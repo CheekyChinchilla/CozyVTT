@@ -81,7 +81,8 @@ import {
 } from '../utils/archive';
 import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, moveFile, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
 import { errorMessage } from '../utils/errors';
-import { changeThatWaits, DatabaseReplaced, notMade } from './changeThatWaits';
+import { changeThatWaits, DatabaseReplaced } from './changeThatWaits';
+import { Refused } from '../utils/refused';
 import { keepsToo } from '../utils/keptMeanwhile';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
 import { GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
@@ -89,7 +90,6 @@ import { writeSystemLog } from './systemLog';
 import { campaignPackage, namesPackage, packageEntryOf, readArchivePackage, readPackageEntry, type ArchivePackage, type CampaignPackage } from './archiveSystemPackage';
 import { PACKAGE_MAX_BYTES } from '../validators/game-systems/sheetLimits';
 import { startsWithMp3Header } from '../middleware/fileValidation';
-import { SentByNobodyNow } from '../middleware/oneAfterAnother';
 import { isPictureAssetType, pictureLimitProblem } from '../utils/pictureLimits';
 import { getCampaignArchiveSizeLimit, megabytes } from '../utils/campaignArchiveSize';
 import logger from '../utils/logger';
@@ -1039,8 +1039,8 @@ export async function importCampaign(
     } catch (error) {
       // Nothing was written. A problem with the archive is said in words;
       // anything else is the server's, and its detail is for the log.
-      if (error instanceof ArchiveRefusedError || error instanceof SentByNobodyNow || notMade(error) !== null) throw error;
       if (error instanceof GameSystemChanged) throw new CampaignSystemChangedError();
+      if (error instanceof ArchiveRefusedError || error instanceof Refused) throw error;
       // A system of the archive's whose row went between the check and the write.
       if (namesUnknownGameSystem(error)) {
         throw new ArchiveRefusedError('The archive names a game system that is not installed on this server, so nothing was imported.');

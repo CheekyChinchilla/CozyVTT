@@ -40,7 +40,7 @@ import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
 import * as loadedGameSystems from '../services/loadedGameSystems';
 import { resetAdminMfaPolicyCache, restartAdminMfaGrace } from '../services/adminMfaPolicy';
-import { DatabaseReplaced, LIVE_CHANGE, changeThatWaits, notMadeAnswer } from '../services/changeThatWaits';
+import { DatabaseReplaced, LIVE_CHANGE, changeThatWaits } from '../services/changeThatWaits';
 import { NotAnAdminNow, askAdminAgain, beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
 import { isAdminNow } from '../services/permissions';
 import { SignInEnded, SignInUnread, askForSignIn, keepSignInFromRunningOut } from '../services/signInOfRequest';
@@ -73,6 +73,7 @@ import logger from '../utils/logger';
 import { waitAMomentFor } from '../utils/backgroundWork';
 import { noteDone } from '../utils/whoseWork';
 import { failedTo } from '../utils/failedTo';
+import { NotMade } from '../utils/refused';
 
 const execFileAsync = promisify(execFile);
 const UPLOADS_DIR = getUploadsDirectory();
@@ -1393,7 +1394,7 @@ function answeredNotRestored(res: Response, error: unknown, why: typeof NOT_REST
     return true;
   }
   const unread = error instanceof SignInUnread;
-  const late = notMadeAnswer(error);
+  const late = error instanceof NotMade ? error.refusal : null;
   if (!unread && late === null) return false;
   const yours = late?.status === 429;
   res.status(yours ? 429 : 503).set('Retry-After', String(RESTORE_AGAIN_SECONDS)).json({

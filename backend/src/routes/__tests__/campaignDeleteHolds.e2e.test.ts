@@ -23,7 +23,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import * as assetUsage from '../../services/assetUsage';
 import { CAMPAIGN_DELETION } from '../../services/campaignDeletion';
-import { NOT_MADE } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { getFilePath } from '../../utils/fileUtils';
 
 jest.setTimeout(20_000);

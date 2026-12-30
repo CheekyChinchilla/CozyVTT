@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import type { AskedIn } from '../middleware/oneAfterAnother';
+import { Refused } from '../utils/refused';
 import { changeThatWaits, type TimeToWait } from './changeThatWaits';
 import { isAdminNow } from './permissions';
 
@@ -18,14 +19,13 @@ import { isAdminNow } from './permissions';
  * deleting itself, and an admin deleting another.
  */
 
-/** What a route for administrators answers anyone else, with 403. */
+/** What a route for administrators answers anyone else. */
 export const NOT_AN_ADMIN_MESSAGE = 'You do not have permission to access this resource';
+export const NOT_AN_ADMIN = { status: 403, error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } as const;
 
 /** Thrown where one who asked for a change as an administrator is none by the time it is made. */
-export class NotAnAdminNow extends Error {
-  constructor() {
-    super('The sender is no longer an administrator');
-  }
+export class NotAnAdminNow extends Refused {
+  constructor() { super(NOT_AN_ADMIN); }
 }
 
 /** Who asked for a change (whoSent in services/gmNow.ts). */

@@ -15,7 +15,8 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { largestAnswerDuring } from '../../__tests__/helpers/statements';
-import { NO_TURN, REQUEST_WAITS, TOO_MANY } from '../../middleware/oneAfterAnother';
+import { REQUEST_WAITS, TOO_MANY } from '../../middleware/oneAfterAnother';
+import { NO_TURN } from '../../utils/refused';
 import { WAITING_AT_MOST } from '../../utils/turnQueue';
 import { inPlaceToRead, piecesWaiting, READING } from '../../utils/longWork';
 

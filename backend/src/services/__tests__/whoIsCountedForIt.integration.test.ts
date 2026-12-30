@@ -12,7 +12,8 @@ import { prisma } from '../../config/database';
 import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser } from '../../__tests__/helpers/db';
 import { takeRows } from '../../__tests__/helpers/lockWaits';
 import { keepWhatIsThere } from '../assetGrounds';
-import { changesWaiting, changeThatWaits, NOT_MADE, notMade, RowHeld, WAITING_AT_ONCE } from '../changeThatWaits';
+import { changesWaiting, changeThatWaits, RowHeld, WAITING_AT_ONCE } from '../changeThatWaits';
+import { NOT_MADE, notMade } from '../../utils/refused';
 import { repaintTokensSoon } from '../characterPictures';
 
 let gm: string;

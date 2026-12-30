@@ -24,7 +24,8 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { takeRows, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { ACCOUNT_DELETION, FILE_REMOVAL, personalFilesBeingRemoved, removePersonalFiles } from '../../services/accountDeletion';
 import { CAMPAIGN_DELETION } from '../../services/campaignDeletion';
-import { changesWaiting, NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { changesWaiting, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { prisma as appPrisma } from '../../config/database';
 import { getFilePath } from '../../utils/fileUtils';
 

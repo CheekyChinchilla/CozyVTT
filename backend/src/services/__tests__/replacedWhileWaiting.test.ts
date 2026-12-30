@@ -11,12 +11,13 @@ import { takeRows } from '../../__tests__/helpers/lockWaits';
 import { restored } from '../../__tests__/helpers/restored';
 import { soon } from '../../__tests__/helpers/soon';
 import { bodyKeptUntilAChange, eventCameWith } from '../../utils/keptMeanwhile';
-import { changesWaiting, changeThatWaits, notMadeAnswer, untilFree, WaitedTooLong } from '../changeThatWaits';
+import { changesWaiting, changeThatWaits, untilFree, WaitedTooLong } from '../changeThatWaits';
 import { beginAsAdmin } from '../platformAdmins';
 import { endRestore, RESTORING_MESSAGE, startReplacingDatabase, startRestore } from '../restoreState';
+import { Refused } from '../../utils/refused';
 
 const REFUSED = { status: 503, error: 'Service Unavailable', message: RESTORING_MESSAGE };
-const answerOf = (change: Promise<unknown>) => change.then(() => 'made', notMadeAnswer);
+const answerOf = (change: Promise<unknown>) => change.then(() => 'made', (error: unknown) => (error instanceof Refused ? error.refusal : error));
 
 /** Goes on as a request does once the gate has let it through, and its session is read. */
 function requestCame<T>(next: () => T): { goOn: () => T } {

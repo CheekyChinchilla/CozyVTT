@@ -1,14 +1,15 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { NOT_MADE } from '../services/changeThatWaits';
+import { NOT_MADE, Refused, type Refusal } from '../utils/refused';
 import { isAdminNow } from '../services/permissions';
-import { NOT_AN_ADMIN_MESSAGE } from '../services/platformAdmins';
+import { NOT_AN_ADMIN } from '../services/platformAdmins';
 import { sessionHasAgedOut, sessionIsSignedIn, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
 import { createTurnQueue, TurnNotInTime, TURN_KEPT, WAITED_AT_MOST_MS, WAITING_AT_MOST } from '../utils/turnQueue';
 import { within } from '../utils/within';
 import { keyMayStillUseRoute, keyRefusalNow, noticeKeyChanges, type KeyRefusal } from './apiKeys';
-import { notSignedIn, sendRefusal, signInTooOld, withinSignInLimitOr401, type Refusal } from './auth';
+import { notSignedIn, signInTooOld, withinSignInLimitOr401 } from './auth';
+import { sendRefusal } from './route';
 import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from './rbac';
 
 /** A member's requests in line, by their id and whether they read or change, so that a change of theirs is not kept waiting by a map they are loading. */
@@ -29,8 +30,7 @@ export const NO_TURN = {
 
 /** Answer a request whose turn did not come, or its place, with nothing done. */
 export function answerNoTurn(res: Response): void {
-  const { status, ...answer } = NO_TURN;
-  res.status(status).json(answer);
+  sendRefusal(res, NO_TURN);
 }
 
 /**
@@ -89,8 +89,6 @@ export function noteSignInRead(req: Request, _res: Response, next: NextFunction)
   next();
 }
 
-export { sendRefusal, type Refusal };
-
 /** What a request is answered whose sender may not send it any more. */
 export type SignInRefusal = Refusal<KeyRefusal['status']>;
 
@@ -114,25 +112,17 @@ export async function signInRefusal(req: Request, db: Prisma.TransactionClient =
   return refused;
 }
 
-/** Thrown for a change whose sender may not send it any more once it has what it waited for, with what it is answered. It undoes the change. */
-export class SentByNobodyNow extends Error {
-  constructor(readonly refusal: SignInRefusal) { super('The sender of a change is not signed in any more'); }
-}
-
 /**
  * Ask of a change that has what it waited for whether its sender may still
- * send it, and throw SentByNobodyNow where they may not. Asked in the change's
+ * send it, and throw what they are answered where they may not. Asked in the change's
  * transaction, `db`: a change that wanted a second connection for it while it
  * held one could wait for others like itself. What it waited for is held
  * meanwhile, so an answer that does not come in time fails the change.
  */
 export async function holdToSignIn(req: Request, db: Prisma.TransactionClient, asked: AskedIn = {}): Promise<void> {
   const refusal = await within(SIGN_IN_ASKED.atMostMs, 'Asking whether the sender of a change is signed in', signInRefusal(req, db, asked));
-  if (refusal) throw new SentByNobodyNow(refusal);
+  if (refusal) throw new Refused(refusal);
 }
-
-/** What a route answers for an error it caught, where that is a change's whose sender may not send it any more; null for any other. */
-export const signInRefusalOf = (error: unknown): SignInRefusal | null => (error instanceof SentByNobodyNow ? error.refusal : null);
 
 async function sessionRefusalNow(req: Request): Promise<SignInRefusal | null> {
   const stored = await storedSession(req.sessionStore, req.sessionID);
@@ -155,7 +145,7 @@ const forbidden = (message: string): Refusal<403> => ({ status: 403, error: 'For
 async function standingRefusal(req: AuthenticatedRequest, standing: Standing): Promise<Refusal | null> {
   const userId = req.session.userId!;
   if (standing === 'signedIn') return null;
-  if (standing === 'admin') return (await isAdminNow(prisma, userId, req.session.platformRole === 'ADMIN')) ? null : forbidden(NOT_AN_ADMIN_MESSAGE);
+  if (standing === 'admin') return (await isAdminNow(prisma, userId, req.session.platformRole === 'ADMIN')) ? null : NOT_AN_ADMIN;
   const membership = await prisma.campaignMembership.findUnique({ where: { userId_campaignId: { userId, campaignId: req.params.campaignId } }, select: { role: true } });
   if (!membership) return forbidden(NOT_A_MEMBER_MESSAGE);
   return standing === 'gm' && membership.role !== 'GM' ? forbidden(GM_ROLE_NEEDED_MESSAGE) : null;

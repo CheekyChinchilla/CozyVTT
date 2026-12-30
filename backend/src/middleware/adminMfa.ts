@@ -3,7 +3,8 @@ import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { pastAdminMfaDeadline } from '../services/adminMfaPolicy';
 import { sessionIsSignedIn } from '../services/signedIn';
-import { notSignedIn, sendRefusal } from './auth';
+import { notSignedIn } from './auth';
+import { sendRefusal } from './route';
 import { PASSWORD_GATE_ALLOWED_PATHS } from './passwordChange';
 
 /**

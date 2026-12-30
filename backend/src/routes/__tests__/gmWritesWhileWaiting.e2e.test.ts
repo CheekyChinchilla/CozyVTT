@@ -23,7 +23,8 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
 import { prisma as appPrisma } from '../../config/database';
-import { NOT_MADE, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { getCharacterTemplate } from '../../utils/character-templates';
 import { getFilePath } from '../../utils/fileUtils';

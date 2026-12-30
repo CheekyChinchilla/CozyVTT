@@ -7,7 +7,7 @@
  */
 
 import { foggedTable, soon, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
-import { NOT_MADE } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
 import * as spiritLayer from '../../utils/spirit-layer';
 import { WAITING_AT_MOST } from '../../utils/turnQueue';

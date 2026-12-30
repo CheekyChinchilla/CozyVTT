@@ -32,7 +32,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import type { Express } from 'express';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
-import { roomForOneMore, TooManyOwned } from '../utils/ownerLimit';
+import { roomForOneMore } from '../utils/ownerLimit';
 import { requireAuth } from '../middleware/auth';
 import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
@@ -302,7 +302,9 @@ router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
     const { key, keyHash, prefix } = issueApiKey();
     const row = await writeAsSender(req, async (tx) => {
       await holdToPassword(tx, confirmed);
-      await roomForOneMore(tx, 'api-keys', account.id, MAX_API_KEYS_PER_ACCOUNT, () => tx.apiKey.count({ where: { userId: account.id } }));
+      await roomForOneMore(tx, 'api-keys', account.id, MAX_API_KEYS_PER_ACCOUNT, () => tx.apiKey.count({ where: { userId: account.id } }), {
+        status: 409, error: 'Conflict', message: `An account can hold at most ${MAX_API_KEYS_PER_ACCOUNT} API keys. Revoke one you no longer use first.`,
+      });
       return tx.apiKey.create({
         data: { userId: account.id, name: parsed.data.name, permissions, expiresAt, keyHash, prefix },
       });
@@ -310,12 +312,6 @@ router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
     await logKey(req, 'Made', row);
     return res.status(201).json({ apiKey: serializeApiKey(row), key });
   } catch (error) {
-    if (error instanceof TooManyOwned) {
-      return res.status(409).json({
-        error: 'Conflict',
-        message: `An account can hold at most ${MAX_API_KEYS_PER_ACCOUNT} API keys. Revoke one you no longer use first.`,
-      });
-    }
     if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error creating an API key', { err: error });

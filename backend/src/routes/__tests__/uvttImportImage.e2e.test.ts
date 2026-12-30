@@ -36,7 +36,7 @@ import {
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
 
-import { NO_TURN } from '../../middleware/oneAfterAnother';
+import { NO_TURN } from '../../utils/refused';
 import { inPlaceToRead, LONG_WORK_LIMITS, piecesWaiting } from '../../utils/longWork';
 
 const app = createTestApp();

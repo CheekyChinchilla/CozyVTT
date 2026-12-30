@@ -13,6 +13,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { heldPackage, systemEntry, type HeldPackage, type SystemEntry } from '../game-systems/registry';
+import { Refused } from '../utils/refused';
 
 /** What the reader is known by: their id, and their platform role as their session holds it. */
 export interface SystemReader {
@@ -52,12 +53,14 @@ export async function readsAsDisabled(reader: SystemReader, gameSystem: string):
  * utils/errors.ts). Nothing was written; the same request may be sent again.
  */
 export const GAME_SYSTEM_BUSY = {
+  status: 409,
   error: 'Conflict',
   message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.',
 } as const;
 
 /** What a write answers, with 409, when the package was replaced while it was being made. */
 export const GAME_SYSTEM_CHANGED = {
+  status: 409,
   error: 'Conflict',
   code: 'GAME_SYSTEM_CHANGED',
   message: 'This game system was updated while your change was being saved. Nothing was saved. Try again.',
@@ -101,7 +104,9 @@ export function drawnOn(row: DrawnRow, gameSystem: string | null | undefined, ch
 }
 
 /** Thrown inside a transaction to undo a write made on a package that was replaced meanwhile. */
-export class GameSystemChanged extends Error {}
+export class GameSystemChanged extends Refused {
+  constructor() { super(GAME_SYSTEM_CHANGED); }
+}
 
 /**
  * Inside the transaction that has just written a new character or template

@@ -1,4 +1,4 @@
-import { Response, NextFunction } from 'express';
+import { NextFunction } from 'express';
 import { fileTypeFromFile } from 'file-type';
 import fs from 'fs/promises';
 import path from 'path';
@@ -8,6 +8,7 @@ import logger from '../utils/logger';
 import { isPlainTextFile } from '../utils/textFile';
 import { isPictureAssetType, pictureLimitProblem } from '../utils/pictureLimits';
 import { failedTo } from '../utils/failedTo';
+import { route } from './route';
 
 /** The first bytes of a file, or an empty buffer if it cannot be read. */
 async function leadingBytes(filePath: string, count: number): Promise<Buffer> {
@@ -63,15 +64,16 @@ async function normalizeStoredExtension(
   file.filename = newFilename;
 }
 
+/** Remove an upload that could not be checked; one that cannot be removed is only logged, as the request fails anyway. */
+async function removeUpload(file: UploadRequest['file']): Promise<void> {
+  if (file?.path) await deleteFile(file.path).catch((err: unknown) => logger.error('Error deleting an upload that could not be checked', { err }));
+}
+
 /**
  * Validate uploaded file by checking actual MIME type from file content (magic bytes)
  * This prevents users from uploading malicious files with fake extensions
  */
-export async function validateFileType(
-  req: UploadRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
+export const validateFileType = route('validate file type', 'Upload the file again in a moment.', async (req: UploadRequest, res, next: NextFunction) => {
   try {
     // Check if file was uploaded
     if (!req.file) {
@@ -171,23 +173,10 @@ export async function validateFileType(
     // File is valid, proceed
     next();
   } catch (error) {
-    logger.error('Error validating file type', { err: error });
-
-    // Attempt to delete the file if it exists
-    if (req.file?.path) {
-      try {
-        await deleteFile(req.file.path);
-      } catch (deleteError) {
-        logger.error('Error deleting invalid file', { err: deleteError });
-      }
-    }
-
-    res.status(500).json({
-      error: 'Internal Server Error',
-      message: failedTo('validate file type', 'Upload the file again in a moment.'),
-    });
+    await removeUpload(req.file);
+    throw error;
   }
-}
+});
 
 /**
  * The allowed extensions for an error message, read from the one table that
@@ -202,11 +191,7 @@ function getAllowedExtensionsString(assetType: AssetType): string {
  * Validate file size explicitly (in addition to multer's limit)
  * Useful for custom error messages or additional checks
  */
-export async function validateFileSize(
-  req: UploadRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
+export const validateFileSize = route('validate file size', 'Upload the file again in a moment.', async (req: UploadRequest, res, next: NextFunction) => {
   try {
     if (!req.file) {
       res.status(400).json({
@@ -238,20 +223,7 @@ export async function validateFileSize(
 
     next();
   } catch (error) {
-    logger.error('Error validating file size', { err: error });
-
-    // Attempt to delete the file if it exists
-    if (req.file?.path) {
-      try {
-        await deleteFile(req.file.path);
-      } catch (deleteError) {
-        logger.error('Error deleting oversized file', { err: deleteError });
-      }
-    }
-
-    res.status(500).json({
-      error: 'Internal Server Error',
-      message: failedTo('validate file size', 'Upload the file again in a moment.'),
-    });
+    await removeUpload(req.file);
+    throw error;
   }
-}
+});

@@ -21,7 +21,8 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
-import { NOT_MADE, WaitedTooLong } from '../../services/changeThatWaits';
+import { WaitedTooLong } from '../../services/changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 import { TooManyWaiting } from '../../utils/waitingRoom';
 import { restored } from '../../__tests__/helpers/restored';
 import { forgetSentMessages } from '../handlers/chat';

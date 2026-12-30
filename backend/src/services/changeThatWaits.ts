@@ -40,11 +40,12 @@ import { prisma } from '../config/database';
 import { errorMessage, lockWaitRanOut, noConnectionInTime } from '../utils/errors';
 import { databaseCameTo, keptWhileItWaits } from '../utils/keptMeanwhile';
 import logger from '../utils/logger';
+import { NOT_MADE, NotMade } from '../utils/refused';
 import { inSerializableTransaction, isSerializationFailure } from '../utils/serializable';
 import { isForWantOfPlace, placeInHand } from '../utils/longWork';
 import type { TurnQueue } from '../utils/turnQueue';
 import { UNDER_WAY } from '../utils/underWay';
-import { by, createWaitingRoom, TooManyWaiting, type WaitingRoom } from '../utils/waitingRoom';
+import { by, createWaitingRoom, type WaitingRoom } from '../utils/waitingRoom';
 import { databaseReplacedSince, RESTORING_MESSAGE } from './restoreState';
 
 /**
@@ -86,24 +87,13 @@ export class RowHeld extends Error {
 }
 
 /** A change that gave up: someone had what it needs for all the time it may take. Nothing of it was made. */
-export class WaitedTooLong extends Error {
-  constructor(message = 'A change waited as long as it may for what someone else has') {
-    super(message);
-  }
+export class WaitedTooLong extends NotMade {
+  constructor(message: string = NOT_MADE.tooLong) { super(message); }
 }
 
 /** A change that a restore overtook: the database it was asked of has been replaced, or is just now. Nothing of it was made. */
 export class DatabaseReplaced extends WaitedTooLong {
-  constructor() {
-    super('A restore replaced the database this change was asked of');
-  }
-}
-
-/** A change that had no connection to the database in the time it could wait for one. Nothing of it was made. */
-export class NoConnectionForIt extends WaitedTooLong {
-  constructor() {
-    super('A change had no connection to the database in the time it could wait for one');
-  }
+  constructor() { super(RESTORING_MESSAGE); }
 }
 
 /** Whether a restore has replaced the database that the request or the event this is asked in came to, or is doing so now. For what goes on once its change is made. */
@@ -239,8 +229,7 @@ export const beforeALiveChange = (): typeof WAITING_TRANSACTION => ({ ...WAITING
  * It holds no connection while it waits, and no place to read in, and is run
  * again from its start, so it does nothing but what its transaction undoes. Throws WaitedTooLong where
  * it is not made in the time it has, DatabaseReplaced where a restore overtook
- * it, NoConnectionForIt where it had no connection, and TooManyWaiting where too
- * many wait already.
+ * it, and TooManyWaiting where too many wait already.
  */
 export async function changeThatWaits<T>(sender: string | undefined, change: Change<T>, time: TimeToWait = {}): Promise<T> {
   const { maxWait = WAITING_TRANSACTION.maxWait, timeout = WAITING_TRANSACTION.timeout, workMs = WAITING_TRANSACTION.workMs } = time;
@@ -283,7 +272,7 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
       } catch (error) {
         if (noConnectionInTime(error)) {
           logger.warn('A change gave up on a connection to the database', { why: errorMessage(error) });
-          throw new NoConnectionForIt();
+          throw new WaitedTooLong(NOT_MADE.noConnection);
         }
         if (!isHeld(error)) throw error;
         if (begun) throw gaveUp(errorMessage(error) ?? 'Someone else has a row it came to');
@@ -350,30 +339,4 @@ export async function changeInTurn<T>(
   } finally {
     release();
   }
-}
-
-/** What the one who sent a change is told where it was not made for what it had to wait for. Each says that nothing was changed, which is so: the change was undone, or never begun. */
-export const NOT_MADE = {
-  yours: 'You have too many changes waiting already. This one was not made: try again in a moment.',
-  everyones: 'The server has too many changes waiting already. This one was not made: try again in a moment.',
-  tooLarge: 'This change is too large to wait for others just now, so it was not made. Try again in a moment.',
-  tooLong: 'Someone else is changing this, so your change was not made. Try again in a moment.',
-  noConnection: 'The server is busy with other requests, so your change was not made. Try again in a moment.',
-} as const;
-
-/** What an event answers whose change could not wait, or waited too long; null for any other error. */
-export function notMade(error: unknown): string | null {
-  if (error instanceof TooManyWaiting) return NOT_MADE[error.limit];
-  if (error instanceof DatabaseReplaced) return RESTORING_MESSAGE;
-  if (error instanceof NoConnectionForIt) return NOT_MADE.noConnection;
-  return error instanceof WaitedTooLong ? NOT_MADE.tooLong : null;
-}
-
-/** What a route answers whose change could not wait, or waited too long; null for any other error. */
-export function notMadeAnswer(error: unknown): { status: number; error: string; message: string } | null {
-  const message = notMade(error);
-  if (message === null) return null;
-  return message === NOT_MADE.yours
-    ? { status: 429, error: 'Too Many Requests', message }
-    : { status: 503, error: 'Service Unavailable', message };
 }

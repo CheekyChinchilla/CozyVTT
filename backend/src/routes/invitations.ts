@@ -6,7 +6,7 @@
 import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
-import { sendRefusal } from '../middleware/oneAfterAnother';
+import { sendRefusal } from '../middleware/route';
 import { prisma } from '../config/database';
 import { refusalOf, writeAsSender } from '../services/gmNow';
 import { broadcastToCampaign } from '../websocket/utils';

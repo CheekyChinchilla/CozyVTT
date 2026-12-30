@@ -9,7 +9,8 @@ import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignGM } from '../middleware/compose';
-import { oneAfterAnother, sendRefusal } from '../middleware/oneAfterAnother';
+import { oneAfterAnother } from '../middleware/oneAfterAnother';
+import { sendRefusal } from '../middleware/route';
 import { prisma } from '../config/database';
 import {
   CreateTokenTemplateSchema,
@@ -18,7 +19,7 @@ import {
 } from '../validators/tokenTemplates';
 import { TOKEN_TYPES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import {
-  campaignSystemOf, checkedBy, labelledFor, packageHold, refuseLosing, statBlockConflict, statBlockCopyIn, statBlockWrite, writeHolding,
+  campaignSystemOf, checkedBy, labelledFor, packageHold, refuseLosing, statBlockCopyIn, statBlockWrite, writeHolding,
 } from '../services/statBlockInCampaign';
 import { hitPointsKept } from '../game-systems/registry';
 import { jsonOrNull } from '../utils/prisma-json';
@@ -161,8 +162,6 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
   } catch (error) {
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
-    const conflict = statBlockConflict(error);
-    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error creating token template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: failedTo('create token template', MAY_BE_MADE) });
   }
@@ -239,8 +238,6 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
   } catch (error) {
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
-    const conflict = statBlockConflict(error);
-    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error updating token template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: failedTo('update token template') });
   }
@@ -321,8 +318,6 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
   } catch (error) {
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
-    const conflict = statBlockConflict(error);
-    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error saving token as template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: failedTo('save token as template', MAY_BE_MADE) });
   }
@@ -424,8 +419,6 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
     if (error instanceof NotTheTargetsGmNow) return res.status(403).json(NOT_THE_TARGETS_GM);
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
-    const conflict = statBlockConflict(error);
-    if (conflict !== null) return res.status(409).json(conflict);
     logger.error('Error copying token template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: failedTo('copy token template', MAY_BE_MADE) });
   }

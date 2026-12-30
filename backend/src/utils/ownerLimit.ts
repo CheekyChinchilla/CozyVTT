@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { Refused, type Refusal } from './refused';
 
 /**
  * Hold one owner's creates of one kind in line until the transaction ends.
@@ -13,11 +14,8 @@ export async function holdOwnerCreates(tx: Prisma.TransactionClient, kind: strin
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${kind}), hashtext(${ownerId}))`;
 }
 
-/** Refused where its owner had as many as they may by the time it would have been made. Nothing of it was. */
-export class TooManyOwned extends Error {}
-
-/** In the transaction that makes one more of `kind` for `ownerId`: refuse where they have `most` by then, as `count` finds. */
-export async function roomForOneMore(tx: Prisma.TransactionClient, kind: string, ownerId: string, most: number, count: () => Promise<number>): Promise<void> {
+/** In the transaction that makes one more of `kind` for `ownerId`: refuse with `refusal` where they have `most` by then, as `count` finds. */
+export async function roomForOneMore(tx: Prisma.TransactionClient, kind: string, ownerId: string, most: number, count: () => Promise<number>, refusal: Refusal): Promise<void> {
   await holdOwnerCreates(tx, kind, ownerId);
-  if ((await count()) >= most) throw new TooManyOwned();
+  if ((await count()) >= most) throw new Refused(refusal);
 }

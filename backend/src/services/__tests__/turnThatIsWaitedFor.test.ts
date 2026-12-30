@@ -7,7 +7,8 @@
 import { prisma } from '../../config/database';
 import { TooManyWaiting, type PastLimit } from '../../utils/waitingRoom';
 import { createTurnQueue } from '../../utils/turnQueue';
-import { changesWaiting, changeThatWaits, NOT_MADE, notMadeAnswer, turnThatIsWaitedFor, WaitedTooLong, WAITING_AT_ONCE } from '../changeThatWaits';
+import { changesWaiting, changeThatWaits, turnThatIsWaitedFor, WaitedTooLong, WAITING_AT_ONCE } from '../changeThatWaits';
+import { NOT_MADE } from '../../utils/refused';
 
 afterEach(() => { jest.restoreAllMocks(); });
 
@@ -15,7 +16,7 @@ const failure = (work: Promise<unknown>) => work.then(() => 'made', (error: unkn
 const inAWhile = () => Date.now() + 5_000;
 
 it.each<[PastLimit, number]>([['yours', 429], ['everyones', 503], ['tooLarge', 503]])('refused for a limit is answered with its own words: %s', (limit, status) => {
-  expect(notMadeAnswer(new TooManyWaiting(limit))).toMatchObject({ status, message: NOT_MADE[limit] });
+  expect(new TooManyWaiting(limit).refusal).toMatchObject({ status, message: NOT_MADE[limit] });
 });
 
 it('is had at once where nobody has it, and counts as no wait', async () => {

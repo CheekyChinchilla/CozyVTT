@@ -1,4 +1,4 @@
-import type {} from '../types/express';
+import type { } from '../types/express';
 import { Router, Request, Response } from 'express';
 import type { SessionData } from 'express-session';
 import type { Prisma, User } from '@prisma/client';
@@ -19,7 +19,6 @@ import { destroySession, regenerateSession, saveSession } from '../utils/session
 import { markOf } from '../utils/sealed';
 import { acceptTotp, forgetTotpSteps, newTotpSecret, totpSetupUri, type AcceptedTotp } from '../utils/totp';
 import { requireAuth, withinSignInLimitOr401 } from '../middleware/auth';
-import { signInRefusalOf } from '../middleware/oneAfterAnother';
 import { prisma } from '../config/database';
 import { whoSent, writeAsSender } from '../services/gmNow';
 import { getSystemSettings, getAppearanceSettings } from '../services/systemSettings';
@@ -30,7 +29,8 @@ import { hashingPerAddress, hashingPerAddressWhen } from '../middleware/hashingP
 import logger from '../utils/logger';
 import { inBackground } from '../utils/backgroundWork';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
-import { aRestoreOvertook, beforeALiveChange, changeThatWaits, LIVE_CHANGE, notMade, refuseWhereARestoreOvertook, theServerFor } from '../services/changeThatWaits';
+import { aRestoreOvertook, beforeALiveChange, changeThatWaits, LIVE_CHANGE, refuseWhereARestoreOvertook, theServerFor } from '../services/changeThatWaits';
+import { notMade, Refused } from '../utils/refused';
 import { restoresInProgress } from '../services/restoreState';
 import { adminMfaDeadline, restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import {
@@ -963,7 +963,7 @@ const WRONG_SETUP_CODE = { error: 'Invalid Code', message: 'Invalid verification
 /** Make a change of one's own that `code` was given for: one that is told to try again can do so with the same code. */
 const changeByCode = <T>(req: Request, code: AcceptedTotp, change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
   writeAsSender(req, change).catch((error: unknown) => {
-    if (notMade(error) !== null || signInRefusalOf(error) !== null) code.giveBack();
+    if (error instanceof Refused) code.giveBack();
     throw error;
   });
 

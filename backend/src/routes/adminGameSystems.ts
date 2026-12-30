@@ -19,7 +19,7 @@ import multer from 'multer';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { sendRefusal, signInRefusalOf } from '../middleware/oneAfterAnother';
+import { sendRefusal } from '../middleware/route';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
@@ -40,25 +40,23 @@ import type { ConvertedCampaign } from '../services/gameSystemRemoval';
 import type { UpdateRefusal } from '../services/installedGameSystems';
 import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import type { CreatureValueCounts } from '../services/storedCreatureValues';
-import { notMadeAnswer } from '../services/changeThatWaits';
 import { whoSent } from '../services/gmNow';
-import { NOT_AN_ADMIN_MESSAGE, NotAnAdminNow, readAsAdmin } from '../services/platformAdmins';
+import { NOT_AN_ADMIN, readAsAdmin } from '../services/platformAdmins';
 import { writeAdminLog } from '../services/systemLog';
 import { GAME_SYSTEM_BUSY } from '../services/gameSystemAccess';
 import { broadcastToCampaign } from '../websocket/utils';
 import type { CampaignSettingsUpdatedBroadcast } from './campaigns';
 import logger from '../utils/logger';
 import { failedTo } from '../utils/failedTo';
+import { Refused } from '../utils/refused';
 
 const router = Router();
 
 router.use('/game-systems', requireAuth, requireAdmin);
 
-const NOT_AN_ADMIN = { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } as const;
 const NOT_FOUND = { error: 'Not Found', message: 'Game system not found' } as const;
 const BUILT_IN = { error: 'Conflict', message: 'This game system is part of CozyVTT and cannot be changed or removed.' } as const;
 const ALREADY_INSTALLED = { error: 'Conflict', message: 'A game system with this id is already installed. Update it instead.' } as const;
-const BUSY = GAME_SYSTEM_BUSY;
 /** What a refused update answers, by why it was refused (heldBack in services/installedGameSystems.ts). */
 const UPDATE_REFUSED: Record<UpdateRefusal, string> = {
   retiredFull: 'This update would move values from characters or character templates on this game system into their values no longer on the sheet, and some of them already keep as many there as a sheet can. Nothing was changed.',
@@ -232,7 +230,7 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
     case 'builtIn':
       return res.status(409).json(BUILT_IN);
     case 'busy':
-      return res.status(409).json(BUSY);
+      return sendRefusal(res, GAME_SYSTEM_BUSY);
     case 'timedOut':
       return timedOut(req, res, id, TIMED_OUT);
     case 'noPrevious':
@@ -285,18 +283,16 @@ async function answerReplacement(req: Request, res: Response, id: string, outcom
 async function timedOut(req: Request, res: Response, id: string, answer: { error: string; message: string }): Promise<Response> {
   try {
     const heaviestAccounts = await heaviestAccountsOn(id, whoSent(req));
-    if (heaviestAccounts === 'notAnAdmin') return res.status(403).json(NOT_AN_ADMIN);
+    if (heaviestAccounts === 'notAnAdmin') return sendRefusal(res, NOT_AN_ADMIN);
     return res.status(409).json(heaviestAccounts === null ? answer : { ...answer, heaviestAccounts });
   } catch (error) {
     return failed(res, 'Error naming who holds the most on a game system', answer.message, error);
   }
 }
 
-/** What a route here answers for an error it caught: that its sender is not signed in any more, or that it failed. */
+/** What a route here answers for an error it caught. */
 function failed(res: Response, what: string, message: string, error: unknown): Response {
-  if (error instanceof NotAnAdminNow) return res.status(403).json(NOT_AN_ADMIN);
-  const refused = signInRefusalOf(error) ?? notMadeAnswer(error);
-  if (refused) return sendRefusal(res, refused);
+  if (error instanceof Refused) return sendRefusal(res, error.refusal);
   logger.error(what, { err: error });
   return res.status(500).json({ error: 'Internal Server Error', message });
 }
@@ -453,7 +449,7 @@ router.patch('/game-systems/:id', installedPackage, async (req, res) => {
     const outcome = await setGameSystemEnabled(id, parsed.data.enabled, whoSent(req));
     if (outcome.kind === 'notFound') return res.status(404).json(NOT_FOUND);
     if (outcome.kind === 'builtIn') return res.status(409).json(BUILT_IN);
-    if (outcome.kind === 'busy') return res.status(409).json(BUSY);
+    if (outcome.kind === 'busy') return sendRefusal(res, GAME_SYSTEM_BUSY);
 
     const done = parsed.data.enabled ? 'enabled' : 'disabled';
     if (outcome.changed) {
@@ -593,7 +589,7 @@ router.delete('/game-systems/:id', installedPackage, async (req, res) => {
     case 'builtIn':
       return res.status(409).json(BUILT_IN);
     case 'busy':
-      return res.status(409).json(BUSY);
+      return sendRefusal(res, GAME_SYSTEM_BUSY);
     case 'inUse':
       return res.status(409).json({ error: 'Conflict', message: IN_USE, counts: outcome.counts });
     case 'timedOut':

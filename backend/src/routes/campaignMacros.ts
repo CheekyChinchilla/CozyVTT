@@ -8,12 +8,12 @@
 import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember } from '../middleware/compose';
-import { sendRefusal } from '../middleware/oneAfterAnother';
+import { sendRefusal } from '../middleware/route';
 import { prisma } from '../config/database';
 import { refusalOf, senderOf, writeAsMember } from '../services/gmNow';
 import { CreateDiceMacroSchema, UpdateDiceMacroSchema, MAX_MACROS_PER_CAMPAIGN } from '../validators/diceMacros';
 import logger from '../utils/logger';
-import { roomForOneMore, TooManyOwned } from '../utils/ownerLimit';
+import { roomForOneMore } from '../utils/ownerLimit';
 import { firstIssueMessage } from '../validators/issueMessages';
 import { failedTo, MAY_BE_MADE } from '../utils/failedTo';
 
@@ -59,7 +59,9 @@ router.post('/:campaignId/macros', campaignMember, async (req: AuthenticatedRequ
     const userId = req.session.userId!;
 
     const macro = await writeAsMember(senderOf(req), async (tx) => {
-      await roomForOneMore(tx, 'macros', `${userId}:${campaignId}`, MAX_MACROS_PER_CAMPAIGN, () => tx.diceMacro.count({ where: { campaignId, userId } }));
+      await roomForOneMore(tx, 'macros', `${userId}:${campaignId}`, MAX_MACROS_PER_CAMPAIGN, () => tx.diceMacro.count({ where: { campaignId, userId } }), {
+        status: 400, error: 'Validation Error', message: `You already have ${MAX_MACROS_PER_CAMPAIGN} macros in this campaign. Delete one to make room.`,
+      });
       return tx.diceMacro.create({
         data: {
           campaignId,
@@ -74,12 +76,6 @@ router.post('/:campaignId/macros', campaignMember, async (req: AuthenticatedRequ
 
     return res.status(201).json({ macro });
   } catch (error) {
-    if (error instanceof TooManyOwned) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: `You already have ${MAX_MACROS_PER_CAMPAIGN} macros in this campaign. Delete one to make room.`,
-      });
-    }
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error creating dice macro', { err: error });

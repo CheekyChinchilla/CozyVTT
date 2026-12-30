@@ -11,7 +11,7 @@ import { NoConnectionInTime } from '../../utils/errors';
 import { connectionsAsked, noteDone } from '../../utils/whoseWork';
 import { errorHandler } from '../errorHandler';
 import { answerWhereBusy, answerWhereNoSessionInTime, countAsItsSenders } from '../itsSenders';
-import { NO_TURN } from '../oneAfterAnother';
+import { NO_TURN } from '../../utils/refused';
 
 const FAILED = { error: 'Internal Server Error', message: 'Failed to save it' };
 const BUSY = { error: NO_TURN.error, message: NO_TURN.message };

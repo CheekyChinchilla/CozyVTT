@@ -8,7 +8,9 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { answerNoTurn, holdToSignIn, mayStillOf, NO_TURN, NotTheirsNow, oneAfterAnother, orStop, sendRefusal, signInRefusalOf, waitLeft, type MayStill, type Refusal } from '../middleware/oneAfterAnother';
+import { answerNoTurn, holdToSignIn, mayStillOf, NotTheirsNow, oneAfterAnother, orStop, waitLeft, type MayStill } from '../middleware/oneAfterAnother';
+import { sendRefusal } from '../middleware/route';
+import { NO_TURN, type Refusal } from '../utils/refused';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
 import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
@@ -60,7 +62,7 @@ import { uploadFailure } from '../middleware/upload';
 import { roleNow } from '../websocket/mapAccess';
 import { changeThatWaits, DatabaseReplaced } from '../services/changeThatWaits';
 import { writeSystemLog } from '../services/systemLog';
-import { changeCampaignAsGm, refusalOf, gmRefusalFor, holdToGm, NOT_A_MEMBER, NotTheGmNow, senderOf, writeAsGm } from '../services/gmNow';
+import { changeCampaignAsGm, refusalOf, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants, type CombatantEntry } from '../websocket/initiativeState';
 import { orderFollows, resendInitiativeSoon } from '../websocket/handlers/initiative';
@@ -71,7 +73,7 @@ import {
 } from '../utils/prisma-json';
 import { drawingsFor, moveDrawings } from '../services/mapDrawings';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockWrite, GUARDED_TRANSACTION_MS,
+  campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, refusePlacedEarlier, refuseLosing, statBlockWrite, GUARDED_TRANSACTION_MS,
   type CarriedBySave, type DrawnOn, type PackageHold,
 } from '../services/statBlockInCampaign';
 import { numberedName, placeKeptClear, placeWithNoDrop } from '../utils/tokenPlacement';
@@ -1518,7 +1520,6 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     });
     let edit = await save(takesPictureSize(existingMap, edited(existingMap)) ? await measure(existingMap.imageUrl) : null);
     while ('measure' in edit) edit = await save(await measure(edit.measure));
-    if ('status' in edit) return sendRefusal(res, edit);
     if ('refused' in edit) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
     if (edit.edited.changesOrder) resendInitiativeOf(campaignId, id);
     const updatedMap = await readForAnswer(id, () => prisma.map.findUnique({ where: asItsGmNow(req, id) }));
@@ -1912,8 +1913,6 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       map: withReadLists(updatedMap),
     });
   } catch (error) {
-    const conflict = statBlockConflict(error);
-    if (conflict !== null) return res.status(409).json(conflict);
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error adding token', { err: error });
@@ -2246,8 +2245,6 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother('member', asy
     res.status(200).json({ message: 'Token updated successfully', token: sentToken, map: map && map.sent });
     return;
   } catch (error) {
-    const conflict = statBlockConflict(error);
-    if (conflict !== null) return res.status(409).json(conflict);
     // The map is read before the change and never after it here, so nothing was changed.
     if (isForWantOfPlace(error)) return sendRefusal(res, NO_TURN);
     const refused = refusalOf(error);
@@ -2405,8 +2402,6 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     const moved = await readForAnswer(targetMapId, () => tokensOf(asItsGmNow(req, targetMapId), new Set(idThere.values())));
     return res.status(200).json({ message: `${wanted.size} token(s) moved`, moved: moved ?? [] });
   } catch (error) {
-    const conflict = statBlockConflict(error);
-    if (conflict !== null) return res.status(409).json(conflict);
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error moving tokens', { err: error });
@@ -2524,14 +2519,8 @@ async function withMapsLockedForRequest<T>(
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
   { until = Date.now() + MAP_TURN_LIMITS.waitMs, ...change }: Omit<MapChange<T>, 'saved'> = {},
-): Promise<T | Refusal> {
-  try {
-    return await withMapsLocked<T>(mapIds, fn, { sender: req.session.userId, mayStill: (tx) => holdToSignIn(req, tx), ...change, until: Math.min(until, Date.now() + waitLeft(req)) });
-  } catch (error) {
-    const refusal = error instanceof NotTheGmNow ? gmRefusalFor(error.role) : signInRefusalOf(error);
-    if (refusal) return refusal;
-    throw error;
-  }
+): Promise<T> {
+  return withMapsLocked<T>(mapIds, fn, { sender: req.session.userId, mayStill: (tx) => holdToSignIn(req, tx), ...change, until: Math.min(until, Date.now() + waitLeft(req)) });
 }
 
 /**
@@ -2545,7 +2534,7 @@ const withMapsLockedForGm = <T>(
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
   change: Omit<MapChange<T>, 'saved' | 'mayStill'> = {},
-): Promise<T | Refusal> => withMapsLockedForRequest(req, mapIds, fn, { isGm: true, ...change, mayStill: (tx) => holdToGm(tx, senderOf(req)) });
+): Promise<T> => withMapsLockedForRequest(req, mapIds, fn, { isGm: true, ...change, mayStill: (tx) => holdToGm(tx, senderOf(req)) });
 
 /** Said of a token that is not on the map, and of one the sender may not know is there. */
 const NO_SUCH_TOKEN = { status: 404, error: 'Not Found', message: 'Token not found on this map' } as const;

@@ -4,6 +4,8 @@ import { PlatformRole } from '@prisma/client';
 import { NOT_AN_ADMIN_MESSAGE } from '../services/platformAdmins';
 import { sessionIsSignedIn, notSignedInMessage, sessionHasAgedOut, agedOutMessage } from '../services/signedIn';
 import { endLiveSockets } from '../websocket/utils';
+import type { Refusal } from '../utils/refused';
+import { sendRefusal } from './route';
 
 /**
  * The three guards share one idea of "signed in" (services/signedIn): a user
@@ -11,13 +13,6 @@ import { endLiveSockets } from '../websocket/utils';
  * to check the user id alone, so they rested on always being paired with
  * requireAuth; each now refuses a pending session by itself.
  */
-
-/** Why a request was refused, as it is answered. */
-export interface Refusal<Status extends number = number> { status: Status; error: string; code?: string; message: string }
-
-export function sendRefusal(res: Response, { status, error, code, message }: Refusal): Response {
-  return res.status(status).json({ error, code, message });
-}
 
 /** The code on the 401 for a sign-in older than the remember-me window. */
 export const SIGN_IN_EXPIRED = 'SIGN_IN_EXPIRED';

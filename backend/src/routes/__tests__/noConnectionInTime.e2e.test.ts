@@ -22,8 +22,8 @@ import { mountedRoutes } from '../../__tests__/helpers/routeInventory';
 import { signedIn } from '../../__tests__/helpers/signedIn';
 import { prisma as appPrisma } from '../../config/database';
 import { SharedPool } from '../../config/sharedPool';
-import { NO_TURN } from '../../middleware/oneAfterAnother';
-import { changeThatWaits, NOT_MADE, notMade, notMadeAnswer, RowHeld } from '../../services/changeThatWaits';
+import { changeThatWaits, RowHeld } from '../../services/changeThatWaits';
+import { NOT_MADE, notMade, NO_TURN, Refused } from '../../utils/refused';
 import * as email from '../../services/email';
 import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
 import { asWorkOf, connectionsAsked } from '../../utils/whoseWork';
@@ -247,7 +247,7 @@ it('says of a change that was undone for what somebody else had, and then had no
   connections.left = 1;
   const error: unknown = await asWorkOf(gm.id, () => changeThatWaits(gm.id, () => Promise.reject(new RowHeld()))).catch((reason: unknown) => reason);
   expect(notMade(error)).toBe(NOT_MADE.noConnection);
-  expect(notMadeAnswer(error)).toEqual({ status: 503, error: 'Service Unavailable', message: NOT_MADE.noConnection });
+  expect(error instanceof Refused && error.refusal).toEqual({ status: 503, error: 'Service Unavailable', message: NOT_MADE.noConnection });
 });
 
 it('answers a sign-in with 503 where nothing of it was made', async () => {

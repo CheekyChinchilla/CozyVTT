@@ -47,7 +47,7 @@ import { toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, type CharacterHpInfo } from '../utils/characterHp';
 import { asSizesAllow, sizeOf, type SizedRow } from '../utils/rowsAtOnce';
 import logger from '../utils/logger';
-import { roomForOneMore, TooManyOwned } from '../utils/ownerLimit';
+import { roomForOneMore } from '../utils/ownerLimit';
 import { encodeMessageCursor, decodeMessageCursor } from '../utils/messageCursor';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
 import { invitationEmailLimiter } from '../middleware/invitationEmailLimiter';
@@ -58,7 +58,8 @@ import { standingInvitation, isStanding } from '../utils/invitationState';
 import { CAMPAIGN_LIMITS } from '../validators/campaignLimits';
 import { MAX_CHAT_HISTORY_PAGE } from '../validators/chatLimits';
 import { downloadOnly } from '../middleware/downloadOnly';
-import { holdToSignIn, mayStillOf, NotTheirsNow, oneAfterAnother, sendRefusal } from '../middleware/oneAfterAnother';
+import { holdToSignIn, mayStillOf, NotTheirsNow, oneAfterAnother } from '../middleware/oneAfterAnother';
+import { sendRefusal } from '../middleware/route';
 import { withSheetInHand } from '../middleware/withSheetInHand';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { refuseWhereDatabaseWasReplaced } from '../middleware/restoreGate';
@@ -1764,7 +1765,9 @@ router.post('/:campaignId/notes', campaignMember, async (req: AuthenticatedReque
     const userId = req.session.userId!;
 
     const note = await writeAsMember(senderOf(req), async (tx) => {
-      await roomForOneMore(tx, 'notes', `${userId}:${campaignId}`, MAX_NOTES_PER_CAMPAIGN, () => tx.personalNote.count({ where: { campaignId, userId } }));
+      await roomForOneMore(tx, 'notes', `${userId}:${campaignId}`, MAX_NOTES_PER_CAMPAIGN, () => tx.personalNote.count({ where: { campaignId, userId } }), {
+        status: 400, error: 'Validation Error', message: `You already have ${MAX_NOTES_PER_CAMPAIGN} notes in this campaign. Delete one to make room.`,
+      });
       return tx.personalNote.create({
         data: {
           campaignId,
@@ -1777,12 +1780,6 @@ router.post('/:campaignId/notes', campaignMember, async (req: AuthenticatedReque
 
     return res.status(201).json({ note });
   } catch (error) {
-    if (error instanceof TooManyOwned) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: `You already have ${MAX_NOTES_PER_CAMPAIGN} notes in this campaign. Delete one to make room.`,
-      });
-    }
     const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error creating personal note', { err: error });
