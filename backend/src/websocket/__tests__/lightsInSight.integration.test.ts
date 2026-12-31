@@ -181,10 +181,11 @@ describe('a light the GM changes', () => {
 
   it('is told by what became of theirs: one they see moved out of their sight goes, and one moved into it comes', async () => {
     await open();
-    expect((await after(() => say('gm', 'light:update', { light: { ...HEARTH, x: 850 } }), { player: 2, other: 2 }))).toMatchObject({
+    expect((await after(() => say('gm', 'light:update', { light: { ...HEARTH, x: 850.5 } }), { player: 2, other: 2 }))).toMatchObject({
       gm: ['updated hearth'], player: ['removed hearth', 'map none'], other: ['added hearth', 'map hearth vault'],
     });
-    expect(table.player.heardOf('850')).toBe(false);
+    // No id and no time has this in it by chance.
+    expect([table.gm, table.player].map((page) => page.heardOf('850.5'))).toEqual([true, false]);
     expect((await after(() => say('gm', 'lights:replace', { lights: [{ ...HEARTH, x: 300 }, { ...VAULT, x: 200 }] }), { player: 2, other: 2 }))).toMatchObject({
       player: ['all hearth vault', 'map hearth vault'], other: ['all none', 'map none'],
     });
