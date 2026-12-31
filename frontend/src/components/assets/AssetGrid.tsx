@@ -11,7 +11,7 @@
 // shell lives one level up instead of behind `showSearch`-style flags.
 // ============================================
 
-import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useFocusFirstLoaded } from '@/hooks/useFocusFirstLoaded';
 import { assetDirectory } from '@/utils/assetUrl';
 import { Check, Loader2 } from 'lucide-react';
@@ -202,8 +202,8 @@ export default function AssetGrid({
   // Offered only once the first page of the current search is in (see the
   // button below), and dropped if a new search starts meanwhile, so a page is
   // only ever added to the results of the search it belongs to.
-  const loadMore = async () => {
-    loadingMoreRows();
+  const loadMore = async ({ currentTarget }: MouseEvent<HTMLButtonElement>) => {
+    loadingMoreRows(currentTarget);
     const fetchId = latest.current;
     const next = page + 1;
     setLoadingMore(true);

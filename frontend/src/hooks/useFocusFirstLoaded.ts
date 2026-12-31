@@ -6,12 +6,14 @@ const ignoreRepeats = (event: KeyboardEvent) => { if (event.repeat) event.preven
 
 /**
  * After a Load more, puts the keyboard on the first row it brought: the button
- * is past them all, or gone. Give `listRef` to the element the `rows` are
- * children of, and call `loadingMore` as the button is pressed.
+ * is past them all, or gone. A keyboard that is somewhere else stays there,
+ * such as in a search box that kept it through the press. Give `listRef` to the
+ * element the `rows` are children of, and call `loadingMore` with the button as
+ * it is pressed.
  */
-export function useFocusFirstLoaded(rows: number): { listRef: RefObject<HTMLDivElement | null>; loadingMore: () => void } {
+export function useFocusFirstLoaded(rows: number): { listRef: RefObject<HTMLDivElement | null>; loadingMore: (button: Element) => void } {
   const listRef = useRef<HTMLDivElement>(null);
-  const pressed = useRef<{ rows: number; button: Element | null } | null>(null);
+  const pressed = useRef<{ rows: number; button: Element } | null>(null);
   useEffect(() => {
     const from = pressed.current;
     if (from === null || rows <= from.rows) return;
@@ -22,6 +24,6 @@ export function useFocusFirstLoaded(rows: number): { listRef: RefObject<HTMLDivE
     first.addEventListener('keydown', ignoreRepeats);
     first.focus({ preventScroll: true });
   }, [rows]);
-  const loadingMore = useCallback(() => { pressed.current = { rows, button: document.activeElement }; }, [rows]);
+  const loadingMore = useCallback((button: Element) => { pressed.current = { rows, button }; }, [rows]);
   return { listRef, loadingMore };
 }
