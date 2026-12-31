@@ -11,7 +11,7 @@
 
 import { useFocusFirstLoaded } from '@/hooks/useFocusFirstLoaded';
 import { DISPOSITION_PICKED, tokenPlaceholder } from '@/utils/tokenColours';
-import { memo, useState, useEffect, useEffectEvent, useCallback, useId, useRef, type RefObject } from 'react';
+import { memo, useState, useEffect, useEffectEvent, useCallback, useId, useRef, type MouseEvent, type RefObject } from 'react';
 import {
   X,
   Loader2,
@@ -520,8 +520,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
   // ── Load more ──
   const { listRef: rowsRef, loadingMore } = useFocusFirstLoaded(creatures.length);
-  const handleLoadMore = () => {
-    loadingMore();
+  const handleLoadMore = ({ currentTarget }: MouseEvent<HTMLButtonElement>) => {
+    loadingMore(currentTarget);
     const newOffset = offset + LIMIT;
     setOffset(newOffset);
   };
