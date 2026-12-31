@@ -29,6 +29,13 @@ class Table(unittest.TestCase):
         self.assertIn('| `(src)` | 100.0% |', text)
         self.assertIn('| `services` | 100% |', text)
 
+    def test_a_whole_run_is_titled_as_one(self):
+        self.assertTrue(cs.table('Frontend', {'total': counts(3, 4)}).startswith('### Frontend coverage\n'))
+
+    def test_a_part_of_a_run_says_it_is_a_part(self):
+        text = cs.table('Backend', {'total': counts(3, 4)}, '2/4')
+        self.assertTrue(text.startswith('### Backend, part 2 of 4: coverage of what this part ran\n'))
+
 
 if __name__ == '__main__':
     unittest.main()

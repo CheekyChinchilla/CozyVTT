@@ -932,17 +932,33 @@ pull request into `dev` (a push to any other branch runs nothing). A pull
 request into `main` starts no run of its own. It comes from one of those
 branches, whose push has already run, and the checks `main` requires are read
 from that run. `scripts/tests/test_ci_workflow.py` holds the triggers. It
-also does what self-hosters run and a developer usually does not:
+also does what self-hosters run and a developer usually does not.
+
+The backend is checked by three kinds of job. `Backend checks` runs what is
+not a test, once: the schema compared with the migrations, the type check and
+lint. `Backend tests, part 1 of 4` to `part 4 of 4` run the Jest suite at the
+same time, each with a PostgreSQL of its own; Jest puts every test file in
+exactly one part. `Backend` runs last and passes only when the checks and all
+four parts succeeded, so one that failed, was cancelled, ran out of time or
+was skipped fails it. To run the files of one part yourself, add its number to
+the backend command: `npx jest --shard=2/4`. To change the number of parts,
+change it everywhere the `backend-tests` job writes it;
+`scripts/tests/test_ci_workflow.py` fails when the parts do not cover the
+suite or `Backend` does not wait for them all.
+
+What CI adds to the commands above:
 
 - **Compares `schema.prisma` with the migrations** (`prisma migrate diff
   --exit-code`, against an empty shadow database), so a schema change with no
-  migration fails, then applies the migrations to an empty database before
-  the backend tests. To run the comparison yourself, give it a database of
+  migration fails, and applies the migrations to an empty database before
+  each part of the backend tests. To run the comparison yourself, give it a database of
   its own, which Prisma empties: the command is in the workflow, and the
   scratch database is the one "Running Migrations" above creates, named by
   `SHADOW_DATABASE_URL`.
 - **Collects test coverage** in both projects and shows it in the job
   summary, per folder under `src/`. A report only: no threshold fails yet.
+  The backend has a table for each part, which counts only what that part's
+  tests ran, so none of the four is the whole suite's coverage.
 - **Builds the three production images** with `docker compose build`, after
   reading `docker-compose.yml` with the example settings and planting a file
   in `nginx/certs` and in `nginx/conf.d`, which the proxy image must not
@@ -1008,9 +1024,12 @@ Dependabot alerts for published advisories are on. Its automatic security pull r
 turned on in the repository's settings, are opened against `main` whatever
 `target-branch` says.
 
-A pull request into `main` cannot merge until the Frontend, Backend, Docs,
-Dependency advisories, and Production images, nginx and smoke tests jobs pass
-(a ruleset in the repository's settings). Pushes to `dev` are not blocked: CI
+A pull request into `main` cannot merge until six jobs pass: Frontend,
+Backend, Docs, Dependency advisories, Production images, nginx and smoke
+tests, and Production images, nginx and smoke tests (arm64). A ruleset in the
+repository's settings lists them by name, so a job renamed here has to be
+renamed there. The backend's checks and test parts are not on the list:
+`Backend` passes when they all have. Pushes to `dev` are not blocked: CI
 reports there. Two things follow from a pull request into `main` starting no
 run. Its branch must be this repository's `dev`, or be named `release/…` or
 `hotfix/…` here, or no checks are reported and it cannot merge: a fork's
