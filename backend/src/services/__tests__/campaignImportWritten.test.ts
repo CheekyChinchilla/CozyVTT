@@ -53,8 +53,9 @@ jest.setTimeout(60_000);
 const { GM, PLAYERS } = DRAWING_LIMITS.markupShares;
 const MOST_DRAWINGS = GM.drawings + PLAYERS.drawings;
 
-/** What is in the heap as each statement that writes to a table is sent, in bytes. */
+/** What is in the heap as each statement that writes to a table is sent, in bytes: no number for a table that is not `weighed`, since each costs a collection of the whole heap. */
 let written: Record<string, number[]> = {};
+let weighed: readonly string[] = [];
 const query = Client.prototype.query;
 const heapNow = (): number => {
   runInNewContext('gc()');
@@ -69,7 +70,7 @@ beforeAll(async () => {
     const [first] = asked;
     const sql = typeof first === 'object' && first !== null && 'text' in first ? String(first.text) : String(first);
     const table = /^INSERT INTO "public"\."(\w+)"/.exec(sql)?.[1];
-    if (table !== undefined) (written[table] ??= []).push(heapNow());
+    if (table !== undefined) (written[table] ??= []).push(weighed.includes(table) ? heapNow() : Number.NaN);
     return Reflect.apply(query, this, asked);
   } as typeof query;
   userId = (await createTestUser({ displayName: 'Import Written' })).id;
@@ -89,6 +90,8 @@ interface Contents {
   map?: object;
   creatures?: object[];
   pictures?: number;
+  /** The tables whose statements the heap is weighed at. */
+  weigh?: string[];
 }
 
 interface Held {
@@ -99,7 +102,7 @@ interface Held {
 }
 
 /** Import an archive of one map, a list of creatures and so many pictures, and say what was in the heap meanwhile, past what was there before. */
-async function importOf({ map, creatures = [], pictures = 0 }: Contents): Promise<Held> {
+async function importOf({ map, creatures = [], pictures = 0, weigh = [] }: Contents): Promise<Held> {
   const file = path.join(SCRATCH, `${randomUUID()}.cozyvtt`);
   const picture = await plainPng(1, 1);
   const ids = Array.from({ length: pictures }, () => randomUUID());
@@ -114,6 +117,7 @@ async function importOf({ map, creatures = [], pictures = 0 }: Contents): Promis
     'assets/asset-manifest.json': Object.fromEntries(ids.map((id) => [id, { originalName: `${id}.png`, mimeType: 'image/png', type: 'MAP', fileSize: picture.length }])),
   }).map(([name, content]) => ({ name, data: JSON.stringify(content) })), ...ids.map((id) => ({ name: `assets/${id}.png`, data: picture }))]);
   written = {};
+  weighed = weigh;
   checked = { drawings: 0, held: 0 };
   const before = heapNow();
   expect(await importCampaign(file, userId)).toMatchObject({ mapCount: 1, creatureCount: creatures.length, skipped: [] });
@@ -130,15 +134,15 @@ const creature = (index: number, notes: string) => ({
 });
 
 it('has let go of the rest of a map file by the time the map is written', async () => {
-  const [ordinary] = (await importOf({})).asWritten.Map;
+  const [ordinary] = (await importOf({ weigh: ['Map'] })).asWritten.Map;
   // A member no archive of ours has, which comes to about 6 MB once it is read.
-  const [crowded] = (await importOf({ map: { more: Array.from({ length: 100_000 }, () => ({})) } })).asWritten.Map;
+  const [crowded] = (await importOf({ map: { more: Array.from({ length: 100_000 }, () => ({})) }, weigh: ['Map'] })).asWritten.Map;
   expect(crowded - ordinary).toBeLessThan(1_000_000);
 });
 
 it('lets go of a long list as its rows are written', async () => {
   // About 6 MB of them.
-  const held = (await importOf({ creatures: Array.from({ length: 300 }, (_, index) => creature(index, `${index} ${'r'.repeat(20_000)}`)) })).asWritten.CreatureTemplate;
+  const held = (await importOf({ creatures: Array.from({ length: 300 }, (_, index) => creature(index, `${index} ${'r'.repeat(20_000)}`)), weigh: ['CreatureTemplate'] })).asWritten.CreatureTemplate;
   expect(held.length).toBeGreaterThan(5);
   expect(held[held.length - 1]).toBeLessThan(held[0] - 2_500_000);
 });
@@ -180,7 +184,7 @@ it('keeps little of how it wrote a long list', async () => {
 it('takes no more for the fullest map than it is counted for, as it is checked and as it is written', async () => {
   const map = fullestMap();
   const read = bytesOnceRead(JSON.stringify(map));
-  const { asChecked, asWritten } = await importOf({ map });
+  const { asChecked, asWritten } = await importOf({ map, weigh: ['Map'] });
   expect(checked.drawings).toBe(MOST_DRAWINGS);
   expect(asChecked - read).toBeLessThan(HELD_BY_AN_IMPORT.checkedCopy);
   expect(asWritten.Map[0]).toBeLessThan(IMPORT_LIMITS.MAX_JSON_BYTES_ONCE_READ);

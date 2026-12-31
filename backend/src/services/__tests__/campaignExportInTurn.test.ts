@@ -46,12 +46,14 @@ async function campaignOf(maps: number): Promise<{ userId: string; campaignId: s
 
 /** Text that takes about as much room packed as it does unpacked. */
 const unpackable = (length: number): string => Array.from({ length }, () => String.fromCharCode(33 + Math.floor(Math.random() * 90))).join('').replace(/["\\]/g, '.');
+/** One for each token of a map. Each map is packed on its own, so it takes no less room for having the texts of another. */
+const NOTES = Array.from({ length: 100 }, () => unpackable(5_000));
 
 const mapOf = (campaignId: string, name: string) => prisma.map.create({
   data: {
     campaignId, name, imageUrl: '', baseLayerUrl: '', width: 20, height: 20, gridSize: 50, annotations: [],
-    tokens: Array.from({ length: 100 }, (_, i) => ({
-      id: `t${i}`, name: `Walker ${i}`, imageUrl: '', position: { x: i % 20, y: 1 }, size: { width: 1, height: 1 }, layer: 'token', notes: unpackable(5_000),
+    tokens: NOTES.map((notes, i) => ({
+      id: `t${i}`, name: `Walker ${i}`, imageUrl: '', position: { x: i % 20, y: 1 }, size: { width: 1, height: 1 }, layer: 'token', notes,
     })),
   },
 });
