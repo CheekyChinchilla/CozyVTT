@@ -24,8 +24,6 @@ import { statementsDuring } from '../../__tests__/helpers/statements';
 import type { AssetUseKind } from '../../services/assetUsage';
 import * as fileUtils from '../../utils/fileUtils';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'campaign-delete-files-'));
 let gmId: string;

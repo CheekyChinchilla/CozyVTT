@@ -29,8 +29,6 @@ import { destroyUserLoginSessions } from '../../services/sessionStore';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
 import * as systemSettings from '../../services/systemSettings';
 
-jest.setTimeout(30_000);
-
 const app = express();
 app.use(createApp({ session: sessionConfig, generalApiLimiter: false, setupGate: false }));
 const created: string[] = [];

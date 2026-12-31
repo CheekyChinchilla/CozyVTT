@@ -29,8 +29,6 @@ import { NOT_MADE } from '../../utils/refused';
 import { prisma as appPrisma } from '../../config/database';
 import { getFilePath } from '../../utils/fileUtils';
 
-jest.setTimeout(30_000);
-
 /** As many as the connections the server has, and more than it has in a test. */
 const MANY = 10;
 

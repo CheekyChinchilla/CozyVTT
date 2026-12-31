@@ -39,10 +39,22 @@ module.exports = {
   // so a full run stays under PostgreSQL's connection ceiling; see the files.
   setupFiles: ['<rootDir>/src/__tests__/helpers/jest.setup.ts'],
   setupFilesAfterEnv: ['<rootDir>/src/__tests__/helpers/jest.afterEnv.ts'],
+  // How long one test or hook may take before it fails. Jest's own 5 seconds is
+  // less than a test of a real server on a real database can need on a busy
+  // machine, and a test near it fails now and then with nothing wrong. This is
+  // for a test that hangs; how fast work must be is a timeBudget
+  // (src/__tests__/helpers/timeBudget.ts). A file whose tests take longer sets
+  // its own with jest.setTimeout.
+  testTimeout: 30_000,
   // A worker keeps memory from one test file to the next, and over a full run
   // its heap reached Node's 4 GB default and the worker crashed. Restarting a
-  // worker once it holds more than this keeps a full run well inside it.
-  workerIdleMemoryLimit: '1GB',
+  // worker once it holds more than this keeps a full run well inside it. Each
+  // restart loads the application again, so a lower limit is slower: at 1 GB
+  // a quarter of the suite took over half as long again. The limit is read
+  // between files, so a worker can pass it for the length of one. Three
+  // workers, which is Jest's default on CI's four processors and the most to
+  // run on a developer's machine, come to about 6 GB; CI's runner has 16.
+  workerIdleMemoryLimit: '2GB',
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json', 'node'],
   // file-type needs no moduleNameMapper: its "exports" give one "default"
   // file, which Jest's resolver finds, and tests use the real library unless

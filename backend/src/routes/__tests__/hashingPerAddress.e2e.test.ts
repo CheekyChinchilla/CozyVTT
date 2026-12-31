@@ -25,8 +25,6 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import { prisma as appPrisma } from '../../config/database';
 import { HASHING_AT_ONCE_MESSAGE } from '../../middleware/hashingPerAddress';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 const users: string[] = [];
 let user: { id: string; email: string };

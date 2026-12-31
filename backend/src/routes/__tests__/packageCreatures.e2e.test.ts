@@ -15,8 +15,6 @@ import { GAME_SYSTEM_NOT_SUPPORTED } from '../../game-systems';
 import { STAT_BLOCK_VALUES_REFUSED } from '../../validators/statBlock';
 import { toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30000);
-
 const OWN = 'pkg-creature-own';
 const OTHER = 'pkg-creature-other';
 const DISABLED = 'pkg-creature-disabled';

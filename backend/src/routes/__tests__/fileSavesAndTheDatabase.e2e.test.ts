@@ -35,8 +35,6 @@ import { getFilePath } from '../../utils/fileUtils';
 import * as thumbnails from '../../utils/thumbnails';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
 
-jest.setTimeout(30_000);
-
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 /** More than the connections the server has. */
 const MANY = 12;

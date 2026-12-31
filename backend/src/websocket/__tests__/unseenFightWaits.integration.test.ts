@@ -13,8 +13,6 @@ import { statementsBeforeAnswer } from '../../__tests__/helpers/statements';
 import * as spiritLayer from '../../utils/spirit-layer';
 import { clearState, setState, type CombatantEntry, type CombatState } from '../initiativeState';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 let characterId: string;
 beforeAll(async () => {

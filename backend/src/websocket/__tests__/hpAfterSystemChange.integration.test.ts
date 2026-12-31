@@ -23,8 +23,6 @@ import { GAME_SYSTEM_CHANGED } from '../../services/gameSystemAccess';
 import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30_000);
-
 const system = `hp-raced-${randomBytes(6).toString('hex')}`;
 const CONVERTED = { sections: [{ id: 'stamina', title: 'Stamina', type: 'text', value: 'Current: 6' }] };
 

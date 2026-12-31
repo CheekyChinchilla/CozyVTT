@@ -17,9 +17,6 @@ import { setFlagsFromString } from 'v8';
 import { runInNewContext } from 'vm';
 import type * as campaignImportContent from '../campaignImportContent';
 
-// Each test imports two archives and has memory collected: two seconds here, and five on a slow machine.
-jest.setTimeout(30_000);
-
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-import-held-'));
 process.env.UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 

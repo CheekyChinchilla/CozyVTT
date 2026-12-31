@@ -23,8 +23,6 @@ import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/
 import { clearState, getState } from '../initiativeState';
 import { createTestUser, TEST_PASSWORD } from '../../__tests__/helpers/db';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 const runId = randomUUID().slice(0, 8);
 const email = (name: string) => `resend-${name}-${runId}@test.cozyvtt.local`;

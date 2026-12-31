@@ -17,8 +17,6 @@ import { createWsTestServer, expectNoEvent, type WsTestServer } from '../../__te
 import type { GameSystem } from '../../game-systems';
 import { readJsonObject, toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30_000);
-
 const runId = randomUUID().slice(0, 8);
 
 const HP = { current: 20, maximum: 30, temporary: 8 };

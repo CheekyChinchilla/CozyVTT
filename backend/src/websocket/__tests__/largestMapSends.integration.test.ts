@@ -18,8 +18,6 @@ import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/
 import { MAP_LIMITS, MAX_EXPLORATION_REPORT_CELLS, MAX_FOG_CELLS, MAX_SOCKET_MESSAGE_BYTES } from '../../validators/mapLimits';
 import { REVEALS_PER_SECOND } from '../handlers/exploration';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const SIDE = MAP_LIMITS.maxSide;
 

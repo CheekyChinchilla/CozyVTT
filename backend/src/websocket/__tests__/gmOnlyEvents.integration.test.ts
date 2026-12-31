@@ -24,8 +24,6 @@ import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, waitForEvent, expectNoEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { setState, getState, clearState, type CombatantEntry } from '../initiativeState';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 let server: WsTestServer;
 let campaignId: string;

@@ -12,8 +12,6 @@ import { foggedTable, sightSentLater, soon, square, token, type FoggedTable, typ
 import { getState, setState } from '../initiativeState';
 import { mapsWithSightToTell } from '../sightChanges';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('lit-drops'); });
 afterAll(async () => { await table?.close(); });

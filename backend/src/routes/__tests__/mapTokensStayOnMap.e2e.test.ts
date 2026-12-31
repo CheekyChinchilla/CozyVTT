@@ -19,8 +19,6 @@ import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { readTokens, toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;

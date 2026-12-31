@@ -15,7 +15,9 @@
  *
  * The app's database client reads DATABASE_URL when it is first imported, so
  * a file using this sets DATABASE_URL to `url` and only then loads the app,
- * with `require(...) as typeof import(...)`.
+ * with `require(...) as typeof import(...)`. A file that needs no empty
+ * instance, only to be out of the others' way, imports onOwnSchema.ts, which
+ * does this for it.
  */
 
 import { execFileSync } from 'child_process';

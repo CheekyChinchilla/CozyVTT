@@ -20,8 +20,6 @@ import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../servic
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, expectNoEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 
-jest.setTimeout(30000);
-
 const DAY = 24 * 60 * 60 * 1000;
 
 let server: WsTestServer;

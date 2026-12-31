@@ -13,8 +13,6 @@
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
 import { createWsTestServer, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 
-jest.setTimeout(30000);
-
 let server: WsTestServer;
 const users: string[] = [];
 

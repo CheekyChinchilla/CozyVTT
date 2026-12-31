@@ -26,8 +26,6 @@ import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { readTokens } from '../../utils/prisma-json';
 import { WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let gmId: string;
 let campaignId: string;

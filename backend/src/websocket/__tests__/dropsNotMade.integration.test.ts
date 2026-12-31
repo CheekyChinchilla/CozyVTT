@@ -14,8 +14,6 @@ import { WAITING_AT_MOST } from '../../utils/turnQueue';
 import { DRAGGED_AT_MOST } from '../handlers/tokens';
 import { TOO_MANY_WAITING } from '../mapAccess';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('drops-not-made'); });
 afterAll(async () => { await table?.close(); });

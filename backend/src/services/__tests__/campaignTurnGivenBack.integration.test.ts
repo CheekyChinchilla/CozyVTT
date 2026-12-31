@@ -11,6 +11,7 @@
 import { prisma as appPrisma } from '../../config/database';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { sessionOf, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 import { IN_TURN, WaitedTooLong, WAITING_TRANSACTION } from '../changeThatWaits';
 import { campaignChangesWaitingFor, changeCampaignAsGm } from '../gmNow';
 import { sessionStepsWaitingFor, withSessionsHeld } from '../sessionState';
@@ -160,7 +161,8 @@ it('a change that waits for a map keeps nobody from the campaign meanwhile, and 
     await untilBlockedBy(prisma, await session, 'the deletion');
     const started = Date.now();
     await prisma.campaign.update({ where: { id: campaignId }, data: { description: 'meanwhile' } });
-    expect(Date.now() - started).toBeLessThan(500);
+    // The map is let go only after this, so one kept waiting for it would wait until the holder's 15 seconds are over.
+    expect(Date.now() - started).toBeLessThan(timeBudget(500));
     letGo();
     expect((await deleting).id).toBe(mapId);
   } finally {

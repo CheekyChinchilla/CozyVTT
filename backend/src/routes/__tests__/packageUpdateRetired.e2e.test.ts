@@ -13,9 +13,13 @@
  * the GM reads that everyone would read, and a record that would grow past
  * its limit. One sheet that cannot be written leaves everything as it was.
  *
+ * That one is refused by a trigger on the characters' table, so the file runs
+ * in a schema of its own, where no other file waits for that table.
+ *
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+import { dropOwnSchema } from '../../__tests__/helpers/onOwnSchema';
 import { randomBytes } from 'crypto';
 import request from 'supertest';
 import type { Socket as ClientSocket } from 'socket.io-client';
@@ -225,7 +229,7 @@ afterAll(async () => {
     await prisma.systemLog.deleteMany({ where: { userId: { in: users } } });
     await cleanupUsers(users);
   } finally {
-    await prisma.$disconnect();
+    await dropOwnSchema();
   }
 });
 

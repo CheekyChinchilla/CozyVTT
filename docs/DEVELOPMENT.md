@@ -500,6 +500,15 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > does before it listens. A test that makes a schema of its own with
 > `createIsolatedSchema` and needs the rows calls it with its own client.
 
+> **A test sets the instance's settings it needs.** `SystemSettings` and
+> `SignInSettings` hold one row for the whole instance, which every test file
+> of a run shares and an empty database does not have. A file that needs
+> personal API keys turned on, say, does it itself
+> (`turnApiKeysOn`, `src/__tests__/helpers/instanceSettings.ts`): what another
+> file left there is gone in a different part of CI's run. A file that turns
+> something off, or compares a setting before and after, runs in a schema of
+> its own (`src/__tests__/helpers/onOwnSchema.ts`).
+
 > **A push that stops for data loss.** `db push` stops, changing nothing,
 > when the schema drops a column that holds values. It does on a test
 > database last pushed from a branch older than 1.8.0's migration, for
@@ -537,6 +546,11 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > `--coverage`, both slower, it is four times as long. A bound that must stay under a time
 > something else sets, such as a lock held for a known time or one of the
 > app's timeouts, keeps its plain number.
+
+> **A test may take 30 seconds** (`testTimeout` in `jest.config.js`), hooks
+> included. That limit is for a test that hangs. A file whose tests need
+> longer says so with `jest.setTimeout(…)`; one that does not need longer
+> leaves the line out.
 
 ### Frontend Tests (Vitest)
 
@@ -733,6 +747,16 @@ Some of those deserve a note:
   end. The file sets `DATABASE_URL` to that schema before it loads the app,
   with `require` (see TypeScript below), because the app's database client
   reads it once.
+- **A test that does something to a whole table gets one too.** A trigger put
+  on `Campaign` or `Character` waits for every transaction using the table and
+  holds up all that come after it, so the files running beside it wait or
+  fail. The same goes for `ALTER TABLE`, `LOCK TABLE` and `TRUNCATE`, and for
+  a setting of the whole instance turned off for a moment. Such a file imports
+  `dropOwnSchema` from `src/__tests__/helpers/onOwnSchema.ts` before anything
+  else, which puts the whole file in a schema of its own with the built-in game
+  systems in it, and calls it at the end of its last `afterAll`. The import
+  has to come first because the database clients read `DATABASE_URL` as they
+  load; the tests fail and say so if it does not.
 - **A game system is named only by its registry.** `backend/src/__tests__/keepInStep.test.ts`
   reads every source file of both projects and fails for one that writes a
   system's identifier outside the two `game-systems/` folders,
@@ -950,13 +974,14 @@ The backend is checked by three kinds of job. `Backend checks` runs what is
 not a test, once: the schema compared with the migrations, the type check and
 lint. `Backend tests, part 1 of 4` to `part 4 of 4` run the Jest suite at the
 same time, each with a PostgreSQL of its own; Jest puts every test file in
-exactly one part. `Backend` runs last and passes only when the checks and all
-four parts succeeded, so one that failed, was cancelled, ran out of time or
+exactly one part. `Backend` runs last and passes only when the checks and
+every part succeeded, so one that failed, was cancelled, ran out of time or
 was skipped fails it. To run the files of one part yourself, add its number to
 the backend command: `npx jest --shard=2/4`. To change the number of parts,
-change it everywhere the `backend-tests` job writes it;
+change it everywhere the `backend-tests` job writes it, and here;
 `scripts/tests/test_ci_workflow.py` fails when the parts do not cover the
-suite or `Backend` does not wait for them all.
+suite, this guide gives another number or `Backend` does not wait for them
+all.
 
 What CI adds to the commands above:
 
@@ -967,10 +992,6 @@ What CI adds to the commands above:
   its own, which Prisma empties: the command is in the workflow, and the
   scratch database is the one "Running Migrations" above creates, named by
   `SHADOW_DATABASE_URL`.
-- **Collects test coverage** in both projects and shows it in the job
-  summary, per folder under `src/`. A report only: no threshold fails yet.
-  The backend has a table for each part, which counts only what that part's
-  tests ran, so none of the four is the whole suite's coverage.
 - **Builds the three production images** with `docker compose build`, after
   reading `docker-compose.yml` with the example settings and planting a file
   in `nginx/certs` and in `nginx/conf.d`, which the proxy image must not
@@ -1015,7 +1036,17 @@ What CI adds to the commands above:
   for 8.21 and the advisory against it: remove that override once a release
   of `engine.io-client` asks for 8.23 or newer.
 
-Every action the workflow uses is pinned to a commit, with its version in a
+Test coverage is measured by a workflow of its own,
+`.github/workflows/coverage.yml`, since counting every line slows the tests
+and no threshold fails on the result. It runs both whole suites once a week,
+and shows a table for each project in the run's summary, per folder under
+`src/`. GitHub runs a schedule on the default branch only, so the weekly
+numbers are `main`'s; for another branch, start **Coverage** from the
+repository's Actions tab, which lists it once `main` has the file, and pick
+the branch. No pull request waits for it.
+`npm run test:coverage` in either project measures it here.
+
+Every action the workflows use is pinned to a commit, with its version in a
 comment, and `.github/dependabot.yml` asks for a weekly pull request into
 `dev` for each project's minor and patch updates (grouped), the actions and
 the Docker base images. For actions Dependabot reads `.github/workflows`

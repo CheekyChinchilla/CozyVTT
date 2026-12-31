@@ -18,8 +18,6 @@ import { importCampaign } from '../../services/campaignImporter';
 import { prepareCampaignExport } from '../../services/campaignExporter';
 import { MAX_OTHER_VIBE_SETTINGS_BYTES } from '../../services/vibeSettingsColumn';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 const TOO_LARGE = 'The vibe settings may hold at most 64 KB beside their periods';
 const periods = [{ name: 'Dawn', hue: '#FFB347', filter: 'none', audio: null }];

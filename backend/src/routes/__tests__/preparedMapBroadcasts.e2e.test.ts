@@ -21,8 +21,6 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { applyRoleToLiveSockets } from '../../websocket/utils';
 import * as mapTokens from '../../utils/mapTokens';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;

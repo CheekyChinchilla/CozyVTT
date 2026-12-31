@@ -10,8 +10,6 @@
 import { foggedTable, LATER_MS, sightSentLater, soon, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
 import { mapsWithSightToTell } from '../sightChanges';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('sight-window'); });
 afterEach(() => { jest.restoreAllMocks(); });

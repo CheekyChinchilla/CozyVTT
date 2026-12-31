@@ -1,13 +1,13 @@
 """
-A test run's coverage as a Markdown table, for the CI job summary.
+A test run's coverage as a Markdown table, for the summary of the coverage
+workflow's run (.github/workflows/coverage.yml).
 
 Jest and Vitest both write coverage/coverage-summary.json when given the
 `json-summary` reporter. This prints the totals and one row per folder under
 src/, so the numbers are seen on every run. It is a report: nothing fails on
-a low number yet. When the suite ran in parts, the part goes last, as Jest's
---shard takes it, and the table says it is one part's and not the whole.
+a low number yet.
 
-    python3 scripts/coverage-summary.py Backend backend/coverage/coverage-summary.json [2/4]
+    python3 scripts/coverage-summary.py Backend backend/coverage/coverage-summary.json
 """
 
 import io
@@ -22,7 +22,7 @@ def percent(covered, total):
     return '100%' if total == 0 else f'{100 * covered / total:.1f}%'
 
 
-def table(label, summary, part=None):
+def table(label, summary):
     folders = {}
     for path, counts in summary.items():
         if path == 'total':
@@ -35,11 +35,7 @@ def table(label, summary, part=None):
         for kind in KINDS:
             sums[kind][0] += counts[kind]['covered']
             sums[kind][1] += counts[kind]['total']
-    title = f'{label} coverage'
-    if part:
-        number, count = part.split('/')
-        title = f'{label}, part {number} of {count}: coverage of what this part ran'
-    rows = [f'### {title}', '', '| | ' + ' | '.join(k.capitalize() for k in KINDS) + ' |', '| --- |' + ' ---: |' * len(KINDS)]
+    rows = [f'### {label} coverage', '', '| | ' + ' | '.join(k.capitalize() for k in KINDS) + ' |', '| --- |' + ' ---: |' * len(KINDS)]
     total = summary['total']
     rows.append('| **All** | ' + ' | '.join(f"**{percent(total[k]['covered'], total[k]['total'])}**" for k in KINDS) + ' |')
     for folder in sorted(folders):
@@ -48,11 +44,11 @@ def table(label, summary, part=None):
 
 
 def main(argv):
-    if len(argv) not in (3, 4):
+    if len(argv) != 3:
         print(__doc__.strip().split('\n\n')[-1])
         return 2
     with io.open(argv[2], encoding='utf-8') as f:
-        print(table(argv[1], json.load(f), *argv[3:]))
+        print(table(argv[1], json.load(f)))
     return 0
 
 

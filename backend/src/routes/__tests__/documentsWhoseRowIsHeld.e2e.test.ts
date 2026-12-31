@@ -34,8 +34,6 @@ import { UNREAD_READ_AGAIN } from '../../services/sharedDocumentPictures';
 import { getFilePath } from '../../utils/fileUtils';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
 
-jest.setTimeout(30_000);
-
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 /** What a change here may wait, for these tests. */
 const LIMIT_MS = 1_500;

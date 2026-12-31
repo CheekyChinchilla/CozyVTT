@@ -13,8 +13,6 @@ import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 import { clearState } from '../initiativeState';
 import { applyRoleToLiveSockets } from '../utils';
 
-jest.setTimeout(30000);
-
 const GOBLIN = 'goblin';
 const NAME = 'Bog lurker';
 /** A wall from top to bottom of the map, between columns 9 and 10. */

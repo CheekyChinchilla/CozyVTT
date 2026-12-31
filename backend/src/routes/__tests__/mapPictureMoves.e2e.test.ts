@@ -34,8 +34,6 @@ import * as mapTokens from '../../utils/mapTokens';
 import * as exploration from '../../websocket/handlers/exploration';
 import { isLight, isWall, readJsonArray, readTokens, toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30000);
-
 // The delete of explored areas, for a test to fail.
 jest.mock('../../websocket/handlers/exploration', () => {
   const actual = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');

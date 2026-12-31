@@ -20,8 +20,6 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 
-jest.setTimeout(30000);
-
 const GRID_TYPE_MESSAGE = 'Grid type must be square, none, hex-rows or hex-columns';
 const UNIT_MESSAGE = 'Distance unit must be ft, m, mi or km';
 const SCALE_MESSAGE = 'Distance per cell must be a number from 0.1 to 1000';

@@ -14,8 +14,6 @@ import type { CombatState } from '../initiativeState';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('fogged-order'); });
 afterAll(async () => { await table?.close(); });

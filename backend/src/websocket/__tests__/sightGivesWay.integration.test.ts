@@ -27,8 +27,6 @@ import { clearState, type CombatState } from '../initiativeState';
 import { TOO_MANY_WAITING } from '../mapAccess';
 import { playersToldOfRoll } from '../tokenRolls';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('sight-gives-way'); });
 afterAll(async () => { await table?.close(); });

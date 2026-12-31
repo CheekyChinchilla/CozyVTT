@@ -12,8 +12,6 @@ import { randomUUID } from 'crypto';
 import { foggedTable, token, CELL, COLS, ROWS, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
 import { clearState, type CombatState } from '../initiativeState';
 
-jest.setTimeout(30000);
-
 const [GOBLIN, SCOUT, CHARACTER] = ['goblin', 'scout', randomUUID()];
 /** A wall from top to bottom of the map between columns 9 and 10, with a door in it on row 5. */
 const LINE = 10 * CELL;

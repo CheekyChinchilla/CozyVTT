@@ -1,0 +1,87 @@
+# Test coverage, measured on its own.
+#
+# How much of the code the tests run is a report, with no threshold: a low
+# number fails nothing. Counting every line as it runs makes a suite slower,
+# so CI (ci.yml), which a merge waits for, runs the tests without it, and
+# this runs them with it: once a week, and whenever someone starts it from
+# the Actions tab, on the branch they choose. GitHub runs a schedule on the
+# default branch only, so the weekly numbers are main's.
+#
+# Each job runs its project's whole suite and puts a table in the run's
+# summary, with a row for each folder under src/. No check that main requires
+# is here, so none of these jobs may take the name of one. Like CI it
+# publishes nothing, writes nothing to the repository and uses no secrets,
+# and its actions and runner image are pinned as CI's are.
+# scripts/tests/test_ci_workflow.py holds all of this.
+name: Coverage
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mondays at 05:23 UTC, away from the full hour, when GitHub is busiest.
+    - cron: '23 5 * * 1'
+
+# Read the code, nothing more.
+permissions:
+  contents: read
+
+jobs:
+  frontend-coverage:
+    name: Frontend coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx vitest run --coverage --coverage.reporter=text-summary --coverage.reporter=json-summary
+      - name: Coverage summary
+        run: python3 ../scripts/coverage-summary.py Frontend coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+
+  # The whole suite in one job, so the table counts what all of it runs. CI
+  # divides it into parts, and a part's table would show only its own.
+  backend-coverage:
+    name: Backend coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: backend
+    # The suite talks to a real PostgreSQL, set up as CI sets it up.
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: cozyvtt
+          POSTGRES_PASSWORD: cozyvtt
+          POSTGRES_DB: cozyvtt_test
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://cozyvtt:cozyvtt@localhost:55433/cozyvtt_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      # The generated Prisma client is not committed, and the tests import it.
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - run: npx jest --coverage --coverageReporters=text-summary --coverageReporters=json-summary
+      - name: Coverage summary
+        run: python3 ../scripts/coverage-summary.py Backend coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"

@@ -21,8 +21,6 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { MAP_FIELDS_SENT_TO_EVERYONE } from '../../utils/spirit-layer';
 import { MAP_FIELDS_THAT_RESEND_THE_MAP, MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP } from '../../websocket/mapNews';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;

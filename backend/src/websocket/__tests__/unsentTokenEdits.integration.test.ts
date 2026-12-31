@@ -12,8 +12,6 @@ import { foggedTable, square, token, type FoggedTable } from '../../__tests__/he
 import { failReadsOfTellings } from '../../__tests__/helpers/tellingReads';
 import { mapsWithUntoldNews } from '../shared';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('unsent-edits'); });
 afterAll(async () => { await table?.close(); });

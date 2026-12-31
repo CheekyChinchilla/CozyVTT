@@ -35,8 +35,6 @@ import { reloadInstalledSystem } from '../../services/loadedGameSystems';
 import { extractCharacterHp } from '../../utils/characterHp';
 import { toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30000);
-
 const entry = gmOnlyPackageEntry('gm-only-table-e2e');
 const SYSTEM = entry.id;
 const app = createTestApp();

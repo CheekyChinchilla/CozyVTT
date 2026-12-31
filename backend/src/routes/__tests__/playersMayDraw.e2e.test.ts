@@ -18,8 +18,6 @@ import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '.
 import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 import { DRAW_SETTING_REFUSAL } from '../../utils/drawingRules';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;

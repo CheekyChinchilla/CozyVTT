@@ -22,8 +22,6 @@ import * as spiritLayer from '../../utils/spirit-layer';
 import { tableOf, toldApart } from '../readAgain';
 import { asPage, campaignSockets } from '../utils';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('worked-out-ahead'); });
 afterAll(async () => { await table?.close(); });

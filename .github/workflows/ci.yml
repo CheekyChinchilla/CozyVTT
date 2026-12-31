@@ -57,11 +57,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      # `npm test` is watch mode and would hang the runner. Coverage is
-      # collected as a report, shown in the job summary, with no threshold yet.
-      - run: npx vitest run --coverage --coverage.reporter=text-summary --coverage.reporter=json-summary
-      - name: Coverage summary
-        run: python3 ../scripts/coverage-summary.py Frontend coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+      # `npm test` is watch mode and would hang the runner. Coverage, which is
+      # a report and slows the tests, is measured by coverage.yml.
+      - run: npx vitest run
       - run: npm run build
       # The production build removes every console.log, info, debug and trace
       # call (vite.config.ts), since they print chat messages, secret rolls and
@@ -140,9 +138,9 @@ jobs:
       - run: npm run lint
 
   # Jest divides the test files itself (--shard), each file in exactly one
-  # part. The number of parts is written in the list, the job's name, the
-  # --shard argument and the coverage table's; test_ci_workflow.py fails when
-  # they disagree or a part is missing.
+  # part. The number of parts is written in the list, the job's name and the
+  # --shard argument; test_ci_workflow.py fails when they disagree or a part
+  # is missing. Coverage is measured by coverage.yml, over the whole suite.
   backend-tests:
     name: Backend tests, part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
@@ -184,11 +182,7 @@ jobs:
       # The generated Prisma client is not committed, and the tests import it.
       - run: npx prisma generate
       - run: npx prisma migrate deploy
-      # Coverage is collected as a report, shown in the job summary, with no
-      # threshold yet. Each part's table counts only what that part ran.
-      - run: npx jest --shard=${{ matrix.part }}/4 --coverage --coverageReporters=text-summary --coverageReporters=json-summary
-      - name: Coverage summary
-        run: python3 ../scripts/coverage-summary.py Backend coverage/coverage-summary.json ${{ matrix.part }}/4 >> "$GITHUB_STEP_SUMMARY"
+      - run: npx jest --shard=${{ matrix.part }}/4
 
   # The one backend check the ruleset on main names. Without always() it
   # would be skipped when a job it needs fails, and a skipped check counts as

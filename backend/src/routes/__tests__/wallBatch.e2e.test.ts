@@ -25,8 +25,6 @@ import * as sightResend from '../../websocket/sightResend';
 import { DUPLICATE_WALL_ID_MESSAGE, MAX_WALL_SEGMENTS, TOO_MANY_WALLS_MESSAGE } from '../../validators/walls';
 import { WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 const users: string[] = [];
 const campaigns: string[] = [];

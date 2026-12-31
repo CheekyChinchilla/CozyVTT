@@ -18,8 +18,6 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { getFilePath } from '../../utils/fileUtils';
 
-jest.setTimeout(30_000);
-
 const app = createTestApp();
 type Agent = ReturnType<typeof request.agent>;
 type Person = { id: string; agent: Agent };

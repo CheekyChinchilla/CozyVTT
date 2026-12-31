@@ -24,8 +24,6 @@ import { backgroundWork } from '../../utils/backgroundWork';
 import { forgetUnwrittenReveals } from '../handlers/exploration';
 import * as mapAccess from '../mapAccess';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 
 let server: WsTestServer;

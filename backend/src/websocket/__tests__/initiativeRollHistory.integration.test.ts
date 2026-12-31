@@ -29,8 +29,6 @@ import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '.
 import { soon } from '../../__tests__/helpers/soon';
 import { getState, setState, clearState } from '../initiativeState';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const email = (name: string) => `inithistory-${name}-${runId}@test.cozyvtt.local`;
 

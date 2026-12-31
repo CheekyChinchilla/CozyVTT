@@ -13,6 +13,7 @@ import { bytesHeld, bytesOnceStored } from '../bytesHeld';
 import { bytesOnceRead } from '../bytesOnceRead';
 import { UNDER_WAY } from '../underWay';
 import { MAX_FOG_CELLS } from '../../validators/mapLimits';
+import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 /** What is in memory once all that nothing holds has been collected. */
 function memoryHeld(): number {
@@ -220,7 +221,7 @@ it('counts a megabyte of any shape within a second', () => {
     const value: unknown = JSON.parse(text());
     const from = performance.now();
     bytesHeld(value);
-    expect(performance.now() - from).toBeLessThan(1_000);
+    expect(performance.now() - from).toBeLessThan(timeBudget(1_000));
   }
 });
 

@@ -22,8 +22,6 @@ import { toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
 import * as tables from '../../websocket/utils';
 
-jest.setTimeout(30_000);
-
 const app = createTestApp();
 const PACKAGE = 'waiting-saves-e2e';
 type Agent = ReturnType<typeof request.agent>;
