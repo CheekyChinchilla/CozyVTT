@@ -24,9 +24,11 @@ name: CI
 # A commit is checked once. A push to dev, main, a release branch or a hotfix
 # branch starts a run, and so does a pull request into dev. A pull request
 # into main starts none: it comes from one of those branches, whose push has
-# run already, and the checks main requires are read from that run. A job
-# with a condition could be skipped and leave a required check unreported,
-# so none has one. scripts/tests/test_ci_workflow.py holds all of this.
+# run already, and the checks main requires are read from that run. GitHub
+# counts a skipped job as a passed check, so no job may be skipped: none has
+# a condition or waits on another, except Backend, which waits for the jobs
+# it reports on and runs whatever became of them (if: always()).
+# scripts/tests/test_ci_workflow.py holds all of this.
 on:
   push:
     branches: [dev, main, 'release/**', 'hotfix/**']
@@ -81,15 +83,18 @@ jobs:
           fi
           exit $status
 
-  backend:
-    name: Backend
+  # The backend is checked by three jobs. backend-checks runs what is not a
+  # test, once. backend-tests runs the suite in four parts at the same time,
+  # since the whole of it no longer finishes on one runner. Backend, the
+  # check main requires, passes only when both have.
+  backend-checks:
+    name: Backend checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
-    # The suite talks to a real PostgreSQL rather than a mock, so CI provides
-    # one on the port the tests expect.
+    # The comparison of the schema with the migrations needs a PostgreSQL.
     services:
       postgres:
         image: postgres:15-alpine
@@ -131,14 +136,83 @@ jobs:
         run: |
           PGPASSWORD=cozyvtt psql -h localhost -p 55433 -U cozyvtt -d cozyvtt_test -c 'CREATE DATABASE cozyvtt_shadow'
           npx prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code
-      - run: npx prisma migrate deploy
       - run: npx tsc --noEmit
       - run: npm run lint
+
+  # Jest divides the test files itself (--shard), each file in exactly one
+  # part. The number of parts is written in the list, the job's name, the
+  # --shard argument and the coverage table's; test_ci_workflow.py fails when
+  # they disagree or a part is missing.
+  backend-tests:
+    name: Backend tests, part ${{ matrix.part }} of 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      # A failure in one part must not stop the others, or it hides theirs.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: backend
+    # The suite talks to a real PostgreSQL rather than a mock, so CI provides
+    # one on the port the tests expect, and each part has its own.
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: cozyvtt
+          POSTGRES_PASSWORD: cozyvtt
+          POSTGRES_DB: cozyvtt_test
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://cozyvtt:cozyvtt@localhost:55433/cozyvtt_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      # The generated Prisma client is not committed, and the tests import it.
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
       # Coverage is collected as a report, shown in the job summary, with no
-      # threshold yet.
-      - run: npx jest --coverage --coverageReporters=text-summary --coverageReporters=json-summary
+      # threshold yet. Each part's table counts only what that part ran.
+      - run: npx jest --shard=${{ matrix.part }}/4 --coverage --coverageReporters=text-summary --coverageReporters=json-summary
       - name: Coverage summary
-        run: python3 ../scripts/coverage-summary.py Backend coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+        run: python3 ../scripts/coverage-summary.py Backend coverage/coverage-summary.json ${{ matrix.part }}/4 >> "$GITHUB_STEP_SUMMARY"
+
+  # The one backend check the ruleset on main names. Without always() it
+  # would be skipped when a job it needs fails, and a skipped check counts as
+  # passed. A matrix job's result is success only when every part succeeded,
+  # so a part that failed, was cancelled, ran out of time or was skipped
+  # fails this.
+  backend:
+    name: Backend
+    needs: [backend-checks, backend-tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check that every backend job succeeded
+        env:
+          CHECKS: ${{ needs.backend-checks.result }}
+          TESTS: ${{ needs.backend-tests.result }}
+        run: |
+          echo "Backend checks: $CHECKS"
+          echo "Backend tests, every part: $TESTS"
+          if [ "$CHECKS" != success ] || [ "$TESTS" != success ]; then
+            echo "::error::A backend job did not succeed; its own log says why"
+            exit 1
+          fi
 
   docs:
     name: Docs
