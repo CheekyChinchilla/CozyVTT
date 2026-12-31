@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { aMomentLater } from '@/test/leavingAPage';
+import { pressEnter } from '@/test/pressEnter';
 import SetupWizardPage from '../SetupWizardPage';
 
 vi.mock('framer-motion', () => {
@@ -67,14 +68,6 @@ function fillAccount(withToken: boolean) {
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: PASSWORD } });
   fireEvent.change(screen.getByLabelText('Confirm Password'), { target: { value: PASSWORD } });
   if (withToken) fireEvent.change(screen.getByLabelText('Setup token'), { target: { value: TOKEN } });
-}
-
-/** Enter in a box, as a browser takes it: a click on the first submit button its form owns, which need not be inside the form. */
-function pressEnter(box: HTMLElement) {
-  const owned = box instanceof HTMLInputElement ? [...(box.form?.elements ?? [])] : [];
-  const button = owned.find((el) => el instanceof HTMLButtonElement && el.type === 'submit');
-  if (!button) throw new Error('Enter does nothing here');
-  aMomentLater(() => fireEvent.click(button));
 }
 
 async function reachReview() {
@@ -139,14 +132,14 @@ describe('SetupWizardPage', () => {
     await openAccountStep();
     fillAccount(false);
 
-    pressEnter(screen.getByLabelText('Confirm Password'));
+    aMomentLater(() => pressEnter(screen.getByLabelText('Confirm Password')));
     expect(await screen.findByRole('alert')).toHaveTextContent('Setup token is required');
 
     fireEvent.change(screen.getByLabelText('Setup token'), { target: { value: TOKEN } });
-    pressEnter(screen.getByLabelText('Setup token'));
+    aMomentLater(() => pressEnter(screen.getByLabelText('Setup token')));
     await screen.findByText('System Configuration');
 
-    pressEnter(screen.getByLabelText(/Instance Name/));
+    aMomentLater(() => pressEnter(screen.getByLabelText(/Instance Name/)));
     await screen.findByText('Review & Confirm');
     expect(setupService.initializeSetup).not.toHaveBeenCalled();
   });

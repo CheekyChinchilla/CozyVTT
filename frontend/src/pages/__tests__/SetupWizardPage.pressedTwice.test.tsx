@@ -13,6 +13,7 @@
 import { it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import { pressEnter } from '@/test/pressEnter';
 import SetupWizardPage from '../SetupWizardPage';
 
 vi.hoisted(() => { vi.useFakeTimers(); });
@@ -80,6 +81,20 @@ it('sends the setup once the review has been seen', async () => {
   press();
   await pass(10);
   expect(setupService.initializeSetup).toHaveBeenCalledTimes(1);
+});
+
+// A key held down comes again every 30 ms or so, for as long as the box that has the keyboard is there.
+it.each(['Password', 'Confirm Password'])('goes on by one step for an Enter held down in %s', async (label) => {
+  await goTo('Create Admin Account');
+  const box = screen.getByLabelText(label);
+  pressEnter(box);
+  for (let held = 0; held < 2000; held += 30) {
+    await pass(30);
+    // The button is the next step's by now, so in this one's boxes Enter has nothing to press.
+    if (box.isConnected) expect(() => pressEnter(box)).toThrow('Enter does nothing here');
+  }
+  expect(steps()).toEqual(['System Configuration']);
+  expect(setupService.initializeSetup).not.toHaveBeenCalled();
 });
 
 it('goes on by one step for an Enter held down on the button', async () => {
