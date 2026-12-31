@@ -19,6 +19,7 @@ import { THREAD_HELD, type InSteps } from '../inSteps';
 import { MAP_CHANGES_WAITING, MAP_TURN_LIMITS, mapChangesWaiting, tellInMapTurn, withMapsLocked, writersWaitingFor, type MapTurn } from '../mapTokens';
 import { TooManyWaiting } from '../waitingRoom';
 import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser } from '../../__tests__/helpers/db';
+import { soon } from '../../__tests__/helpers/soon';
 
 afterAll(async () => {
   await prisma.$disconnect();
@@ -111,11 +112,11 @@ describe('maps somebody else has', () => {
     const written: string[] = [];
     try {
       const writers = mapIds.map((id, n) => withMapsLocked([id], async (tx) => { written.push(id); return tx.map.update({ where: { id }, data: { name: `Written ${n}` } }); }, { sender: `gm-${n}` }));
-      await pause(150);
-      // Each has asked for its map by now, and gone on waiting without it.
+      // Until each has asked for its map, and gone on waiting without it.
+      await soon(() => changesWaiting() === mapIds.length);
+      expect(changesWaiting()).toBe(mapIds.length);
       expect(await mostOpenAtOnce(() => pause(300))).toBe(1);
       expect(written).toEqual([]);
-      expect(changesWaiting()).toBe(mapIds.length);
       await letGo();
       const names = (await Promise.all(writers)).map(({ name }) => name);
       expect(names).toEqual(mapIds.map((_id, n) => `Written ${n}`));
