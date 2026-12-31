@@ -14,8 +14,8 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { createTestApp } from './test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from './db';
-import { ON_ITS_WAY_MS, soon } from './soon';
-import { createWsTestServer, type WsTestServer } from './websocket-test-server';
+import { soon } from './soon';
+import { ARE_YOU_THERE, createWsTestServer, type WsTestServer } from './websocket-test-server';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import * as background from '../../utils/backgroundWork';
 import { asPage, campaignSockets } from '../../websocket/utils';
@@ -54,7 +54,7 @@ export class Listener {
   private heard: Heard[] = [];
 
   constructor(readonly client: ClientSocket) {
-    client.onAny((event: string, data: unknown) => { this.heard.push({ event, data }); });
+    client.onAny((event: string, data: unknown) => { if (event !== ARE_YOU_THERE) this.heard.push({ event, data }); });
   }
 
   /** Forget what came before. */
@@ -150,21 +150,21 @@ export interface FoggedTable {
   members(): Listener[];
   /** Put the map back as a test needs it, tell nobody, and forget what was sent before. */
   set(map: { tokens: StoredToken[]; revealed?: readonly number[] } & Omit<Prisma.MapUncheckedUpdateInput, 'tokens'>): Promise<void>;
-  /** Wait until everything a change sets off has been sent. */
+  /** Wait until everything the pages have sent has been done, and all it sets off has reached everyone (the server's `quiet`). */
   settled(): Promise<void>;
   /**
-   * Make a change, and wait until each has been sent what `sent` says it sends
-   * them and everything else it sets off has been sent. That last wait starts
-   * with what they, or the GM alone, are told, so on a slow machine it is not
-   * over before the change is made. Returns what the change does.
+   * The same while the test holds the server up, by a read or a turn it lets go
+   * of afterwards: then the server is never quiet, and what it still sends is
+   * waited for a while (HELD_UP_MS).
    */
-  told<T>(change: () => T, sent?: Sent): Promise<Awaited<T>>;
+  settledWhileHeldUp(): Promise<void>;
   /**
-   * Wait until the server has had all this member's page has sent it, and
-   * everything that sets off has been sent: after what nobody is told of, such
-   * as a frame of a drag under the fog.
+   * Make a change, and wait until each has been sent what `sent` says it sends
+   * them and everything else it sets off has reached them, `heldUp` where the
+   * test holds something up meanwhile (settledWhileHeldUp). Returns what the
+   * change does.
    */
-  received(who: Who): Promise<void>;
+  told<T>(change: () => T, sent?: Sent, heldUp?: 'held up'): Promise<Awaited<T>>;
   /** The map as each player and spectator fetches it: by itself, in the map list and with the campaign. */
   fetched(): Promise<unknown[]>;
   /** The stored token, for where it stands. */
@@ -176,8 +176,8 @@ export interface FoggedTable {
   close(): Promise<void>;
 }
 
-/** Longer than the wait before a map is sent again after a token's change, with room for the reads. */
-const SETTLE_MS = 350;
+/** Longer than the wait before a map is sent again after a change of it, with room for the reads. */
+const HELD_UP_MS = 350;
 
 export async function foggedTable(label: string): Promise<FoggedTable> {
   const app = createTestApp();
@@ -218,27 +218,25 @@ export async function foggedTable(label: string): Promise<FoggedTable> {
   const connect = async (who: Who) => new Listener(await server.connectAndAuth(await server.loginAs(ids[who]), campaign.id));
   const [gm, player, other, spectator] = [await connect('gm'), await connect('player'), await connect('other'), await connect('spectator')];
   const everyone = [gm, player, other, spectator];
-  const settled = () => new Promise<void>((resolve) => { setTimeout(resolve, SETTLE_MS); });
+  const settled = () => server.quiet();
+  const settledWhileHeldUp = async () => {
+    await server.heard();
+    await new Promise<void>((resolve) => { setTimeout(resolve, HELD_UP_MS); });
+    await server.heard();
+  };
 
   const listeners = { gm, player, other, spectator };
-  const told = async <T>(change: () => T, sent: Sent = {}): Promise<Awaited<T>> => {
+  const told = async <T>(change: () => T, sent: Sent = {}, heldUp?: 'held up'): Promise<Awaited<T>> => {
     const counts: Partial<Record<Who, number>> = typeof sent === 'number' ? { player: sent, other: sent, spectator: sent } : sent;
     const expected = roles.map((who) => listeners[who].events().length + (counts[who] ?? (who === 'gm' ? 1 : 0)));
     const result = await change();
     await Promise.all(roles.map((who, i) => listeners[who].came(expected[i])));
-    // The map sent again a moment later, for one.
-    await soon(() => background.backgroundWork.count === 0);
-    await settled();
+    await (heldUp ? settledWhileHeldUp() : settled());
     return result;
-  };
-  const received = async (who: Who) => {
-    // Refused in its turn, and to nobody but the page that asks.
-    await listeners[who].client.timeout(ON_ITS_WAY_MS).emitWithAck('dice.roll', {});
-    await settled();
   };
 
   return {
-    server, app, campaignId: campaign.id, mapId: map.id, ids, gm, player, other, spectator, rest, settled, told, received, connect, anotherMap,
+    server, app, campaignId: campaign.id, mapId: map.id, ids, gm, player, other, spectator, rest, settled, settledWhileHeldUp, told, connect, anotherMap,
     members: () => [player, other, spectator],
     async set({ tokens, revealed = [], ...over }) {
       await prisma.campaign.update({ where: { id: campaign.id }, data: { currentMapId: map.id, status: 'ACTIVE', spiritLayerEnabled: false } });

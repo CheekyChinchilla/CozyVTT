@@ -215,7 +215,7 @@ describe('told later', () => {
     await startWith([scout(), goblin(5, 5, { visible: false })], PLAIN);
     table.gm.client.emit('token.move.start', { mapId: table.mapId, tokenId: GOBLIN });
     table.gm.client.emit('token.move', { mapId: table.mapId, tokenId: GOBLIN, x: 6, y: 5 });
-    await table.received('gm');
+    await table.settled();
     const failing = failReadsOfTellings(1);
     await table.told(() => table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x: 900, y: 5 }), { gm: 2 });
     expect(failing.calls).toBe(1);

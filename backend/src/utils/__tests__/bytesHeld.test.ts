@@ -4,8 +4,10 @@
  * way past every limit on what is held.
  */
 
+import { once } from 'events';
 import { setFlagsFromString } from 'v8';
 import { runInNewContext } from 'vm';
+import { Worker } from 'worker_threads';
 import { z } from 'zod';
 import { bytesHeld, bytesOnceStored } from '../bytesHeld';
 import { bytesOnceRead } from '../bytesOnceRead';
@@ -31,8 +33,47 @@ function kept<T>(make: () => T): { bytes: number; value: T } {
 /** The same text as the server reads it off a connection. One put together from parts is copied as it is read, and that would be measured too. */
 const inOnePiece = (text: string): string => Buffer.from(text).toString();
 
+/**
+ * Reads each text it is sent, and answers with how much that left in memory.
+ * It has a heap of its own with nothing else in it, which is collected in a
+ * few milliseconds and grows by nothing but what was read.
+ */
+const READS_AND_WEIGHS = `
+  const { parentPort } = require('worker_threads');
+  require('v8').setFlagsFromString('--expose-gc');
+  const collect = require('vm').runInNewContext('gc');
+  const memoryHeld = () => {
+    collect();
+    collect();
+    const { heapUsed, arrayBuffers } = process.memoryUsage();
+    return heapUsed + arrayBuffers;
+  };
+  parentPort.on('message', (sent) => {
+    const before = memoryHeld();
+    const value = JSON.parse(sent);
+    const bytes = memoryHeld() - before;
+    parentPort.postMessage({ bytes, wasRead: value !== undefined, sent: sent.length });
+  });
+`;
+let reader: Worker;
+
+/** How much `sent` takes in memory once it is read. */
+async function onceRead(sent: string): Promise<number> {
+  const answered = once(reader, 'message') as Promise<[{ bytes: number; wasRead: boolean; sent: number }]>;
+  reader.postMessage(sent);
+  const [answer] = await answered;
+  expect(answer).toMatchObject({ wasRead: true, sent: sent.length });
+  return answer.bytes;
+}
+
 // What the first of these measured would be measured with: code made ready, and what was loaded before let go.
-beforeAll(() => { bytesHeld(kept(() => JSON.parse('[{"a":1}]') as unknown).value); });
+beforeAll(async () => {
+  bytesHeld(kept(() => JSON.parse('[{"a":1}]') as unknown).value);
+  reader = new Worker(READS_AND_WEIGHS, { eval: true });
+  await onceRead('[{"a":1}]');
+});
+
+afterAll(() => reader.terminate());
 
 /** How far under what a value takes its count may come: what else the process did meanwhile. */
 const MARGIN = 0.02;
@@ -99,10 +140,10 @@ const SHAPES: Array<[string, number, () => string]> = [
   ['walls', 2, () => many((i) => `{"id":"wall-${i}-abcdefghijkl","x1":${i + 0.5},"y1":${i % 900},"x2":${i + 0.25},"y2":12,"type":"wall"}`)],
 ];
 
-it.each(SHAPES)('counts %s for no less than it takes, and for no more than %d times that', (_what, atMost, text) => {
+it.each(SHAPES)('counts %s for no less than it takes, and for no more than %d times that', async (_what, atMost, text) => {
   const sent = inOnePiece(text());
-  const { bytes, value } = kept(() => JSON.parse(sent) as unknown);
-  const counted = bytesHeld(value);
+  const bytes = await onceRead(sent);
+  const counted = bytesHeld(JSON.parse(sent));
   expect(counted).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
   expect(counted).toBeLessThan(bytes * atMost + NOISE);
   // And before it is read, by its text alone.
@@ -148,13 +189,13 @@ function anyValue(next: () => number, deep: number): string {
     : `{${Array.from({ length: count }, () => `${key()}:${inside()}`).join()}}`;
 }
 
-it.each(Array.from({ length: 12 }, (_, i) => [i + 1]))('counts none of what a sender may make up for less than it takes (%d)', (seed) => {
+it.each(Array.from({ length: 12 }, (_, i) => [i + 1]))('counts none of what a sender may make up for less than it takes (%d)', async (seed) => {
   const next = numbersFrom(seed * 7_919);
   // A few makings, each again and again, or a new one each time.
   const some = Array.from({ length: 6 }, () => anyValue(next, 4));
   const sent = inOnePiece(many(() => (seed % 2 ? anyValue(next, 4) : some[Math.floor(next() * some.length)])));
-  const { bytes, value } = kept(() => JSON.parse(sent) as unknown);
-  expect(bytesHeld(value)).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
+  const bytes = await onceRead(sent);
+  expect(bytesHeld(JSON.parse(sent))).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
   expect(bytesOnceRead(sent)).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
 });
 
@@ -185,9 +226,9 @@ it('counts a megabyte of any shape within a second', () => {
 
 describe('what is stored, once it is read again', () => {
   // The database gives the keys of an object back in one order, whichever they were sent in.
-  it.each(SHAPES.filter(([what]) => what !== IN_ANOTHER_ORDER))('counts %s for no less than it takes', (_what, _atMost, text) => {
-    const { bytes, value } = kept(() => JSON.parse(inOnePiece(text())) as unknown);
-    expect(bytesOnceStored(value)).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
+  it.each(SHAPES.filter(([what]) => what !== IN_ANOTHER_ORDER))('counts %s for no less than it takes', async (_what, _atMost, text) => {
+    const sent = inOnePiece(text());
+    expect(bytesOnceStored(JSON.parse(sent))).toBeGreaterThan((await onceRead(sent)) * (1 - MARGIN) - NOISE);
   });
 
   it('counts one number, true, false or null as it does another', () => {

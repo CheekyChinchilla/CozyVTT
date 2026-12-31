@@ -33,8 +33,8 @@
 import { randomUUID } from 'crypto';
 import { io as ioc, type Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
-import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
-import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
+import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { ON_ITS_WAY_MS, soon } from '../../__tests__/helpers/soon';
 import { toJson, readTokens } from '../../utils/prisma-json';
 import logger from '../../utils/logger';
 
@@ -49,8 +49,6 @@ let campaignId: string;
 let mapId: string;
 let gmCookie: string;
 const users: string[] = [];
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A refusal from one of the flood ceilings, as opposed to any other error. */
 const CEILING_REFUSAL = /at once/;
@@ -71,12 +69,8 @@ function refusals(client: ClientSocket): string[] {
   return seen;
 }
 
-/** Wait until `done` holds, then a little longer, so anything still coming has arrived. */
-async function settle(done: () => boolean | Promise<boolean>, timeoutMs = 15000): Promise<void> {
-  const until = Date.now() + timeoutMs;
-  while (!(await done()) && Date.now() < until) await sleep(50);
-  await sleep(400);
-}
+/** Wait until all that was sent has been handled, and everything it sent has arrived, with nobody's allowance renewed meanwhile. */
+const settle = () => server.quiet(0);
 
 type Sheet = {
   hp: { current: number; maximum: number; temporary: number };
@@ -170,7 +164,7 @@ describe('chat.message', () => {
       first.emit('chat.message', { content: `first ${i}` });
       second.emit('chat.message', { content: `second ${i}` });
     }
-    await settle(async () => (await stored(player.id)) >= 50);
+    await settle();
 
     expect(await stored(player.id)).toBe(50);
     // Once to each socket that was refused, whichever of them that was.
@@ -187,9 +181,9 @@ describe('chat.message', () => {
 
     for (let burst = 0; burst < 7; burst += 1) {
       for (let i = 0; i < 50; i += 1) client.emit('chat.message', { content: `burst ${burst} message ${i}` });
-      await sleep(1050);
+      await server.quiet();
     }
-    await settle(async () => (await stored(player.id)) >= 300);
+    await settle();
 
     expect(await stored(player.id)).toBe(300);
     client.disconnect();
@@ -211,7 +205,7 @@ describe('drawing on the map', () => {
       first.emit('drawing:add', { mapId, drawing: line(i) });
       second.emit('drawing:add', { mapId, drawing: line(i) });
     }
-    await settle(async () => (await drawn(player.id)) >= 20);
+    await settle();
 
     expect(await drawn(player.id)).toBe(20);
     const told = toldFirst.length + toldSecond.length;
@@ -227,9 +221,9 @@ describe('drawing on the map', () => {
 
     for (let burst = 0; burst < 16; burst += 1) {
       for (let i = 0; i < 20; i += 1) client.emit('drawing:add', { mapId, drawing: line(burst * 20 + i) });
-      await sleep(1050);
+      await server.quiet();
     }
-    await settle(async () => (await drawn(player.id)) >= 300);
+    await settle();
 
     expect(await drawn(player.id)).toBe(300);
     client.disconnect();
@@ -247,7 +241,7 @@ describe('drawing on the map', () => {
     });
 
     for (let i = 0; i < 30; i += 1) client.emit('drawing:remove', { mapId, drawingId: randomUUID() });
-    await settle(() => answered >= 20);
+    await settle();
 
     expect(answered).toBe(20);
     expect(told).toBe(1);
@@ -281,9 +275,9 @@ describe('dice.roll', () => {
 
     for (let burst = 0; burst < 5; burst += 1) {
       for (let i = 0; i < 50; i += 1) client.emit('dice.roll', { expression: '1d20', purpose: `burst ${burst}` });
-      await sleep(1050);
+      await server.quiet();
     }
-    await settle(async () => (await stored(player.id)) >= 200);
+    await settle();
 
     expect(await stored(player.id)).toBe(200);
     expect(told).toHaveLength(1);
@@ -300,7 +294,7 @@ describe('dice.roll', () => {
 
     for (let i = 0; i < 60; i += 1) client.emit('dice.roll', { expression: 42 });
     client.emit('dice.roll', { expression: '1d20', purpose: 'after the flood' });
-    await settle(() => errors.length >= 51);
+    await settle();
 
     // Fifty malformed rolls answered, then one notice for the rest and the valid roll.
     expect(errors.filter((e) => CEILING_REFUSAL.test(e.message))).toHaveLength(1);
@@ -320,7 +314,7 @@ describe('character.hp.update', () => {
     const updated = collect(client, 'character.hp.updated');
 
     for (let i = 0; i < 60; i += 1) client.emit('character.hp.update', { characterId: player.characterId, delta: -1 });
-    await settle(() => updated.length >= 50);
+    await settle();
 
     expect(updated).toHaveLength(50);
     expect((await sheetOf(player.characterId)).hp.current).toBe(450);
@@ -330,9 +324,9 @@ describe('character.hp.update', () => {
     expect(failed).not.toHaveBeenCalled();
 
     // The next second has its own allowance.
-    await sleep(1100);
+    server.later(1100);
     client.emit('character.hp.update', { characterId: player.characterId, delta: -1 });
-    await settle(() => updated.length >= 51);
+    await settle();
     expect((await sheetOf(player.characterId)).hp.current).toBe(449);
     client.disconnect();
   });
@@ -346,7 +340,7 @@ describe('character.hitdice.spend', () => {
     const updated = collect(client, 'character.updated');
 
     for (let i = 0; i < 60; i += 1) client.emit('character.hitdice.spend', { characterId: player.characterId, index: 0 });
-    await settle(() => updated.length >= 50);
+    await settle();
 
     expect(updated).toHaveLength(50);
     expect((await sheetOf(player.characterId)).hitDice[0].remaining).toBe(150);
@@ -364,7 +358,7 @@ describe('picking a token up and putting it down', () => {
     const started = collect(gm, 'token.move.start');
 
     for (let i = 0; i < 40; i += 1) client.emit('token.move.start', { tokenId: player.tokenId, mapId });
-    await settle(() => started.length >= 30);
+    await settle();
 
     expect(started).toHaveLength(30);
     expect(told).toHaveLength(1);
@@ -382,7 +376,7 @@ describe('picking a token up and putting it down', () => {
 
     // Past the frames' 150 too, which the drops used to spend.
     for (let i = 0; i < 160; i += 1) client.emit('token.move.end', { tokenId: player.tokenId, mapId, x: i % 10, y: 2 });
-    await settle(() => moved.length >= 30);
+    await settle();
 
     expect(moved).toHaveLength(30);
     expect(writes).toHaveBeenCalledTimes(30);
@@ -391,7 +385,7 @@ describe('picking a token up and putting it down', () => {
     // The drops did not spend the drag frames' allowance.
     client.emit('token.move.start', { tokenId: player.tokenId, mapId });
     client.emit('token.move', { tokenId: player.tokenId, mapId, x: 3, y: 3 });
-    await settle(() => moved.some((m) => m.dragging === true), 3000);
+    await settle();
     expect(moved.some((m) => m.dragging === true)).toBe(true);
     gm.disconnect();
     client.disconnect();
@@ -406,7 +400,7 @@ describe('authenticate', () => {
     const joined = collect(client, 'authenticated');
 
     for (let i = 0; i < 60; i += 1) client.emit('authenticate', { campaignId });
-    await settle(() => joined.length >= 50);
+    await settle();
 
     expect(joined).toHaveLength(50);
     expect(told).toHaveLength(1);
@@ -417,15 +411,15 @@ describe('authenticate', () => {
     const player = await newPlayer();
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const client = await server.connectAndAuth(player.cookie, campaignId);
-    await sleep(300);
+    await server.quiet();
 
-    const quiet = expectNoEvent(gm, 'user.joined', 600);
+    const quiet = server.silent(gm, 'user.joined');
     const again = waitForEvent(client, 'authenticated');
     const presence = waitForEvent<{ onlineUserIds: string[] }>(client, 'presence.state');
     client.emit('authenticate', { campaignId });
     await again;
     expect((await presence).onlineUserIds).toContain(player.id);
-    await quiet;
+    await quiet();
 
     gm.disconnect();
     client.disconnect();
@@ -454,11 +448,12 @@ describe('sockets per user', () => {
 
     const refused = await open(player.cookie);
     expect(refused.answer).toMatch(CEILING_REFUSAL);
-    await settle(() => !refused.client.connected, 3000);
+    await soon(() => !refused.client.connected);
     expect(refused.client.connected).toBe(false);
 
+    const connected = server.io.sockets.sockets.size;
     held[0].disconnect();
-    await sleep(300);
+    await soon(() => server.io.sockets.sockets.size < connected);
     const after = await open(player.cookie);
     expect(after.answer).toBe('connected');
 
@@ -496,7 +491,7 @@ describe("the GM's events", () => {
     });
 
     for (let i = 0; i < 60; i += 1) gm.emit(event, payload);
-    await settle(() => answered >= 50);
+    await settle();
 
     expect(answered).toBe(50);
     expect(told).toBe(1);
@@ -513,7 +508,7 @@ describe("the GM's events", () => {
     const replies = collect(gm, reply);
 
     for (let i = 0; i < 60; i += 1) gm.emit(event, payload);
-    await settle(() => replies.length >= 50, 5000);
+    await settle();
 
     // A newer initiative send overtakes an older one, so fewer may arrive.
     expect(replies.length).toBeLessThanOrEqual(50);

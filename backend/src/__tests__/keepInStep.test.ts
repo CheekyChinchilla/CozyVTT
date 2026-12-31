@@ -296,13 +296,13 @@ import { exampleCopy } from '../validators/systemPackage/__fixtures__/refused/ca
 import { withGmOnlyParts } from './helpers/gmOnlyPackage';
 import { openPartIds, provenOpenPartIds } from '../game-systems/gmOnlyMarks';
 import {
-  BUNDLED_PROXY_ANSWER_MS, HEAVIEST_ACCOUNTS_TRANSACTION, PACKAGE_FILE_READ_MS, REPLACING_LOCK_WAIT_MS, REPLACING_TRANSACTION,
+  BUNDLED_PROXY_ANSWER_MS, HEAVIEST_ACCOUNTS_TRANSACTION, PACKAGE_FILE_READ_MS, REPLACING_LOCK, REPLACING_TRANSACTION,
 } from '../services/installedGameSystems';
 import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX } from '../utils/rules/packageSheet';
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
-import { GUARDED_TRANSACTION_MS, PACKAGE_ROW_WAIT_MS } from '../services/statBlockInCampaign';
+import { GUARDED_TRANSACTION_MS, PACKAGE_ROW } from '../services/statBlockInCampaign';
 import { notSignedIn, signInTooOld } from '../middleware/auth';
 import { REQUEST_WAITS } from '../middleware/oneAfterAnother';
 import { ANSWER_BY_MS } from '../utils/backgroundWork';
@@ -2144,7 +2144,7 @@ describe('an update, a restore or a removal of a game system package', () => {
     // removal read no file, and every preview reads in a transaction of the same time.
     // One that ran out of time then asks that the sender still is an administrator and counts who holds the most on the
     // package, both in one transaction, before it answers.
-    const slowest = PACKAGE_FILE_READ_MS + REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + REPLACING_LOCK_WAIT_MS
+    const slowest = PACKAGE_FILE_READ_MS + REPLACING_TRANSACTION.maxWait + REPLACING_TRANSACTION.timeout + REPLACING_LOCK.waitMs
       + HEAVIEST_ACCOUNTS_TRANSACTION.maxWait + HEAVIEST_ACCOUNTS_TRANSACTION.timeout;
     expect(slowest + 2_000).toBeLessThanOrEqual(proxy);
     // The removal is sent to the update's address, and its counts are read in a transaction of the same time.
@@ -2156,8 +2156,8 @@ describe('an update, a restore or a removal of a game system package', () => {
   });
 
   it('gives a stat block write that holds to its package room for three waits for a row or a map in a row, and answers it inside the proxy\'s time', () => {
-    // The package's row, then a creature's or a template's row, or up to two maps; each wait at most PACKAGE_ROW_WAIT_MS.
-    expect(GUARDED_TRANSACTION_MS).toBeGreaterThanOrEqual(3 * PACKAGE_ROW_WAIT_MS + 2_000);
+    // The package's row, then a creature's or a template's row, or up to two maps; each wait at most PACKAGE_ROW.waitMs.
+    expect(GUARDED_TRANSACTION_MS).toBeGreaterThanOrEqual(3 * PACKAGE_ROW.waitMs + 2_000);
     expect(GUARDED_TRANSACTION_MS + 2_000).toBeLessThanOrEqual(BUNDLED_PROXY_ANSWER_MS);
   });
 });

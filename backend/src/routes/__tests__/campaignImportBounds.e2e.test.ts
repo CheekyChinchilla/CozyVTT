@@ -100,9 +100,13 @@ describe('a manifest that unpacks to hundreds of megabytes', () => {
   let lying: string;
 
   beforeAll(async () => {
-    const bomb = (): FixtureEntry => ({ name: 'manifest.json', data: () => repeatedBytes(BOMB_BYTES) });
-    honest = await archive('honest-bomb.cozyvtt', [bomb(), { name: 'campaign.json', data: campaignJson }]);
-    lying = await archive('lying-bomb.cozyvtt', [bomb(), { name: 'campaign.json', data: campaignJson }]);
+    honest = await archive('honest-bomb.cozyvtt', [
+      { name: 'manifest.json', data: () => repeatedBytes(BOMB_BYTES) },
+      { name: 'campaign.json', data: campaignJson },
+    ]);
+    // The same archive, which says less of its manifest.
+    lying = path.join(SCRATCH, 'lying-bomb.cozyvtt');
+    fs.copyFileSync(honest, lying);
     claimUnpackedSize(lying, 'manifest.json', 100);
     // The point of a bomb: small to send.
     expect(fs.statSync(honest).size).toBeLessThan(2 * MB);

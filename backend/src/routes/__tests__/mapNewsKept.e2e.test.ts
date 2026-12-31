@@ -26,7 +26,7 @@ import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
 import { readLights, toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
 import type { LightSource } from '../../types/walls';
-import { keepNews, mapsWithUntoldNews, untoldKept, UNTOLD_KEPT } from '../../websocket/shared';
+import { keepNews, mapsWithUntoldNews, TELL_LATER, untoldKept, UNTOLD_KEPT } from '../../websocket/shared';
 import { applyRoleToLiveSockets } from '../../websocket/utils';
 
 jest.setTimeout(20000);
@@ -156,6 +156,7 @@ function lightsAfter(events: ReturnType<typeof eventsOf>): LightSource[] {
 }
 
 describe('a change whose reads for telling the pages fail', () => {
+  beforeEach(() => { jest.replaceProperty(TELL_LATER, 'ms', 100); });
   const ids = (list: unknown) => (list as Array<{ id: string }>).map(({ id }) => id).sort();
   const wallsAreStored = async (events: ReturnType<typeof eventsOf>) => expect(ids(last(events, 'walls:replaced')?.segments)).toEqual(ids((await stored()).wallSegments));
   const lightsAreStored = async (events: ReturnType<typeof eventsOf>) => expect(byId(lightsAfter(events))).toEqual(byId(readLights((await stored()).lights)));
@@ -275,6 +276,8 @@ describe('news that is kept', () => {
   });
 
   it('is tried again later each time, and is one entry of its map', async () => {
+    expect(TELL_LATER).toEqual({ ms: 1000, atMostMs: 60_000 });
+    jest.replaceProperty(TELL_LATER, 'ms', 200);
     const at: number[] = [];
     whenPagesAreRead(() => { at.push(Date.now()); return Promise.reject(new Error('the database is down')); });
     ok(await agent.put(address()).send({ width: 20 }));
@@ -283,8 +286,8 @@ describe('news that is kept', () => {
     expect(mapsWithUntoldNews().filter((id) => id === mapId)).toHaveLength(1);
     // Two tries each.
     const [first, second] = [at[2] - at[1], at[4] - at[3]];
-    expect(first).toBeGreaterThanOrEqual(990);
-    expect(second).toBeGreaterThanOrEqual(1980);
+    expect(first).toBeGreaterThanOrEqual(190);
+    expect(second).toBeGreaterThanOrEqual(380);
   });
 
   it("ends with its map: the GM's pages are told that it is gone, and players nothing", async () => {
@@ -375,6 +378,7 @@ describe('news that is kept', () => {
   });
 
   describe('of two changes', () => {
+    beforeEach(() => { jest.replaceProperty(TELL_LATER, 'ms', 100); });
     /** Miss the first change, have the player read the map as it then is, and miss the second. */
     async function missedAround(first: () => Promise<void>, ask: [event: string, answer: string], second: () => Promise<void>) {
       const failing = failReadsOfTellings();
@@ -430,6 +434,7 @@ describe('news that is kept', () => {
   });
 
   describe('goes to each as they may see it when it is sent', () => {
+    beforeEach(() => { jest.replaceProperty(TELL_LATER, 'ms', 100); });
     const LOCKED = { ...DOOR, type: 'door-locked' };
     /** Miss a change, make `meanwhile` true, and hear what the pages are sent once they can be. */
     async function toldAfter(change: () => Promise<unknown>, meanwhile: () => Promise<unknown>, also: Socket[] = []) {

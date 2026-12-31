@@ -170,7 +170,7 @@ describe('a token carried while what they see of it changes', () => {
     await start();
     await carriedThrough(() => said('player', 'token.move.end', { tokenId: SCOUT, x: 12, y: 3 }), [5, 3]);
     await table.player.came(1, 'token:disappeared');
-    await table.received('gm');
+    await table.settled();
     expect(table.player.storyOf(GOBLIN)).toContain('gone');
     expect(table.player.storyOf(GOBLIN)).not.toContain('moved 5,3');
   });
@@ -178,7 +178,7 @@ describe('a token carried while what they see of it changes', () => {
   it('nor by one whose own token the GM took elsewhere with an edit', async () => {
     await start();
     await carriedThrough(() => table.rest.gm.put(at(`/${SCOUT}`)).send({ position: { x: 12, y: 3 } }), [5, 3]);
-    await table.received('gm');
+    await table.settled();
     expect(table.player.storyOf(GOBLIN)).not.toContain('moved 5,3');
   });
 });

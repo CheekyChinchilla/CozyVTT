@@ -25,7 +25,8 @@ import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures_
 import { readSystemPackage, type SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
-import { REPLACING_LOCK_WAIT_MS } from '../../services/installedGameSystems';
+import { REPLACING_LOCK } from '../../services/installedGameSystems';
+import { OUT_OF_ORDER } from '../../services/statBlockWalk';
 import { splitCreatureValues, valuesMovedLine } from '../../game-systems/creatureValues';
 import * as creatureValues from '../../game-systems/creatureValues';
 import * as walkPace from '../../services/walkPace';
@@ -335,24 +336,29 @@ it('walks the creatures on the update\'s own deadline: one past it ends as a cha
 it('waits only so long for a map whose tokens another write holds, then says to try again, nothing changed', async () => {
   const at = await scene();
   const before = await storedOf(at);
-  const held = REPLACING_LOCK_WAIT_MS + 8_000;
+  expect(REPLACING_LOCK.waitMs).toBe(5_000);
+  jest.replaceProperty(REPLACING_LOCK, 'waitMs', 500);
   let taken: () => void = () => {};
   const isTaken = new Promise<void>((resolve) => { taken = resolve; });
+  let letGo: () => void = () => {};
+  const isAnswered = new Promise<void>((resolve) => { letGo = resolve; });
   const released = prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${at.mapId}))`;
     taken();
-    await new Promise((resolve) => { setTimeout(resolve, held); });
-  }, { timeout: held + 10_000 });
+    // For as long as the answer takes: it comes of the wait running out.
+    await isAnswered;
+  }, { timeout: 60_000 });
   await isTaken;
   const started = Date.now();
-  const res = await send('put', `${ROOT}/${at.id}`, fileOf(at.id, '2.0.0', (creatures) => { creatureField(creatures, 'nerve').max = 200; }));
+  const res = await send('put', `${ROOT}/${at.id}`, fileOf(at.id, '2.0.0', (creatures) => { creatureField(creatures, 'nerve').max = 200; })).then((answer) => answer).finally(letGo);
   const took = Date.now() - started;
   await released;
   expect({ status: res.status, body: res.body }).toEqual({
     status: 409,
     body: { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' },
   });
-  expect(took).toBeLessThan(held - 3_000);
+  expect(took).toBeGreaterThanOrEqual(500);
+  expect(took).toBeLessThan(5_500);
   expect(await storedOf(at)).toEqual(before);
 });
 
@@ -584,6 +590,8 @@ describe('a stat block written while the update walks the maps', () => {
   });
 
   it('a map it finds on going over the tables again, below one it holds, is never waited for: a two-map move holding it goes on, and the update answers busy', async () => {
+    expect(OUT_OF_ORDER.tryMs).toBe(5_000);
+    jest.replaceProperty(OUT_OF_ORDER, 'tryMs', 500);
     const at = await twoMaps();
     // The map the walk holds first is the one with the later id; the other comes to hold a token of the package meanwhile.
     const [low, high] = [at.first, at.second].sort();

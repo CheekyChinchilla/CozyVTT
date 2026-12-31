@@ -34,7 +34,7 @@ async function answers(who: 'player' | 'spectator', event: string, tokenId: stri
   asker.clear();
   asker.client.emit(event, { mapId: table.mapId, tokenId, ...body });
   if (event !== 'token.move') await asker.came(1);
-  await table.received(who);
+  await table.settled();
   const said = asker.events();
   asker.clear();
   return said;
@@ -77,17 +77,15 @@ it('a frame off the map says no more of a token under the fog than of none, sent
     }
     // Each pick-up is answered, and no frame is.
     await table.player.came(20, 'error');
-    await table.received('player');
+    await table.settled();
     return table.player.events();
   };
   const unknown = await said(NOBODY);
-  await new Promise((resolve) => { setTimeout(resolve, 1000); });
   expect(await said(LURKER)).toEqual(unknown);
 });
 
 it('frames sent while their pick-ups wait their turn end the drag at the first read, for a token under the fog as for none', async () => {
   await fogged();
-  await new Promise((resolve) => { setTimeout(resolve, 1000); });
   // What each frame that is looked at takes from the sender's allowance.
   const allowance = jest.spyOn(tokenMoveLimiter, 'check');
   const lookedAt = async (tokenId: string) => {
@@ -99,8 +97,7 @@ it('frames sent while their pick-ups wait their turn end the drag at the first r
       await new Promise((resolve) => { setTimeout(resolve, 20); });
     }
     await soon(() => allowance.mock.calls.length > 0);
-    await table.received('player');
-    await new Promise((resolve) => { setTimeout(resolve, 1000); });
+    await table.settled();
     return allowance.mock.calls.length;
   };
   try {
@@ -119,7 +116,6 @@ describe('a token a player was sent as they tried to pick it up, and is not any 
   /** What the player hears of frames sent after a refused pick-up, once the GM has hidden the token and done `then`: `answered` things, and whatever comes after them. */
   const heardAfter = async (then: () => PromiseLike<unknown>, frames: Array<{ x: number; y: number }>, answered: number) => {
     await fogged();
-    await new Promise((resolve) => { setTimeout(resolve, 1000); });
     expect(await answers('player', 'token.move.start', ALLY)).toEqual([{ event: 'error', data: { message: 'You do not have permission to move this token' } }]);
     const at = `/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/${ALLY}`;
     await table.told(async () => {
@@ -132,7 +128,7 @@ describe('a token a player was sent as they tried to pick it up, and is not any 
       await new Promise((resolve) => { setTimeout(resolve, 60); });
     }
     await table.player.came(answered);
-    await table.received('player');
+    await table.settled();
     return table.player.events();
   };
   const at = (id: string) => `/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/${id}`;

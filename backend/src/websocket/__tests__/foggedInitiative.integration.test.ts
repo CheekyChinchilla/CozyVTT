@@ -324,7 +324,7 @@ it('the order a page asks for comes, whatever the GM does as it is read', async 
   try {
     table.other.client.emit('initiative.request_state');
     await soon(() => reads.mock.calls.length > 0);
-    await send('initiative.set', { tokenId: GOBLIN, value: 19 });
+    await table.told(() => table.gm.client.emit('initiative.set', { mapId: table.mapId, tokenId: GOBLIN, value: 19 }), {}, 'held up');
     told();
     await table.other.came(1, 'initiative.state');
     await table.settled();

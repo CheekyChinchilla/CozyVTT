@@ -288,7 +288,7 @@ function storedPackage(definition: Prisma.JsonValue | null): SystemPackage | nul
 }
 
 /** How long an update, an enable or disable, or a removal waits for a system's row before it gives up. */
-export const SYSTEM_LOCK_WAIT_MS = 3000;
+export const SYSTEM_LOCK = { waitMs: 3000 };
 
 const LOCK_RETRY_MS = 100;
 
@@ -301,12 +301,12 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeo
  *
  * The other way about, a transaction still open that has made such a row
  * holds the lock off, and may for minutes (a campaign's import). The lock is
- * asked for without waiting, again and again for SYSTEM_LOCK_WAIT_MS, and
+ * asked for without waiting, again and again for SYSTEM_LOCK.waitMs, and
  * then given up as `busy`, so a route answers in a few seconds whatever
  * else is open. `gone` when there is no such row.
  */
 async function lockSystem(tx: Db, id: string): Promise<'held' | 'gone' | 'busy'> {
-  const until = Date.now() + SYSTEM_LOCK_WAIT_MS;
+  const until = Date.now() + SYSTEM_LOCK.waitMs;
   for (;;) {
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${id} FOR UPDATE SKIP LOCKED`;
     if (locked.length > 0) return 'held';
@@ -356,7 +356,7 @@ const keptForAdmin = <T>(admin: Asker, change: (tx: Db) => Promise<T>) => async 
 };
 
 /** The transaction of a route that waits for a system's lock: room for the wait, and for an update's reading of the installed package. */
-const LOCKING_TRANSACTION = { maxWait: 10_000, timeout: SYSTEM_LOCK_WAIT_MS + 30_000 } as const;
+const LOCKING_TRANSACTION = { maxWait: 10_000, timeout: SYSTEM_LOCK.waitMs + 30_000 } as const;
 
 /**
  * A change made holding a system's lock, in a transaction with room for the
@@ -648,7 +648,7 @@ export const BUNDLED_PROXY_ANSWER_MS = 60_000;
  * for the lock's wait, the reading of the installed package and bringing
  * every sheet on the system to the new definition, or converting everything
  * on it. With the wait for a connection, and a statement still waiting on
- * a lock at its end (REPLACING_LOCK_WAIT_MS), it ends 10 seconds inside
+ * a lock at its end (REPLACING_LOCK), it ends 10 seconds inside
  * BUNDLED_PROXY_ANSWER_MS, so the page is told of a change that ran out of
  * time (`timedOut`, nothing kept) and never of a proxy error while it
  * commits. 5,000 characters, every one with values moved, took about 5.5 s
@@ -671,7 +671,7 @@ export const REPLACING_TRANSACTION = { maxWait: 5_000, timeout: 40_000 } as cons
  * one something being saved holds back (`busy`), nothing kept: another
  * save held the row, and the change can be asked again in a moment.
  */
-export const REPLACING_LOCK_WAIT_MS = 5_000;
+export const REPLACING_LOCK = { waitMs: 5_000 };
 
 /**
  * The most reading and checking an uploaded package takes, before an
@@ -753,9 +753,9 @@ export async function heaviestAccountsOn(id: string, admin: Asker): Promise<Heav
   }
 }
 
-/** Bounds every lock wait of the transaction `tx` to REPLACING_LOCK_WAIT_MS, for the rest of it. */
+/** Bounds every lock wait of the transaction `tx` to REPLACING_LOCK.waitMs, for the rest of it. */
 async function boundLockWaits(tx: Db): Promise<void> {
-  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${REPLACING_LOCK_WAIT_MS}ms'`);
+  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${REPLACING_LOCK.waitMs}ms'`);
 }
 
 

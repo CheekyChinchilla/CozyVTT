@@ -706,6 +706,18 @@ Some of those deserve a note:
   seconds after that. Work asked for while fake timers are on starts only if
   the test advances them past it: switching them off in an `afterEach` does
   not start it, and the file fails.
+- **What somebody is not sent is asked once the server is quiet, never after
+  a pause.** `quiet()` of the test server
+  (`src/__tests__/helpers/websocket-test-server.ts`) returns once the server
+  has done everything the clients sent it, has no such work, no database query
+  and no timer due soon left (`atRest.ts` beside it), and every client has
+  answered a question sent to it after everything else.
+  `server.silent(client, 'event')` listens and answers with the function that
+  waits for that and fails if the event came; `settled()` and `told()` of
+  `foggedTable.ts` wait the same way. A test that holds the server up, by a
+  lock or a read, waits with `atAStandstill()` or `settledWhileHeldUp()`
+  until it lets go: `quiet()` would wait for as long as the server lets
+  anything be held.
 - **A test that needs the server to survive a request runs it as a process of
   its own.** An uncaught exception inside Jest fails the test and nothing
   else, so it cannot show that a request would end the real server.

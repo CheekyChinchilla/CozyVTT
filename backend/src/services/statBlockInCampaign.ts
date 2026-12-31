@@ -42,7 +42,7 @@
  * page, and a page that holds the new definition but still the table's
  * copy from before the update.
  *
- * A write waits for the package row at most PACKAGE_ROW_WAIT_MS, trying
+ * A write waits for the package row at most PACKAGE_ROW.waitMs, trying
  * again from outside its transaction while a change holds it
  * (untilPackageFree), so it holds no connection or map's turn while it
  * waits; a wait that runs out, or that the database ends as a deadlock, is
@@ -134,7 +134,7 @@ export interface StatBlockRequest {
  * in milliseconds: inside the five seconds a route's transaction is given,
  * so a wait that runs out is answered as the change being busy.
  */
-export const PACKAGE_ROW_WAIT_MS = 4_000;
+export const PACKAGE_ROW = { waitMs: 4_000 };
 
 /** A change of the package holds its row: the write's transaction is undone, and tried again from outside it (untilPackageFree). */
 export class PackageRowBusy extends Refused {
@@ -143,13 +143,13 @@ export class PackageRowBusy extends Refused {
 
 /**
  * How long a transaction of a write that holds to its package is given, in
- * milliseconds: room for three waits of PACKAGE_ROW_WAIT_MS in a row (the
+ * milliseconds: room for three waits of PACKAGE_ROW.waitMs in a row (the
  * package's row, then a creature's or a template's row, or up to two
  * maps) and the write itself, so a wait that runs out is answered as busy
  * and two that do not end in the write, never in the transaction's own
  * time running out. `keepInStep.test.ts` holds it to that.
  */
-export const GUARDED_TRANSACTION_MS = 3 * PACKAGE_ROW_WAIT_MS + 3_000;
+export const GUARDED_TRANSACTION_MS = 3 * PACKAGE_ROW.waitMs + 3_000;
 
 /** What a route answers, with 400, for a `systemChecksum` no checksum can be. */
 export const BAD_SYSTEM_CHECKSUM = {
@@ -215,9 +215,9 @@ export function labelledFor(hold: PackageHold | null, statBlock: unknown): hold 
   return hold !== null && isRecord(statBlock) && own(statBlock, 'gameSystem') && (normaliseGameSystem(statBlock.gameSystem) ?? statBlock.gameSystem) === hold.id;
 }
 
-/** Bounds every lock wait of `tx` to PACKAGE_ROW_WAIT_MS for the rest of it, so one that runs out is answered as busy, never as the transaction's own time running out. */
+/** Bounds every lock wait of `tx` to PACKAGE_ROW.waitMs for the rest of it, so one that runs out is answered as busy, never as the transaction's own time running out. */
 async function boundLockWaits(tx: Prisma.TransactionClient): Promise<void> {
-  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${PACKAGE_ROW_WAIT_MS}ms'`);
+  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${PACKAGE_ROW.waitMs}ms'`);
 }
 
 /**
@@ -267,13 +267,13 @@ export function writeHolding<T>(sender: MapMember, hold: PackageHold | null, lab
 /**
  * Runs `attempt`, a transaction of a write of `sender`'s that holds to a package, again
  * while the package's row is held by a change of it (PackageRowBusy), a
- * pause at a time and up to PACKAGE_ROW_WAIT_MS in all, and then answers
+ * pause at a time and up to PACKAGE_ROW.waitMs in all, and then answers
  * that the package is busy. Between tries the write holds nothing: no
  * connection, no map's turn.
  */
 export async function untilPackageFree<T>(sender: string | undefined, attempt: () => Promise<T>): Promise<T> {
   try {
-    return await untilFree(sender, attempt, { until: Date.now() + PACKAGE_ROW_WAIT_MS, isHeld: (error) => error instanceof PackageRowBusy, late: (error) => error });
+    return await untilFree(sender, attempt, { until: Date.now() + PACKAGE_ROW.waitMs, isHeld: (error) => error instanceof PackageRowBusy, late: (error) => error });
   } catch (error) {
     // A wait for a row or a map that ran out, or that the database ended as a deadlock.
     throw lockWaitRanOut(error) ? new PackageRowBusy() : error;
