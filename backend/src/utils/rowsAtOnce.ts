@@ -72,8 +72,12 @@ export async function* asTextAsSizesAllow<Row extends { id: string }>(
   }
 }
 
-/** How many sheets of a game system are asked their size at a time. */
-const SHEETS_SIZED_AT_ONCE = 20;
+/**
+ * How many sheets of a game system are asked their size at a time. The database
+ * writes each out as text for it, eight milliseconds for one of the largest, so
+ * a change that is out of time stops within a second (services/walkPace.ts).
+ */
+const SHEETS_SIZED_AT_ONCE = 100;
 
 const SHEET_TABLES = { Character: Prisma.sql`"Character"`, CharacterTemplate: Prisma.sql`"CharacterTemplate"` };
 
@@ -81,17 +85,24 @@ const SHEET_TABLES = { Character: Prisma.sql`"Character"`, CharacterTemplate: Pr
  * Every sheet of `table` on `system` by id, as `read` gives it, for a change
  * that goes over them all in its transaction. Each is locked before it is
  * read where `isLocked`, and they are read together only as their sizes allow.
+ *
+ * Their ids are read first, and the sizes of some at a time as their turn
+ * comes, so one that has grown meanwhile counts for what it is by then. One
+ * deleted or taken off the system meanwhile is left out. None is put on it
+ * meanwhile: whoever changes a system has its row, which a new sheet on it
+ * waits for, and a preview reads the database as of its start.
  */
 export async function* sheetsOnSystem<Row extends { id: string }>(
   db: Prisma.TransactionClient, table: keyof typeof SHEET_TABLES, system: string, isLocked: boolean, read: (batch: string[]) => Promise<Row[]>,
 ): AsyncGenerator<Row> {
-  for (let after = ''; ;) {
+  const onSystem = await db.$queryRaw<{ id: string }[]>`SELECT id FROM ${SHEET_TABLES[table]} WHERE "gameSystem" = ${system} ORDER BY id`;
+  for (let i = 0; i < onSystem.length; i += SHEETS_SIZED_AT_ONCE) {
+    const ids = onSystem.slice(i, i + SHEETS_SIZED_AT_ONCE).map(({ id }) => id);
+    // By their ids: asked for the first so many after the last, the database may size all that are left to find them.
     const sized = await db.$queryRaw<SizedRow[]>`
       SELECT id, ${sizeOf(Prisma.sql`"data"`)} AS size FROM ${SHEET_TABLES[table]}
-      WHERE "gameSystem" = ${system} AND id > ${after}
-      ORDER BY id LIMIT ${SHEETS_SIZED_AT_ONCE} ${isLocked ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
+      WHERE id = ANY(${ids}::text[]) AND "gameSystem" = ${system}
+      ORDER BY id ${isLocked ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
     yield* asSizesAllow(sized, read);
-    if (sized.length < SHEETS_SIZED_AT_ONCE) return;
-    after = sized[sized.length - 1].id;
   }
 }
