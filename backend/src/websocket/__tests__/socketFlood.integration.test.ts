@@ -21,7 +21,7 @@ import type { Socket as ServerSocket } from 'socket.io';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
-import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
+import { ON_ITS_WAY_MS, soon } from '../../__tests__/helpers/soon';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -220,7 +220,7 @@ describe('what the server holds for a client that does not read', () => {
     for (let i = 0; i < count; i += 1) {
       socket.emit('probe-reply', chunk);
       // Never more under way than a third of what may be, however busy the machine is.
-      if (i % 8 === 7) await settle(() => received.length >= i - 12, 20000);
+      if (i % 8 === 7) await soon(() => received.length >= i - 12);
     }
     await settle(() => received.length >= count, 20000);
     expect(received).toHaveLength(count);
@@ -314,13 +314,14 @@ describe('what was handed to the network and has not gone', () => {
     socket.emit('probe-reply', 'x'.repeat(4 * MB));
     const left = new Promise((resolve) => { socket.once('disconnect', resolve); });
     // Its own packets, sent past the client's library, which closes the connection with it.
-    client.io.engine.write('41');
+    client.io.engine.write('1');
     await left;
     expect(queuedBytesOfUser(user.id)).toBeGreaterThan(8 * MB);
     const before = serverSockets.size;
-    client.io.engine.write('40');
-    await settle(() => serverSockets.size > before);
+    client.io.engine.write('0');
+    await soon(() => serverSockets.size > before);
     const again = [...serverSockets.values()].at(-1);
+    expect(again?.id).not.toBe(socket.id);
     expect(again?.conn).toBe(socket.conn);
     expect(again && outgoingQueueOf(again.id)?.bytes).toBeGreaterThan(8 * MB);
     client.io.engine.close();
@@ -339,7 +340,7 @@ describe('what was handed to the network and has not gone', () => {
     const before = listening();
     for (let i = 0; i < 20; i += 1) {
       socket.emit('probe-reply', i);
-      await settle(() => received.length > i);
+      await soon(() => received.length > i && queuedBytesOfUser(user.id) === 0);
     }
     await settle(() => queuedBytesOfUser(user.id) === 0);
     expect(received).toHaveLength(20);
@@ -516,12 +517,12 @@ describe('what a person has sent that is not done yet', () => {
     serverEnd(client).on('probe-squares', () => new Promise<void>((resolve) => { done = resolve; }));
     const before = bytesUnderWay();
     client.emit('probe-squares', message);
-    await settle(() => bytesUnderWay() > before);
+    await soon(() => bytesUnderWay() > before);
     const counted = bytesUnderWay() - before;
     expect(counted).toBeGreaterThanOrEqual(bytesTaken(bytes, squares));
     expect(counted).toBeLessThan(bytesTaken(bytes + 100, squares));
     done();
-    await settle(() => bytesUnderWay() === before);
+    await soon(() => bytesUnderWay() === before);
     client.disconnect();
   });
 
@@ -635,7 +636,7 @@ describe("a player's wall and light edits", () => {
     const errors = errorsTo(client);
 
     for (let i = 0; i < 4 * MAP_EDITS_PER_SECOND; i += 1) client.emit(event, { mapId, ...payload });
-    await settle(() => errors.length >= MAP_EDITS_PER_SECOND);
+    await soon(() => errors.length >= MAP_EDITS_PER_SECOND);
     // A round trip, so everything sent before it has been answered.
     const pong = waitForEvent(client, 'pong');
     client.emit('ping');
