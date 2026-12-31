@@ -401,7 +401,7 @@ describe('the proxy image', () => {
 
 describe('the PostgreSQL client the backend image installs', () => {
   const clientFiles = ['backend/Dockerfile', 'backend/Dockerfile.prod'];
-  const serverFiles = ['docker-compose.yml', 'docker-compose.dev.yml', '.github/workflows/ci.yml'];
+  const serverFiles = ['docker-compose.yml', 'docker-compose.dev.yml', '.github/workflows/ci.yml', '.github/workflows/coverage.yml'];
   const clients = clientFiles.flatMap((f) => majors(f, /postgresql(\d+)-client/g));
   const servers = serverFiles.flatMap((f) => majors(f, /image:\s*postgres:(\d+)-alpine/g));
 
@@ -1169,7 +1169,7 @@ describe('the Node.js major', () => {
   const lockedTypesNode = (rel: string) =>
     (JSON.parse(read(rel)) as { packages: Record<string, { version?: string }> }).packages['node_modules/@types/node']
       ?.version ?? 'missing';
-  const ci = read('.github/workflows/ci.yml');
+  const workflows = ['.github/workflows/ci.yml', '.github/workflows/coverage.yml'];
 
   // A tag with no leading number (node:lts-alpine, node:current) is kept as
   // written, so it shows up as a disagreement.
@@ -1177,7 +1177,7 @@ describe('the Node.js major', () => {
     ...['backend/Dockerfile', 'backend/Dockerfile.prod', 'frontend/Dockerfile', 'frontend/Dockerfile.prod'].map(
       (rel): [string, string[]] => [rel, found(rel, instructions(rel).join('\n'), /^FROM\s+node:(\S+)/gm)]
     ),
-    ['.github/workflows/ci.yml', found('.github/workflows/ci.yml', ci, /^\s*node-version:\s*['"]?([^'"\s]+)/gm)],
+    ...workflows.map((rel): [string, string[]] => [rel, found(rel, read(rel), /^\s*node-version:\s*['"]?([^'"\s]+)/gm)]),
     [
       '.github/actions/build-and-smoke/action.yml',
       found('.github/actions/build-and-smoke/action.yml', read('.github/actions/build-and-smoke/action.yml'), /^\s*node-version:\s*['"]?([^'"\s]+)/gm),
@@ -1208,9 +1208,9 @@ describe('the Node.js major', () => {
 
   // The jobs are counted so that a job added without a node-version, which
   // would run on the runner's own Node, fails here too.
-  it('is set in every CI job that sets Node up', () => {
-    const setups = ci.match(/uses: actions\/setup-node@/g) ?? [];
-    const versions = ci.match(/^\s*node-version:/gm) ?? [];
+  it.each(workflows)('is set in every job of %s that sets Node up', (rel) => {
+    const setups = read(rel).match(/uses: actions\/setup-node@/g) ?? [];
+    const versions = read(rel).match(/^\s*node-version:/gm) ?? [];
     expect(versions.length).toBe(setups.length);
   });
 });

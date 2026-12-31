@@ -972,10 +972,6 @@ What CI adds to the commands above:
   its own, which Prisma empties: the command is in the workflow, and the
   scratch database is the one "Running Migrations" above creates, named by
   `SHADOW_DATABASE_URL`.
-- **Collects test coverage** in both projects and shows it in the job
-  summary, per folder under `src/`. A report only: no threshold fails yet.
-  The backend has a table for each part, which counts only what that part's
-  tests ran, so none of the four is the whole suite's coverage.
 - **Builds the three production images** with `docker compose build`, after
   reading `docker-compose.yml` with the example settings and planting a file
   in `nginx/certs` and in `nginx/conf.d`, which the proxy image must not
@@ -1020,7 +1016,17 @@ What CI adds to the commands above:
   for 8.21 and the advisory against it: remove that override once a release
   of `engine.io-client` asks for 8.23 or newer.
 
-Every action the workflow uses is pinned to a commit, with its version in a
+Test coverage is measured by a workflow of its own,
+`.github/workflows/coverage.yml`, since counting every line slows the tests
+and no threshold fails on the result. It runs both whole suites once a week,
+and shows a table for each project in the run's summary, per folder under
+`src/`. GitHub runs a schedule on the default branch only, so the weekly
+numbers are `main`'s; for another branch, start **Coverage** from the
+repository's Actions tab, which lists it once `main` has the file, and pick
+the branch. No pull request waits for it.
+`npm run test:coverage` in either project measures it here.
+
+Every action the workflows use is pinned to a commit, with its version in a
 comment, and `.github/dependabot.yml` asks for a weekly pull request into
 `dev` for each project's minor and patch updates (grouped), the actions and
 the Docker base images. For actions Dependabot reads `.github/workflows`
