@@ -617,6 +617,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The live table's connection now sends the same security headers as the rest of the backend.** Among other things, they tell a browser to stay on HTTPS once it has used it, and to treat each answer only as the kind of content it is sent as.
 
+- **The library that carries the live table's connection is updated.** The one before could be made to use up the server's memory, or to stop answering for a while, by crafted messages.
+
 ## [1.9.0] - 2026-12-20
 
 ### Upgrading from 1.8.2

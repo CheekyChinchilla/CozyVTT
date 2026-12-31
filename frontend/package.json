@@ -26,7 +26,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
-    "react-resizable-panels": "^4.28.0",
+    "react-resizable-panels": "^4.28.1",
     "react-router": "^8.5.2",
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
@@ -60,7 +60,7 @@
   },
   "overrides": {
     "engine.io-client": {
-      "ws": "8.23.1"
+      "ws": "8.23.4"
     }
   },
   "engines": {
