@@ -67,7 +67,7 @@ reads `backend/src/websocket/`, `backend/src/routes/` and
 broadcasts for both the panel and the vibe switch), and matches
 every `.emit(` (on a socket, a room or the server) alongside the
 `broadcastToCampaign` / `broadcastToUser` helpers,
-`emitToMapReaders`, with the per-role forms `tellingChange` and
+`emitToMapReaders`, with the forms `tellingChange`, `tellingLights` and
 `tellMapReadersAs`, whose event name is their first quoted argument, and
 `emitNewestState`, which sends one socket a whole state and takes the socket
 and then the event —
@@ -107,7 +107,7 @@ alphabetical order. The **Sent to** column of the server's events is read
 from each place the event is sent: the helper it goes through (`broadcastToCampaign` the campaign,
 `broadcastToUser` one user's sockets, `emitToMapReaders` map readers,
 `tellingChange` and `tellMapReadersAs` map readers as their role
-sees it), or what `.emit(` is
+sees it, `tellingLights` map readers as each may see it), or what `.emit(` is
 called on: `socket` inside a `socket.on(` or `io.on(` callback is the sender
 and elsewhere one socket, `socket.to(…)` the campaign but the sender,
 `io.to(…)` one user's sockets when its argument names a `userId` and the
