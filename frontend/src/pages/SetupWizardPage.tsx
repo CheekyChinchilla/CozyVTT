@@ -4,7 +4,7 @@
 // Multi-step wizard with form validation
 // ============================================
 
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMotionExit } from '@/utils/motion';
@@ -187,7 +187,7 @@ export default function SetupWizardPage() {
     }
   };
 
-  /** The form of the step shown, which the button under the steps submits. */
+  /** The form of the step shown, which the button under the steps submits, as Enter in one of its boxes does. */
   const stepFormId = `setup-step-${currentStep}`;
 
   const handleBack = () => {
@@ -243,6 +243,18 @@ export default function SetupWizardPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  /**
+   * A step comes by a press on the same button that goes on from it, so it takes
+   * none until there has been time to see it: the second press of two would act
+   * on a step nobody has seen. The first is there as the page opens, by no press.
+   */
+  const [formOnPage, setFormOnPage] = useState<HTMLFormElement | null>(null);
+  const onceSeen = useOnceSeen(currentStep > 1 && formOnPage ? formOnPage.id : null);
+  const handleStep = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    onceSeen(currentStep < totalSteps ? handleNext : handleSubmit);
   };
 
   // ============================================
@@ -347,9 +359,9 @@ export default function SetupWizardPage() {
           >
             {/* Within what moves: a step on its way out keeps its own handler,
                 so a key held down cannot go on from the step after it. */}
-            <StepForm id={stepFormId} isFirst={currentStep === 1} onDone={currentStep < totalSteps ? handleNext : handleSubmit}>
+            <form ref={setFormOnPage} id={stepFormId} onSubmit={handleStep} noValidate>
               {renderStep()}
-            </StepForm>
+            </form>
           </motion.div>
         </AnimatePresence>
 
@@ -414,32 +426,6 @@ export default function SetupWizardPage() {
         </div>
       </main>
     </div>
-  );
-}
-
-// ============================================
-// The form of a step
-// ============================================
-
-interface StepFormProps {
-  id: string;
-  /** The first is there as the page opens, by no press. */
-  isFirst: boolean;
-  onDone: () => void;
-  children: ReactNode;
-}
-
-/**
- * What the button under the steps does, and Enter in a box of the step. A step
- * comes by a press on that same button, so it takes none until there has been
- * time to see it: the second press of two would act on a step nobody has seen.
- */
-function StepForm({ id, isFirst, onDone, children }: StepFormProps) {
-  const onceSeen = useOnceSeen(isFirst ? null : id);
-  return (
-    <form id={id} onSubmit={(event) => { event.preventDefault(); onceSeen(onDone); }} noValidate>
-      {children}
-    </form>
   );
 }
 
