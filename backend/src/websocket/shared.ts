@@ -750,8 +750,8 @@ interface UntoldNews {
  * campaign: a page that connects reads the map itself.
  */
 const untold = new Map<string, UntoldNews>();
-const TELL_LATER_MS = 1000;
-const TELL_LATER_AT_MOST_MS = 60_000;
+/** `ms`: how long after it was missed the news is tried the first time. `atMostMs`: the longest between two tries. */
+export const TELL_LATER = { ms: 1000, atMostMs: 60_000 };
 
 /** The maps with news their pages have missed, for the tests. */
 export function mapsWithUntoldNews(): string[] {
@@ -771,7 +771,7 @@ export function keepNews(io: Server, campaignId: string, mapId: string, news: Ma
   const held = untold.get(mapId);
   held?.waiting.cancel();
   const tries = (held?.tries ?? 0) + (ownTry ? 1 : 0);
-  const next = Date.now() + Math.min(TELL_LATER_MS * 2 ** Math.min(tries, 10), TELL_LATER_AT_MOST_MS);
+  const next = Date.now() + Math.min(TELL_LATER.ms * 2 ** Math.min(tries, 10), TELL_LATER.atMostMs);
   const due = !ownTry && held && held.due > Date.now() ? held.due : next;
   untold.delete(mapId);
   const all = bothNews(held?.news, news);
@@ -785,7 +785,7 @@ export function keepNews(io: Server, campaignId: string, mapId: string, news: Ma
  * which disconnects every page first, is not kept waiting for it.
  */
 function waitToTell(io: Server, campaignId: string, mapId: string, held: Omit<UntoldNews, 'waiting'>): void {
-  const waiting = inBackgroundAfter('the pages told of a change of a map later', Math.max(0, Math.min(TELL_LATER_MS, held.due - Date.now())), async () => {
+  const waiting = inBackgroundAfter('the pages told of a change of a map later', Math.max(0, Math.min(TELL_LATER.ms, held.due - Date.now())), async () => {
     const connected = await campaignSockets(io, campaignId).catch(() => null);
     if (untold.get(mapId)?.waiting !== waiting) return;
     if (connected?.length === 0) untold.delete(mapId);
