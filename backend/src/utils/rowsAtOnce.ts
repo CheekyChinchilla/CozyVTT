@@ -91,6 +91,11 @@ const SHEET_TABLES = { Character: Prisma.sql`"Character"`, CharacterTemplate: Pr
  * deleted or taken off the system meanwhile is left out. None is put on it
  * meanwhile: whoever changes a system has its row, which a new sheet on it
  * waits for, and a preview reads the database as of its start.
+ *
+ * A removal asked for without `convert` only counts them (countRemoval), with
+ * no sheet locked and each query reading the database as it is by then. There
+ * one that grows between its sizing and its read is read together with others,
+ * a hundred of them at most.
  */
 export async function* sheetsOnSystem<Row extends { id: string }>(
   db: Prisma.TransactionClient, table: keyof typeof SHEET_TABLES, system: string, isLocked: boolean, read: (batch: string[]) => Promise<Row[]>,
