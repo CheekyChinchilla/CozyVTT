@@ -70,13 +70,21 @@ export const WAITING_TRANSACTION = { maxWait: 5_000, timeout: 18_000, workMs: 5_
 
 /**
  * How a change asks for a row someone has. `askMs`: how long it waits in the
- * database for each lock, which covers the changes that take a moment.
- * `firstPauseMs`: before it asks again, twice as long each time up to
- * `longestPauseMs`. `turnMs`: how long one that asks again may keep the others
- * that wait from asking, which is longer than it asks for its locks. A test
- * makes the first long, to have each change keep its connection while it waits.
+ * database for each lock. An ordinary change of someone else's is most often
+ * over by then, saved to a slow disk or not, so meeting one does not send a
+ * change back to its start. The change has a connection meanwhile, so the wait
+ * is short enough for all that may wait at once to have asked, each for one
+ * lock, before any of them gives up on a connection, which a live change and one
+ * of a map do after two seconds; and what a change asked of its sender before is
+ * not much older for it (keepInStep.test.ts). This is worked out for the ten
+ * connections the server has by default: with a smaller `connection_limit` in
+ * DATABASE_URL some of so many may give up. `firstPauseMs`: before it asks
+ * again, twice as long each time up to `longestPauseMs`. `turnMs`: how long one
+ * that asks again may keep the others that wait from asking, which is longer
+ * than it asks for a lock. A test makes the first long, to have each change keep
+ * its connection while it waits.
  */
-export const ASKING = { askMs: 20, firstPauseMs: 25, longestPauseMs: 1_000, turnMs: 100 };
+export const ASKING = { askMs: 120, firstPauseMs: 25, longestPauseMs: 1_000, turnMs: 220 };
 
 /** Thrown in a change that found, without waiting, that someone has a row it needs. It is made again like one that waited for it. */
 export class RowHeld extends Error {

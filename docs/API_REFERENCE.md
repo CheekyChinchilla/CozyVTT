@@ -2422,11 +2422,14 @@ one user that may wait for a map or for a change of a token (see
 list of creatures (see [Character Endpoints](#character-endpoints)), and so does any request but a
 `GET` that comes while too much of what its sender sent is not answered yet:
 "You have too many changes waiting already. This one was not made: try again in
-a moment." Each counts for the most it can take in the server's memory, 28 bytes for
-a byte of its JSON and 40 KB besides; the squares that a live event names in its
-`cells` count 16 bytes each in place of their JSON. One user may have 32 MB of
-that under way, which is 1.1 MB of JSON, and everybody 44 MB, with 8 MB besides
-for those who have no more than 1 MB. Changes sent one after another
+a moment." Each counts for the most it can take in the server's memory, and 40 KB
+besides. A request counts for three times what its JSON takes once it is read and
+twice its length, which is 8 to 14 bytes for a byte of ordinary text, sheets or
+walls, and never for more than 28; a live event counts for 28 bytes for a byte of its
+JSON, and the squares it names in its `cells` for 16 bytes each in place of theirs.
+One user may have 32 MB of that under way, which is 2 to 4 MB of ordinary JSON
+and 1.1 MB of the kind that takes the most (lists inside lists), and everybody
+44 MB, with 8 MB besides for those who have no more than 1 MB. Changes sent one after another
 never come to it. JSON is counted once it has arrived, before the server has
 looked at who sent it, so until then it counts as that of the address it comes
 from, and this refusal comes before the sign-in and
@@ -2435,7 +2438,11 @@ their address's, which may have 400 KB, in 4 MB kept for all who are not signed
 in, and a JSON body of theirs over 12 KB is taken as an empty one. One that is
 never answered, since whoever sent it hung up, counts for 28 seconds more.
 A `GET` sent with JSON counts as well, and is refused
-with "You have too many requests waiting already. Try again in a moment." The WebSocket limits are not
+with "You have too many requests waiting already. Try again in a moment." Where
+the sender's own have room left and everybody's together have none, the answer
+is `503` in place of `429`: "The server has too many changes waiting already. This
+one was not made: try again in a moment.", or for a `GET` "The server is busy with
+other requests, so nothing was done. Try again in a moment." The WebSocket limits are not
 HTTP responses: an event past its limit is dropped, or answered with one `error`
 event, as the WebSocket guide lists.
 

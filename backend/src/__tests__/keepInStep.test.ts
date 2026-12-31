@@ -245,6 +245,7 @@
 import fs from 'fs';
 import path from 'path';
 import vm from 'vm';
+import { Pool } from 'pg';
 import { RESTORE_TRAILER } from '../utils/pgRestore';
 import { sessionSecretProblem } from '../config/sessionSecret';
 import { OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
@@ -269,8 +270,11 @@ import {
 } from '../validators/drawings';
 import { ACCOUNT_DELETION, FILE_REMOVAL } from '../services/accountDeletion';
 import { CAMPAIGN_DELETION } from '../services/campaignDeletion';
-import { beforeALiveChange, LIVE_CHANGE, longestChange } from '../services/changeThatWaits';
-import { longestSave } from '../services/fileSaves';
+import { ASKING, beforeALiveChange, LIVE_CHANGE, longestChange, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../services/changeThatWaits';
+import { SIGN_IN_ASKED } from '../services/signedIn';
+import { CONNECT_TIMEOUT_MS } from '../config/prismaClient';
+import { connectionShares } from '../config/sharedPool';
+import { FILE_SAVE_LIMITS, longestSave } from '../services/fileSaves';
 import { UVTT_IMPORT_MAX_WAIT_MS, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/uvttImportQueue';
 import { Prisma, type MapDrawing } from '@prisma/client';
 import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
@@ -2050,6 +2054,28 @@ describe('a change that waits for what someone else has', () => {
     expect(waitMs + connectMs + GUARDED_TRANSACTION_MS + READS_MS).toBeLessThanOrEqual(Number(page[1]));
     // It is answered a second after it is saved at the latest, told to the table or not.
     expect(waitMs + connectMs + 1_000).toBeLessThanOrEqual(Number(table[1].replaceAll('_', '')));
+  });
+
+  it('asks for it for less than its turn at asking, and than its sender is taken to be signed in for', () => {
+    expect(ASKING.askMs).toBeLessThan(ASKING.turnMs);
+    expect(ASKING.askMs).toBeLessThan(SIGN_IN_ASKED.againAfterMs);
+  });
+
+  it.each<[string, number]>([
+    ['an event of the live table', LIVE_CHANGE.maxWait],
+    ['a change of a map', MAP_TURN_LIMITS.connectMs],
+    ['a save of a file', FILE_SAVE_LIMITS.maxWait],
+    ['any other request', WAITING_TRANSACTION.maxWait],
+    ['the deletion of a campaign', CAMPAIGN_DELETION.maxWait],
+    ['the deletion of an account', ACCOUNT_DELETION.maxWait],
+    ['the removal of its files', FILE_REMOVAL.maxWait],
+    ['a query', CONNECT_TIMEOUT_MS],
+  ])('asks for it so briefly that everyone who may wait has had a connection to ask on before %s gives up on one', (_what, waitMs) => {
+    const { ofOwner, inAll } = connectionShares(new Pool().options.max);
+    // Those that ask again meanwhile have one connection between them.
+    expect(Math.ceil(WAITING_AT_ONCE.all / (inAll - 1)) * ASKING.askMs).toBeLessThan(waitMs);
+    // One person's own, on the share one person has.
+    expect(Math.ceil(WAITING_AT_ONCE.each / (ofOwner - 1)) * ASKING.askMs).toBeLessThan(waitMs);
   });
 
   // The page leaves these to the proxy (longRequests.test.ts).

@@ -319,12 +319,12 @@ it('keeps two-factor sign-in on for someone made an administrator while they wer
 
 describe('what a request does beside its answer', () => {
   /** What `ask` comes to while the rows are held, with a live change's limit cut short, and whether it left anything waiting for them. */
-  async function whileHeld<T>(lock: Lock, ask: () => PromiseLike<T>): Promise<{ answer: T; waiting: string[] }> {
+  async function whileHeld<T>(lock: Lock, ask: (heldBy: number) => PromiseLike<T>): Promise<{ answer: T; waiting: string[] }> {
     jest.replaceProperty(LIVE_CHANGE, 'timeout', 200);
     const hold = takeRows(prisma, lock);
     const pid = await hold.taken();
     try {
-      const answer = await ask().then((given) => given);
+      const answer = await ask(pid).then((given) => given);
       return { answer, waiting: await waitingFor(prisma, pid) };
     } finally {
       await hold.letGo();
@@ -357,14 +357,16 @@ describe('what a request does beside its answer', () => {
     // One sent just before would be left as it is.
     await prisma.passwordResetToken.updateMany({ where: { userId: ids.person }, data: { createdAt: new Date(Date.now() - 30 * 60 * 1000) } });
     const ask = (email: string) => request(app).post('/api/auth/forgot-password').send({ email });
-    const { answer: [known, unknown], waiting } = await whileHeld(itsLinks, async () => {
+    let isGivenBack = false;
+    const { answer: [known, unknown] } = await whileHeld(itsLinks, async (heldBy) => {
       const both = [await ask(personEmail), await ask(testEmail('nobody'))];
-      await new Promise((resolve) => { setTimeout(resolve, 200); });
+      // It has met the links somebody has, and waits for them on no connection.
+      await soon(async () => (isGivenBack = changesWaiting() > 0 && (await waitingFor(prisma, heldBy)).length === 0));
       return both;
     });
     expect(known.status).toBe(200);
     expect([known.status, known.body]).toEqual([unknown.status, unknown.body]);
-    expect(waiting).toEqual([]);
+    expect(isGivenBack).toBe(true);
     await backgroundWork.finished();
     // The link from before is void, and the new one is on its way.
     expect((await prisma.passwordResetToken.findMany({ where: { userId: ids.person, used: false } })).length).toBe(1);
