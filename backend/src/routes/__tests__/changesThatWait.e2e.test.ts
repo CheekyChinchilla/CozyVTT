@@ -90,6 +90,11 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  // Off on a new instance, and another file may have turned them off again.
+  await prisma.systemSettings.updateMany({ data: { apiKeysEnabled: true } });
+});
+
+beforeEach(async () => {
   jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
   mails.forEach((mail) => mail.mockClear());
   const made = await prisma.user.createManyAndReturn({
