@@ -532,10 +532,19 @@ describe('a save whose sender stops being the GM while it waits for the package'
 });
 
 describe('a save meeting a change of the package being made', () => {
+  const { waitMs } = statBlockInCampaign.PACKAGE_ROW;
+  /** Has a write wait so long and no longer for the package, or for a row or a map after it. */
+  const waitsFor = (ms: number) => { jest.replaceProperty(statBlockInCampaign.PACKAGE_ROW, 'waitMs', ms); };
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('waits four seconds for it', () => { expect(waitMs).toBe(4_000); });
+
   it.each(WRITERS)('%s: answers busy where its wait for the package runs out, nothing written', async (_name, write) => {
     const campaignId = await campaignOn(ID);
     const held = before();
-    const written = await rowHeldDuring(statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 2_000, () => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held));
+    waitsFor(300);
+    // The row is held for as long as the answer takes: it comes of the wait running out.
+    const written = await rowHeldUntil(() => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held));
     expect({ status: written.status, message: written.body.message }).toEqual(BUSY);
     expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
   });
@@ -616,34 +625,38 @@ describe('a save meeting a change of the package being made', () => {
   /**
    * A creature update that waits for the package's row for most of a wait,
    * and then for the creature's row, which another write holds until
-   * `rowHeldMs` after both start: what it answers, and the stat block stored.
+   * `rowHeldMs` after both start, or for as long as the answer takes: what it
+   * answers, and the stat block stored.
    */
-  async function twoWaits(rowHeldMs: number) {
+  async function twoWaits(packageHeldMs: number, rowHeldMs?: number) {
     const campaignId = await campaignOn(ID);
     const held = before();
     const row = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', gameSystem: ID, source: 'custom', statBlock: toJson(held), campaignId, createdById: gmId } });
-    let rowTaken: () => void = () => {};
+    let [rowTaken, letGo]: Array<() => void> = [() => {}, () => {}];
+    const isAnswered = new Promise<void>((resolve) => { letGo = resolve; });
     const isRowTaken = new Promise<void>((resolve) => { rowTaken = resolve; });
     const rowHolder = prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CreatureTemplate" WHERE id = ${row.id} FOR UPDATE`;
       rowTaken();
-      await new Promise((resolve) => { setTimeout(resolve, rowHeldMs); });
+      await (rowHeldMs === undefined ? isAnswered : new Promise((resolve) => { setTimeout(resolve, rowHeldMs); }));
     }, { timeout: 60_000 });
     await isRowTaken;
-    const res = await rowHeldDuring(statBlockInCampaign.PACKAGE_ROW_WAIT_MS - 1_000, () => gm.put(`/api/campaigns/${campaignId}/creatures/${row.id}`)
-      .send({ statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }).then((answer) => answer));
+    const res = await rowHeldDuring(packageHeldMs, () => gm.put(`/api/campaigns/${campaignId}/creatures/${row.id}`)
+      .send({ statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }).then((answer) => answer)).finally(letGo);
     await rowHolder;
     return { res, held, stored: (await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: row.id } })).statBlock };
   }
 
   it('is saved where it waits for the package and then for its creature, each within a wait, however long the two take together', async () => {
-    const { res, stored } = await twoWaits(2 * (statBlockInCampaign.PACKAGE_ROW_WAIT_MS - 1_000));
+    waitsFor(2_000);
+    const { res, stored } = await twoWaits(1_300, 2_600);
     expect(res.status).toBe(200);
     expect(stored).toMatchObject({ values: { grit: 70, knack: 42 } });
   });
 
   it('answers busy, never a fault, where the second of those waits runs out', async () => {
-    const { res, held, stored } = await twoWaits(2 * statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 2_000);
+    waitsFor(1_000);
+    const { res, held, stored } = await twoWaits(500);
     expect({ status: res.status, message: res.body.message }).toEqual(BUSY);
     expect(stored).toEqual(held);
   });
@@ -653,7 +666,8 @@ describe('a save meeting a change of the package being made', () => {
     const campaignId = await campaignOn(null);
     const from = await mapIn(campaignId, [tokenOf('eel-1', before())]);
     const to = await mapIn(campaignId);
-    const res = await rowHeldDuring(statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 2_000, () => gm.post(`/api/campaigns/${campaignId}/maps/${from}/tokens/move`)
+    waitsFor(300);
+    const res = await rowHeldUntil(() => gm.post(`/api/campaigns/${campaignId}/maps/${from}/tokens/move`)
       .send({ tokenIds: ['eel-1'], targetMapId: to }).then((answer) => answer));
     expect({ status: res.status, message: res.body.message }).toEqual(BUSY);
     expect(await tokenBlock(from)).toEqual(before());
@@ -667,7 +681,8 @@ describe('a save meeting a change of the package being made', () => {
     const template = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(before()), campaignId, createdById: gmId } });
     const from = await mapIn(campaignId, [tokenOf('eel-1', before())]);
     const to = await mapIn(campaignId);
-    const answers = await rowHeldDuring(3 * statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 4_000, async () => [
+    waitsFor(300);
+    const answers = await rowHeldUntil(async () => [
       await gm.post(`/api/campaigns/${campaignId}/creatures/${creature.id}/duplicate`).send({}),
       await gm.post(`/api/campaigns/${campaignId}/token-templates/${template.id}/copy-to/${target}`).send({}),
       await gm.post(`/api/campaigns/${campaignId}/maps/${from}/tokens/move`).send({ tokenIds: ['eel-1'], targetMapId: to }),

@@ -158,7 +158,7 @@ export function mapSteps(sizes: readonly { id: string; size: number }[], limits:
  * walk holds; it tries again a moment at a time, and past this ends as the
  * change being busy (MapNotTaken), which lets the write go on.
  */
-const OUT_OF_ORDER_TRY_MS = 5_000;
+export const OUT_OF_ORDER = { tryMs: 5_000 };
 
 /** A map the walk came to out of id order and could not take in time: answered as the change being busy, as a lock wait that ran out is (lockWaitRanOut). */
 export class MapNotTaken extends Error {
@@ -349,7 +349,7 @@ export async function walkStatBlocks(db: Db, system: string, walk: StatBlockWalk
     campaigns.add(plan.campaignId);
   };
 
-  /** The latest map by id the walk holds the lock of; a map before it is taken without waiting (OUT_OF_ORDER_TRY_MS). */
+  /** The latest map by id the walk holds the lock of; a map before it is taken without waiting (OUT_OF_ORDER). */
   let latestLocked: string | null = null;
   const lockMap = async (mapId: string): Promise<void> => {
     if (latestLocked === null || mapId > latestLocked) {
@@ -357,7 +357,7 @@ export async function walkStatBlocks(db: Db, system: string, walk: StatBlockWalk
       latestLocked = mapId;
       return;
     }
-    const until = Date.now() + OUT_OF_ORDER_TRY_MS;
+    const until = Date.now() + OUT_OF_ORDER.tryMs;
     for (;;) {
       const [{ taken }] = await db.$queryRaw<{ taken: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${mapId})) AS taken`;
       if (taken) return;
