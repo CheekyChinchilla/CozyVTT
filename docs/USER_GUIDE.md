@@ -54,7 +54,7 @@ Give your instance its identity:
 - **Instance Name** — Appears in the browser tab and in every email the instance sends (e.g., "The Mossy Lantern"). You can change it later under **Admin Panel → Settings**.
 - **Enable Public Registration** — Tick it to let new users register themselves. For private groups, leave it unticked and create accounts manually from the Admin Panel
 
-Earlier versions also asked for a **Timezone** here and showed it under **Admin Panel → Settings**. Nothing ever used it, so it has been removed; times are shown in each person's own browser time zone, as they always were. 1.8.0 removes the stored value; one other than UTC is kept in a line of the activity log.
+There is no time zone to set: times are shown in each person's own browser time zone. An instance upgraded from a version before 1.8.0 keeps a time zone stored there, if it was not UTC, in a line of the activity log.
 
 *Screenshot pending — System configuration step.*
 
@@ -433,7 +433,7 @@ Each token has:
 - **Type** — Player, NPC / Creature, or Object
 - **HP** — Hit points, which players see only for their own token or once the GM turns on the token's HP bar
 - **Size**: How many squares, or hexes on a hex map, the token is across (default 1×1). The GM can change it later in **Edit Token**
-- **Display Mode** — **Pog** (circular), **Top-Down** (overhead art), or **Full-Art** (full rectangular image)
+- **Display Mode** — **Pog** (circular), **Top-Down** (overhead art), or **Full Art** (full rectangular image)
 - **Disposition** — Hostile (red), Friendly (teal), or Neutral (amber) — affects a creature's placeholder color and ring
 - **Conditions** — Two-letter amber badges in the lower half of the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Those with no room on the token are counted in a grey **+N** badge. Hover any token, or tap it on a touch screen, to read its conditions in full
 - **Layer** — The material plane or the spirit layer; a spirit-layer token is seen only by players in the spirit realm
@@ -441,7 +441,7 @@ Each token has:
 - **Hidden** or **Obscured** — Hidden tokens are not sent to players at all; an obscured one shows only as a grey shape with a question mark
 - **Stat Block** — NPC tokens can carry a stat block with AC, HP, speed, attacks, and abilities
 
-A token's HP bar and badges lie over the pictures of the tokens beside it. On a hex map, where large tokens fit into each other, each one's bar and badges draw in so that the other's stay clear. A token standing on another covers what is under it, and players see nothing at all of a token under a **Full-Art** picture as large as it or larger. That is not a way to keep a creature secret: see [Managing Token Visibility](GM_GUIDE.md#managing-token-visibility).
+A token's HP bar and badges lie over the pictures of the tokens beside it. On a hex map, where large tokens fit into each other, each one's bar and badges draw in so that the other's stay clear. A token standing on another covers what is under it, and players see nothing at all of a token under a **Full Art** picture as large as it or larger. That is not a way to keep a creature secret: see [Managing Token Visibility](GM_GUIDE.md#managing-token-visibility).
 
 **Colored-letter placeholders:** Tokens without an assigned image display a colored circle with the first letter of their name. Player tokens are blue; for creatures the color reflects the disposition, and objects are grey.
 

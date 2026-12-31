@@ -339,11 +339,9 @@ controls the token may change only where it is and what it is doing:
 that player: a token always sees half its own footprint, so a player who could
 enlarge their token would enlarge their sight.
 
-The GM-only list is `restrictedFields` in `routes/maps.ts`. **Adding a token field
+The GM-only list is `GM_TOKEN_FIELDS` in `routes/maps.ts`. **Adding a token field
 means adding it there too** unless a player is meant to write it — the list is
-deny-based, so a new field is player-writable by default. That is how `metadata`
-came to be writable by any campaign member: it was added to the token shape and
-never added to the list.
+deny-based, so a new field is player-writable by default.
 
 #### Which token fields a player is sent
 
@@ -397,7 +395,7 @@ to a player only while they can see the spirit layer (crossed over, or the GM
 has revealed it to everyone), and the campaign overview blanks it on the same
 rule. **A new token field a player must not read goes into
 `tokenForRecipient`**, for the same reason a new field a player must not
-write goes into `restrictedFields`.
+write goes into `GM_TOKEN_FIELDS`.
 
 The map itself is built from lists the same way. `filterMapData` sends each
 member the columns in `MAP_FIELDS_SENT_TO_EVERYONE` as stored, sends the GM
@@ -541,7 +539,7 @@ templates, and an administrator granting either gives it to that account's
 existing keys; `apiKeys.e2e.test.ts` pins this. Code that decides an administrator's power reads the role from the
 session (`canPlaceAssetAtScope` takes it from its caller). A change of a file
 reads the account's own role as well and needs both (`isAdminNow` in
-`services/gmNow.ts`), so a key gains nothing there. On top of that, the route gate in
+`services/permissions.ts`), so a key gains nothing there. On top of that, the route gate in
 `middleware/apiKeys.ts` places each route under one permission
 (`ROUTE_RULES` in `services/apiKeyPermissions.ts`) and refuses a key without
 the level it needs (Read for `GET` and for the two import checks marked
@@ -1149,7 +1147,7 @@ Every row asks for the password again where the change is made. It calls
 `holdToPassword` (`services/confirmIdentity.ts`) in its own transaction, so a
 change confirmed with a password that has been replaced by then is not made.
 It answers `401` as a wrong password does, and counts as one
-(`answeredReplaced`); connecting to the provider goes back to `/profile` with
+(`PasswordReplaced`); connecting to the provider goes back to `/profile` with
 `openid_error=expired` instead. A route added to this table does the same. A
 new password is stored by `setPassword` (`services/setPassword.ts`), whoever
 sets it, which also ends the reset links sent before it and a two-factor

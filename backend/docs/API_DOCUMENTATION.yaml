@@ -2477,7 +2477,7 @@ paths:
         - Users
       summary: Update user
       description: |
-        Update user profile (own profile or admin). Every field is optional; only those sent are changed, and every check runs before anything is written. Admin can change platformRole, which ends every login session and live WebSocket connection the target has, because the role is carried in the session (for a promotion the sessions end in the same transaction, so where they cannot be ended the answer is 500 and nothing is changed; for a demotion they end once it is made, and it stands whether or not they can be); an admin changing their own role is signed out too. Setting the role it already has signs no one out. An admin's change to another account is written to the admins' activity log with each changed field in the line's `changes`: `{ from, to }` for the email address, display name, avatar address and the two permission flags, and `{ changed: true }` for the bio, whose text is not stored (lines from earlier versions kept it). A role change is written to the admins' activity log as a WARNING, and a promotion to `ADMIN` gives the account 7 days to set up MFA (see the administrator two-factor policy in the introduction). The globalAssetManager and templateEditor flags are read from the database at the point of use, so changing those takes effect on the next request and does not sign anyone out.
+        Update user profile (own profile or admin). Every field is optional; only those sent are changed, and every check runs before anything is written. Admin can change platformRole, which ends every login session and live WebSocket connection the target has, because the role is carried in the session (for a promotion the sessions end in the same transaction, so where they cannot be ended the answer is 500 and nothing is changed; for a demotion they end once it is made, and it stands whether or not they can be); an admin changing their own role is signed out too. Setting the role it already has signs no one out. An admin's change to another account is written to the admins' activity log with each changed field in the line's `changes`: `{ from, to }` for the email address, display name, avatar address and the three permission flags (`globalAssetManager`, `templateEditor` and `apiKeysEnabled`), and `{ changed: true }` for the bio, whose text is not stored (lines from earlier versions kept it). A role change is written to the admins' activity log as a WARNING, and a promotion to `ADMIN` gives the account 7 days to set up MFA (see the administrator two-factor policy in the introduction). The globalAssetManager and templateEditor flags are read from the database at the point of use, so changing those takes effect on the next request and does not sign anyone out.
 
         Changing your own email needs `currentPassword` (400 without it, 401 when wrong), checked before the new address is looked up; an admin changing someone else's does not. An account with no password signs in again at the OpenID Connect provider first instead (`GET /api/auth/openid/confirm`; until then 401 with `code: CONFIRM_WITH_PROVIDER`). While the provider is set up and **Link existing accounts by email** is on (`matchBy: email`), only an administrator may change an address: someone else changing their own is refused with 403 before the cap below or the password is checked. The signed-in user's `emailChangeAllowed` (`GET /api/auth/me`) says beforehand whether this applies. Changing your own email is also capped at 5 attempts an hour per account, from every sign-in and address: every request that would change your own address counts, with the right password or a wrong one, with none, to an address in use or a free one, and one that makes the change. A display name, avatar or bio change, or an email that matches the current one apart from letter case, does not count and is not held. Past the cap such a request answers 429 before the password is checked, and the refusal is not counted, so the cap opens an hour after the oldest counted attempt. An admin changing someone else's address is not capped. A wrong password counts against the shared allowance of 10 wrong passwords per 15 minutes for the account (see `POST /api/auth/change-password`); past it a request carrying `currentPassword` answers 429, while one without a password is not held to it. When the email changes, the user's unused password-reset and invitation links are voided, and the old address is emailed a notice if SMTP is configured (a failed send does not fail the change).
       operationId: updateUser
@@ -2582,8 +2582,8 @@ paths:
             null`), an invalid email (`Invalid email format`), an email
             another account has (`Email already in use`, also when another
             account takes it at the same moment), an invalid platformRole, or
-            `globalAssetManager`/`templateEditor` sent as something other than
-            a boolean; `Validation Error` when changing your own email without
+            `globalAssetManager`, `templateEditor` or `apiKeysEnabled` sent as
+            something other than a boolean; `Validation Error` when changing your own email without
             `currentPassword` from an account that has a password (`Enter your
             current password to change your email address`).
           content:
@@ -3208,6 +3208,8 @@ paths:
                             enum: [GM, PLAYER, SPECTATOR]
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
     put:
       tags:
@@ -6777,10 +6779,10 @@ paths:
           system cannot change. This comparison happens after the permission
           check, so a caller who may not edit the character gets the same
           answer (404 for one they may not read, 403 for one they may) for
-          any of the three values or null. The body's shape is checked before the
-          character is looked up: a `name` that is empty or over 200
-          characters, a `gameSystem` that is not one of the three values, the
-          id of an installed package the server has loaded, or
+          any of the three values, a package's id or null. The body's shape is
+          checked before the character is looked up: a `name` that is empty or
+          over 200 characters, a `gameSystem` that is not one of the three
+          values, a value a package's id can be (installed or not), or
           null (`CozyVTT does not support that game system.`), a `tokenImageUrl` that is not text, or a malformed `updatedAt`
           answers 400 to anyone, even for an id that does not exist.
         - If the character has a `gameSystem`, `data` is validated against
@@ -7577,8 +7579,8 @@ paths:
                         type: integer
         '400':
           description: >-
-            A `type` or `scope` outside its enum, or any parameter sent more
-            than once (`Send search once, as text`).
+            A `type`, `scope` or `sort` outside its enum, or any parameter sent
+            more than once (`Send search once, as text`).
           content:
             application/json:
               schema:
@@ -7790,10 +7792,10 @@ paths:
             characters or fewer"); the tag `cozyvtt-drawn-map` on anything
             but a CAMPAIGN MAP ("The tag cozyvtt-drawn-map is kept for maps
             drawn in CozyVTT."); or `name`, `description` or `tags` sent
-            more than once ("Send the name once, as text.", and so on; this
-            answered 500 before); or a field or the file's name holding
-            U+0000 ("Text cannot contain the null character (U+0000).";
-            this answered 500 too). `error` is `File Too Large` when
+            more than once ("Send the name once, as text.", and so on); or a
+            field or the file's name holding
+            U+0000 ("Text cannot contain the null character (U+0000).").
+            `error` is `File Too Large` when
             the file exceeds its type's limit, which is checked before its
             content, so a file over it gets this answer whatever it holds. Other multipart problems, such
             as more than one file, a body that is cut off or malformed, more
@@ -8263,7 +8265,7 @@ paths:
         current GM of the asset's campaign may call it; a platform admin who
         is not that GM is refused like anyone else. The multipart body has
         one `file` part and is checked as `POST /api/assets/upload` checks a
-        map picture: within `MAX_MAP_SIZE_MB`, a PNG, JPEG, WebP or GIF by
+        map picture: within `MAX_MAP_SIZE_MB`, a PNG, JPEG or WebP by
         its bytes, within the picture limits. It must also be of the format
         of the picture it replaces (a drawn picture is a PNG). The new file
         is copied beside the old one and renamed over it, so a reader gets
@@ -8392,8 +8394,7 @@ paths:
         Any asset type. Uses the same read rule as the map, token, audio and
         document routes below (see `GET /api/assets/maps/{id}`), including
         the grants for an asset used in a campaign the caller shares with its
-        uploader and for a document shared with the caller's campaign, so it
-        can serve a file whose metadata `GET /api/assets/{id}` refuses.
+        uploader and for a document shared with the caller's campaign.
         Served with `Content-Disposition: attachment` and the asset's
         original filename. The content type is chosen from the stored file's
         extension, which the upload forced to match the content. 404 also
@@ -9101,9 +9102,9 @@ paths:
       responses:
         '200':
           description: >-
-            List of maps. Each item is a summary of 23 fields, and for the GM
-            a 24th, `spiritLayerUrl`; not the full Map object: no tokens,
-            annotations, walls, lights or fog.
+            List of maps. Each item is a summary of 22 fields, and for the GM
+            two more, `updatedAt` and `spiritLayerUrl`; not the full Map
+            object: no tokens, annotations, walls, lights or fog.
           content:
             application/json:
               schema:
@@ -11613,10 +11614,10 @@ paths:
       summary: Update custom creature
       description: >-
         Update a campaign-specific custom creature template (GM only). A
-        field left out keeps its value; `null` clears a nullable one. An SRD
-        creature answers 403; a creature of another campaign answers 404, as
-        an unknown id does and as the read routes do. The body is
-        validated before the creature is looked up. `imageUrl` is normalised
+        field left out keeps its value; `null` clears a nullable one. A
+        creature of another campaign answers 404, as an unknown id does and
+        as the read routes do, before the body is validated. An SRD creature
+        answers 403, once the body is valid. `imageUrl` is normalised
         and checked as on create, a token picture included, and `""` or
         `null` clears it; the address already stored may be sent back
         unchanged, whatever it names.
@@ -11995,7 +11996,7 @@ paths:
       summary: Seed SRD creatures
       description: |
         Fetch SRD creatures from Open5e and populate the library. **Platform
-        admins only** (it was any campaign GM, which is any user): anyone else
+        admins only**: anyone else
         gets 403 with the message `Only an administrator can import the SRD
         creatures, because every campaign on this server shares them. Ask an
         administrator to import them.` The admin need not be a member of the
@@ -12100,8 +12101,7 @@ paths:
             Open5e could not be read, did not answer a page within 15 seconds,
             answered an error, sent something that is not a list of creatures,
             pointed the next page at another host, or listed more than 40
-            pages. Nothing was written. The message says which. Before 1.5.2
-            a failed fetch answered 500, and a stalled one did not answer.
+            pages. Nothing was written. The message says which.
           content:
             application/json:
               schema:
@@ -13926,7 +13926,7 @@ paths:
         '409':
           description: >-
             `Email is already in use`, including when another request created an
-            account with the address after the check (this answered 500 before 1.5.2).
+            account with the address after the check.
         '429':
           $ref: '#/components/responses/HashingAtOnce'
         '503':
@@ -14358,6 +14358,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           description: >-
             `SMTP Error` `The test email could not be sent: <reason>. Check
@@ -16516,6 +16518,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /api/campaigns/{campaignId}/messages/join-leave:
     delete:
@@ -16610,8 +16614,8 @@ paths:
         the map editor could not hold them. A file with more wall segments or
         lights than a map can hold (5000 segments, doors counted with walls,
         and 200 lights), or with a light the map editor could not save, is
-        refused with **400**, because import used to write past the limits
-        every later edit enforces, leaving a map that could not be saved. The
+        refused with **400**, since every later edit holds a map to these
+        limits and one past them could not be saved. The
         walls, doors and lights are counted as soon as the file is read, so a
         file with millions of points is refused without any of them being built.
         Before that, a file holding more than 1,000,000 JSON values (each
@@ -17139,15 +17143,15 @@ paths:
                     description: >-
                       That the personal API keys are as the backup held them,
                       a key revoked since working again, and to review them.
-                      The same sentence ends `message`, and every 500 Restore
-                      Incomplete after the load.
+                      `message` holds the same sentence, as does every 500
+                      Restore Incomplete after the load.
                     example: 'API keys are as the backup held them: a key revoked since the backup works again, and one made since is gone. Review API keys on this instance in the Settings tab.'
         '400':
           description: >-
             `Bad Request` `No backup file provided` when the request holds no
             file. A multipart body the parser cannot read (cut off, or with
             no boundary) is `Upload Error` `The upload could not be read.
-            Nothing was changed.`; it answered 500 before 1.5.4. Every other
+            Nothing was changed.` Every other
             refusal is `Invalid Backup`: a filename not
             ending in `.zip`; a multipart body over the field limits every
             upload route shares (more than 20 text fields, a field name over
@@ -17163,8 +17167,7 @@ paths:
             does not appear to be a valid CozyVTT backup (database.sql not
             found inside ZIP)`; the other `Invalid Backup` messages give the
             reason and end "Nothing was changed." None of these changes
-            anything. Before 1.5.2 every refusal here but the missing file and
-            the incomplete backup answered 500.
+            anything.
           content:
             application/json:
               schema:
@@ -17213,8 +17216,7 @@ paths:
         '413':
           description: >-
             The upload is larger than 4 GB, or the archive unpacks to more than
-            10 GiB (`Backup Too Large`). Nothing was changed. (Before 1.5.2 this
-            answered 500.)
+            10 GiB (`Backup Too Large`). Nothing was changed.
           content:
             application/json:
               schema:
@@ -17249,21 +17251,21 @@ paths:
             restarted; the message
             says which, that the API keys are as the backup held them (after a
             load that stopped like that, if the database is the backup's) and
-            which backup holds the database as it was), a
+            which backup holds the database as it was), or a
             tool is not
-            available in the image, or Internal Server Error for a body that is cut
-            off or malformed (nothing changed)
+            available in the image
         '503':
           description: >-
             Another restore is replacing the database, and every API request is
-            refused until it ends (`Retry-After: 60`). Or, once the safety
-            backup is made, the server could not ask again whether whoever asked
-            is an administrator, because something else had their
-            account for 18 seconds or too many changes wait already (see
-            Changes that wait), or whether they are signed in, because the
-            session store could not be read within 5 seconds
-            (`Retry-After: 5`). Nothing was restored then, and the message says
-            so and that the safety backup is kept.
+            refused until it ends (`Retry-After: 60`). Or, before the safety
+            backup is made or once it is, the server could not ask again
+            whether whoever asked is signed in, because the
+            session store could not be read within 5 seconds; or, once it is
+            made, whether they are an administrator, because something else had
+            their account for 18 seconds or too many changes wait already (see
+            Changes that wait) (`Retry-After: 5`). Nothing was restored then,
+            and the message says so and, where the safety backup was made by
+            then, that it is kept.
           headers:
             Retry-After:
               description: Seconds to wait before trying again (60, or 5 where the server could not check who asked).
