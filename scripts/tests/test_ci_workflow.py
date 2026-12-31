@@ -100,6 +100,11 @@ class TheBackendJobs(unittest.TestCase):
         counts = re.findall(r'\$\{\{ matrix\.part \}\}(?:/| of )(\d+)', self.tests)
         self.assertEqual(counts, [str(len(parts))] * 2)
         self.assertEqual(self.tests.count('matrix.part'), 2)
+        # The developer's guide names the first and the last part, and one to run by hand.
+        with io.open(os.path.join(ROOT, 'docs', 'DEVELOPMENT.md'), encoding='utf-8') as f:
+            guide = f.read()
+        self.assertEqual(re.findall(r'\bpart (\d+) of (\d+)\b', guide), [('1', str(len(parts))), (str(len(parts)), str(len(parts)))])
+        self.assertEqual(re.findall(r'--shard=\d+/(\d+)', guide), [str(len(parts))])
 
     def test_each_part_runs_its_own_share_of_the_suite(self):
         self.assertEqual(len(re.findall(r'^      - run: npx jest --shard=\$\{\{ matrix\.part \}\}/\d+$', self.tests, re.M)), 1)

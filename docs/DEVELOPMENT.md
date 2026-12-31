@@ -955,13 +955,14 @@ The backend is checked by three kinds of job. `Backend checks` runs what is
 not a test, once: the schema compared with the migrations, the type check and
 lint. `Backend tests, part 1 of 4` to `part 4 of 4` run the Jest suite at the
 same time, each with a PostgreSQL of its own; Jest puts every test file in
-exactly one part. `Backend` runs last and passes only when the checks and all
-four parts succeeded, so one that failed, was cancelled, ran out of time or
+exactly one part. `Backend` runs last and passes only when the checks and
+every part succeeded, so one that failed, was cancelled, ran out of time or
 was skipped fails it. To run the files of one part yourself, add its number to
 the backend command: `npx jest --shard=2/4`. To change the number of parts,
-change it everywhere the `backend-tests` job writes it;
+change it everywhere the `backend-tests` job writes it, and here;
 `scripts/tests/test_ci_workflow.py` fails when the parts do not cover the
-suite or `Backend` does not wait for them all.
+suite, this guide gives another number or `Backend` does not wait for them
+all.
 
 What CI adds to the commands above:
 
