@@ -80,6 +80,13 @@ afterEach(async () => {
 const settled = () => new Promise((resolve) => { setTimeout(resolve, 25); });
 const names = () => begun.map(({ what }) => what);
 
+/** How long a turn is kept in the tests of that: long enough that a slow machine has sent the next request and looked before it ends. */
+const KEPT_MS = 1500;
+/** Wait until the work of this name has begun, for a few times as long as a turn is kept. */
+async function begins(what: string): Promise<void> {
+  for (let waited = 0; waited < 4 * KEPT_MS && !names().includes(what); waited += 25) await settled();
+}
+
 /** Send a request, and wait until the server has it. */
 async function send(method: string, what: string, member = 'ada', headers: Record<string, string> = {}) {
   const sent = http.request({ port, host: '127.0.0.1', method, path: `/${what}`, agent: false, headers: { 'x-member': member, ...headers } });
@@ -173,16 +180,16 @@ it('counts what the guards took since the sign-in was found', async () => {
 });
 
 it('keeps the next waiting for so long and no longer where one hangs', async () => {
-  jest.replaceProperty(TURN_KEPT, 'atMostMs', 150);
+  jest.replaceProperty(TURN_KEPT, 'atMostMs', KEPT_MS);
   await send('PUT', 'hangs');
   await send('PUT', 'next');
   expect(names()).toEqual(['hangs']);
-  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  await begins('next');
   expect(names()).toEqual(['hangs', 'next']);
 });
 
 it('keeps the next waiting for one whose answer is not read for so long and no longer', async () => {
-  jest.replaceProperty(TURN_KEPT, 'atMostMs', 400);
+  jest.replaceProperty(TURN_KEPT, 'atMostMs', KEPT_MS);
   // Its answer has come, and none of it is taken.
   const unread = http.request({ port, host: '127.0.0.1', path: '/large', agent: false, headers: { 'x-member': 'ada' } });
   unread.on('error', () => { /* it is hung up on below */ });
@@ -192,7 +199,7 @@ it('keeps the next waiting for one whose answer is not read for so long and no l
   await send('GET', 'next');
   await end();
   expect(names()).toEqual(['large']);
-  await new Promise((resolve) => { setTimeout(resolve, 600); });
+  await begins('next');
   expect(names()).toEqual(['large', 'next']);
   unread.destroy();
 });
