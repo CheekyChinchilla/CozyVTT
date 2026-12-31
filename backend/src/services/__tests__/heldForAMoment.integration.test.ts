@@ -25,12 +25,24 @@ afterAll(async () => {
 
 const nobodyHasIt = async () => (await prisma.$queryRaw<unknown[]>`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE SKIP LOCKED`).length === 1;
 
-it('is begun once where an ordinary change of somebody else’s takes a tenth of a second to be saved', async () => {
-  // The database keeps the time, so that a busy test process does not lengthen it.
-  const saving = prisma.$transaction([
-    prisma.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`,
-    prisma.$queryRaw`SELECT 1 AS slept FROM pg_sleep(0.1)`,
-  ]);
+/**
+ * Someone else's change of the campaign that is saved 60 ms after another change
+ * comes to wait for it, or in 15 seconds where none does. The database does all
+ * of it in one statement, so however late this process is, it is no longer.
+ */
+const savedInAMoment = () => prisma.$executeRawUnsafe(`
+  DO $$ BEGIN
+    PERFORM id FROM "Campaign" WHERE id = '${campaignId}' FOR UPDATE;
+    FOR tries IN 1..3000 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)));
+      PERFORM pg_sleep(0.005);
+    END LOOP;
+    PERFORM pg_sleep(0.06);
+  END $$`);
+
+it('is begun once where an ordinary change of somebody else’s takes 60 milliseconds more to be saved', async () => {
+  // `then` is what sends it.
+  const saving = savedInAMoment().then(() => undefined);
   await soon(async () => !(await nobodyHasIt()));
 
   let begun = 0;
