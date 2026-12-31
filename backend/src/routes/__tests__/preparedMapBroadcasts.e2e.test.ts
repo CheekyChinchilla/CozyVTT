@@ -12,10 +12,11 @@
 
 import { randomUUID } from 'crypto';
 import request from 'supertest';
+import { atAStandstill } from '../../__tests__/helpers/atRest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma as appPrisma } from '../../config/database';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { ARE_YOU_THERE, createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { applyRoleToLiveSockets } from '../../websocket/utils';
 import * as mapTokens from '../../utils/mapTokens';
@@ -142,11 +143,11 @@ describe.each(SOURCES)('%s', (_source, event, gmEvent, act) => {
   const gmHears = gmEvent === 'GM' ? event : gmEvent;
 
   it('reaches no player for a prepared map, and reaches the GM', async () => {
-    const quiet = expectNoEvent(player, event, 800);
+    const quiet = server.silent(player, event);
     const heard = waitForEvent<{ mapId: string }>(gm, gmHears);
     await act(preparedId);
     expect((await heard).mapId).toBe(preparedId);
-    await quiet;
+    await quiet();
   });
 
   it('reaches a player for the map the campaign is showing', async () => {
@@ -166,11 +167,11 @@ describe('deleting a map the table is not on', () => {
         width: 4, height: 4, gridSize: 50, tokens: [], annotations: [],
       },
     })).id;
-    const quiet = expectNoEvent(player, 'map.deleted', 800);
+    const quiet = server.silent(player, 'map.deleted');
     const heard = waitForEvent<{ mapId: string }>(gm, 'map.deleted');
     expect((await rest.delete(`/api/campaigns/${campaignId}/maps/${doomed}`)).status).toBe(200);
     expect((await heard).mapId).toBe(doomed);
-    await quiet;
+    await quiet();
   });
 });
 
@@ -182,16 +183,15 @@ describe('a change made over REST to a map the table is not on', () => {
   /** Every event the server sends a socket until it is stopped, by name. */
   function everythingSentTo(socket: ClientSocket): () => Sent {
     const sent: Sent = [];
-    const keep = (event: string, data: unknown) => { sent.push([event, data]); };
+    const keep = (event: string, data: unknown) => { if (event !== ARE_YOU_THERE) sent.push([event, data]); };
     socket.onAny(keep);
     return () => { socket.offAny(keep); return sent; };
   }
-  const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
-  /** What the GM's page and a player's are sent while `act` runs, and for long enough after it. */
+  /** What the GM's page and a player's are sent while `act` runs, and by all it sets off. */
   async function sentWhile(act: () => Promise<void>): Promise<{ toGm: Sent; toPlayer: Sent }> {
     const [ofGm, ofPlayer] = [gm, player].map(everythingSentTo);
     await act();
-    await pause(500);
+    await server.quiet();
     return { toGm: ofGm(), toPlayer: ofPlayer() };
   }
   const ok = (answer: request.Response, status = 200) => { expect([answer.status, answer.body]).toEqual([status, answer.body]); return answer; };
@@ -434,7 +434,7 @@ describe('a change made over REST to a map the table is not on', () => {
         const held = holdNextMapAnnouncement();
         await held.there;
         const later = rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'Second' }).then(ok);
-        await pause(300);
+        await atAStandstill();
         held.letGo();
         await later;
       });
@@ -450,7 +450,7 @@ describe('a change made over REST to a map the table is not on', () => {
         const held = holdNextMapAnnouncement();
         await held.there;
         const later = rest.delete(`${maps(preparedId)}/tokens/ash`).then(ok);
-        await pause(300);
+        await atAStandstill();
         held.letGo();
         await later;
       });
@@ -465,7 +465,7 @@ describe('a change made over REST to a map the table is not on', () => {
         const smaller = rest.put(maps(otherId)).send({ width: 4, height: 4 }).then(ok);
         await held.there;
         const moved = rest.put(`${maps(otherId)}/tokens/ash`).send({ position: { x: 0, y: 1 } }).then(ok);
-        await pause(300);
+        await atAStandstill();
         held.letGo();
         await Promise.all([smaller, moved]);
       });
@@ -482,7 +482,7 @@ describe('a change made over REST to a map the table is not on', () => {
         const first = rest.put(maps(preparedId)).send({ name: 'Named first' }).then(ok);
         await held.there;
         const second = rest.put(maps(preparedId)).send({ name: 'Named second' }).then(ok);
-        await pause(300);
+        await atAStandstill();
         held.letGo();
         await Promise.all([first, second]);
       });

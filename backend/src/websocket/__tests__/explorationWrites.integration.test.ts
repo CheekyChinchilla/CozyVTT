@@ -16,7 +16,8 @@
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
-import { createWsTestServer, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
+import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { restored } from '../../__tests__/helpers/restored';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { backgroundWork } from '../../utils/backgroundWork';
@@ -85,7 +86,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   // A fresh second for the writes and for the ceiling.
-  await sleep(1100);
+  await server.quiet();
+  forgetUnwrittenReveals();
   await prisma.mapExploration.deleteMany({ where: { mapId } });
 });
 
@@ -101,7 +103,7 @@ describe('exploration:reveal', () => {
     const writes = jest.spyOn(prisma, '$transaction');
 
     for (let i = 0; i < 10; i += 1) player.emit('exploration:reveal', { mapId, cells: [i] });
-    await sleep(1600);
+    await server.quiet();
 
     expect(writes.mock.calls.length).toBeLessThanOrEqual(2);
     expect(await remembered()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
@@ -114,11 +116,11 @@ describe('exploration:reveal', () => {
     const looked = jest.spyOn(prisma.mapExploration, 'findUnique');
 
     player.emit('exploration:reveal', { mapId, cells: [30 * 30, 30 * 30 + 1, 4_000_000_000] });
-    await sleep(1600);
+    await server.quiet();
     expect(looked).not.toHaveBeenCalled();
 
     player.emit('exploration:reveal', { mapId, cells: [30 * 30 - 1, 30 * 30] });
-    await sleep(600);
+    await server.quiet();
     expect(await remembered()).toEqual([30 * 30 - 1]);
     player.disconnect();
   });
@@ -146,7 +148,7 @@ describe('exploration:reveal', () => {
     };
     // Written at once, so what comes within the second is written together.
     other.emit('exploration:reveal', { mapId, cells: [0] });
-    await sleep(300);
+    await server.quiet();
     expect(await rememberedOf([1, 2, 5], () => { other.emit('exploration:reveal', { mapId, cells: [5, 6] }); })).toEqual([0, 5, 6]);
     expect(await rememberedOf([3, 4])).toEqual([0, 5, 6]);
     other.disconnect();
@@ -155,12 +157,12 @@ describe('exploration:reveal', () => {
   it('writes and sends nothing for cells already remembered', async () => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
     player.emit('exploration:reveal', { mapId, cells: [1, 2, 3] });
-    await sleep(1200);
+    await server.quiet();
     const writes = jest.spyOn(prisma, '$transaction');
 
-    const quiet = expectNoEvent(player, 'exploration:state', 1500);
+    const quiet = server.silent(player, 'exploration:state');
     player.emit('exploration:reveal', { mapId, cells: [1, 2, 3] });
-    await quiet;
+    await quiet();
 
     expect(writes).toHaveBeenCalledTimes(0);
     player.disconnect();
@@ -177,7 +179,7 @@ describe('exploration:reveal', () => {
       second.emit('exploration:reveal', { mapId, cells: [200 + i] });
       await sleep(70);
     }
-    await sleep(1600);
+    await server.quiet();
 
     const cells = await remembered();
     for (let i = 0; i < 14; i += 1) {
@@ -192,9 +194,9 @@ describe('exploration:reveal', () => {
   it('counts a report waiting to be written as work under way until it is written', async () => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
     player.emit('exploration:reveal', { mapId, cells: [7] });
-    await sleep(200);
+    await server.quiet();
     player.emit('exploration:reveal', { mapId, cells: [8] });
-    await sleep(150);
+    await soon(() => backgroundWork.underWay.includes('explored ground written'));
 
     expect(backgroundWork.underWay).toContain('explored ground written');
     await backgroundWork.finished();
@@ -208,12 +210,12 @@ describe('exploration:reveal', () => {
   ])('reports still waiting to be written %s', async (_what, fails, held) => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
     player.emit('exploration:reveal', { mapId, cells: [7] });
-    await sleep(200);
+    await server.quiet();
     player.emit('exploration:reveal', { mapId, cells: [8] });
-    await sleep(150);
+    await soon(() => backgroundWork.underWay.includes('explored ground written'));
     await restored(() => { if (!fails) forgetUnwrittenReveals(); }, fails);
     player.emit('exploration:reveal', { mapId, cells: [9] });
-    await sleep(1300);
+    await server.quiet();
 
     expect(await remembered()).toEqual(held);
     expect(backgroundWork.underWay).toEqual([]);
@@ -238,9 +240,9 @@ describe('exploration:reveal', () => {
     await isAsked;
     await restored(() => { if (!fails) forgetUnwrittenReveals(); }, fails);
     goOn();
-    await sleep(150);
+    await server.quiet();
     player.emit('exploration:reveal', { mapId, cells: [9] });
-    await sleep(1300);
+    await server.quiet();
 
     expect(await remembered()).toEqual(held);
     expect(backgroundWork.underWay).toEqual([]);
@@ -250,11 +252,11 @@ describe('exploration:reveal', () => {
   it('tries a report no more that was refused in the restored database', async () => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
     player.emit('exploration:reveal', { mapId, cells: [7] });
-    await sleep(200);
+    await server.quiet();
     player.emit('exploration:reveal', { mapId, cells: [8] });
-    await sleep(150);
+    await soon(() => backgroundWork.underWay.includes('explored ground written'));
     await restored();
-    await sleep(1100);
+    await server.quiet();
 
     expect(backgroundWork.underWay).toEqual([]);
     expect(await remembered()).toEqual([7]);
@@ -265,14 +267,14 @@ describe('exploration:reveal', () => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     player.emit('exploration:reveal', { mapId, cells: [7] });
-    await sleep(200);
+    await server.quiet();
     player.emit('exploration:reveal', { mapId, cells: [8] });
     // Queued by now, and not due to be written for most of a second. (A
     // report that reaches the server after the reset is written, as it should
     // be: the player saw those cells after it.)
-    await sleep(150);
+    await soon(() => backgroundWork.underWay.includes('explored ground written'));
     gm.emit('exploration:reset', { mapId });
-    await sleep(1600);
+    await server.quiet();
 
     expect(await remembered()).toEqual([]);
     player.disconnect();

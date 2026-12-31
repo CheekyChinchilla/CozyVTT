@@ -712,10 +712,12 @@ Some of those deserve a note:
   has done everything the clients sent it, has no such work, no database query
   and no timer due soon left (`atRest.ts` beside it), and every client has
   answered a question sent to it after everything else.
-  `settled()` and `told()` of `foggedTable.ts` wait the same way. A test that
-  holds the server up, by a lock or a read, waits with `atAStandstill()` or
-  `settledWhileHeldUp()` until it lets go: `quiet()` would wait for as long as
-  the server lets anything be held.
+  `server.silent(client, 'event')` listens and answers with the function that
+  waits for that and fails if the event came; `settled()` and `told()` of
+  `foggedTable.ts` wait the same way. A test that holds the server up, by a
+  lock or a read, waits with `atAStandstill()` or `settledWhileHeldUp()`
+  until it lets go: `quiet()` would wait for as long as the server lets
+  anything be held.
 - **A test that needs the server to survive a request runs it as a process of
   its own.** An uncaught exception inside Jest fails the test and nothing
   else, so it cannot show that a request would end the real server.

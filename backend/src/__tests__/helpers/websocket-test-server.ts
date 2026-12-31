@@ -84,6 +84,12 @@ export interface WsTestServer {
   quiet(passing?: number): Promise<void>;
   /** Let so long go by for the limits on how often a person may do something, and for nothing else. */
   later(ms: number): void;
+  /**
+   * Listen for events a client is not to be sent. The function answered waits
+   * until the server is quiet, and fails if one of them came: called once
+   * what might send them has been asked for.
+   */
+  silent(client: ClientSocket, ...events: string[]): () => Promise<void>;
   close(): Promise<void>;
 }
 
@@ -263,6 +269,17 @@ export async function createWsTestServer(options: { sweep?: boolean; joinLimit?:
     ahead += ms;
   }
 
+  function silent(client: ClientSocket, ...events: string[]): () => Promise<void> {
+    const came: string[] = [];
+    const listeners = events.map((event) => [event, (data: unknown) => { came.push(`"${event}": ${JSON.stringify(data)}`); }] as const);
+    for (const [event, listener] of listeners) client.on(event, listener);
+    return async () => {
+      await quiet();
+      for (const [event, listener] of listeners) client.off(event, listener);
+      if (came.length > 0) throw new Error(`A client was sent what it was not to be: ${came.join('; ')}`);
+    };
+  }
+
   async function close(): Promise<void> {
     for (const client of openClients) {
       client.disconnect();
@@ -271,7 +288,7 @@ export async function createWsTestServer(options: { sweep?: boolean; joinLimit?:
     await new Promise<void>((resolve) => httpServer.close(() => resolve()));
   }
 
-  return { httpServer, io, url, loginAs, sessionWith, attempt, logout, connectClient, connectAndAuth, heard, quiet, later, close };
+  return { httpServer, io, url, loginAs, sessionWith, attempt, logout, connectClient, connectAndAuth, heard, quiet, later, silent, close };
 }
 
 /** Wait for a single occurrence of an event. A limit of its own is for a test of how soon it comes. */

@@ -18,7 +18,7 @@ import { prisma } from '../../config/database';
 import { NOT_MADE } from '../../utils/refused';
 import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
-import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
 import {
   DUPLICATE_WALL_ID_MESSAGE, MAX_LIGHT_SOURCES, MAX_WALL_PARTS, MAX_WALL_SEGMENTS, TOO_MANY_LIGHTS_MESSAGE, TOO_MANY_WALLS_MESSAGE, WALL_PARTS_MESSAGE,
@@ -41,7 +41,6 @@ type Answer = { ok: true } | { ok: false; error: string };
 
 const wall = () => ({ id: randomUUID(), x1: 100, y1: 100, x2: 300, y2: 100, type: 'wall' });
 const light = () => ({ id: randomUUID(), x: 500, y: 500, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true });
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A map of the campaign, empty or already holding as many walls and lights as a map may. */
 async function mapOf(full: boolean): Promise<string> {
@@ -63,12 +62,12 @@ const counts = async (mapId: string) => {
 
 /** Send an edit with an acknowledgement, and the answer, which must come with no `error` event. */
 async function asked(page: ClientSocket, event: string, data: object): Promise<Answer> {
-  const noError = expectNoEvent(page, 'error', 500);
+  const noError = server.silent(page, 'error');
   const answer = await new Promise<Answer>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`no answer to ${event}`)), 5000);
     page.emit(event, data, (reply: Answer) => { clearTimeout(timer); resolve(reply); });
   });
-  await noError;
+  await noError();
   return answer;
 }
 
@@ -93,7 +92,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   // A fresh second for the edit ceiling.
-  await sleep(1100);
+  await server.quiet();
 });
 
 afterAll(async () => {
@@ -362,9 +361,9 @@ describe('fog:operation', () => {
     const answers = await burst(page, 11, 'fog:operation', { mapId, operation: reveal });
     expect(answers.filter((a) => !a.ok)).toEqual([{ ok: false, error: TOO_MANY_FOG_OPERATIONS_MESSAGE }]);
 
-    const quiet = expectNoEvent(page, 'error', 300);
+    const quiet = server.silent(page, 'error');
     page.emit('fog:operation', { mapId, operation: reveal });
-    await quiet;
+    await quiet();
     page.disconnect();
   });
 });

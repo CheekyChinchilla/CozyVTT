@@ -19,7 +19,7 @@
 import { randomUUID } from 'crypto';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
-import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { AckAnswer } from '../ack';
 import { applyRoleToLiveSockets } from '../utils';
 import { DRAWING_LIMITS, DRAWING_OUTSIDE_MAP_MESSAGE, DRAWING_LAYER_REFUSAL, MARKUP_SHARE_FULL, CLEAR_MEMBER_REFUSAL } from '../../validators/drawings';
@@ -118,7 +118,7 @@ beforeEach(async () => {
   await prisma.mapDrawing.deleteMany({ where: { mapId: { in: [shownId, preparedId, foreignId] } } });
   await prisma.campaign.update({ where: { id: campaignId }, data: { status: 'ACTIVE', playersMayDraw: true } });
   // The flood ceilings are per user; a second apart, every case starts with its allowance.
-  await sleep(1100);
+  await server.quiet();
 });
 
 afterAll(async () => {
@@ -154,12 +154,12 @@ describe('drawing:add', () => {
   it('sends a drawing for the GM alone to the GM\'s sockets and to nobody else', async () => {
     const table = await seat();
     const secondTab = await server.connectAndAuth(cookies.gm, campaignId);
-    const nothing = (['p1', 'p2', 'spectator'] as const).map((who) => expectNoEvent(table[who], 'drawing:added', 800));
+    const nothing = (['p1', 'p2', 'spectator'] as const).map((who) => server.silent(table[who], 'drawing:added'));
     const gmHears = waitForEvent<{ drawing: { audience: string } }>(secondTab, 'drawing:added');
     const answer = await ask(table.gm, 'drawing:add', { mapId: shownId, drawing: { ...line(), audience: 'GM' } });
     expect(answer.ok).toBe(true);
     expect((await gmHears).drawing.audience).toBe('GM');
-    await Promise.all(nothing);
+    for (const quiet of nothing) await quiet();
     leave(table);
     secondTab.disconnect();
   });
@@ -184,9 +184,9 @@ describe('drawing:add', () => {
   ])('refuses a player while the campaign is %s with Players may draw %s, and stores nothing', async (status, playersMayDraw, message) => {
     await prisma.campaign.update({ where: { id: campaignId }, data: { status: status as 'PAUSED', playersMayDraw } });
     const table = await seat();
-    const quiet = expectNoEvent(table.gm, 'drawing:added', 500);
+    const quiet = server.silent(table.gm, 'drawing:added');
     expect(await ask(table.p1, 'drawing:add', { mapId: shownId, drawing: line() })).toEqual({ ok: false, error: message });
-    await quiet;
+    await quiet();
     expect(await prisma.mapDrawing.count({ where: { mapId: shownId } })).toBe(0);
     leave(table);
   });
@@ -231,11 +231,11 @@ describe('drawing:add', () => {
   it('refuses a player on a prepared map, and sends the GM\'s drawing there to the GM alone', async () => {
     const table = await seat();
     expect(await ask(table.p1, 'drawing:add', { mapId: preparedId, drawing: line() })).toEqual({ ok: false, error: 'Map not found' });
-    const quiet = expectNoEvent(table.p1, 'drawing:added', 800);
+    const quiet = server.silent(table.p1, 'drawing:added');
     const gmHears = waitForEvent<{ mapId: string }>(table.gm, 'drawing:added');
     expect((await ask(table.gm, 'drawing:add', { mapId: preparedId, drawing: line() })).ok).toBe(true);
     expect((await gmHears).mapId).toBe(preparedId);
-    await quiet;
+    await quiet();
     leave(table);
   });
 
@@ -469,9 +469,9 @@ describe('drawing:remove', () => {
     const secret = await stored(shownId, ids.gm, { audience: 'GM' });
     const orphan = await stored(shownId, null);
     const table = await seat();
-    const quiet = expectNoEvent(table.p1, 'drawing:removed', 600);
+    const quiet = server.silent(table.p1, 'drawing:removed');
     expect((await ask(table.gm, 'drawing:remove', { mapId: shownId, drawingId: secret.id })).ok).toBe(true);
-    await quiet;
+    await quiet();
     const told = waitForEvent(table.p1, 'drawing:removed');
     expect((await ask(table.gm, 'drawing:remove', { mapId: shownId, drawingId: orphan.id })).ok).toBe(true);
     await told;
@@ -527,9 +527,9 @@ describe('drawing:clear_mine', () => {
 
   it('tells nobody when there was nothing to clear', async () => {
     const table = await seat();
-    const quiet = expectNoEvent(table.gm, 'drawings:cleared', 600);
+    const quiet = server.silent(table.gm, 'drawings:cleared');
     expect((await ask(table.p1, 'drawing:clear_mine', { mapId: shownId })).ok).toBe(true);
-    await quiet;
+    await quiet();
     leave(table);
   });
 });
@@ -582,11 +582,11 @@ describe('drawing:clear', () => {
   it('tells only the GM when every drawing cleared was for the GM alone', async () => {
     await stored(shownId, ids.gm, { audience: 'GM' });
     const table = await seat();
-    const quiet = expectNoEvent(table.p1, 'drawings:cleared', 600);
+    const quiet = server.silent(table.p1, 'drawings:cleared');
     const gmHears = waitForEvent(table.gm, 'drawings:cleared');
     expect((await ask(table.gm, 'drawing:clear', { mapId: shownId, layer: 'MARKUP' })).ok).toBe(true);
     await gmHears;
-    await quiet;
+    await quiet();
     leave(table);
   });
 
@@ -606,7 +606,7 @@ describe('drawing:clear', () => {
 describe('drawing:clear naming one member', () => {
   // Five clears every ten seconds from one user: this describe starts with
   // the GM's whole allowance, and uses four.
-  beforeAll(() => sleep(10100));
+  beforeAll(() => { server.later(10_100); });
 
   it('erases one member\'s drawings for everyone when it names them, and nobody else\'s', async () => {
     const theirs = [await stored(shownId, ids.p1), await stored(shownId, ids.p1)];
@@ -636,10 +636,10 @@ describe('drawing:clear naming one member', () => {
   it('erases nothing, and tells nobody, for someone with no drawing on the map, and refuses what is not an id', async () => {
     await stored(shownId, ids.p1);
     const table = await seat();
-    const quiet = expectNoEvent(table.p1, 'drawings:cleared', 600);
+    const quiet = server.silent(table.p1, 'drawings:cleared');
     expect(await ask(table.gm, 'drawing:clear', { mapId: shownId, layer: 'MARKUP', authorId: randomUUID() })).toEqual({ ok: true });
     expect(await ask(table.gm, 'drawing:clear', { mapId: shownId, layer: 'MARKUP', authorId: 'mara' })).toEqual({ ok: false, error: CLEAR_MEMBER_REFUSAL });
-    await quiet;
+    await quiet();
     expect(await prisma.mapDrawing.count({ where: { mapId: shownId } })).toBe(1);
     leave(table);
   });
@@ -696,10 +696,10 @@ describe('drawings:request', () => {
   it('answers a player nothing about a prepared map or another campaign\'s, and the GM about a prepared one', async () => {
     await stored(preparedId, ids.gm);
     const table = await seat();
-    const silence = expectNoEvent(table.p1, 'drawings:state', 600);
+    const silence = server.silent(table.p1, 'drawings:state');
     table.p1.emit('drawings:request', { mapId: preparedId });
     table.p1.emit('drawings:request', { mapId: foreignId });
-    await silence;
+    await silence();
     const gmState = waitForEvent<{ mapId: string; drawings: unknown[] }>(table.gm, 'drawings:state');
     table.gm.emit('drawings:request', { mapId: preparedId });
     expect((await gmState).drawings).toHaveLength(1);
@@ -715,7 +715,7 @@ describe('drawing:preview', () => {
   it('sends a player\'s frame to everyone else on the map, for everyone, with who drew it', async () => {
     const table = await seat();
     const heard = (['gm', 'p2', 'spectator'] as const).map((who) => waitForEvent(table[who], 'drawing:previewed'));
-    const notBack = expectNoEvent(table.p1, 'drawing:previewed', 600);
+    const notBack = server.silent(table.p1, 'drawing:previewed');
     table.p1.emit('drawing:preview', { mapId: shownId, preview: frame({ audience: 'GM' }) });
     for (const event of await Promise.all(heard)) {
       expect(event).toEqual({
@@ -723,18 +723,18 @@ describe('drawing:preview', () => {
         preview: { previewId: 'stroke-9', kind: 'pen', color: '#d94f3d', width: 3, audience: 'ALL', laser: false, points: [[1, 1], [4, 6]], end: false },
       });
     }
-    await notBack;
+    await notBack();
     leave(table);
   });
 
   it('sends the GM\'s frame for the GM alone to the GM\'s other sockets only, and the laser pointer to everyone', async () => {
     const table = await seat();
     const secondTab = await server.connectAndAuth(cookies.gm, campaignId);
-    const quiet = expectNoEvent(table.p1, 'drawing:previewed', 600);
+    const quiet = server.silent(table.p1, 'drawing:previewed');
     const gmHears = waitForEvent(secondTab, 'drawing:previewed');
     table.gm.emit('drawing:preview', { mapId: shownId, preview: frame({ audience: 'GM' }) });
     await gmHears;
-    await quiet;
+    await quiet();
     const laser = waitForEvent<{ preview: { laser: boolean; audience: string } }>(table.p1, 'drawing:previewed');
     table.gm.emit('drawing:preview', { mapId: shownId, preview: frame({ previewId: 'laser-1', audience: 'GM', laser: true }) });
     expect((await laser).preview).toMatchObject({ laser: true, audience: 'ALL' });
@@ -749,43 +749,43 @@ describe('drawing:preview', () => {
   ] as const)('drops a frame from %s without a word', async (_what, who, status, playersMayDraw) => {
     await prisma.campaign.update({ where: { id: campaignId }, data: { status, playersMayDraw } });
     const table = await seat();
-    const quiet = expectNoEvent(table.gm, 'drawing:previewed', 600);
-    const noError = expectNoEvent(table[who], 'error', 600);
+    const quiet = server.silent(table.gm, 'drawing:previewed');
+    const noError = server.silent(table[who], 'error');
     table[who].emit('drawing:preview', { mapId: shownId, preview: frame() });
-    await quiet;
-    await noError;
+    await quiet();
+    await noError();
     leave(table);
   });
 
   it('drops a player\'s frame on a prepared map, and sends the GM\'s there to the GM alone', async () => {
     const table = await seat();
     const secondTab = await server.connectAndAuth(cookies.gm, campaignId);
-    const quietGm = expectNoEvent(secondTab, 'drawing:previewed', 600);
+    const quietGm = server.silent(secondTab, 'drawing:previewed');
     table.p1.emit('drawing:preview', { mapId: preparedId, preview: frame() });
-    await quietGm;
-    const quietPlayer = expectNoEvent(table.p1, 'drawing:previewed', 600);
+    await quietGm();
+    const quietPlayer = server.silent(table.p1, 'drawing:previewed');
     const gmHears = waitForEvent<{ mapId: string }>(secondTab, 'drawing:previewed');
     table.gm.emit('drawing:preview', { mapId: preparedId, preview: frame({ previewId: 'prep-1' }) });
     expect((await gmHears).mapId).toBe(preparedId);
-    await quietPlayer;
+    await quietPlayer();
     leave(table);
     secondTab.disconnect();
   });
 
   it('drops a frame with more new points than a frame carries', async () => {
     const table = await seat();
-    const quiet = expectNoEvent(table.gm, 'drawing:previewed', 600);
+    const quiet = server.silent(table.gm, 'drawing:previewed');
     table.p1.emit('drawing:preview', { mapId: shownId, preview: frame({ points: Array.from({ length: DRAWING_LIMITS.maxPreviewPoints + 1 }, () => [1, 1]) }) });
-    await quiet;
+    await quiet();
     leave(table);
   });
 
   it('passes on at most 60 frames a second from one user, and says nothing of the rest', async () => {
     const table = await seat();
     const heard = collect(table.gm, 'drawing:previewed');
-    const noError = expectNoEvent(table.p1, 'error', 1500);
+    const noError = server.silent(table.p1, 'error');
     for (let i = 0; i < 100; i += 1) table.p1.emit('drawing:preview', { mapId: shownId, preview: frame({ points: [[i, i]] }) });
-    await noError;
+    await noError();
     expect(heard.length).toBe(60);
     leave(table);
   });
@@ -794,12 +794,12 @@ describe('drawing:preview', () => {
     const table = await seat();
     const heard = collect(table.gm, 'drawing:previewed');
     table.p1.emit('drawing:preview', { mapId: shownId, preview: frame() });
-    await sleep(300);
+    await server.quiet();
     expect(heard).toHaveLength(1);
     await prisma.campaign.update({ where: { id: campaignId }, data: { playersMayDraw: false } });
     await sleep(1100);
     table.p1.emit('drawing:preview', { mapId: shownId, preview: frame({ points: [[9, 9]] }) });
-    await sleep(500);
+    await server.quiet();
     expect(heard).toHaveLength(1);
     leave(table);
   });
