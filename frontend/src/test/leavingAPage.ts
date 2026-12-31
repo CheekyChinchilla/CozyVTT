@@ -31,14 +31,19 @@ export async function goBack(): Promise<void> {
   await historySettles();
 }
 
+/** The seconds the presses of this file have let go by. */
+let secondsGone = 0;
+
 /**
  * Do `press` as if a second had gone by, for a button that puts away a secret
- * shown once: it does nothing until there has been time to see it
- * (hooks/useOnceSeen.ts).
+ * shown once, or goes on from a step of the setup wizard: it does nothing until
+ * there has been time to see it (hooks/useOnceSeen.ts). The next one is a second
+ * after this, so what this press brings has been seen by then.
  */
 export function aMomentLater<T>(press: () => T): T {
+  secondsGone += 1;
   const now = performance.now.bind(performance);
-  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + 1000);
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + secondsGone * 1000);
   try {
     return press();
   } finally {

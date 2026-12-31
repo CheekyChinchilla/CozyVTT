@@ -143,6 +143,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Enter goes on from every box that asks for a password.** It did nothing in **Regenerate** for an API key, nor on any step of the first setup, where only the button worked.
 
+- **A quick second press of Next in the setup wizard no longer acts on a step you have not seen.** It could go past **System Configuration**, where public registration is set, or finish the setup before its review was shown. A new step now takes no press in its first moment.
+
 - **A test email that fails says to check your SMTP settings.** **Settings** in the Admin Panel showed the mail server's own reason and nothing else.
 
 - **A character sheet says plainly when the server did not answer in time.** A slow save showed a technical message with a count of milliseconds. It now tells you to check your connection and try again, and what you typed stays in the form.

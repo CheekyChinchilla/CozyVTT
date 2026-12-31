@@ -178,7 +178,8 @@ that the same words come anew.
 
 Something shown once, such as a new API key, has the focus on its Copy as it comes, and the button that puts
 it away does so through `useOnceSeen` (`src/hooks/useOnceSeen.ts`), so a second Enter cannot lose it.
-`src/__tests__/shownOnceKeys.test.tsx` finds every file that shows one and draws each.
+`src/__tests__/shownOnceKeys.test.tsx` finds every file that shows one and draws each. Each step of the setup
+wizard goes on through it too, so a double press on **Next** cannot act on a step nobody has seen.
 
 A small menu or box that opens over the page beside its button takes its keys from `useSmallMenu`
 (`src/hooks/useSmallMenu.ts`): the arrow keys go through it, Escape and a choice put the focus back on

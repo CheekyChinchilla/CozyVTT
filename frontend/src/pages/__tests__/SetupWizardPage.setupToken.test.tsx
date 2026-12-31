@@ -11,6 +11,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import { aMomentLater } from '@/test/leavingAPage';
 import SetupWizardPage from '../SetupWizardPage';
 
 vi.mock('framer-motion', () => {
@@ -73,13 +74,13 @@ function pressEnter(box: HTMLElement) {
   const owned = box instanceof HTMLInputElement ? [...(box.form?.elements ?? [])] : [];
   const button = owned.find((el) => el instanceof HTMLButtonElement && el.type === 'submit');
   if (!button) throw new Error('Enter does nothing here');
-  fireEvent.click(button);
+  aMomentLater(() => fireEvent.click(button));
 }
 
 async function reachReview() {
-  fireEvent.click(screen.getByRole('button', { name: /next/i }));
+  aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
   await screen.findByText('System Configuration');
-  fireEvent.click(screen.getByRole('button', { name: /next/i }));
+  aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
   await screen.findByText('Review & Confirm');
 }
 
@@ -95,7 +96,7 @@ describe('SetupWizardPage', () => {
     await openAccountStep();
     fillAccount(false);
 
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Setup token is required');
     const box = screen.getByLabelText('Setup token');
@@ -109,7 +110,7 @@ describe('SetupWizardPage', () => {
     await openAccountStep();
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } });
 
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
 
     await screen.findAllByRole('alert');
     for (const label of ['Setup token', 'Display Name', 'Email Address', 'Password', 'Confirm Password']) {
@@ -125,7 +126,7 @@ describe('SetupWizardPage', () => {
     fillAccount(true);
     await reachReview();
 
-    fireEvent.click(screen.getByRole('button', { name: /complete setup/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /complete setup/i })));
 
     await waitFor(() => expect(setupService.initializeSetup).toHaveBeenCalledTimes(1));
     expect(setupService.initializeSetup).toHaveBeenCalledWith(
@@ -155,17 +156,17 @@ describe('SetupWizardPage', () => {
     setupService.initializeSetup.mockResolvedValue({ message: 'Setup completed successfully', user: { id: 'u1', platformRole: 'ADMIN' } });
     await openAccountStep();
     fillAccount(true);
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
     await screen.findByText('System Configuration');
 
     expect(screen.getByLabelText(/Instance Name/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/Timezone/)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
     await screen.findByText('Review & Confirm');
     expect(screen.queryByText(/Timezone/)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /complete setup/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /complete setup/i })));
     await waitFor(() => expect(setupService.initializeSetup).toHaveBeenCalledTimes(1));
     expect(setupService.initializeSetup.mock.calls[0][0]).not.toHaveProperty('timezone');
   });
@@ -177,7 +178,7 @@ describe('SetupWizardPage', () => {
     fillAccount(true);
     await reachReview();
 
-    fireEvent.click(screen.getByRole('button', { name: /complete setup/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /complete setup/i })));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(adoptSession).not.toHaveBeenCalled();

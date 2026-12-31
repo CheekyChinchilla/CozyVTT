@@ -4,10 +4,11 @@
 // Multi-step wizard with form validation
 // ============================================
 
-import { useState, useEffect, FormEvent } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMotionExit } from '@/utils/motion';
+import { useOnceSeen } from '@/hooks/useOnceSeen';
 import { Shield, Settings, CheckCircle, ArrowRight, ArrowLeft, Loader2 } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { setupService } from '@/services/setup.service';
@@ -186,12 +187,8 @@ export default function SetupWizardPage() {
     }
   };
 
-  /** The form of the step shown, which Next submits, as Enter in one of its boxes does. */
+  /** The form of the step shown, which the button under the steps submits. */
   const stepFormId = `setup-step-${currentStep}`;
-  const handleStep = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    handleNext();
-  };
 
   const handleBack = () => {
     setError(null);
@@ -205,8 +202,7 @@ export default function SetupWizardPage() {
   // Submit
   // ============================================
 
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const handleSubmit = async () => {
     setError(null);
     setLoading(true);
 
@@ -351,9 +347,9 @@ export default function SetupWizardPage() {
           >
             {/* Within what moves: a step on its way out keeps its own handler,
                 so a key held down cannot go on from the step after it. */}
-            <form id={stepFormId} onSubmit={handleStep} noValidate>
+            <StepForm id={stepFormId} isFirst={currentStep === 1} onDone={currentStep < totalSteps ? handleNext : handleSubmit}>
               {renderStep()}
-            </form>
+            </StepForm>
           </motion.div>
         </AnimatePresence>
 
@@ -371,63 +367,79 @@ export default function SetupWizardPage() {
             Back
           </Button>
 
-          {/* TODO(accounts): the second click of a double click on Next of step 3
-              lands on Complete Setup, which has taken its place, and sends the
-              setup before the review has been seen. It should do nothing until
-              the review has had time to be seen (hooks/useOnceSeen). */}
-          {currentStep < totalSteps ? (
-            <Button
-              type="submit"
-              form={stepFormId}
-              busy={loading}
-              className="flex items-center gap-2"
-            >
-              Next
-              <ArrowRight className="w-4 h-4" />
-            </Button>
-          ) : (
-            <form onSubmit={handleSubmit} className="inline">
-              <Button
-                type="submit"
-                busy={loading}
-                className="flex items-center gap-2"
-              >
-                {loading ? (
-                  <>
-                    <svg
-                      className="animate-spin h-4 w-4"
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                    >
-                      <circle
-                        className="opacity-25"
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        stroke="currentColor"
-                        strokeWidth="4"
-                      ></circle>
-                      <path
-                        className="opacity-75"
-                        fill="currentColor"
-                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                      ></path>
-                    </svg>
-                    Completing Setup...
-                  </>
-                ) : (
-                  <>
-                    Complete Setup
-                    <CheckCircle className="w-4 h-4" />
-                  </>
-                )}
-              </Button>
-            </form>
-          )}
+          {/* One place for Next and Complete Setup, so what a second press does is for the step's form to say. */}
+          <Button
+            type="submit"
+            form={stepFormId}
+            busy={loading}
+            onKeyDown={(event) => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); }}
+            className="flex items-center gap-2"
+          >
+            {currentStep < totalSteps ? (
+              <>
+                Next
+                <ArrowRight className="w-4 h-4" />
+              </>
+            ) : loading ? (
+              <>
+                <svg
+                  className="animate-spin h-4 w-4"
+                  xmlns="http://www.w3.org/2000/svg"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                >
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="4"
+                  ></circle>
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                  ></path>
+                </svg>
+                Completing Setup...
+              </>
+            ) : (
+              <>
+                Complete Setup
+                <CheckCircle className="w-4 h-4" />
+              </>
+            )}
+          </Button>
         </div>
       </main>
     </div>
+  );
+}
+
+// ============================================
+// The form of a step
+// ============================================
+
+interface StepFormProps {
+  id: string;
+  /** The first is there as the page opens, by no press. */
+  isFirst: boolean;
+  onDone: () => void;
+  children: ReactNode;
+}
+
+/**
+ * What the button under the steps does, and Enter in a box of the step. A step
+ * comes by a press on that same button, so it takes none until there has been
+ * time to see it: the second press of two would act on a step nobody has seen.
+ */
+function StepForm({ id, isFirst, onDone, children }: StepFormProps) {
+  const onceSeen = useOnceSeen(isFirst ? null : id);
+  return (
+    <form id={id} onSubmit={(event) => { event.preventDefault(); onceSeen(onDone); }} noValidate>
+      {children}
+    </form>
   );
 }
 
