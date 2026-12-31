@@ -371,6 +371,10 @@ export default function SetupWizardPage() {
             Back
           </Button>
 
+          {/* TODO(accounts): the second click of a double click on Next of step 3
+              lands on Complete Setup, which has taken its place, and sends the
+              setup before the review has been seen. It should do nothing until
+              the review has had time to be seen (hooks/useOnceSeen). */}
           {currentStep < totalSteps ? (
             <Button
               type="submit"

@@ -16,7 +16,13 @@ setup('a fresh instance makes its first administrator through the setup wizard',
   await page.getByLabel('Password', { exact: true }).fill(ADMIN.password);
   await page.getByLabel('Confirm Password').fill(ADMIN.password);
   await page.getByRole('button', { name: 'Next' }).click();
+
+  // Next moves on only from a step that is on the page: a press while the one
+  // before it slides away does nothing, so that no step is passed unseen.
+  await expect(page.getByRole('heading', { name: 'System Configuration' })).toBeVisible();
   await page.getByRole('button', { name: 'Next' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Review & Confirm' })).toBeVisible();
   await page.getByRole('button', { name: 'Complete Setup' }).click();
 
   await expect(page).toHaveURL(/\/dashboard$/);
