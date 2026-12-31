@@ -354,6 +354,12 @@ info:
       checks. A JSON body sent with a `GET` is counted too, and that `GET`
       refused with `You have too many requests waiting already. Try again in a
       moment.`
+    - **503** `{ error: 'Service Unavailable', message: 'The server has too
+      many changes waiting already. This one was not made: try again in a
+      moment.' }` in place of that 429 where the sender's own have room left
+      and everybody's together have none, and `The server is busy with other
+      requests, so nothing was done. Try again in a moment.` for a `GET` sent
+      with a JSON body. There is no `Retry-After`.
     - **500** `{ error, message }` on an unexpected error, whatever a route
       throws. The message says what was asked for and what to do next: to try
       again, or, where a second try would make a second one, to look for it

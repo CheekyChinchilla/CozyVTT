@@ -29,7 +29,7 @@ import {
 } from '../shared';
 import { tellInMapTurn } from '../../utils/mapTokens';
 import { bytesTaken, bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
-import { TOO_MANY_WAITING } from '../mapAccess';
+import { TOO_MANY_WAITING, TURN_DID_NOT_COME } from '../mapAccess';
 import { toJson } from '../../utils/prisma-json';
 import {
   MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER, outgoingQueueOf, PACKET, QUEUED_IN_ALL, queuedBytesInAll, queuedBytesOfUser,
@@ -524,6 +524,22 @@ describe('what a person has sent that is not done yet', () => {
     done();
     await soon(() => bytesUnderWay() === before);
     client.disconnect();
+  });
+
+  it('is told that the server is busy where others leave no room for it', async () => {
+    const [busy, other] = [await newUser('GM'), await newUser('GM')];
+    const [client, theirs] = [await server.connectAndAuth(busy.cookie, campaignId), await server.connectAndAuth(other.cookie, campaignId)];
+    let done = () => { /* set below */ };
+    serverEnd(client).on('probe-large', () => new Promise<void>((resolve) => { done = resolve; }));
+    const before = bytesUnderWay();
+    jest.replaceProperty(UNDER_WAY, 'inAll', before + 1.5 * bytesTaken(30_000));
+    jest.replaceProperty(UNDER_WAY, 'forLittle', 0);
+    client.emit('probe-large', 'x'.repeat(30_000));
+    await soon(() => bytesUnderWay() > before);
+    const wall = { mapId, wall: { id: randomUUID(), x1: 0, y1: 0, x2: 50, y2: 50, type: 'wall' }, note: 'x'.repeat(30_000) };
+    expect(await theirs.timeout(ON_ITS_WAY_MS).emitWithAck('wall:add', wall)).toEqual({ ok: false, error: TURN_DID_NOT_COME.refused });
+    done();
+    for (const one of [client, theirs]) one.disconnect();
   });
 
   it('is answered through its acknowledgement where it has one', async () => {

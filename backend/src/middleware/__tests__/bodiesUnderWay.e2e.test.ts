@@ -33,6 +33,7 @@ import { bytesTaken, bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
 import { ARRIVING, bytesArriving } from '../bodiesArriving';
 import { BODY_ARRIVES, MAX_REQUEST_BODY_BYTES } from '../bodyParsers';
 import { TOO_MANY } from '../oneAfterAnother';
+import { NO_TURN, NOT_MADE } from '../../utils/refused';
 
 jest.setTimeout(30_000);
 
@@ -134,6 +135,8 @@ function send(method: string, path: string, { body = '', headers = {}, chunked =
 }
 
 const REFUSED = { status: 429, body: { error: 'Too Many Requests', message: TOO_MANY.change } };
+/** What one is answered whose own are few, where everybody's together leave no room. */
+const REFUSED_FOR_OTHERS = { status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.everyones } };
 /** A body whose text is this long. */
 const bodyOf = (length: number) => JSON.stringify({ name: 'x'.repeat(length) });
 
@@ -459,7 +462,7 @@ describe('a request whose sender hangs up while they are looked up, which nobody
     jest.replaceProperty(UNDER_WAY, 'inAllSignedOut', bytesTaken(bodyOf(10_000).length));
     jest.replaceProperty(UNDER_WAY, 'ofOne', bytesTaken(200_000));
     await hungUp('/api/auth/login', bodyOf(10_000), address);
-    expect(await send('POST', '/api/auth/login', { body: bodyOf(100), headers: another })).toMatchObject(REFUSED);
+    expect(await send('POST', '/api/auth/login', { body: bodyOf(100), headers: another })).toMatchObject(REFUSED_FOR_OTHERS);
     expect((await saved(200_000, address)).status).toBe(201);
   });
 });
@@ -521,7 +524,8 @@ describe('the routes that take a body from somebody not signed in', () => {
     jest.replaceProperty(UNDER_WAY, 'inAll', bytesTaken(bodyOf(900_000).length));
     const { letGo } = await heldAtLookup(900_000, { 'x-forwarded-for': '203.0.113.7' });
     expect(await send('POST', '/api/auth/login', { body: JSON.stringify({ email: NOBODY, password: 'Not-the-password1!' }) })).toMatchObject(WRONG_SIGN_IN);
-    expect(await send('POST', '/api/campaigns', { body: bodyOf(600_000) })).toMatchObject(REFUSED);
+    expect(await send('POST', '/api/campaigns', { body: bodyOf(600_000) })).toMatchObject(REFUSED_FOR_OTHERS);
+    expect(await send('GET', '/api/campaigns', { body: bodyOf(600_000) })).toMatchObject({ status: 503, body: { error: NO_TURN.error, message: NO_TURN.message } });
     letGo();
   });
 });

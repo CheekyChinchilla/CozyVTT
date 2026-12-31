@@ -1,15 +1,19 @@
 import type { NextFunction, Request, Response } from 'express';
 import { longestChange } from '../services/changeThatWaits';
+import { NO_TURN, type Refusal } from '../utils/refused';
 import { beginUnderWay, bytesTaken, UNDER_WAY } from '../utils/underWay';
+import { TooManyWaiting, type PastLimit } from '../utils/waitingRoom';
 import { bodyLengthOf } from './bodyParsers';
 import { addressKey } from './failureLimiter';
 import { TOO_MANY } from './oneAfterAnother';
+import { sendRefusal } from './route';
 
 /**
  * What a request was sent with counts as under way (utils/underWay.ts) from
  * when it has been read until it is answered, and one there is no room for is
- * refused with 429, with nothing done. While it arrives it is counted apart
- * (middleware/bodiesArriving.ts).
+ * refused, with nothing done: with 429 where its sender's own fill their room,
+ * and with 503 where everybody's together fill the server's. While it arrives
+ * it is counted apart (middleware/bodiesArriving.ts).
  *
  * In two steps, since who sent it is known only once the session has been
  * looked up, and a body is in memory while that lookup waits: as its address's
@@ -22,15 +26,21 @@ const counted = new WeakMap<Request, () => void>();
 
 const isRead = (req: Request): boolean => ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
 
+/** What one is answered that there is no room for, by whose fill it. */
+function refusalOf(req: Request, past: PastLimit): Refusal {
+  if (!isRead(req)) return new TooManyWaiting(past).refusal;
+  return past === 'yours' ? { status: 429, error: 'Too Many Requests', message: TOO_MANY.read } : NO_TURN;
+}
+
 /** Go on with the request counted as this one's, in place of whose it was before, or refuse it. */
 function countAs(who: string, sent: number, req: Request, res: Response, next: NextFunction, room?: 'signedOut'): void {
   const before = counted.get(req);
   before?.();
   const end = beginUnderWay(who, sent, 0, room);
-  if (!end) {
+  if (typeof end === 'string') {
     // Nothing reads it now, and the request is kept until its answer has gone.
     req.body = undefined;
-    res.status(429).json({ error: 'Too Many Requests', message: isRead(req) ? TOO_MANY.read : TOO_MANY.change });
+    sendRefusal(res, refusalOf(req, end));
     return;
   }
   counted.set(req, end);

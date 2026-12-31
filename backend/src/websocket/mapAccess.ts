@@ -101,7 +101,7 @@ export async function roleSince(socket: AuthenticatedSocket, sent: MapMember): P
 /** What an event is answered whose sender has WAITING_AT_MOST waiting before it. */
 export const TOO_MANY_WAITING: EventRefusal = { refused: 'You have too many requests waiting already. This one was not made: try again in a moment.' };
 
-/** What an event is answered whose sender's turn did not come in the time it could wait. */
+/** What an event is answered whose sender's turn did not come in the time it could wait, or that the server has no room for (messagesUnderWay.ts). */
 export const TURN_DID_NOT_COME: EventRefusal = { refused: 'The server is busy with other requests, so this one was not made. Try again in a moment.' };
 
 /** A turn, or that refusal once it has waited too long for it. */

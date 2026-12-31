@@ -9,6 +9,8 @@
  * room for is refused as it comes, with nothing done.
  */
 
+import type { PastLimit } from './waitingRoom';
+
 /**
  * In bytes of memory. `perByteSent`: the most that a byte of JSON takes once it
  * is read, in lists inside lists; an ordinary body takes four to six, its checked
@@ -57,16 +59,18 @@ export const bytesTaken = (sent: number, squares = 0): number =>
 
 /**
  * Count one more thing of this person's as under way, sent with so many bytes
- * and squares: what ends it, or null where there is no room for it. One whose
- * sender is still being looked up counts as one of somebody signed in.
+ * and squares: what ends it, or, where there is no room for it, whose fill the
+ * room: this person's own, or everybody's together. One whose sender is still
+ * being looked up counts as one of somebody signed in.
  */
-export function beginUnderWay(who: string, sent: number, squares = 0, room: keyof typeof all = 'signedIn'): (() => void) | null {
+export function beginUnderWay(who: string, sent: number, squares = 0, room: keyof typeof all = 'signedIn'): (() => void) | PastLimit {
   const takes = bytesTaken(sent, squares);
   const theirs = (by.get(who) ?? 0) + takes;
   const [ofOne, inAll] = room === 'signedOut'
     ? [UNDER_WAY.ofOneSignedOut, UNDER_WAY.inAllSignedOut]
     : [UNDER_WAY.ofOne, UNDER_WAY.inAll + (theirs <= UNDER_WAY.little ? UNDER_WAY.forLittle : 0)];
-  if (theirs > ofOne || all[room] + takes > inAll) return null;
+  if (theirs > ofOne) return 'yours';
+  if (all[room] + takes > inAll) return 'everyones';
   by.set(who, theirs);
   all[room] += takes;
   let isOver = false;

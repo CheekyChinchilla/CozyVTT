@@ -2435,7 +2435,11 @@ their address's, which may have 400 KB, in 4 MB kept for all who are not signed
 in, and a JSON body of theirs over 12 KB is taken as an empty one. One that is
 never answered, since whoever sent it hung up, counts for 28 seconds more.
 A `GET` sent with JSON counts as well, and is refused
-with "You have too many requests waiting already. Try again in a moment." The WebSocket limits are not
+with "You have too many requests waiting already. Try again in a moment." Where
+the sender's own have room left and everybody's together have none, the answer
+is `503` in place of `429`: "The server has too many changes waiting already. This
+one was not made: try again in a moment.", or for a `GET` "The server is busy with
+other requests, so nothing was done. Try again in a moment." The WebSocket limits are not
 HTTP responses: an event past its limit is dropped, or answered with one `error`
 event, as the WebSocket guide lists.
 
