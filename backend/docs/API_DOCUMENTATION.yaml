@@ -338,10 +338,14 @@ info:
       from any `/api` route that is no `GET`, with no `Retry-After`. The server
       keeps what each change was sent with until it is answered, one whose
       connection has closed included, and counts each for the most it can take
-      in memory: 28 bytes for a byte of its JSON, and 40 KB besides. The
+      in memory, and 40 KB besides. A request counts for three times what its
+      JSON takes once it is read, and twice its length: 8 to 14 bytes for a byte
+      of ordinary text, sheets or walls. It never counts for more than 28, which
+      is what a live event counts for a byte of its JSON. The
       squares that a live event names in its `cells` count 16 bytes each in
       place of their JSON. What one user has under way, live events included,
-      may come to 32 MB of that, which is 1.1 MB of JSON, and everybody's
+      may come to 32 MB of that, which is 2 to 4 MB of ordinary JSON and 1.1 MB
+      of the kind that takes the most, and everybody's
       together to 44 MB, with 8 MB besides for those who have no more than 1 MB
       under way. Changes sent one after another never come to it. A JSON body
       is counted once it has arrived. Until the server has looked up who sent

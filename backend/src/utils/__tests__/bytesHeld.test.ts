@@ -11,7 +11,7 @@ import { Worker } from 'worker_threads';
 import { z } from 'zod';
 import { bytesHeld, bytesOnceStored } from '../bytesHeld';
 import { bytesOnceRead } from '../bytesOnceRead';
-import { UNDER_WAY } from '../underWay';
+import { bytesOfBody, UNDER_WAY } from '../underWay';
 import { MAX_FOG_CELLS } from '../../validators/mapLimits';
 
 /** What is in memory once all that nothing holds has been collected. */
@@ -149,8 +149,11 @@ it.each(SHAPES)('counts %s for no less than it takes, and for no more than %d ti
   // And before it is read, by its text alone.
   expect(bytesOnceRead(sent)).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
   expect(bytesOnceRead(sent)).toBeLessThan(bytes * atMost + NOISE);
-  // What a request is counted for, which is told by its length alone.
-  expect(UNDER_WAY.perByteSent * sent.length).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
+  // What a message is counted for, which is told by its length alone.
+  const atMostByLength = UNDER_WAY.perByteSent * sent.length;
+  expect(atMostByLength).toBeGreaterThan(bytes * (1 - MARGIN) - NOISE);
+  // What a request is: as it was read, as it is checked and as the database is given it, and its text twice.
+  expect(bytesOfBody(JSON.parse(sent), sent.length)).toBeGreaterThan(Math.min(3 * bytes + 2 * sent.length, atMostByLength) * (1 - MARGIN) - 3 * NOISE);
 });
 
 it.each<[string, (i: number) => number]>([

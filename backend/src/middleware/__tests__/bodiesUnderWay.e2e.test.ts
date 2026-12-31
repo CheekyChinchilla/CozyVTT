@@ -137,8 +137,12 @@ function send(method: string, path: string, { body = '', headers = {}, chunked =
 const REFUSED = { status: 429, body: { error: 'Too Many Requests', message: TOO_MANY.change } };
 /** What one is answered whose own are few, where everybody's together leave no room. */
 const REFUSED_FOR_OTHERS = { status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.everyones } };
-/** A body whose text is this long. */
-const bodyOf = (length: number) => JSON.stringify({ name: 'x'.repeat(length) });
+/** A body this long, and the name of what it holds, that takes the most it can once it is read: empty lists. */
+const bodyOf = (length: number) => `{"name":[${'[],'.repeat((length - 3) / 3)}[]]}`.padEnd(length + 11);
+/** A body about this long of what an ordinary sheet holds. */
+const sheetOf = (length: number) => JSON.stringify({
+  name: 'Maren', skills: Array.from({ length: Math.ceil(length / 100) }, (_, i) => ({ id: `skill-${i}`, name: 'Boat handling', value: i % 100, isTrained: false, notes: 'Learned on the river' })),
+});
 
 /** Sends them all together to a server that looks nobody up yet: how many wait to be looked up, and what the rest were answered. */
 async function together(count: number, one: () => Promise<Answer>): Promise<{ waiting: number; refused: Answer[]; rest: Promise<Answer[]> }> {
@@ -211,6 +215,32 @@ describe('bodies that come together, before anybody is looked up', () => {
     expect(await send('POST', '/api/auth/logout', { body: bodyOf(300_000), headers: { cookie } })).toMatchObject(REFUSED);
     store.letGo();
     expect([(await first).status, (await second).status]).toEqual([200, 200]);
+  });
+
+  describe('large ones, of two sent together', () => {
+    /** How each of the two is answered: neither is done with before the other is gone on with or refused. */
+    async function answersTo(body: string, senders: [cookie: string, address: string][]): Promise<Answer[]> {
+      store.held = 'destroy';
+      let refused = 0;
+      const answers = senders.map(([cookie, address]) => send('POST', '/api/auth/logout', { body, headers: { cookie, ...from(address) } })
+        .then((answer) => { if (store.held) refused += 1; return answer; }));
+      await soon(() => store.waiting.length + refused === senders.length);
+      store.letGo();
+      return (await Promise.all(answers)).sort((a, b) => a.status - b.status);
+    }
+    const twice = async (who: string): Promise<[string, string][]> => { const cookie = await signedIn(who); return [[cookie, '203.0.113.1'], [cookie, '203.0.113.1']]; };
+
+    it('have room where they are ordinary sheets, one person’s or two people’s at one address', async () => {
+      expect(await answersTo(sheetOf(600_000), await twice('ash'))).toMatchObject([{ status: 200 }, { status: 200 }]);
+      const two: [string, string][] = [[await signedIn('ash'), '203.0.113.1'], [await signedIn('elm'), '203.0.113.1']];
+      expect(await answersTo(sheetOf(800_000), two)).toMatchObject([{ status: 200 }, { status: 200 }]);
+    });
+
+    it('have none where they are made to take the most they can', async () => {
+      expect(await answersTo(bodyOf(600_000), await twice('ash'))).toMatchObject([{ status: 200 }, REFUSED]);
+      const two: [string, string][] = [[await signedIn('ash'), '203.0.113.1'], [await signedIn('elm'), '203.0.113.2']];
+      expect(await answersTo(bodyOf(800_000), two)).toMatchObject([{ status: 200 }, REFUSED_FOR_OTHERS]);
+    });
   });
 
   it('refused, leave the connection fit for the next request', async () => {

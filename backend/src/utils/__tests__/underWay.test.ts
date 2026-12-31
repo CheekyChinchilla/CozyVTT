@@ -3,18 +3,19 @@
  * everybody's, and one more than there is room for is refused.
  */
 
-import { beginUnderWay, bytesTaken, bytesUnderWay, UNDER_WAY } from '../underWay';
+import { bytesHeld } from '../bytesHeld';
+import { beginUnderWay, bytesOfBody, bytesTaken, bytesUnderWay, UNDER_WAY } from '../underWay';
 
 const KB = 1_000;
 beforeEach(() => {
-  Object.entries({ perByteSent: 1, each: 0, ofOne: 100 * KB, inAll: 200 * KB, forLittle: 50 * KB, little: 20 * KB })
+  Object.entries({ ofOne: 100 * KB, inAll: 200 * KB, forLittle: 50 * KB, little: 20 * KB })
     .forEach(([what, bytes]) => { jest.replaceProperty(UNDER_WAY, what as keyof typeof UNDER_WAY, bytes); });
 });
 
 const ends: Array<() => void> = [];
-/** Begins one, and says whether there was room for it. */
-const begin = (who: string, sent: number): boolean => {
-  const end = beginUnderWay(who, sent);
+/** Begins one that takes so many bytes, and says whether there was room for it. */
+const begin = (who: string, takes: number): boolean => {
+  const end = beginUnderWay(who, takes);
   if (typeof end === 'function') ends.push(end);
   return typeof end === 'function';
 };
@@ -27,16 +28,22 @@ afterEach(() => {
 it('counts one for the most its bytes may take once they are read, and for something however few they are', () => {
   jest.restoreAllMocks();
   expect([bytesTaken(0), bytesTaken(1_000)]).toEqual([UNDER_WAY.each, UNDER_WAY.each + 1_000 * UNDER_WAY.perByteSent]);
-  expect(begin('ash', 1_000)).toBe(true);
-  expect(bytesUnderWay()).toBe(bytesTaken(1_000));
+});
+
+it('counts a request for what its JSON came to, its copies and its text, and for no more than its length says', () => {
+  jest.restoreAllMocks();
+  const sheet = { name: 'Maren', notes: 'x'.repeat(100_000), skills: [1.5, 2.5] };
+  const sent = JSON.stringify(sheet).length;
+  expect(bytesOfBody(sheet, sent)).toBe(UNDER_WAY.each + 3 * bytesHeld(sheet) + 2 * sent);
+  expect(bytesOfBody(sheet, sent)).toBeLessThan(bytesTaken(sent) / 3);
+  const lists = `[${'[],'.repeat(30_000)}[]]`;
+  expect(bytesOfBody(JSON.parse(lists), lists.length)).toBe(bytesTaken(lists.length));
+  expect(bytesOfBody({}, 0)).toBe(UNDER_WAY.each);
 });
 
 it('counts each square of a map one names besides', () => {
   jest.restoreAllMocks();
   expect(bytesTaken(1_000, 20_000)).toBe(bytesTaken(1_000) + 20_000 * UNDER_WAY.perSquare);
-  const end = beginUnderWay('ash', 1_000, 20_000);
-  expect(bytesUnderWay()).toBe(bytesTaken(1_000, 20_000));
-  if (typeof end === 'function') end();
 });
 
 it('has room for one person’s up to their cap, and for others’ beside it', () => {
@@ -63,8 +70,8 @@ it('says whether it is the sender’s own or everybody’s that leave no room fo
 it('has room for those who are not signed in that nobody else’s is, and that takes none of theirs', () => {
   jest.replaceProperty(UNDER_WAY, 'ofOneSignedOut', 30 * KB);
   jest.replaceProperty(UNDER_WAY, 'inAllSignedOut', 50 * KB);
-  const signedOut = (who: string, sent: number) => {
-    const end = beginUnderWay(who, sent, 0, 'signedOut');
+  const signedOut = (who: string, takes: number) => {
+    const end = beginUnderWay(who, takes, 'signedOut');
     if (typeof end === 'function') ends.push(end);
     return typeof end === 'function';
   };

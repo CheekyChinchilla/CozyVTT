@@ -18,7 +18,7 @@ import { THREAD_HELD } from '../../utils/inSteps';
 import { inRoom, LONG_WORK_LIMITS, piecesWaiting, READING, ROOMS } from '../../utils/longWork';
 import { inMapTurn, writersWaitingFor } from '../../utils/mapTokens';
 import { readWalls } from '../../utils/prisma-json';
-import { bytesTaken, bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
+import { bytesOfBody, bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
 import { DRAG_SIGHTS_KEPT, dragSightsKept } from '../handlers/tokens';
 import { clearState, setState } from '../initiativeState';
 import { mapsWithUntoldNews } from '../shared';
@@ -260,7 +260,7 @@ it('what one person has sent and is not answered yet is limited, and one more is
   const turn = inMapTurn(table.campaignId, table.mapId, () => held);
   const before = bytesUnderWay();
   const walls = (y: number) => ({ segments: Array.from({ length: 1000 }, () => ({ id: randomUUID(), x1: 10, y1: y, x2: 200, y2: y, type: 'wall' })) });
-  const one = bytesTaken(JSON.stringify(walls(10)).length);
+  const one = bytesOfBody(walls(10), JSON.stringify(walls(10)).length);
   jest.replaceProperty(UNDER_WAY, 'ofOne', 2.5 * one);
   const send = (y: number) => many.rest.gm.put(maps(table, '/walls')).send(walls(y));
   const waiting = [10, 20].map((y) => send(y).then(({ status }) => status));

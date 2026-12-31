@@ -5,20 +5,22 @@
  *
  * Each keeps what it was sent with while it waits for its turn on a map and for
  * the database, and a person may send dozens a second. So each counts for the
- * most it can take in memory, by how long it was, and one more than there is
- * room for is refused as it comes, with nothing done.
+ * most it can take in memory, a message by how long it was and a request by
+ * what its JSON came to, and one more than there is room for is refused as it
+ * comes, with nothing done.
  */
 
+import { bytesHeld } from './bytesHeld';
 import type { PastLimit } from './waitingRoom';
 
 /**
  * In bytes of memory. `perByteSent`: the most that a byte of JSON takes once it
  * is read, in lists inside lists; an ordinary body takes four to six, its checked
- * copy included. `perSquare`: what one square of a map takes in a live message
- * that names them by number: eight bytes, and eight in the checked copy. By
- * its digits it would count for close on 200, and one sight of the largest map
- * for more than a person may have. `each`: what one takes besides, its headers
- * above all.
+ * copy included, so a request counts by what its own came to (bytesOfBody).
+ * `perSquare`: what one square of a map takes in a live message that names them
+ * by number: eight bytes, and eight in the checked copy. By its digits it would
+ * count for close on 200, and one sight of the largest map for more than a
+ * person may have. `each`: what one takes besides, its headers above all.
  *
  * `ofOne`: how much one person may have under way, which is one of the largest
  * bodies there may be, or 800 small things, or two lists of all the walls a map
@@ -58,13 +60,21 @@ export const bytesTaken = (sent: number, squares = 0): number =>
   UNDER_WAY.each + sent * UNDER_WAY.perByteSent + squares * UNDER_WAY.perSquare;
 
 /**
- * Count one more thing of this person's as under way, sent with so many bytes
- * and squares: what ends it, or, where there is no room for it, whose fill the
+ * What a request counts for that was sent with so many bytes of JSON, once that
+ * is read: it, its checked copy and the one the database is given are in memory
+ * together as it is stored, and its text twice. Never more than its length
+ * alone would have it count for (bytesHeld.test.ts).
+ */
+export const bytesOfBody = (body: unknown, sent: number): number =>
+  Math.min(bytesTaken(sent), UNDER_WAY.each + 3 * bytesHeld(body) + 2 * sent);
+
+/**
+ * Count one more thing of this person's as under way, which takes so many bytes
+ * of memory: what ends it, or, where there is no room for it, whose fill the
  * room: this person's own, or everybody's together. One whose sender is still
  * being looked up counts as one of somebody signed in.
  */
-export function beginUnderWay(who: string, sent: number, squares = 0, room: keyof typeof all = 'signedIn'): (() => void) | PastLimit {
-  const takes = bytesTaken(sent, squares);
+export function beginUnderWay(who: string, takes: number, room: keyof typeof all = 'signedIn'): (() => void) | PastLimit {
   const theirs = (by.get(who) ?? 0) + takes;
   const [ofOne, inAll] = room === 'signedOut'
     ? [UNDER_WAY.ofOneSignedOut, UNDER_WAY.inAllSignedOut]

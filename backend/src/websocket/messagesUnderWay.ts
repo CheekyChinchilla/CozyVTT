@@ -1,4 +1,4 @@
-import { beginUnderWay } from '../utils/underWay';
+import { beginUnderWay, bytesTaken } from '../utils/underWay';
 import { MAX_SOCKET_MESSAGE_BYTES } from '../validators/mapLimits';
 import { ackFrom } from './ack';
 import type { AuthenticatedSocket } from './auth';
@@ -45,7 +45,7 @@ function sizeOf(args: unknown[]): [sent: number, squares: number] {
 export function countMessagesUnderWay(socket: AuthenticatedSocket): void {
   const on = socket.on;
   const counted = (listener: Listener): Listener => (...args) => {
-    const isOver = beginUnderWay(socket.userId ?? socket.id, ...sizeOf(args));
+    const isOver = beginUnderWay(socket.userId ?? socket.id, bytesTaken(...sizeOf(args)));
     if (typeof isOver === 'string') {
       refuseOncePerNotice(socket, ackFrom(args[args.length - 1]), 'under way', (isOver === 'yours' ? TOO_MANY_WAITING : TURN_DID_NOT_COME).refused);
       return undefined;
