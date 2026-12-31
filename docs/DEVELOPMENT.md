@@ -500,6 +500,14 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > does before it listens. A test that makes a schema of its own with
 > `createIsolatedSchema` and needs the rows calls it with its own client.
 
+> **A test sets the instance's settings it needs.** `SystemSettings` and
+> `SignInSettings` hold one row for the whole instance, which every test file
+> of a run shares and an empty database does not have. A file that needs
+> personal API keys turned on, say, does it itself
+> (`turnApiKeysOn`, `src/__tests__/helpers/instanceSettings.ts`): what another
+> file left there is gone in a different part of CI's run. A file that has to
+> keep a value for a while uses a schema of its own (`createIsolatedSchema`).
+
 > **A push that stops for data loss.** `db push` stops, changing nothing,
 > when the schema drops a column that holds values. It does on a test
 > database last pushed from a branch older than 1.8.0's migration, for

@@ -33,6 +33,7 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { packageOf } from '../../__tests__/helpers/installedPackage';
+import { turnApiKeysOn } from '../../__tests__/helpers/instanceSettings';
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { restored } from '../../__tests__/helpers/restored';
 import { askedBy, NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
@@ -90,6 +91,8 @@ beforeAll(async () => {
   await prisma.user.update({ where: { id: ids.guarded }, data: { mfaEnabled: true, mfaSecret: secret, mfaBackupCodes: await hashBackupCodes([BACKUP_CODE]) } });
   accounts = await prisma.user.findMany({ where: { id: { in: accountIds() } } }) as Prisma.UserUncheckedUpdateInput[];
 });
+
+beforeEach(turnApiKeysOn);
 
 beforeEach(async () => {
   emails.mockClear();

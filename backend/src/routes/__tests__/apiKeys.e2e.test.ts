@@ -11,6 +11,7 @@
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, cleanupCampaigns, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { turnApiKeysOn } from '../../__tests__/helpers/instanceSettings';
 import { hashApiKey } from '../../services/apiKeys';
 import { KEY_ROUTE_REFUSED, SESSION_ONLY_MESSAGE, authenticateApiKey } from '../../middleware/apiKeys';
 import type { NextFunction, Request, Response } from 'express';
@@ -45,12 +46,8 @@ async function makeKey(agent: Agent, permissions: Record<string, string>, extra:
 
 const withKey = (key: string) => ({ 'X-API-Key': key });
 
-// API keys start turned off for the instance; these suites need them on. No
-// suite running beside them turns them off: that is
-// apiKeysInstanceSwitch.e2e.test.ts, on a schema of its own.
-beforeAll(async () => {
-  await prisma.systemSettings.updateMany({ data: { apiKeysEnabled: true } });
-});
+// API keys start turned off for the instance; these suites need them on.
+beforeEach(turnApiKeysOn);
 
 afterAll(async () => {
   await cleanupCampaigns(campaigns);
