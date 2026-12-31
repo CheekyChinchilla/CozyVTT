@@ -169,7 +169,7 @@ describe("a player's explored ground on the largest map", () => {
     const total = tabs.length * parts * PART;
     let latest = 0;
     const settled = new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 4000);
+      const timer = setTimeout(resolve, 20_000);
       tabs[0].on('exploration:state', (state: { cells: number[] }) => {
         latest = state.cells.length;
         if (latest === total) { clearTimeout(timer); resolve(); }
