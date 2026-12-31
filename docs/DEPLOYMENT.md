@@ -1542,7 +1542,7 @@ docker compose logs backend | grep -i restore
 ./backend/scripts/restore.sh restore-me.sql.gz
 ```
 
-Then put the backup's uploaded files back over the existing ones, restart the backend straight away (the restart brings an older backup up to this version and converts its Horror d100 sheets; until then the running backend cannot read a backup from before 1.8.0 properly), and delete the working copy, which holds every credential:
+Then put the backup's uploaded files back over the existing ones, restart the backend straight away (the restart brings an older backup up to this version and converts its Horror d100 sheets; until then the running backend cannot read a backup from an older version properly), and delete the working copy, which holds every credential:
 
 ```bash
 sudo unzip -o backend/backups/backup-2026-01-01T03-00-00.zip 'uploads/*' -d backend/
@@ -1617,7 +1617,9 @@ sheet. A backup from before 1.7.0 names the game systems and the GM's role as
 older versions did, which the running backend cannot read, so most pages fail
 until it restarts. A backup from 1.7.0 lacks what 1.8.0 added to the database,
 so until the restart nobody can sign in (signing in shows an error), a dice
-roll fails and the dice history does not load. The script prints the command
+roll fails and the dice history does not load. A backup from 1.8.0 to 1.9.0
+lacks what 1.10.0 added, so until the restart maps do not load, a dice roll
+fails and the dice history does not load. The script prints the command
 when it finishes:
 
 ```bash
@@ -2197,7 +2199,7 @@ Most installs never need this. `COZYVTT_IMAGE_TAG` in `.env` chooses a published
 COZYVTT_IMAGE_TAG=1.9.0-rc.1
 ```
 
-Then `docker compose pull` and `docker compose up -d`. Take a backup first: a candidate may change the database, and an older version cannot read a newer database. Remove the line to return to the version your folder names. While the line is there, `git pull` no longer changes which images run, so do not leave it behind.
+Then `docker compose pull` and `docker compose up -d`. Take a backup first: a candidate may change the database, and an older version may not work with it afterwards. Remove the line to return to the version your folder names. While the line is there, `git pull` no longer changes which images run, so do not leave it behind.
 
 #### Checking where an image came from (optional)
 
