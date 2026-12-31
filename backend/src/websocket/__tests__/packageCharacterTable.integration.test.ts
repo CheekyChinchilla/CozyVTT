@@ -23,8 +23,6 @@ import { toJson } from '../../utils/prisma-json';
 import { systemEntry, systemIsHeld } from '../../game-systems/registry';
 import { PACKAGE_SHEET_NUMBER_MAX } from '../../utils/rules/packageSheet';
 
-jest.setTimeout(30000);
-
 const ROLLS = 'pkg-table-rolls';
 const FIXED = 'pkg-table-fixed';
 const TYPED = 'pkg-table-typed';

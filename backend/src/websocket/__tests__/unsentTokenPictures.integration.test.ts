@@ -17,8 +17,6 @@ import { backgroundWork } from '../../utils/backgroundWork';
 import * as mapTokens from '../../utils/mapTokens';
 import { mapsWithUntoldNews } from '../shared';
 
-jest.setTimeout(30000);
-
 const OLD = '/api/assets/tokens/00000000-0000-4000-8000-00000000a01d';
 /** Addresses naming assets that do not exist, which a sheet may name: a new one for each change. */
 let changes = 0;

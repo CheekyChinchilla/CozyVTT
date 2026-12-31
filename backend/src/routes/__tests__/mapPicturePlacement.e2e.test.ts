@@ -19,8 +19,6 @@ import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUs
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 
-jest.setTimeout(30000);
-
 const CELL_MESSAGE = 'Image cell size must be a number from 4 to 2000 pixels';
 const X_MESSAGE = 'Image offset (x) must be a number from 0 to less than the image cell size';
 const Y_MESSAGE = 'Image offset (y) must be a number from 0 to less than the image cell size';

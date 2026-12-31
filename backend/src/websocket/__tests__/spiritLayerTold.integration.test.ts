@@ -14,8 +14,6 @@ import * as vibeSave from '../../services/vibeSave';
 import { MAP_TURN_LIMITS } from '../../utils/mapTokens';
 import { clearState } from '../initiativeState';
 
-jest.setTimeout(30000);
-
 const WRAITH = 'wraith';
 /** On the other plane, out of the fog and in the fight. */
 const wraith = () => token(WRAITH, 5, 5, { layer: 'spirit' });

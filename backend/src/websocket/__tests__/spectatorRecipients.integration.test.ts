@@ -19,8 +19,6 @@ import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { setState, clearState } from '../initiativeState';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const email = (name: string) => `specrecv-${name}-${runId}@test.cozyvtt.local`;
 const HIDDEN = randomUUID();

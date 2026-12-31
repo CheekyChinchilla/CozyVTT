@@ -16,8 +16,6 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let ownerId: string;
 let owner: ReturnType<typeof request.agent>;

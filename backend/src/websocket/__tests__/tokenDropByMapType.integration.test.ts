@@ -17,8 +17,6 @@ import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '.
 import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { readTokens } from '../../utils/prisma-json';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const OWN = 'own-token';
 const HIDDEN = 'hidden-token';

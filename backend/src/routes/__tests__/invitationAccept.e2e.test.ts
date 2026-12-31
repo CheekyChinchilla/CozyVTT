@@ -27,8 +27,6 @@ import { takeRows } from '../../__tests__/helpers/lockWaits';
 import { soon } from '../../__tests__/helpers/soon';
 import { changesWaiting } from '../../services/changeThatWaits';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let gmId: string;
 let playerId: string;

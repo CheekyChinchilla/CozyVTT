@@ -10,8 +10,6 @@
 import { tokenMoveLimiter } from '../shared';
 import { foggedTable, soon, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('fogged-requests'); });
 afterAll(async () => { await table?.close(); });

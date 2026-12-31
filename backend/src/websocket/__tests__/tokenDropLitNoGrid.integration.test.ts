@@ -19,8 +19,6 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30000);
-
 type Point = { x: number; y: number };
 interface Member { id: string; agent: ReturnType<typeof request.agent>; socket: ClientSocket }
 

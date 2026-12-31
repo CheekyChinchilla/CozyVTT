@@ -11,8 +11,6 @@
 
 import { foggedTable, sightSentLater, square, token, type FoggedTable, type Listener, type Sent } from '../../__tests__/helpers/foggedTable';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('fogged-lit'); });
 afterAll(async () => { await table?.close(); });

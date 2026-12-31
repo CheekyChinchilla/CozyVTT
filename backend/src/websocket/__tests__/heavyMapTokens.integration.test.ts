@@ -19,8 +19,6 @@ import { readTokens, toJson } from '../../utils/prisma-json';
 import { MAX_TOKENS_BYTES } from '../../utils/tokensHeld';
 import { clearState } from '../initiativeState';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const TOKEN = 'reed-0';
 const token = (i: number) => ({

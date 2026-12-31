@@ -58,8 +58,6 @@ import { MAX_API_KEYS_PER_ACCOUNT } from '../../validators/apiKeys';
 import { credentialLimiter } from '../auth';
 import { PasswordReplaced } from '../../services/confirmIdentity';
 
-jest.setTimeout(30_000);
-
 type Agent = ReturnType<typeof request.agent>;
 type Lock = (tx: Prisma.TransactionClient) => Promise<unknown>;
 

@@ -24,8 +24,6 @@ import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { getFilePath } from '../../utils/fileUtils';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
 
-jest.setTimeout(30_000);
-
 const app = createTestApp();
 type Agent = ReturnType<typeof request.agent>;
 type Person = { id: string; email: string; agent: Agent };

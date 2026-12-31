@@ -24,8 +24,6 @@ import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
 import { toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30_000);
-
 const app = createTestApp();
 type Agent = ReturnType<typeof request.agent>;
 interface Person { id: string; email: string }

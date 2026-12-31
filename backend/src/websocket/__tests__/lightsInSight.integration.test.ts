@@ -26,8 +26,6 @@ import { tellLightsSince } from '../lightNews';
 import { sightChangesOf } from '../sightChanges';
 import { asPage, campaignSockets } from '../utils';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('lights-in-sight'); });
 afterAll(async () => { await table?.close(); });

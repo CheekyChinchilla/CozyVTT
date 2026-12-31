@@ -21,8 +21,6 @@ import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { MAP_FIELDS_FOR_THE_GM, MAP_FIELDS_SENT_TO_EVERYONE } from '../../utils/spirit-layer';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;

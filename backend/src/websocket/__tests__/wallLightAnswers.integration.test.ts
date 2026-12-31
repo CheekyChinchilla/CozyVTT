@@ -26,8 +26,6 @@ import {
 import { FOG_OF_ANOTHER_MAP_MESSAGE, TOO_MANY_FOG_OPERATIONS_MESSAGE } from '../handlers/fog';
 import { MAP_EDITS_PER_SECOND, SOCKET_CEILINGS, TOO_MANY_MAP_EDITS_MESSAGE } from '../shared';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 
 let server: WsTestServer;

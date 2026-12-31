@@ -29,8 +29,6 @@ import { backgroundWork } from '../../utils/backgroundWork';
 import { generateBackupCodes, hashBackupCodes } from '../../utils/backupCodes';
 import { credentialLimiter, mfaLoginLimiter } from '../auth';
 
-jest.setTimeout(30_000);
-
 const app = express();
 app.use(createApp({ session: sessionConfig, generalApiLimiter: false, setupGate: false }));
 const created: string[] = [];

@@ -15,8 +15,6 @@ import { atAStandstill } from '../../__tests__/helpers/atRest';
 import { DRAG_LIMITS } from '../handlers/tokens';
 import { noteSightChange } from '../sightChanges';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('fogged-moves'); });
 afterAll(async () => { await table?.close(); });

@@ -21,8 +21,6 @@ import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tes
 import { toJson } from '../../utils/prisma-json';
 import { clearState } from '../initiativeState';
 
-jest.setTimeout(30_000);
-
 const app = createTestApp();
 type Agent = ReturnType<typeof request.agent>;
 type Stored = { id: string; characterId: string | null; position: { x: number; y: number }; initiative?: number | null };

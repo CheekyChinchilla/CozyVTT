@@ -14,8 +14,6 @@ import { toJson } from '../../utils/prisma-json';
 import { CELL, COLS, fogWith, foggedTable, square, token, type FoggedTable, type Listener, type Sent } from '../../__tests__/helpers/foggedTable';
 import { whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('fogged-fog'); });
 afterAll(async () => { await table?.close(); });

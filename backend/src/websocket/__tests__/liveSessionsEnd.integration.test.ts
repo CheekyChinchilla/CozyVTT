@@ -24,8 +24,6 @@ import * as sessionStore from '../../services/sessionStore';
 import * as liveSockets from '../utils';
 import type { AuthenticatedFields } from '../auth';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let adminId: string;

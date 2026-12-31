@@ -18,8 +18,6 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { readTokens, toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let gmId: string;
 let playerId: string;

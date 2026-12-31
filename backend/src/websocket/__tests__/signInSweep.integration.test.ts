@@ -24,8 +24,6 @@ import { agedOutMessage } from '../../services/signedIn';
 import { sweepLiveSockets, startSignInSweep, SIGN_IN_ENDED_MESSAGE } from '../signInSweep';
 import logger from '../../utils/logger';
 
-jest.setTimeout(30000);
-
 const DAY = 24 * 60 * 60 * 1000;
 
 let server: WsTestServer;

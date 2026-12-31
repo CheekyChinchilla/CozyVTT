@@ -24,8 +24,6 @@ import { createWsTestServer, type WsTestServer } from '../../__tests__/helpers/w
 import { MAX_FOG_CELLS } from '../../validators/maps';
 import { TOO_MANY_FOG_CELLS_MESSAGE } from '../../validators/walls';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;

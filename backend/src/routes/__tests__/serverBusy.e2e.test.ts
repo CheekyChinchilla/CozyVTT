@@ -21,8 +21,6 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import * as systemSettings from '../../services/systemSettings';
 import { verifyPassword, HASH_SLOTS, HASH_QUEUE_MAX, SERVER_BUSY_MESSAGE } from '../../services/auth';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 const users: string[] = [];
 let user: { id: string; email: string };

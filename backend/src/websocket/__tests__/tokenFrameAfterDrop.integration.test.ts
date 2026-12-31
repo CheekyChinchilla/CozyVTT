@@ -41,8 +41,6 @@ import { SOCKET_CEILINGS } from '../shared';
 import { clearDeletedCampaignFromLiveSockets } from '../utils';
 import { DRAG_DECISION_MS } from '../handlers/tokens';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const HERO = 'hero';
 type Moved = { tokenId: string; x: number; y: number; dragging?: boolean; movedBy: string | null };

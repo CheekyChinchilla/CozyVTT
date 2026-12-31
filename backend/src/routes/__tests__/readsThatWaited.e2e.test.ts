@@ -31,8 +31,6 @@ import { inPlaceToRead, piecesWaiting, READING } from '../../utils/longWork';
 import { toJson } from '../../utils/prisma-json';
 import { GM_ROLE_NEEDED_MESSAGE } from '../../utils/refused';
 
-jest.setTimeout(30_000);
-
 const app = createTestApp();
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
 const LIGHT = { id: randomUUID(), x: 100, y: 100, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };

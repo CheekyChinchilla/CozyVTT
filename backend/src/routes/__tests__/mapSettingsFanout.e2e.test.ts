@@ -17,8 +17,6 @@ import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUs
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { prisma as appPrisma } from '../../config/database';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;

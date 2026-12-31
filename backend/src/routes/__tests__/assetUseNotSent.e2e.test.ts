@@ -14,8 +14,6 @@ import { prisma } from '../../__tests__/helpers/db';
 import { statementsDuring } from '../../__tests__/helpers/statements';
 import { toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30000);
-
 let table: FoggedTable;
 const pictures: string[] = [];
 beforeAll(async () => { table = await foggedTable('asset-use'); });

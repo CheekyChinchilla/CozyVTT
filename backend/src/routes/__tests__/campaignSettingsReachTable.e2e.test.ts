@@ -19,8 +19,6 @@ import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUs
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { Socket as ClientSocket } from 'socket.io-client';
 
-jest.setTimeout(30000);
-
 type SettingsSaved = {
   campaignId: string; name: string; description: string | null; gameSystem: string | null;
   chatCooldownEnabled: boolean; chatCooldownSeconds: number;

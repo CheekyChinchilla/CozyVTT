@@ -26,8 +26,6 @@ import { findUses, usedByOthersThan } from '../../services/assetUsage';
 import { getSpiritVisibilityAcrossCampaigns } from '../../utils/spirit-layer';
 import { clearState } from '../../websocket/initiativeState';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;

@@ -23,8 +23,6 @@ import { prisma } from '../../config/database';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { clearState } from '../initiativeState';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const email = (name: string) => `flood-${name}-${runId}@test.cozyvtt.local`;
 

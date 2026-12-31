@@ -23,8 +23,6 @@ import { clearState } from '../initiativeState';
 import * as outgoingQueue from '../outgoingQueue';
 import { stateRequestLimiter } from '../shared';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const email = (name: string) => `limits-${name}-${runId}@test.cozyvtt.local`;
 

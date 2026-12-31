@@ -27,8 +27,6 @@ import { readJsonObject, toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
 import type { Socket as ClientSocket } from 'socket.io-client';
 
-jest.setTimeout(30000);
-
 type Period = { name: string; hue: string; filter: string; audio: string | null };
 type SettingsSaved = { campaignId: string; currentVibe: string | null; vibeSettings: { periods: Period[] } };
 type AudioUpdated = { assetId: string | null; volume: number };

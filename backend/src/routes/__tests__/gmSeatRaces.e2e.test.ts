@@ -27,8 +27,6 @@ type Helpers = typeof import('../../__tests__/helpers/db');
 let helpers: Helpers;
 const TEST_PASSWORD = 'TestPass1!Cozy';
 
-jest.setTimeout(30000);
-
 /** A read to hold back once, and what runs while it is held. */
 interface Hold {
   model: string;

@@ -24,8 +24,6 @@ import { backgroundWork } from '../../utils/backgroundWork';
 import { clearState } from '../initiativeState';
 import { SOCKET_CEILINGS } from '../shared';
 
-jest.setTimeout(30_000);
-
 const app = createTestApp();
 const [OLD, NEW] = [`/api/assets/tokens/${randomUUID()}`, `/api/assets/tokens/${randomUUID()}`];
 type Agent = ReturnType<typeof request.agent>;

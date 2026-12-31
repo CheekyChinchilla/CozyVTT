@@ -538,6 +538,11 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > something else sets, such as a lock held for a known time or one of the
 > app's timeouts, keeps its plain number.
 
+> **A test may take 30 seconds** (`testTimeout` in `jest.config.js`), hooks
+> included. That limit is for a test that hangs. A file whose tests need
+> longer says so with `jest.setTimeout(…)`; one that does not need longer
+> leaves the line out.
+
 ### Frontend Tests (Vitest)
 
 ```bash

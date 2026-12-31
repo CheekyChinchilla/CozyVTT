@@ -24,8 +24,6 @@ import { getSystemSettings } from '../../services/systemSettings';
 import * as archiveDirectory from '../../utils/archive';
 import { getFilePath } from '../../utils/fileUtils';
 
-jest.setTimeout(30_000);
-
 const app = createTestApp();
 type Person = { id: string; email: string };
 let [gm, player, watcher]: Person[] = [];

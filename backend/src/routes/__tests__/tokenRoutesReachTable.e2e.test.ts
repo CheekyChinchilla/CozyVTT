@@ -19,8 +19,6 @@ import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUs
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { Socket as ClientSocket } from 'socket.io-client';
 
-jest.setTimeout(30000);
-
 type MapChanged = { mapId: string; mapData: { tokens: Array<{ id: string; name: string; conditions?: string[] }> } };
 
 const app = createTestApp();

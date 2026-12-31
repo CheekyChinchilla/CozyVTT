@@ -34,8 +34,6 @@ import { ARRIVING, bytesArriving } from '../bodiesArriving';
 import { BODY_ARRIVES, MAX_REQUEST_BODY_BYTES } from '../bodyParsers';
 import { TOO_MANY } from '../oneAfterAnother';
 
-jest.setTimeout(30_000);
-
 const SECRET = 'test-secret-do-not-use-in-production';
 
 /** A session store whose lookups, or whose sign-outs, can be made to wait. */

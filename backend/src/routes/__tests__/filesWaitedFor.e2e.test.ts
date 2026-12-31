@@ -30,8 +30,6 @@ import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
 import { getFilePath } from '../../utils/fileUtils';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
 
-jest.setTimeout(30_000);
-
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 /** As many as the connections the server has, and more than it has in a test. */
 const MANY = 10;

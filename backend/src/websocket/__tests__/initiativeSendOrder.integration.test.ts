@@ -24,8 +24,6 @@ import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/
 import { setState, getState, clearState } from '../initiativeState';
 import { sendInitiativeState } from '../handlers/initiative';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const email = (name: string) => `sendorder-${name}-${runId}@test.cozyvtt.local`;
 const GOBLIN = randomUUID();

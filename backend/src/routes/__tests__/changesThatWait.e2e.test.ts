@@ -48,8 +48,6 @@ import { MAX_MACROS_PER_CAMPAIGN } from '../../validators/diceMacros';
 import { MAX_NOTES_PER_CAMPAIGN } from '../../validators/personalNotes';
 import { bytesOf, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 
-jest.setTimeout(30_000);
-
 const app = createTestApp();
 const mails = [sendWelcomeEmail, sendInvitationEmail, sendPasswordResetEmail, sendEmailChangedNotice].map((send) => jest.mocked(send));
 

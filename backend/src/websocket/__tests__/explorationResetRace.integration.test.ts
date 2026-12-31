@@ -21,8 +21,6 @@ import { takeRows, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lo
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { soon } from '../../__tests__/helpers/soon';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 
 let server: WsTestServer;
