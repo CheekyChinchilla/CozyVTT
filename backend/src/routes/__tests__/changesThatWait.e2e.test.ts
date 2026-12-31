@@ -88,8 +88,10 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  // Off on a new instance, and another file may have turned them off again.
-  await prisma.systemSettings.updateMany({ data: { apiKeysEnabled: true } });
+  // Off on a new instance, and another file may have turned them off again. The
+  // font and the button's words are ones the changes below do change.
+  await prisma.systemSettings.updateMany({ data: { apiKeysEnabled: true, fontId: 'default' } });
+  await prisma.signInSettings.updateMany({ data: { buttonText: '' } });
 });
 
 beforeEach(async () => {
