@@ -8,7 +8,6 @@
  */
 
 import { randomUUID } from 'crypto';
-import { atAStandstill } from '../../__tests__/helpers/atRest';
 import { heldNow, noteAfresh, type Held } from '../../__tests__/helpers/heldInMemory';
 import { manyTables, MINE, RAT, type ManyTables, type OneTable } from '../../__tests__/helpers/manyTables';
 import { soon } from '../../__tests__/helpers/foggedTable';
@@ -84,12 +83,12 @@ async function noPlaceLeft(): Promise<() => Promise<void>> {
   };
 }
 
-/** Until all that was asked has come to wait: the server gets no further, and no piece more has come meanwhile. */
+/** Until all that was asked has come to wait: no piece more has for a second. */
 async function allWaiting(): Promise<void> {
-  for (let waited = -1; waited !== piecesWaiting();) {
+  let waited = -1;
+  for (let tries = 0; tries < 20 && waited !== piecesWaiting(); tries += 1) {
     waited = piecesWaiting();
-    await many.server.heard();
-    await atAStandstill();
+    await pause(1000);
   }
 }
 
