@@ -12,6 +12,7 @@ import { clampTokenPosition } from '../../tokenCentre';
 import { centreOn, hasRoom, hexesCovered, isFreePlace, nearestFreePlace, positionAbout, shareHex, siteOf, tokenSite, tokensStanding, type HexCells } from '../hexPlaces';
 import { addUpRuns, isMarked, markRun, noRuns, runsMarked } from '../markedRuns';
 import { HEX_GRID_TYPES } from '../mapGrid';
+import { timeBudget } from '../../../__tests__/helpers/timeBudget';
 
 const token = (x: number, y: number, side = 1) => ({ position: { x, y }, size: { width: side, height: side } });
 
@@ -97,7 +98,7 @@ describe.each(HEX_GRID_TYPES)('on a map of %s', (type) => {
       const others = tokensStanding(map, Array.from({ length: 200 }, () => token(0, 0, side)));
       expect(typeof isFreePlace(map, stood(11, 11, 1), others)).toBe('boolean');
     }
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(performance.now() - start).toBeLessThan(timeBudget(1000));
   });
 
   /** How many times the larger or the smaller of two numbers is asked for: at least once for each line of hexes gone over, and for each run marked or put beside another. */
