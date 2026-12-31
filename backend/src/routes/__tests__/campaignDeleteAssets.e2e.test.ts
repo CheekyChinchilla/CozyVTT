@@ -9,9 +9,13 @@
  * campaign that landed between the two was left as a campaign asset with no
  * campaign, which the permission check lets anyone read.
  *
+ * It puts a trigger on the campaigns' table, so it runs in a schema of its
+ * own, where no other file waits for that table.
+ *
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+import { dropOwnSchema } from '../../__tests__/helpers/onOwnSchema';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
@@ -42,7 +46,7 @@ afterAll(async () => {
   await prisma.asset.deleteMany({ where: { uploadedById: ownerId } });
   await prisma.campaign.deleteMany({ where: { id: { in: campaignIds } } });
   await cleanupUsers([ownerId]);
-  await prisma.$disconnect();
+  await dropOwnSchema();
 });
 
 describe('DELETE /api/campaigns/:campaignId and the campaign library', () => {

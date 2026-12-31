@@ -746,6 +746,16 @@ Some of those deserve a note:
   end. The file sets `DATABASE_URL` to that schema before it loads the app,
   with `require` (see TypeScript below), because the app's database client
   reads it once.
+- **A test that does something to a whole table gets one too.** A trigger put
+  on `Campaign` or `Character` waits for every transaction using the table and
+  holds up all that come after it, so the files running beside it wait or
+  fail. The same goes for `ALTER TABLE`, `LOCK TABLE` and `TRUNCATE`, and for
+  a setting of the whole instance turned off for a moment. Such a file imports
+  `dropOwnSchema` from `src/__tests__/helpers/onOwnSchema.ts` before anything
+  else, which puts the whole file in a schema of its own with the built-in game
+  systems in it, and calls it at the end of its last `afterAll`. The import
+  has to come first because the database clients read `DATABASE_URL` as they
+  load; the tests fail and say so if it does not.
 - **A game system is named only by its registry.** `backend/src/__tests__/keepInStep.test.ts`
   reads every source file of both projects and fails for one that writes a
   system's identifier outside the two `game-systems/` folders,
