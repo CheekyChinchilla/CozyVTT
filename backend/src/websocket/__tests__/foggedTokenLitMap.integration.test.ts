@@ -163,7 +163,7 @@ describe('a token under the fog, in a player’s sight', () => {
     say('gm', 'token.move.start', { tokenId: GOBLIN });
     await pause(80);
     say('gm', 'token.move', { tokenId: GOBLIN, x: 5, y: 4 });
-    await table.received('gm');
+    await table.settled();
     for (const member of table.members()) expect(member.events()).toEqual([]);
     say('gm', 'token.move', { tokenId: GOBLIN, x: 6, y: 3 });
     await pause(80);

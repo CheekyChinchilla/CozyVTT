@@ -11,6 +11,7 @@
 import { toJson } from '../../utils/prisma-json';
 import { foggedTable, soon, square, token, type FoggedTable, type Listener, type Sent } from '../../__tests__/helpers/foggedTable';
 import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
+import { atAStandstill } from '../../__tests__/helpers/atRest';
 import { DRAG_LIMITS } from '../handlers/tokens';
 import { noteSightChange } from '../sightChanges';
 
@@ -487,25 +488,27 @@ describe('a frame on its way while the GM changes the token', () => {
   const put = (body: Record<string, unknown>) => async () => { await table.rest.gm.put(`${path()}/${GOBLIN}`).send(body).expect(200); };
   /** Who the drag goes to is read, the GM makes this change, and only then is a frame sent by what was read. */
   const changedMeanwhile = (change: () => Promise<unknown> | unknown) => {
-    const meanwhile = { over: false };
+    let done = () => { /* set below */ };
+    const over = new Promise<void>((resolve) => { done = resolve; });
     whenPagesAreRead(async (read) => {
       const answer = await read();
       await change();
-      await pause(400);
-      meanwhile.over = true;
+      // Everyone has been told of it.
+      await atAStandstill();
+      done();
       return answer;
     }, 1);
-    return meanwhile;
+    return over;
   };
   async function carryPast(change: () => Promise<unknown> | unknown, from: [number, number], to: [number, number], sent: Sent = {}): Promise<void> {
     await table.set({ tokens: goblinAt(...from), revealed: CLEAR });
     jest.restoreAllMocks();
-    const meanwhile = changedMeanwhile(change);
+    const changed = changedMeanwhile(change);
     // The GM is told of the change, and of no frame of theirs.
     await table.told(async () => {
       say('gm', 'token.move.start', { tokenId: GOBLIN });
       await carryOn('gm', GOBLIN, to);
-      await soon(() => meanwhile.over);
+      await changed;
     }, sent);
   }
   afterEach(() => { jest.restoreAllMocks(); });
@@ -539,7 +542,7 @@ describe('a frame on its way while the GM changes the token', () => {
     await table.told(() => say('gm', 'spirit_layer.toggle', { visible: false }), 3);
     for (const member of table.members()) member.clear();
     await carryOn('gm', GOBLIN, [5, 3]);
-    await table.received('gm');
+    await table.settled();
     for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual([]);
   });
 

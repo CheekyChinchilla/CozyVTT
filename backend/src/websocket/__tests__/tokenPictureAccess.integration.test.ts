@@ -223,7 +223,7 @@ describe('a token carried into sight', () => {
         table.gm.client.emit('token.move', { mapId: table.mapId, tokenId: GOBLIN, x, y });
         await new Promise((resolve) => setTimeout(resolve, 60));
       }
-      await table.received('gm');
+      await table.settled();
     }, { gm: 0, ...sent });
   };
 

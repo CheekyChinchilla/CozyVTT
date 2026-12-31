@@ -97,7 +97,7 @@ it('no frame of a drag reaches a player once the layer is hidden by the settings
   expect(table.player.holds(WRAITH, true)).toBe(false);
   clear();
   at(7);
-  await table.received('gm');
+  await table.settled();
   expect(table.player.events()).toEqual([]);
   await table.told(() => table.gm.client.emit('token.move.end', { tokenId: WRAITH, mapId: table.mapId, x: 7, y: 5 }));
   expect(table.player.storyOf(WRAITH)).toEqual([]);

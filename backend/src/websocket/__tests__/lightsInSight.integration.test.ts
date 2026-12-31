@@ -265,7 +265,7 @@ describe('a page that asks for the lights again and again', () => {
     const held = new Promise<void>((resolve) => { answer = resolve; });
     const reads = whenPagesAreRead(async (read) => { await held; return read(); });
     for (let i = 0; i < 5; i += 1) say('player', 'lights:request');
-    await table.received('player');
+    await table.settledWhileHeldUp();
     answer();
     await table.player.came(1, 'lights:replaced');
     await table.settled();

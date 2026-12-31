@@ -243,7 +243,7 @@ describe('the save of a new picture', () => {
       expect((await save(second).timeout(4000)).status).toBe(200);
       // Both sheets, and time for the second to find its maps, were it not to wait for the first.
       await Promise.all(table.members().map((member) => member.came(2)));
-      await table.settled();
+      await table.settledWhileHeldUp();
     } finally {
       letGo();
     }

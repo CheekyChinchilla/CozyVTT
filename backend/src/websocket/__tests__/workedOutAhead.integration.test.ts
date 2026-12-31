@@ -143,7 +143,8 @@ describe('an answer to a page that asks for the map, while something is told of 
       if (read <= times) {
         change(read);
         await told(read);
-        await table.settled();
+        // A change that waits for the map's turn has it only once this read is answered.
+        await (writersWaitingFor(table.mapId) > 0 ? table.settledWhileHeldUp() : table.settled());
       }
       return ask(...of);
     });
