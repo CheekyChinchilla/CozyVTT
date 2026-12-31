@@ -11,11 +11,13 @@ import { getSystemSettings } from '../../services/systemSettings';
 import { prisma } from './db';
 
 /**
- * Let personal API keys be used, which a new instance does not. For a
- * beforeEach: the tests of turning them off do so for a moment.
+ * Let personal API keys be used, which a new instance does not. A row that
+ * lets them already is not written, so this never waits for a test that holds
+ * it. A test that turns them off does so in a schema of its own
+ * (onOwnSchema.ts).
  */
 export async function turnApiKeysOn(): Promise<void> {
   // Made where there is none yet: an update of no rows changes nothing, and says nothing.
   await getSystemSettings(prisma);
-  await prisma.systemSettings.updateMany({ data: { apiKeysEnabled: true } });
+  await prisma.systemSettings.updateMany({ where: { apiKeysEnabled: false }, data: { apiKeysEnabled: true } });
 }

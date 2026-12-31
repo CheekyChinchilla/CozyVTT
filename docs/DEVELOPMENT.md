@@ -505,8 +505,9 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > of a run shares and an empty database does not have. A file that needs
 > personal API keys turned on, say, does it itself
 > (`turnApiKeysOn`, `src/__tests__/helpers/instanceSettings.ts`): what another
-> file left there is gone in a different part of CI's run. A file that has to
-> keep a value for a while uses a schema of its own (`createIsolatedSchema`).
+> file left there is gone in a different part of CI's run. A file that turns
+> something off, or compares a setting before and after, runs in a schema of
+> its own (`src/__tests__/helpers/onOwnSchema.ts`).
 
 > **A push that stops for data loss.** `db push` stops, changing nothing,
 > when the schema drops a column that holds values. It does on a test

@@ -8,6 +8,10 @@
  * campaign's GM may change, and accountWritesWhileWaiting what is an account's
  * alone.
  *
+ * Some change the settings of the whole instance, and are held up by a lock on
+ * them, so the file runs in a schema of its own, where no other file reads or
+ * writes those rows.
+ *
  * Requires PostgreSQL at DATABASE_URL.
  */
 
@@ -20,6 +24,7 @@ jest.mock('../../services/email', () => ({
   sendEmailChangedNotice: jest.fn(async () => undefined),
 }));
 
+import { dropOwnSchema } from '../../__tests__/helpers/onOwnSchema';
 import type { Prisma } from '@prisma/client';
 import { generateSync } from 'otplib';
 import request from 'supertest';
@@ -64,8 +69,6 @@ const people = {} as Record<Name, { id: string; email: string }>;
 const ids = { campaign: '', invitedTo: '', note: '', macro: '', invitation: '', key: '' };
 const sheets = {} as Record<'character' | 'onPackage' | 'loose' | 'template' | 'templateOnPackage', Row>;
 let [secret, newAddress, link, passwordHash]: string[] = [];
-/** What the whole instance's settings were: these rows are other tests' too. */
-let were: Awaited<ReturnType<typeof instance>>;
 
 const HORROR = 'HORROR_D100' as const;
 /** Two game system packages: one with sheets on it, and one that is changed itself. */
@@ -81,15 +84,14 @@ const instance = async () => ({
 beforeAll(async () => {
   passwordHash = await hashPassword(TEST_PASSWORD);
   await installPackage(SHEETS, { change: withGmOnlyParts });
-  // Of one row each, which the first request makes where there is none yet.
-  if ((await prisma.systemSettings.count()) === 0) await prisma.systemSettings.create({ data: {} });
-  await prisma.signInSettings.createMany({ data: { id: 1 }, skipDuplicates: true });
-  were = await instance();
+  // Of one row each, which a new schema does not have.
+  await prisma.systemSettings.create({ data: {} });
+  await prisma.signInSettings.create({ data: { id: 1 } });
 });
 
 beforeEach(async () => {
-  // Off on a new instance, and another file may have turned them off again. The
-  // font and the button's words are ones the changes below do change.
+  // API keys are off on a new instance. The font and the button's words are
+  // ones the changes below do change.
   await prisma.systemSettings.updateMany({ data: { apiKeysEnabled: true, fontId: 'default' } });
   await prisma.signInSettings.updateMany({ data: { buttonText: '' } });
 });
@@ -137,13 +139,11 @@ afterEach(async () => {
   await cleanupUsers(everyone);
   await prisma.user.deleteMany({ where: { email: newAddress } });
   for (const id of [SYSTEM, NEW_SYSTEM]) await uninstallPackage(id);
-  await prisma.systemSettings.updateMany({ data: { fontId: were.fontId } });
-  await prisma.signInSettings.updateMany({ data: { buttonText: were.buttonText } });
 });
 
 afterAll(async () => {
   await uninstallPackage(SHEETS);
-  await prisma.$disconnect();
+  await dropOwnSchema();
 });
 
 /** Everything the changes here could change. */

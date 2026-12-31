@@ -4,9 +4,13 @@
  * archive is still on its way, and an API key may be taken away, or may do
  * less, while a change made with it waits for the row it writes.
  *
+ * One of them turns API keys off for the whole instance, so the file runs in a
+ * schema of its own, where no other file's keys are refused meanwhile.
+ *
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+import { dropOwnSchema } from '../../__tests__/helpers/onOwnSchema';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -14,13 +18,13 @@ import type { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
+import { turnApiKeysOn } from '../../__tests__/helpers/instanceSettings';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { NOT_SIGNED_IN, signedIn } from '../../__tests__/helpers/signedIn';
 import { zipBuffer } from '../../__tests__/helpers/zipFixtures';
 import { issueApiKey } from '../../services/apiKeys';
 import { importTempDirectory } from '../../services/campaignImporter';
 import { SIGN_IN_ASKED } from '../../services/signedIn';
-import { getSystemSettings } from '../../services/systemSettings';
 import * as archiveDirectory from '../../utils/archive';
 import { getFilePath } from '../../utils/fileUtils';
 
@@ -28,12 +32,10 @@ const app = createTestApp();
 type Person = { id: string; email: string };
 let [gm, player, watcher]: Person[] = [];
 let campaignId: string;
-let apiKeysEnabled: boolean;
 
 beforeAll(async () => {
   [gm, player, watcher] = [await createTestUser({ displayName: 'Keeper' }), await createTestUser({ displayName: 'Player' }), await createTestUser({ displayName: 'Watcher' })];
-  apiKeysEnabled = (await getSystemSettings()).apiKeysEnabled;
-  await prisma.systemSettings.updateMany({ data: { apiKeysEnabled: true } });
+  await turnApiKeysOn();
   await prisma.user.update({ where: { id: gm.id }, data: { apiKeysEnabled: true } });
 });
 
@@ -55,9 +57,8 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await prisma.systemSettings.updateMany({ data: { apiKeysEnabled } });
   await cleanupUsers([gm.id, player.id, watcher.id]);
-  await prisma.$disconnect();
+  await dropOwnSchema();
 });
 
 /** What the requests here could change. */
@@ -165,7 +166,7 @@ describe('with an API key', () => {
       expect({ status, body: body as unknown }).toEqual(refused);
     } finally {
       await prisma.user.update({ where: { id: gm.id }, data: { apiKeysEnabled: true } });
-      await prisma.systemSettings.updateMany({ data: { apiKeysEnabled: true } });
+      await turnApiKeysOn();
     }
     expect(await all()).toEqual(before);
   });
