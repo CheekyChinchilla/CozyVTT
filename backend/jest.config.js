@@ -48,8 +48,13 @@ module.exports = {
   testTimeout: 30_000,
   // A worker keeps memory from one test file to the next, and over a full run
   // its heap reached Node's 4 GB default and the worker crashed. Restarting a
-  // worker once it holds more than this keeps a full run well inside it.
-  workerIdleMemoryLimit: '1GB',
+  // worker once it holds more than this keeps a full run well inside it. Each
+  // restart loads the application again, so a lower limit is slower: at 1 GB
+  // a quarter of the suite took over half as long again. The limit is read
+  // between files, so a worker can pass it for the length of one. Three
+  // workers, which is Jest's default on CI's four processors and the most to
+  // run on a developer's machine, come to about 6 GB; CI's runner has 16.
+  workerIdleMemoryLimit: '2GB',
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json', 'node'],
   // file-type needs no moduleNameMapper: its "exports" give one "default"
   // file, which Jest's resolver finds, and tests use the real library unless
