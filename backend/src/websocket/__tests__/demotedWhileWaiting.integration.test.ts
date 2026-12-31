@@ -135,14 +135,14 @@ async function answerOf(socket: Socket, [event, data, acknowledged]: Event): Pro
 /** Send `event` as the GM, and take the seat away while it waits for the map. */
 const answerWhenDemoted = (event: Event, role: 'PLAYER' | 'SPECTATOR' | null = 'PLAYER'): Promise<unknown> => answerWhile(sender, event, () => become(role));
 
-/** Send `event`, and make a change once it waits for the map. */
-async function answerWhile(socket: Socket, event: Event, meanwhile: () => Promise<unknown>): Promise<unknown> {
+/** Send something, and make a change once it waits for the map. */
+async function whileItWaits<T>(send: () => Promise<T>, meanwhile: () => Promise<unknown>): Promise<T> {
   let letGo!: () => void;
   const free = new Promise<void>((resolve) => { letGo = resolve; });
   let holding!: Promise<void>;
   await new Promise<void>((resolve) => { holding = tellInMapTurn(mapId, { campaignId, tell: () => { resolve(); return free; }, missed: () => undefined }); });
   try {
-    const answer = answerOf(socket, event);
+    const answer = send();
     for (let tries = 0; writersWaitingFor(mapId) === 0; tries += 1) {
       if (tries > 300) throw new Error('the event never reached the line of its map');
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -154,6 +154,15 @@ async function answerWhile(socket: Socket, event: Event, meanwhile: () => Promis
     letGo();
     await holding;
   }
+}
+
+/** Send `event`, and make a change once it waits for the map: what it is answered. */
+const answerWhile = (socket: Socket, event: Event, meanwhile: () => Promise<unknown>): Promise<unknown> => whileItWaits(() => answerOf(socket, event), meanwhile);
+
+/** The same for an event that is answered with nothing: once the server has done with it. */
+async function doneWhile(socket: Socket, [event, data]: Event, meanwhile: () => Promise<unknown>): Promise<void> {
+  await whileItWaits(async () => { socket.emit(event, { mapId, ...data }); }, meanwhile);
+  await server.quiet();
 }
 
 const everything = async () => {
@@ -503,18 +512,16 @@ describe('one whose sender has signed out while it waited', () => {
   });
 
   it('is not made either where signing out closed the connection', async () => {
-    await answerWhile(sender, DROP, async () => {
+    await doneWhile(sender, DROP, async () => {
       await signOut();
       await endLiveSockets(gmId, 'Signed out');
-    }).catch(() => undefined);
-    await backgroundWork.finished();
+    });
     expect(await placeOfToken()).toEqual(TOKEN.position);
   });
 
   it('is made where its sender only closed the page', async () => {
     hasLeft = true;
-    await answerWhile(sender, DROP, async () => { sender.disconnect(); }).catch(() => undefined);
-    await backgroundWork.finished();
+    await doneWhile(sender, DROP, async () => { sender.disconnect(); });
     expect(await placeOfToken()).toEqual({ x: 5, y: 5 });
   });
 });
@@ -537,11 +544,9 @@ it('is held to the role it was sent with where its sender may do more by then', 
   };
   try {
     const opened = waitForEvent(player, 'wall:updated');
-    // Answered with nothing where it is made, which the wait for an answer ends as a failure.
-    const answer = answerWhile(player, ['wall:update', { segment: { ...DOOR, x1: 0, type: 'door-open' } }, false], promoted).catch(() => undefined);
+    await doneWhile(player, ['wall:update', { segment: { ...DOOR, x1: 0, type: 'door-open' } }, false], promoted);
     await opened;
     expect(((await everything()).wallSegments as Array<{ id: string }>).find(({ id }) => id === DOOR.id)).toEqual({ ...DOOR, type: 'door-open' });
-    await answer;
   } finally {
     await prisma.campaignMembership.update({ where: { userId_campaignId: { userId: playerId, campaignId } }, data: { role: 'PLAYER' } });
     await applyRoleToLiveSockets(playerId, campaignId, 'PLAYER');
