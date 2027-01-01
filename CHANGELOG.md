@@ -619,7 +619,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The live table's connection now sends the same security headers as the rest of the backend.** Among other things, they tell a browser to stay on HTTPS once it has used it, and to treat each answer only as the kind of content it is sent as.
 
-- **A sheet that is refused is told its first 100 problems.** A sheet made wrong in every value got an answer many times its own size, which the server had to build each time it was sent.
+- **A sheet that is refused is told its first 100 problems, and a creature or token template its first 20.** One made wrong in every value got an answer many times its own size, which the server had to build each time it was sent.
 
 - **The library that carries the live table's connection is updated.** The one before could be made to use up the server's memory, or to stop answering for a while, by crafted messages.
 

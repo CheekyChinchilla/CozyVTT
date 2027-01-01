@@ -32,12 +32,19 @@ export function firstIssueMessage(error: z.ZodError, fallback = 'Invalid request
   return saysOfTheField(issue.message) ? issueSentence(issue, root) : issue.message;
 }
 
+/** The most problems one message names. A body can have one for every value in it, and the first of them say what is wrong. */
+export const ISSUES_IN_ONE_MESSAGE = 20;
+
 /**
  * A refused request's problems as one message, each naming the field it is
  * about: "Stat block traits 1 description can be at most 5,000 characters".
  * The creature and token template forms show it as it comes, and a stat
- * block has dozens of fields.
+ * block has dozens of fields. Past ISSUES_IN_ONE_MESSAGE of them it names
+ * the first and counts the rest: "...; and 12 more".
  */
 export function issueMessages(error: z.ZodError): string {
-  return surfaceUnionChecks(error.issues).map((issue) => issueSentence(issue)).join('; ');
+  const issues = surfaceUnionChecks(error.issues);
+  const named = issues.slice(0, ISSUES_IN_ONE_MESSAGE).map((issue) => issueSentence(issue));
+  const more = issues.length - named.length;
+  return [...named, ...(more > 0 ? [`and ${more.toLocaleString('en-US')} more`] : [])].join('; ');
 }

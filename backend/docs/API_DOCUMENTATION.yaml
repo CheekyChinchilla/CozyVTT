@@ -11569,8 +11569,9 @@ paths:
                 $ref: '#/components/schemas/CreatureTemplate'
         '400':
           description: >-
-            `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each naming the field it is about, such as
+            `error` is `Validation Error`; `message` joins the validation
+            problems with `; `, the first 20 and then `and N more` when there
+            are more, each naming the field it is about, such as
             `Stat block traits 1 description can be at most 5,000
             characters` or `Stat block is too large
             (64 KB maximum)`.
@@ -11739,8 +11740,9 @@ paths:
                 $ref: '#/components/schemas/CreatureTemplate'
         '400':
           description: >-
-            `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each naming the field it is about, such as
+            `error` is `Validation Error`; `message` joins the validation
+            problems with `; `, the first 20 and then `and N more` when there
+            are more, each naming the field it is about, such as
             `Stat block traits 1 description can be at most 5,000
             characters` or `Stat block is too large
             (64 KB maximum)`. An empty body is refused.
@@ -12240,8 +12242,9 @@ paths:
                 $ref: '#/components/schemas/TokenTemplate'
         '400':
           description: >-
-            `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each naming the field it is about, such as
+            `error` is `Validation Error`; `message` joins the validation
+            problems with `; `, the first 20 and then `and N more` when there
+            are more, each naming the field it is about, such as
             `Stat block traits 1 description can be at most 5,000
             characters` or `Stat block is too large
             (64 KB maximum)`.
@@ -12331,8 +12334,9 @@ paths:
                 $ref: '#/components/schemas/TokenTemplate'
         '400':
           description: >-
-            `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each naming the field it is about, such as
+            `error` is `Validation Error`; `message` joins the validation
+            problems with `; `, the first 20 and then `and N more` when there
+            are more, each naming the field it is about, such as
             `Stat block traits 1 description can be at most 5,000
             characters` or `Stat block is too large
             (64 KB maximum)`.
@@ -12433,8 +12437,9 @@ paths:
                 $ref: '#/components/schemas/TokenTemplate'
         '400':
           description: >-
-            `error` is `Validation Error`; `message` joins every validation
-            problem with `; `, each naming the field it is about, such as
+            `error` is `Validation Error`; `message` joins the validation
+            problems with `; `, the first 20 and then `and N more` when there
+            are more, each naming the field it is about, such as
             `Stat block traits 1 description can be at most 5,000
             characters` or `Stat block is too large
             (64 KB maximum)`.

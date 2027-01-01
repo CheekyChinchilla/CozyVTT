@@ -7,7 +7,7 @@
 import fs from 'fs';
 import path from 'path';
 import { z } from 'zod';
-import { firstIssueMessage, issueMessages } from '../issueMessages';
+import { firstIssueMessage, issueMessages, ISSUES_IN_ONE_MESSAGE } from '../issueMessages';
 
 const problem = (schema: z.ZodType, value: unknown, root?: string) => {
   const parsed = schema.safeParse(value);
@@ -63,4 +63,23 @@ it('is how every route, handler and validator says the first problem', () => {
   const files = fs.readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.ts') && !/__tests__|\.test\.ts$/.test(file));
   const alone = files.filter((file) => /issues\[0\]\??\.message \?\?/.test(fs.readFileSync(path.join(src, file), 'utf8')));
   expect(alone).toEqual([]);
+});
+
+it('names the first problems of a great many and counts the rest', () => {
+  const Saves = z.object({ saves: z.record(z.string(), z.number()) });
+  const wrong = Object.fromEntries(Array.from({ length: ISSUES_IN_ONE_MESSAGE + 500 }, (_unused, i) => [`s${i}`, 'high']));
+  const parsed = Saves.safeParse({ saves: wrong });
+  const said = parsed.error ? issueMessages(parsed.error) : '';
+  expect(said.split('; ')).toHaveLength(ISSUES_IN_ONE_MESSAGE + 1);
+  expect(said.endsWith('; and 500 more')).toBe(true);
+  expect(said.length).toBeLessThan(4_000);
+});
+
+it('names every problem where there are no more than it names', () => {
+  const Saves = z.object({ saves: z.record(z.string(), z.number()) });
+  const wrong = Object.fromEntries(Array.from({ length: ISSUES_IN_ONE_MESSAGE }, (_unused, i) => [`s${i}`, 'high']));
+  const parsed = Saves.safeParse({ saves: wrong });
+  const said = parsed.error ? issueMessages(parsed.error) : '';
+  expect(said.split('; ')).toHaveLength(ISSUES_IN_ONE_MESSAGE);
+  expect(said).not.toContain('more');
 });

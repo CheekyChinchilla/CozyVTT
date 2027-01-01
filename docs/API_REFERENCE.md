@@ -1458,9 +1458,10 @@ Enforced on every creature, token, token-template and campaign-import write:
   JSON); a larger one answers `400`.
 
 Failures return `400` with `{ "error": "Validation Error", "message": "..." }`.
-For a creature or token template, `message` lists every problem, joined with
+For a creature or token template, `message` lists the problems, joined with
 `; `, each naming the field it is about:
-`Stat block traits 1 description can be at most 5,000 characters`.
+`Stat block traits 1 description can be at most 5,000 characters`. It names
+the first 20 and ends `and N more` when there are more.
 A campaign import applies the same limits but does not refuse: it cuts text and
 lists over them down to them, leaves a stat block it cannot store off a token or
 template, and leaves out a creature whose stat block it cannot store, saying so
