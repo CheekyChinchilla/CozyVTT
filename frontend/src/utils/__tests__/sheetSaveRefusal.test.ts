@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { fieldInWords, fieldSentence } from '../rules/fieldInWords';
 import { refusedSaveMessage, REFUSED_BOXES_NAMED } from '../sheetSaveRefusal';
+import { SHEET_ISSUES_LISTED_MAX } from '@/constants/sheetLimits';
 
 const issue = (path: string, message = 'Too long') => ({ path, message });
 
@@ -21,6 +22,12 @@ describe('refusedSaveMessage', () => {
   it('counts the boxes past the limit', () => {
     const issues = Array.from({ length: REFUSED_BOXES_NAMED + 2 }, (_unused, i) => issue(`box${i}`));
     expect(refusedSaveMessage(issues, 'schema', 'x')).toMatch(/ and 2 more\.$/);
+  });
+
+  it('says at least so many more when the server sent as many as it ever lists', () => {
+    const issues = Array.from({ length: SHEET_ISSUES_LISTED_MAX }, (_unused, i) => issue(`box${i}`));
+    expect(refusedSaveMessage(issues, 'schema', 'x')).toMatch(new RegExp(` and at least ${SHEET_ISSUES_LISTED_MAX - REFUSED_BOXES_NAMED} more\\.$`));
+    expect(refusedSaveMessage(issues.slice(1), 'schema', 'x')).toMatch(new RegExp(` and ${SHEET_ISSUES_LISTED_MAX - 1 - REFUSED_BOXES_NAMED} more\\.$`));
   });
 
   it('uses the server message, then the fallback, when no box was named', () => {

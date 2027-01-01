@@ -1274,7 +1274,8 @@ into a character or editing it.
   is dropped. Fields from a sheet written before 1.3.0 are moved to where the
   sheet reads them first, as they are for a character. A flexible template's
   `data` must be an object laid out as a Flexible sheet, as a Flexible
-  character's must; anything else answers `400` with `validationErrors`.
+  character's must; anything else answers `400` with `validationErrors`, the
+  first 100 problems when there are more.
 - A template is stored without the sheet's `playerName`, and a Horror d100
   one without its `notes` (GM's Notes), here and on `PUT`.
 - **`tokenImageUrl` must reference a `GLOBAL` asset.** A template is visible to
