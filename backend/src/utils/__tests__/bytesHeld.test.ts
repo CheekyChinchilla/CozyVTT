@@ -49,10 +49,16 @@ const READS_AND_WEIGHS = `
     const { heapUsed, arrayBuffers } = process.memoryUsage();
     return heapUsed + arrayBuffers;
   };
-  parentPort.on('message', (sent) => {
+  const aMoment = () => new Promise((resolve) => setTimeout(resolve, 20));
+  parentPort.on('message', async (sent) => {
     const before = memoryHeld();
     const value = JSON.parse(sent);
-    const bytes = memoryHeld() - before;
+    let bytes = memoryHeld() - before;
+    // A collection on a busy machine may not have given back yet all it found: the least of a few weighings is what the value holds.
+    for (let i = 0; i < 3; i += 1) {
+      await aMoment();
+      bytes = Math.min(bytes, memoryHeld() - before);
+    }
     parentPort.postMessage({ bytes, wasRead: value !== undefined, sent: sent.length });
   });
 `;
