@@ -545,7 +545,10 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > running without coverage; on CI (`CI=true`) or with the backend's
 > `--coverage`, both slower, it is four times as long. A bound that must stay under a time
 > something else sets, such as a lock held for a known time or one of the
-> app's timeouts, keeps its plain number.
+> app's timeouts, keeps its plain number. Work that must end inside one of the
+> app's timeouts and should leave room in it takes
+> `timeBudgetWithin(share, timeout)`: the share in a local run, and up to the
+> timeout in a slow one.
 
 > **A test may take 30 seconds** (`testTimeout` in `jest.config.js`), hooks
 > included. That limit is for a test that hangs. A file whose tests need
