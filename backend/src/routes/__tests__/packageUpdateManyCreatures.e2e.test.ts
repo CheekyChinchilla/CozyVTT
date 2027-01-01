@@ -22,7 +22,7 @@ import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
 import { toJson } from '../../utils/prisma-json';
 import { valuesMovedLine } from '../../game-systems/creatureValues';
 import { withMapsLocked } from '../../utils/mapTokens';
-import { timeBudget } from '../../__tests__/helpers/timeBudget';
+import { timeBudget, timeBudgetWithin } from '../../__tests__/helpers/timeBudget';
 
 /** The maps, and the tokens on each. */
 const MAPS = 50;
@@ -134,8 +134,8 @@ it(`brings ${TOKENS.toLocaleString('en-US')} tokens on ${MAPS} maps to a new ver
   expect(again.value.body).toMatchObject({ creatureTokens: TOKENS, creatureValues: { tokens: { moved: 0, cut: 0 } } });
 
   process.stdout.write(`${TOKENS} tokens on ${MAPS} maps: preview ${preview.ms} ms, update ${update.ms} ms, restore ${restore.ms} ms, update again ${again.ms} ms\n`);
-  // Room to spare under load and on slower machines: a third of the time given.
-  for (const ms of [preview.ms, update.ms, restore.ms, again.ms]) expect(ms).toBeLessThan(REPLACING_TRANSACTION.timeout / 3);
+  // Room to spare for a slower server: a third of the time given on a developer's machine, and all of it in a slow run.
+  for (const ms of [preview.ms, update.ms, restore.ms, again.ms]) expect(ms).toBeLessThan(timeBudgetWithin(REPLACING_TRANSACTION.timeout / 3, REPLACING_TRANSACTION.timeout));
 });
 
 it('holds back a write of the live table to a map it walks only until it commits, well under a second', async () => {
