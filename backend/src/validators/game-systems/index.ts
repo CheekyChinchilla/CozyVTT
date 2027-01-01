@@ -138,8 +138,8 @@ export interface SheetIssue {
 
 /**
  * The problems a refused sheet has, each with the dotted path of its field:
- * the first SHEET_ISSUES_LISTED_MAX of them, so an answer stays small however
- * much is wrong with the sheet.
+ * the first SHEET_ISSUES_LISTED_MAX of them, so an answer has so many entries
+ * at most however much is wrong with the sheet.
  */
 export function sheetIssues(errors: z.ZodError): SheetIssue[] {
   return errors.issues.slice(0, SHEET_ISSUES_LISTED_MAX).map((issue) => ({

@@ -15948,7 +15948,8 @@ paths:
         first, as they are for a character. Without
         a `gameSystem`, `data` must be an object
         matching `FlexibleCharacterData` (message `Template data does not
-        match the Flexible sheet layout`, with `validationErrors`, otherwise)
+        match the Flexible sheet layout`, with `validationErrors`, the first
+        100 problems when there are more, otherwise)
         and is stored as parsed; an omitted one is stored as `{}`, and null
         answers 400. A `tokenImageUrl`, when given, must be
         an existing GLOBAL-scoped asset, named by its bare id (stored as
@@ -16185,7 +16186,8 @@ paths:
         or against `FlexibleCharacterData` if it has none, and stored as
         parsed, without `playerName` or a `HORROR_D100` sheet's
         top-level `notes`, as on create; a refused sheet answers 400 with
-        `validationErrors` and the message the create route gives. A
+        `validationErrors` (the first 100 problems when there are more) and
+        the message the create route gives. A
         package template's save keeps the stored `retired` record (see
         `Character.data`), whatever `data` holds under that key, and is
         answered 409 `GAME_SYSTEM_CHANGED` when an administrator replaced
@@ -19113,7 +19115,7 @@ components:
             GAME_SYSTEM_CHANGED.
         validationErrors:
           type: array
-          description: Per-field problems with a character sheet or template.
+          description: Per-field problems with a character sheet or template, the first 100 when there are more.
           items:
             type: object
             properties:

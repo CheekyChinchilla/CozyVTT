@@ -199,6 +199,19 @@ describe('the problems a refused sheet is told', () => {
     expect(made.body.validationErrors).toHaveLength(SHEET_ISSUES_LISTED_MAX);
   });
 
+  it(`are the first ${SHEET_ISSUES_LISTED_MAX} for a template and for a stored sheet that is checked`, async () => {
+    const template = await agent.post('/api/character-templates').send({ name: 'Muddle', gameSystem, data: { ...blank(), inventory: wrongRows(SHEET_ISSUES_LISTED_MAX + 50) } });
+    expect(template.status).toBe(400);
+    expect(template.body.validationErrors).toHaveLength(SHEET_ISSUES_LISTED_MAX);
+
+    const created = await agent.post('/api/characters').send({ name: 'Muddle', gameSystem, data: blank() });
+    const id = created.body.character.id as string;
+    await prisma.character.update({ where: { id }, data: { data: { ...blank(), inventory: wrongRows(SHEET_ISSUES_LISTED_MAX + 50) } as Prisma.InputJsonValue } });
+    const checked = await agent.get(`/api/characters/${id}/validate`);
+    expect(checked.body.isValid).toBe(false);
+    expect(checked.body.errors).toHaveLength(SHEET_ISSUES_LISTED_MAX);
+  });
+
   it('are all listed when the sheet has fewer', async () => {
     const made = await agent.post('/api/characters').send({ name: 'Muddle', gameSystem, data: { ...blank(), inventory: wrongRows(3) } });
     expect(made.status).toBe(400);
