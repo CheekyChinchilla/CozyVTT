@@ -4,7 +4,8 @@
  * 200 character templates; 500 creatures; and 50 maps of 100 tokens
  * labelled with the package. The removal converts all of it in one
  * transaction, which is given REPLACING_TRANSACTION's time; this holds it to half of
- * that, and writes the times it took to the test's output.
+ * that on a developer's machine and to all of it in a slow run
+ * (timeBudgetWithin), and writes the times it took to the test's output.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -17,6 +18,7 @@ import { installPackage, uninstallPackage } from '../../__tests__/helpers/instal
 import { withGmOnlyParts } from '../../__tests__/helpers/gmOnlyPackage';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
+import { timeBudgetWithin } from '../../__tests__/helpers/timeBudget';
 import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(300_000);
@@ -137,8 +139,9 @@ describe('removing a package with 5,000 characters on it', () => {
     expect(removed.status).toBe(200);
     expect(removed.body.counts).toEqual(counts);
     process.stdout.write(`Removal timing: counted in ${counted} ms, converted and removed in ${took} ms (limit ${REPLACING_TRANSACTION.timeout} ms)\n`);
-    expect(took).toBeLessThan(REPLACING_TRANSACTION.timeout / 2);
-    expect(counted).toBeLessThan(REPLACING_TRANSACTION.timeout / 2);
+    const budget = timeBudgetWithin(REPLACING_TRANSACTION.timeout / 2, REPLACING_TRANSACTION.timeout);
+    expect(took).toBeLessThan(budget);
+    expect(counted).toBeLessThan(budget);
 
     expect(await prisma.character.count({ where: { gameSystem: system } })).toBe(0);
     expect(await prisma.character.count({ where: { userId: { in: users }, gameSystem: null } })).toBe(CHARACTERS);

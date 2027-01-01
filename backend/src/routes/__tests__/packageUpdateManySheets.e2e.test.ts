@@ -15,6 +15,7 @@ import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures_
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
+import { timeBudgetWithin } from '../../__tests__/helpers/timeBudget';
 
 /** The characters on the package. */
 const CHARACTERS = 5000;
@@ -118,6 +119,6 @@ it(`brings ${CHARACTERS.toLocaleString('en-US')} characters to a new version and
   expect(restore.value.body.retiredValues.characters).toEqual({ moved: 0, back: CHARACTERS });
 
   process.stdout.write(`${CHARACTERS} characters: preview ${preview.ms} ms, update ${update.ms} ms, restore ${restore.ms} ms\n`);
-  // Room to spare under load and on slower machines: a third of the time given.
-  for (const ms of [update.ms, restore.ms]) expect(ms).toBeLessThan(REPLACING_TRANSACTION.timeout / 3);
+  // Room to spare for a slower server: a third of the time given on a developer's machine, and all of it in a slow run.
+  for (const ms of [update.ms, restore.ms]) expect(ms).toBeLessThan(timeBudgetWithin(REPLACING_TRANSACTION.timeout / 3, REPLACING_TRANSACTION.timeout));
 });

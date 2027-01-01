@@ -16,6 +16,10 @@
  * that must stay under a time something else sets keeps its number: a lock
  * held for a known time, a timeout of the app's, or the time the slow
  * version took. Stretched, it would let through what it is there to catch.
+ * Work that must end inside such a time and is asked to leave room in it on a
+ * developer's machine, a third of it say, has that share as its budget through
+ * timeBudgetWithin: a slow run may use up the room, and never more than the
+ * time itself.
  *
  * GitHub's runners set CI. The backend's jest.globalSetup.ts sets
  * COZYVTT_TEST_COVERAGE for a run with coverage, and its workers inherit it;
@@ -38,4 +42,9 @@ const FACTOR = timeFactor((globalThis as { process?: { env: Record<string, strin
 /** What a budget of `ms`, written for a developer's machine, gives in this run. */
 export function timeBudget(ms: number): number {
   return ms * FACTOR;
+}
+
+/** What a budget of `ms` gives in this run, where the work has `limit` at most in any: a share of a timeout of the app's, and that timeout. */
+export function timeBudgetWithin(ms: number, limit: number): number {
+  return Math.min(timeBudget(ms), limit);
 }
