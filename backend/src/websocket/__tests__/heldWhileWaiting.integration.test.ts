@@ -16,7 +16,7 @@ import { TOO_MANY } from '../../middleware/oneAfterAnother';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { THREAD_HELD } from '../../utils/inSteps';
 import { inRoom, LONG_WORK_LIMITS, piecesWaiting, READING, ROOMS } from '../../utils/longWork';
-import { inMapTurn, writersWaitingFor } from '../../utils/mapTokens';
+import { inMapTurn, MAP_TURN_LIMITS, writersWaitingFor } from '../../utils/mapTokens';
 import { readWalls } from '../../utils/prisma-json';
 import { bytesOfBody, bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
 import { DRAG_SIGHTS_KEPT, dragSightsKept } from '../handlers/tokens';
@@ -27,13 +27,20 @@ import { applyRoleToLiveSockets } from '../utils';
 jest.mock('../../config/prismaClient', () => jest.requireActual('../../__tests__/helpers/heldInMemory').watchedClients());
 jest.mock('../../utils/raycasting', () => jest.requireActual('../../__tests__/helpers/heldInMemory').watchedCasts());
 
-jest.setTimeout(60_000);
+const TEST_MS = 60_000;
+jest.setTimeout(TEST_MS);
 
 const TABLES = 10;
 const NOTHING: Pick<Held, 'columns' | 'casts'> = { columns: {}, casts: 0 };
 let many: ManyTables;
 beforeAll(async () => { many = await manyTables('held-while-waiting', TABLES); });
 afterAll(async () => { await many?.close(); });
+beforeEach(() => {
+  // Each test holds things up until it has looked at what waits, which on a slow machine takes longer than the seven
+  // seconds a change of a map waits. What becomes of one given up on is asked in dropsNotMade.integration.test.ts.
+  for (const limit of ['waitMs', 'connectMs', 'tellMs'] as const) jest.replaceProperty(MAP_TURN_LIMITS, limit, TEST_MS);
+  jest.replaceProperty(LONG_WORK_LIMITS, 'waitMs', TEST_MS);
+});
 afterEach(async () => {
   jest.restoreAllMocks();
   for (const { campaignId } of many.tables) clearState(campaignId);
@@ -83,8 +90,9 @@ async function noPlaceLeft(): Promise<() => Promise<void>> {
   };
 }
 
-/** Until all that was asked has come to wait: no piece more has for a second. */
+/** Until all that was asked has come to wait: some piece has, and no more has for a second. */
 async function allWaiting(): Promise<void> {
+  await soon(() => piecesWaiting() > 0);
   let waited = -1;
   for (let tries = 0; tries < 20 && waited !== piecesWaiting(); tries += 1) {
     waited = piecesWaiting();

@@ -6,6 +6,7 @@
  */
 
 import { createServer, type AddressInfo, type Server, type Socket } from 'net';
+import { soon } from '../../__tests__/helpers/soon';
 import { LIVE_CHANGE, longestChange } from '../changeThatWaits';
 import { EMAIL_LIMITS, EmailTookTooLong, beforeAnEmail, sendPasswordResetEmail, sendTestEmail } from '../email';
 
@@ -41,8 +42,8 @@ it.each([['takes the connection and says nothing', ''], ['greets and says no mor
   const began = Date.now();
   await expect(sendTestEmail('wren@example.test', 'Wren')).rejects.toThrow(EmailTookTooLong);
   expect(Date.now() - began).toBeLessThan(1_500);
-  // Nothing goes on after it: the connection is closed.
-  for (let tries = 0; !connections[0].destroyed && tries < 100; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  // Nothing goes on after it: the connection is closed. On a slow machine the time is over before this server has seen it.
+  await soon(() => connections.length > 0 && connections.every(({ destroyed }) => destroyed));
   expect(connections.map(({ destroyed }) => destroyed)).toEqual([true]);
 });
 
