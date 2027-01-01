@@ -21,7 +21,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { restored } from '../../__tests__/helpers/restored';
 import { statementsDuring } from '../../__tests__/helpers/statements';
-import type { AssetUseKind } from '../../services/assetUsage';
+import * as assetUsage from '../../services/assetUsage';
 import * as fileUtils from '../../utils/fileUtils';
 
 const app = createTestApp();
@@ -92,6 +92,8 @@ beforeAll(async () => {
   ownerOnly = await login(o.email);
 });
 
+afterEach(() => { jest.restoreAllMocks(); });
+
 afterAll(async () => {
   await prisma.asset.deleteMany({ where: { uploadedById: { in: userIds } } });
   await prisma.campaign.deleteMany({ where: { id: { in: campaignIds } } });
@@ -99,6 +101,21 @@ afterAll(async () => {
   fs.rmSync(scratch, { recursive: true, force: true });
   await prisma.$disconnect();
 });
+
+/**
+ * Has a deletion's second look (namedElsewhereSince) read only what is written
+ * once the deletion began. It reads what was written since the oldest
+ * transaction on the server that was open then, and keeps a file whose id
+ * stands anywhere in that, whether or not it is an address of the file. A
+ * transaction another test file holds open is one of those, so a row this
+ * file had just stored would be read or not by what runs beside it.
+ */
+function lookingAgainFromItsStart(): void {
+  jest.spyOn(assetUsage, 'thisMoment').mockImplementation(async () => {
+    const [{ now }] = await prisma.$queryRaw<{ now: string }[]>`SELECT pg_snapshot_xmax(pg_current_snapshot())::text AS now`;
+    return now;
+  });
+}
 
 describe('GET /api/campaigns/:campaignId/deletion-files', () => {
   it('offers the files only the campaign uses that the person deleting may delete, and counts the rest', async () => {
@@ -250,7 +267,7 @@ describe('DELETE /api/campaigns/:campaignId with deleteFiles', () => {
      * made in the campaign given: whether it goes with this one, and what
      * makes it. A use that is in no campaign is made once.
      */
-    const uses: Record<AssetUseKind, { goes: boolean; ways: Array<(id: string, campaignId: string) => Promise<unknown>> }> = {
+    const uses: Record<assetUsage.AssetUseKind, { goes: boolean; ways: Array<(id: string, campaignId: string) => Promise<unknown>> }> = {
       map: {
         goes: true,
         ways: [
@@ -302,6 +319,7 @@ describe('DELETE /api/campaigns/:campaignId with deleteFiles', () => {
     expect((listed.body.files as Array<{ id: string }>).map(({ id }) => id).sort()).toEqual([...goes].sort());
     expect(listed.body.kept).toBe(stays.length);
 
+    lookingAgainFromItsStart();
     const res = await gm.delete(`/api/campaigns/${campaign.id}`).send({ deleteFiles: [...goes, ...stays] });
     expect(res.body.deletedFiles).toBe(goes.length);
     const left = await prisma.asset.findMany({ where: { id: { in: [...goes, ...stays] } }, select: { id: true, scope: true } });
