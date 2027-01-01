@@ -6653,7 +6653,8 @@ paths:
             not match game system schema`), or for a Flexible character the
             `FlexibleCharacterData` layout (message `Character data does not
             match the Flexible sheet layout`), answered with
-            `validationErrors` listing each problem; or the caller already
+            `validationErrors` listing each problem, the first 100 when
+            there are more; or the caller already
             owns 1,000 characters; or the `gameSystem` sent does not match the
             `campaignId`'s (error `Game System Mismatch`, message `Cannot
             assign a <system> character to a <system> campaign. Character and
@@ -6929,7 +6930,8 @@ paths:
             schema (message `Character data does not match game system
             schema`), or for a Flexible character the `FlexibleCharacterData`
             layout (message `Character data does not match the Flexible sheet
-            layout`), answered with `validationErrors`. Nothing is saved.
+            layout`), answered with `validationErrors`, the first 100
+            problems when there are more. Nothing is saved.
           content:
             application/json:
               schema:
@@ -7312,7 +7314,7 @@ paths:
                     type: boolean
                   errors:
                     type: array
-                    description: Present only when `isValid` is false. A problem at the top level of the sheet has `path` set to `root`.
+                    description: Present only when `isValid` is false. A problem at the top level of the sheet has `path` set to `root`. Holds the first 100 problems when there are more.
                     items:
                       type: object
                       properties:
@@ -15927,7 +15929,8 @@ paths:
         and stored without `playerName` and without every part the package
         marks for the GM only. When `gameSystem` is given, `data` must pass that
         system's sheet schema (message `Template data does not match game
-        system schema`, with `validationErrors`, otherwise; an omitted `data`
+        system schema`, with `validationErrors`, the first 100 problems when
+        there are more, otherwise; an omitted `data`
         is checked as `{}` and so fails), and is stored as the schema's parsed
         output, so a key the schema does not declare is dropped, as it is
         for a character. A typed sheet is stored without `playerName`, and a

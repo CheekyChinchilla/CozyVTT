@@ -14,7 +14,7 @@ import type { Prisma } from '@prisma/client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { getBlankCharacterTemplate } from '../../validators/game-systems';
-import { FANTASY_D20_ITEM_BONUS_MAX, SHEET_LIST_MAX, SPELL_SLOTS_MAX } from '../../validators/game-systems/sheetLimits';
+import { FANTASY_D20_ITEM_BONUS_MAX, SHEET_ISSUES_LISTED_MAX, SHEET_LIST_MAX, SPELL_SLOTS_MAX } from '../../validators/game-systems/sheetLimits';
 import { GameSystem } from '../../game-systems';
 
 const app = createTestApp();
@@ -176,5 +176,32 @@ describe('a Horror d100 sheet', () => {
     const res = await agent.put(`/api/characters/${id}`).send({ data: { ...blank(), possessions } });
     expect(res.status).toBe(200);
     expect(res.body.character.data.possessions).toHaveLength(SHEET_LIST_MAX);
+  });
+});
+
+describe('the problems a refused sheet is told', () => {
+  const gameSystem = GameSystem.FIFTH_EDITION;
+  const blank = () => getBlankCharacterTemplate(gameSystem) as Record<string, unknown>;
+  const wrongRows = (count: number) => Array.from({ length: count }, () => ({ name: 7 }));
+
+  it(`are the first ${SHEET_ISSUES_LISTED_MAX} when the sheet has more`, async () => {
+    const created = await agent.post('/api/characters').send({ name: 'Muddle', gameSystem, data: blank() });
+    expect(created.status).toBe(201);
+    const id = created.body.character.id as string;
+
+    const saved = await agent.put(`/api/characters/${id}`).send({ data: { ...blank(), inventory: wrongRows(SHEET_ISSUES_LISTED_MAX + 50) } });
+    expect(saved.status).toBe(400);
+    expect(saved.body.validationErrors).toHaveLength(SHEET_ISSUES_LISTED_MAX);
+    expect(saved.body.validationErrors[0].path).toBe('inventory.0.name');
+
+    const made = await agent.post('/api/characters').send({ name: 'Muddle', gameSystem, data: { ...blank(), inventory: wrongRows(SHEET_ISSUES_LISTED_MAX + 50) } });
+    expect(made.status).toBe(400);
+    expect(made.body.validationErrors).toHaveLength(SHEET_ISSUES_LISTED_MAX);
+  });
+
+  it('are all listed when the sheet has fewer', async () => {
+    const made = await agent.post('/api/characters').send({ name: 'Muddle', gameSystem, data: { ...blank(), inventory: wrongRows(3) } });
+    expect(made.status).toBe(400);
+    expect(made.body.validationErrors.map((issue: { path: string }) => issue.path)).toEqual(['inventory.0.name', 'inventory.1.name', 'inventory.2.name']);
   });
 });
