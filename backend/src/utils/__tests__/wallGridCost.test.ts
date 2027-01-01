@@ -11,6 +11,7 @@
 
 import { computeVisibility, isPointVisible } from '../raycasting';
 import type { WallSegment } from '../../types/walls';
+import { cpuMs } from '../../__tests__/helpers/cpuTime';
 
 /** 200 short walls scattered over a 2,500-pixel map, plus `extra`. */
 function wallsWith(extra: WallSegment): WallSegment[] {
@@ -24,13 +25,11 @@ function wallsWith(extra: WallSegment): WallSegment[] {
   return walls;
 }
 
-/** The fastest of a few runs, in milliseconds, so one slow tick does not decide. */
+/** The fastest of a few runs, in milliseconds of processor time, so one slow tick does not decide. */
 function fastest(fn: () => void): number {
   let best = Infinity;
   for (let i = 0; i < 5; i++) {
-    const started = performance.now();
-    fn();
-    best = Math.min(best, performance.now() - started);
+    best = Math.min(best, cpuMs(fn));
   }
   return best;
 }
