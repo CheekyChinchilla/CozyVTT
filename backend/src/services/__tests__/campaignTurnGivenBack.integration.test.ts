@@ -12,7 +12,7 @@ import { prisma as appPrisma } from '../../config/database';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { sessionOf, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
-import { IN_TURN, WaitedTooLong, WAITING_TRANSACTION } from '../changeThatWaits';
+import { ASKING, IN_TURN, WaitedTooLong, WAITING_TRANSACTION } from '../changeThatWaits';
 import { campaignChangesWaitingFor, changeCampaignAsGm } from '../gmNow';
 import { sessionStepsWaitingFor, withSessionsHeld } from '../sessionState';
 
@@ -110,8 +110,10 @@ describe.each<[string, (work: () => Promise<unknown>, time?: typeof WAITING_TRAN
       const asked = opened.mock.calls.length;
       const started = Date.now();
       expect((await outcomes).map((error) => error instanceof WaitedTooLong)).toEqual([true, true, true]);
-      // One limit for the turn and the row: the last does not begin its own once it has the turn.
-      expect(Date.now() - started).toBeLessThan(800);
+      // One limit for the turn and the row: no other asks before the first has waited for the row once, and none begins a limit of its own once it has the turn.
+      const given = opened.mock.calls.map(([, limits]) => limits?.timeout ?? Infinity);
+      expect(Math.max(...given.slice(1))).toBeLessThanOrEqual(time.timeout - ASKING.askMs);
+      expect(Date.now() - started).toBeLessThan(timeBudget(800));
       expect(opened.mock.calls.length - asked).toBeLessThan(10);
       expect(await waitingFor(prisma, pid)).toEqual([]);
     });
