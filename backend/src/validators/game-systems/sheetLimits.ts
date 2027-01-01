@@ -65,6 +65,12 @@ export const SPELL_SLOTS_MAX = 20;
 export const SHEET_LIST_MAX = 500;
 
 /**
+ * The most problems a refused sheet is told. A sheet can have one for every
+ * value it holds, and the first of them say what is wrong with it.
+ */
+export const SHEET_ISSUES_LISTED_MAX = 100;
+
+/**
  * Typed sheets: entries in a list inside one row, such as the traits of one
  * Fantasy d20 strike. A weapon has about ten, so this is five times that,
  * and low because it multiplies by the rows around it.

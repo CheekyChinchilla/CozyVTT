@@ -988,7 +988,7 @@ Get a single character, with its sheet in `data`, its `campaign` (`{ id, name }`
 
 ### `PUT /api/characters/:id`
 
-Save a character. Every field is optional, but `data` is the **whole sheet**: it replaces the stored one. For a character with a game system it is checked against that system's sheet first, and a field the sheet does not define is dropped. A Flexible character's sheet (no game system) must be an object whose `sections` are laid out as the Flexible sheet's are; keys beside `sections` are kept. Either way a sheet that does not pass answers `400` with `validationErrors`, each giving the `path` of a field and what is wrong with it, and nothing is saved. On a Horror d100 sheet, a save by anyone but the GM of the character's campaign keeps the stored `notes` (GM's Notes), whatever it sends for them.
+Save a character. Every field is optional, but `data` is the **whole sheet**: it replaces the stored one. For a character with a game system it is checked against that system's sheet first, and a field the sheet does not define is dropped. A Flexible character's sheet (no game system) must be an object whose `sections` are laid out as the Flexible sheet's are; keys beside `sections` are kept. Either way a sheet that does not pass answers `400` with `validationErrors`, each giving the `path` of a field and what is wrong with it, and nothing is saved. The list holds the first 100 problems when a sheet has more. On a Horror d100 sheet, a save by anyone but the GM of the character's campaign keeps the stored `notes` (GM's Notes), whatever it sends for them.
 
 A character that had the value of an unreleased game system before 1.7.0 now has no game system, so it saves as a Flexible sheet like any other with none.
 
