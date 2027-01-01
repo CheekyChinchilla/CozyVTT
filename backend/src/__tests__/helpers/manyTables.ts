@@ -11,6 +11,8 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { createWsTestServer, type WsTestServer } from './websocket-test-server';
 import { Listener, token } from './foggedTable';
 import { toJson } from '../../utils/prisma-json';
+import { forgetLights } from '../../websocket/lightsHeld';
+import { asPage, campaignSockets } from '../../websocket/utils';
 
 const [SIDE, CELL] = [60, 50];
 /** The player's token on each map, and one of the GM's beside it. */
@@ -80,7 +82,12 @@ export async function manyTables(label: string, count: number): Promise<ManyTabl
     rest: { gm: await signedIn(gmUser.email), player: await signedIn(playerUser.email) },
     async set(over = {}) {
       for (const { mapId } of tables) await prisma.map.update({ where: { id: mapId }, data: { ...largeMap({ controlledBy: playerUser.id }), ...over } });
-      for (const { gm, player } of tables) { gm.clear(); player.clear(); }
+      for (const { campaignId, gm, player } of tables) {
+        gm.clear();
+        player.clear();
+        // None has been sent a light of the map as it now is, whatever the test before this one sent or did not.
+        for (const connection of await campaignSockets(server.io, campaignId)) forgetLights(asPage(connection));
+      }
     },
     async close() {
       await server.close();
