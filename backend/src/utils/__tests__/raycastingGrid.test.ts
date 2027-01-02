@@ -15,7 +15,7 @@ import { castSight, computeVisibility, SIGHT_LIMITS, type Point, type Visibility
 import { WallGrid } from '../spatialIndex';
 import type { WallSegment, WallType } from '../../types/walls';
 import { WallsByCell } from '../../__tests__/helpers/wallsByCell';
-import { cpuMs } from '../../__tests__/helpers/cpuTime';
+import { costMs } from '../../__tests__/helpers/costOfWork';
 
 interface Seg { ax: number; ay: number; bx: number; by: number }
 
@@ -296,11 +296,11 @@ describe('the grid one cast keeps until its last ray', () => {
   });
 });
 
-/** The fastest of five runs, in milliseconds of processor time, so one slow tick does not decide. */
+/** The fastest of five runs, in milliseconds, so one slow tick does not decide. */
 function fastest(fn: () => void): number {
   let best = Infinity;
   for (let i = 0; i < 5; i++) {
-    best = Math.min(best, cpuMs(fn));
+    best = Math.min(best, costMs(fn));
   }
   return best;
 }

@@ -9,7 +9,7 @@
 
 import { WallGrid } from '../spatialIndex';
 import type { WallSegment } from '../../types/walls';
-import { cpuMs } from '../../__tests__/helpers/cpuTime';
+import { costMs } from '../../__tests__/helpers/costOfWork';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
 import { WallsByCell } from '../../__tests__/helpers/wallsByCell';
 
@@ -120,7 +120,7 @@ describe('WallGrid', () => {
     const across = (reach: number): WallSegment[] => Array.from({ length: 1000 }, (_, i) => ({
       id: `w${i}`, x1: -reach, y1: (i * 7) % 2500 - reach, x2: 2500 + reach, y2: 2500 - ((i * 7) % 2500) + reach, type: 'wall',
     }));
-    const cost = (walls: WallSegment[]) => cpuMs(() => { new WallGrid(walls, 256, 2500, 2500).query(1250, 1250, 4000); });
+    const cost = (walls: WallSegment[]) => costMs(() => { new WallGrid(walls, 256, 2500, 2500).query(1250, 1250, 4000); });
     cost(across(0)); // warm up
     expect(cost(across(1e7))).toBeLessThan(cost(across(0)) * 3 + 20);
   });
