@@ -318,7 +318,8 @@ describe('the deletion of an account', () => {
     const removal = removePersonalFiles([held, ...free].map((id) => ({ id, type: 'MAP' })));
     const left = () => prisma.asset.findMany({ where: { id: { in: [held, ...free] } }, select: { id: true } });
     try {
-      for (let tries = 0; (await left()).length > 1 && tries < 40; tries += 1) await pause(25);
+      // A file leaves the disk once its row has gone, so the row is gone a moment before the file is.
+      for (let tries = 0; ((await left()).length > 1 || onDisk().length > 1) && tries < 40; tries += 1) await pause(25);
       expect(await left()).toEqual([{ id: held }]);
       expect(onDisk()).toHaveLength(1);
       await pause(300);

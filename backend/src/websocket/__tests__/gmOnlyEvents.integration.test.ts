@@ -23,6 +23,7 @@ import { prisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, waitForEvent, expectNoEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { setState, getState, clearState, type CombatantEntry } from '../initiativeState';
+import { soon } from '../../__tests__/helpers/soon';
 
 const runId = randomUUID().slice(0, 8);
 let server: WsTestServer;
@@ -258,16 +259,31 @@ describe('the GM, sending the same payloads', () => {
     expect(await outcome).toBe(broadcast);
   });
 
+  /**
+   * Each order of combatants this socket is sent, as it comes. An earlier
+   * test's change to the map can have the order as it stood sent again a
+   * moment later, so the newest one heard is the one to read.
+   */
+  function ordersSentTo(socket: ClientSocket): string[][] {
+    const orders: string[][] = [];
+    socket.on('initiative.state', (state: { combatants: Array<{ tokenId: string }> }) => {
+      orders.push(state.combatants.map((c) => c.tokenId));
+    });
+    return orders;
+  }
+
   it('initiative.reorder puts the combatants in the order sent', async () => {
-    const state = waitForEvent<{ combatants: Array<{ tokenId: string }> }>(gm, 'initiative.state');
+    const orders = ordersSentTo(gm);
     gm.emit('initiative.reorder', PAYLOADS['initiative.reorder']());
-    expect((await state).combatants.map((c) => c.tokenId)).toEqual([tokenB, tokenA]);
+    await soon(() => orders.length > 0 && orders[orders.length - 1].join() === [tokenB, tokenA].join());
+    expect(orders[orders.length - 1]).toEqual([tokenB, tokenA]);
   });
 
   it('initiative.reorder lists each combatant once, however often its id is sent, and those left out after them', async () => {
-    const state = waitForEvent<{ combatants: Array<{ tokenId: string }> }>(player, 'initiative.state');
+    const orders = ordersSentTo(player);
     gm.emit('initiative.reorder', { orderedTokenIds: [tokenB, tokenB, 'nobody', tokenB] });
-    expect((await state).combatants.map((c) => c.tokenId)).toEqual([tokenB, tokenA]);
+    await soon(() => orders.length > 0 && orders[orders.length - 1].join() === [tokenB, tokenA].join());
+    expect(orders[orders.length - 1]).toEqual([tokenB, tokenA]);
     expect(getState(campaignId).combatants.map((c) => c.tokenId)).toEqual([tokenB, tokenA]);
   });
 });

@@ -124,6 +124,13 @@ async function openPanel() {
   await screen.findByRole('textbox', { name: 'Chat message' });
 }
 
+/**
+ * Every draw the panel still owes, made. The messages share a clock that
+ * starts with the first of them and moves on each minute, and each draws
+ * itself again with it: a count of draws begins once that is done.
+ */
+const settled = () => act(async () => { await Promise.resolve(); });
+
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'scrollTo', { value: () => undefined, configurable: true });
 });
@@ -194,6 +201,7 @@ it('lets go once the reader is back at the newest, and Load More then reaches ba
 it('draws only the message that changed: not the others as one arrives, or as someone types', async () => {
   stored = range('Old', 1, 50).map(said);
   await openPanel();
+  await settled();
   // Each draw of a message writes its time out in full once.
   const drawn = vi.spyOn(Date.prototype, 'toLocaleString');
   arrive(['Live 1']);
@@ -211,6 +219,7 @@ it('draws a message that was not sent once, and not again as the next is typed',
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   await screen.findByText(/Not sent: Not connected/);
 
+  await settled();
   const drawn = vi.spyOn(Date.prototype, 'toLocaleString');
   fireEvent.change(box, { target: { value: 'Hello' } });
   expect(drawn).toHaveBeenCalledTimes(0);
