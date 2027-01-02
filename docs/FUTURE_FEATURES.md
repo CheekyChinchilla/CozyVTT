@@ -314,6 +314,16 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
   every change landing through a pull request. **Revisit if** more people
   start pushing to `dev`.
 
+- **Tests that count on a machine's speed.** About 60 backend test files wait
+  a fixed 300 ms to see that nothing happens, and a few tests expect work to
+  end inside a time that a slow CI runner sometimes misses, so a job fails
+  now and then and passes when it is run again. Each such test becomes a wait
+  for what it expects (`backend/src/__tests__/helpers/atRest.ts`,
+  `timeBudget.ts`). The backend tests run in four parts side by side; once
+  they are steadier and quicker, fewer parts may do. The production images
+  job has no limit of its own on a slow package download, and runs to the
+  job's 30 minutes when one stalls.
+
 - **Serving the frontend from a folder, like `example.com/cozyvtt/`.** Asked for
   in #36 by a Traefik user; a subdomain works today and is what the deployment
   guide now points people at. The easy 10% is Vite's `base` and a router
