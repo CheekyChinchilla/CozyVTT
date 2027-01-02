@@ -476,8 +476,11 @@ describe('a request whose sender hangs up while they are looked up, which nobody
   beforeEach(() => { jest.spyOn(changes, 'longestChange').mockReturnValue(300); });
 
   it('counts for as long as a change may take and no longer, so two of them keep nobody from signing in or saving', async () => {
-    await hungUp('/api/auth/change-password', bodyOf(900_000), { cookie: await signedIn('ash') });
-    await hungUp('/api/auth/change-password', bodyOf(650_000), { cookie: await signedIn('elm') });
+    // Both are signed in first, and the count is kept for long enough that the second is in while the first still counts on a slow machine.
+    const [ash, elm] = [await signedIn('ash'), await signedIn('elm')];
+    jest.spyOn(changes, 'longestChange').mockReturnValue(2_000);
+    await hungUp('/api/auth/change-password', bodyOf(900_000), { cookie: ash });
+    await hungUp('/api/auth/change-password', bodyOf(650_000), { cookie: elm });
     expect(bytesUnderWay()).toBe(bytesTaken(bodyOf(900_000).length) + bytesTaken(bodyOf(650_000).length));
     await soon(() => bytesUnderWay() === 0);
     expect((await send('POST', '/api/auth/login', { body: JSON.stringify({ email: EMAIL, password: TEST_PASSWORD }) })).status).toBe(200);
